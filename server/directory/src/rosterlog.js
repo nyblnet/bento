@@ -211,6 +211,15 @@ export async function parseVkey(v) {
 const NAME_RE = /^[\x21-\x2a\x2c-\x7e]{1,255}$/ // non-empty, no space, no plus, no control
 /** The checkpoint body: origin, size, root (standard base64), each line ending in a newline. */
 export const checkpointBody = (origin, size, root) => `${origin}\n${size}\n${b64(root)}\n`
+/** Is `note` the log's own checkpoint of this size and root? `key`: { origin, keyName, keyId, pub }. */
+export async function noteHolds(key, size, root, note) {
+  const body = checkpointBody(key.origin, size, root)
+  if (typeof note !== 'string' || !note.startsWith(`${body}\n— ${key.keyName} `)) return false
+  const raw = b64d(note.slice(body.length + `\n— ${key.keyName} `.length).split('\n')[0])
+  if (!raw || raw.length !== 68 || hex(raw.subarray(0, 4)) !== hex(key.keyId)) return false
+  const pub = await crypto.subtle.importKey('raw', key.pub, { name: 'Ed25519' }, false, ['verify'])
+  return crypto.subtle.verify({ name: 'Ed25519' }, pub, raw.subarray(4), enc.encode(body))
+}
 /** The message a C2SP Ed25519 checkpoint cosignature (type 0x04) signs. */
 export const cosignedMessage = (secs, body) => `cosignature/v1\ntime ${secs}\n${body}`
 
@@ -264,9 +273,12 @@ export class RosterLog {
   async fetch(req) {
     let cfg
     try { cfg = await this.config() } catch (e) { console.log(`roster log: ${e && e.message}`); return json(500, { error: 'config' }) }
+    let b = null
+    try { b = await req.json() } catch { /* below */ }
+    // before boot, which would start a new log in an empty object
+    if (b && b.op === 'restore') return this.restore(cfg, b)
     if (!(await this.boot(cfg))) return json(500, { error: 'drift' })
-    let b
-    try { b = await req.json() } catch { return json(400, { error: 'bad-request' }) }
+    if (!b) return json(400, { error: 'bad-request' })
     if (b && b.op === 'append') return this.append(cfg, b.leaf)
     if (b && b.op === 'checkpoint') return json(200, { note: (await this.state.storage.get('cp:latest')) ?? null })
     if (b && b.op === 'archived' && Number.isSafeInteger(b.size) && b.size > 0) return json(200, { note: (await this.state.storage.get(`cp:${pad12(b.size)}`)) ?? null })
@@ -346,12 +358,56 @@ export class RosterLog {
     await s.put(`bkw:${w.name}`, w)
   }
 
+  /**
+   * A restored log (restore.js): 'log' takes the lines from `id` on, in order;
+   * 'logend' the published checkpoints, which must be over exactly these
+   * lines. A log that started by itself is never written over.
+   */
+  async restore(cfg, a) {
+    const s = this.state.storage, d = a.data, rst = await s.get('rst'), size = (await s.get('size')) ?? 0
+    if (rst ? rst.no !== a.no : (await s.list({ limit: 1 })).size) return json(409, { error: 'not-empty' })
+    if (a.kind === 'log') {
+      const from = Number(a.id)
+      if (!Array.isArray(d?.leaves) || !d.leaves.length || !d.leaves.every((l) => parseLeaf(l))) return json(400, { error: 'data' })
+      if (rst?.done) return json(200, { ok: true, again: true })
+      if (from > size) return json(409, { error: 'order', size })
+      for (const [i, leaf] of d.leaves.entries()) if (from + i < size && (await s.get(`leaf:${pad12(from + i)}`)) !== leaf) return json(409, { error: 'not-empty' })
+      if (!rst) {
+        await s.put('rst', { no: a.no, done: false })
+        await s.put('genesis', d.genesis)
+        await s.put('vkey', d.vkey)
+      }
+      for (let i = size - from; i < d.leaves.length; i++) { await this.put(from + i, d.leaves[i]); await s.put('size', from + i + 1) }
+      return json(200, { ok: true })
+    }
+    if (a.kind !== 'logend' || !rst || d?.size !== size || !Array.isArray(d.notes) || !Number.isSafeInteger(d.n)) return json(400, { error: 'data', size })
+    if (rst.done) return json(200, { ok: true, again: true })
+    for (const [z, note] of d.notes) {
+      if (!Number.isSafeInteger(z) || z < 1 || z > size || !(await noteHolds(cfg, z, await this.tree.root(z), note))) return json(400, { error: 'checkpoint' })
+      await s.put(`cp:${pad12(z)}`, note)
+    }
+    const last = d.notes.at(-1)
+    if (last) {
+      await s.put('cp:latest', last[1])
+      await s.put('cpSize', last[0])
+      await s.put('cpAt', d.cpAt)
+    }
+    await s.put('bkN', d.n)
+    await s.put('rst', { no: a.no, done: true })
+    if (!(await this.boot(cfg))) { await s.put('rst', { no: a.no, done: false }); return json(409, { error: 'drift' }) } // another log's keys or name
+    await this.arm(Date.now() + BACKUP_LIMITS.EVERY_MS)
+    await owe(this.env, 'log').catch(() => {})
+    return json(200, { ok: true })
+  }
+
   async config() { return (this.cfg ??= await logConfig(this.env).catch((e) => { this.cfg = null; throw e })) }
 
   /** Write the genesis leaf into an empty log, or check the stored one still matches the configuration. */
   async boot(cfg) {
     if (this.booted) return true
     const s = this.state.storage
+    const rst = await s.get('rst')
+    if (rst && !rst.done) { console.log('roster log: a restore did not reach its end'); return false } // half a log signs nothing
     const size = (await s.get('size')) ?? 0
     if (size === 0) {
       const leaf = buildLeaf({ T: 'g', idx: ZERO_IDX, t1: cfg.floor, commit: await commitOf(new Uint8Array(0), cfg.genesis) })
@@ -407,6 +463,7 @@ export class RosterLog {
   async alarm() {
     let cfg
     try { cfg = await this.config() } catch (e) { console.log(`roster log: ${e && e.message}`); return }
+    if (typeof this.env.RESTORE === 'string' && this.env.RESTORE !== '') return this.state.storage.setAlarm(Date.now() + BACKUP_LIMITS.EVERY_MS) // closed for a restore
     if (!(await this.boot(cfg))) return
     try { await this.checkpoint(cfg) } catch (e) {
       if (!(e instanceof BackupError)) throw e
@@ -534,7 +591,7 @@ async function generationOf(s, first) {
  * both keys and the chain the generation comes from, so with logSalt goes
  * every way to open its leaves, and a new account at the same address gets a
  * new index. `first`: the setup link's hash, for the leaf of the link that
- * starts the chain. Returns { index, salt (b64u) }; throws LogError.
+ * starts the chain. Returns { index, salt (b64u), idx }; throws LogError.
  *
  * The append is a call to another object, and a call opens this object's input
  * gate: another op could act on the account while it waits (a Cancel answered
@@ -558,8 +615,8 @@ export async function accountLeaf(env, state, address, T, t1, t2, payload, first
   if (typeof ls !== 'string') { ls = b64uEnc(crypto.getRandomValues(new Uint8Array(32))); await s.put('logSalt', ls) }
   const salt = await leafSalt(b64uDec(ls), payload)
   const leaf = buildLeaf({ T, idx: v.idx, t1, t2, commit: await commitOf(salt, payload) })
-  if (dry) return { index: null, salt: b64uEnc(salt), leaf }
-  return { index: await closed(state, () => appendLeaf(env, leaf)), salt: b64uEnc(salt) }
+  if (dry) return { index: null, salt: b64uEnc(salt), idx: v.idx }
+  return { index: await closed(state, () => appendLeaf(env, leaf)), salt: b64uEnc(salt), idx: v.idx }
 }
 
 /**

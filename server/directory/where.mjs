@@ -6,15 +6,18 @@
 // that can be seen from here: this checkout's files, the release channel, and
 // the hosts. It only reads (GET and DNS) and needs no login.
 //
-//   node server/directory/where.mjs [--frame https://<frame site>] [--log]
+//   node server/directory/where.mjs [--frame https://<frame site>] [--log [--keep <file>]] [--backup-check <file>]
 //
 // --log also asks the roster log, and the first answer the log ever gives
 // makes its configuration PERMANENT. So it is asked for only after step C4.
+// --keep writes the log's newest checkpoint into <file>: kept outside, it is what
+// a restore is held against (backup.mjs restore --seen). --backup-check is the
+// file backup.mjs check --log writes.
 // In a rehearsal's copy (testnames.mjs) it looks at the rehearsal's names.
 //
 //   exit 0: every step it can see is done; 3: something is not done yet
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -26,7 +29,7 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 export const RELEASES = 'https://bento.page/releases/'
 
 /** The rows: [{ step, state: 'done' | 'not yet' | 'look', text }]. fetchImpl and lookupImpl are seams for the rig. */
-export async function whereRows({ root = ROOT, frame = null, log = false, fetchImpl = fetch, lookupImpl = lookup, now = Date.now() } = {}) {
+export async function whereRows({ root = ROOT, frame = null, log = false, keep = null, backupCheck = null, fetchImpl = fetch, lookupImpl = lookup, now = Date.now() } = {}) {
   const rows = []
   const add = (step, ok, text, why = '') => rows.push({ step, state: ok === null ? 'look' : ok ? 'done' : 'not yet', text: why && !ok ? `${text}: ${why}` : text })
   const get = async (url) => {
@@ -72,6 +75,27 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
     } else if (r.status === 200) add(step, !!r.headers.get('content-security-policy'), `${name} sends its headers`, 'no Content-Security-Policy')
   }
 
+  // the backup: from the directory itself, and from the owner's own check of the bucket
+  const HOUR = 3_600_000, DAY = 24 * HOUR, since = (t) => { const h = Math.floor((now - t) / HOUR); return h < 48 ? `${h} h` : `${Math.floor(h / 24)} days` }
+  if (rows.some((r) => r.step === 'C4' && r.state === 'done' && /answers/.test(r.text))) {
+    const r = await get(DIRECTORY_ORIGIN + '/v1/backup/status')
+    let b = null
+    try { b = JSON.parse(r.body) } catch { /* below */ }
+    if (r.status !== 200 || !b) add('C4b', false, 'the backup says how it is', said(r))
+    else if (b.backup === 'off') add('C4b', null, 'the backup is "off": for the testers only. STOP before D3')
+    else {
+      add('C4b', b.backup === 'on', 'the backup is on', `BACKUP is ${b.backup}: every change is refused`)
+      add('C4b', b.all === true, 'everything made before it was on is in it', 'not yet: look again in a few minutes')
+      add('C4b', b.owedSince === null || now - b.owedSince < HOUR, `nothing is owed to the backup for longer than an hour${b.written ? ` (last written ${since(b.written)} ago)` : ''}`, `something is, for ${since(b.owedSince)}: STOP, and look at the provider (npx wrangler tail: "backup:")`)
+    }
+    if (!backupCheck) add('C4b', null, 'the bucket itself was not looked at: backup.mjs check --log <file>, then --backup-check <file> here')
+    else {
+      let at = null
+      try { at = JSON.parse(readFileSync(backupCheck, 'utf8')).checked } catch { /* below */ }
+      add('C4b', Number.isSafeInteger(at) && now - at < 14 * DAY, `the bucket was found whole less than 14 days ago${Number.isSafeInteger(at) ? ` (${since(at)})` : ''}`, 'STOP: run backup.mjs check. What somebody changed there can be brought back for 30 days only')
+    }
+  }
+
   if (!log) add('C5', null, 'the roster log was not asked (its first answer is permanent): pass --log, after step C4 only')
   else {
     const r = await get(DIRECTORY_ORIGIN + '/v1/log/info')
@@ -80,6 +104,7 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
     add('C5', r.status === 200 && !!info && String(info.minCountersignAt) === vars.MIN_COUNTERSIGN_AT && info.origin === vars.LOG_ORIGIN, 'the roster log answers, with the date and name in wrangler.toml', said(r))
     add('C5', info?.storedIn === JURISDICTION, `the log says it is stored in the jurisdiction "${JURISDICTION}"`, `it says ${JSON.stringify(info?.storedIn ?? null)}: STOP, before any account is made (RUNBOOK.md, C4, "Undo")`)
     const cp = await get(DIRECTORY_ORIGIN + '/v1/log/checkpoint')
+    if (keep && cp.status === 200) writeFileSync(keep, cp.body)
     const lines = cp.body.split('\n'), signers = lines.filter((l) => l.startsWith('— ')).map((l) => l.split(' ')[1])
     add('C5', cp.status === 200 && signers.includes(vars.LOG_KEY_NAME), `the log published a checkpoint${signers.length ? ` (${lines[1]} entries)` : ''}`, said(cp))
     if (info) add('C5', null, `compare with what C1 printed: log vkey ${info.logKey}, VRF public key ${info.vrfPub}`)
@@ -94,10 +119,12 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
 export async function main(argv, log = console.log, seams = {}) {
   const i = argv.indexOf('--frame')
   const frame = i >= 0 ? argv[i + 1] : null
+  const file = (o) => { const n = argv.indexOf(o); return n < 0 ? null : argv[n + 1] && !argv[n + 1].startsWith('--') ? argv[n + 1] : undefined }
+  const keep = file('--keep'), backupCheck = file('--backup-check')
   // an option it does not know, --help included, asks nobody anything
-  const known = argv.every((a, n) => a === '--log' || a === '--frame' || (i >= 0 && n === i + 1))
-  if (!known || i >= 0 && !/^https?:\/\/[^/]+\/?$/.test(frame ?? '')) { log('usage: where.mjs [--frame https://<frame site>] [--log]'); return 2 }
-  const rows = await whereRows({ frame, log: argv.includes('--log'), ...seams })
+  const known = argv.every((a, n) => ['--log', '--frame', '--keep', '--backup-check'].includes(a) || ['--frame', '--keep', '--backup-check'].includes(argv[n - 1]))
+  if (!known || keep === undefined || backupCheck === undefined || (keep && !argv.includes('--log')) || i >= 0 && !/^https?:\/\/[^/]+\/?$/.test(frame ?? '')) { log('usage: where.mjs [--frame https://<frame site>] [--log [--keep <file>]] [--backup-check <file>]'); return 2 }
+  const rows = await whereRows({ frame, log: argv.includes('--log'), keep, backupCheck, ...seams })
   const num = (s) => parseInt(s.slice(1), 10) + (/[a-z]$/.test(s) ? (s.charCodeAt(s.length - 1) - 96) / 100 : 0) // C5, C5b, C5c, C6
   rows.sort((a, b) => num(a.step) - num(b.step))
   for (const r of rows) log(`  ${r.step.padEnd(3)}  ${r.state.padEnd(7)}  ${r.text}`)

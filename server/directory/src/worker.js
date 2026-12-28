@@ -36,6 +36,7 @@ import { LEVER_ROUTE, leverRoute } from './lever.js'
 import { DEV_ROUTE, devRoute } from './devdrill.js'
 import { devClock } from './devclock.js'
 import { Backup, backupStatus } from './backup.js'
+import { restoreRoute, restoring } from './restore.js'
 import { RosterLog } from './rosterlog.js'
 import { objectIn } from './stores.js'
 
@@ -161,6 +162,8 @@ export default {
 
 async function route(req, env) {
   const url = new URL(req.url)
+  // closed for a restore: nothing else is answered, so nothing starts in an empty directory
+  if (restoring(env) && req.method !== 'OPTIONS') return restoreRoute(req, env, url.pathname, (status, b) => json(status, b, headersFor(url.pathname)))
   // before anything else, a preflight included: a retired route answers nothing but 410
   if (RETIRED.includes(url.pathname)) return json(410, { error: 'gone' })
   if (req.method === 'OPTIONS') {

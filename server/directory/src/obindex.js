@@ -24,6 +24,7 @@
 // Nothing iterates this object but the lever route (lever.js), which only a
 // command signed by the maintainer's offline lever key reaches.
 
+import { mayRestore, restored } from './restore.js'
 import { BACKUP_LIMITS, owe, writeObject } from './backup.js'
 import { objectIn } from './stores.js'
 import { buildInc } from '../../../kernel/src/devices.ts'
@@ -200,6 +201,18 @@ export class ObIndex {
     if (a.op === 'put') {
       if (!recordReads(a.rec)) return out(400, { error: 'record' })
       await s.put(`inc:${a.rec.id}`, a.rec)
+      await this.owed()
+      return out(200, { ok: true })
+    }
+    if (a.op === 'restore' && a.kind === 'incidents') {
+      const d = a.data
+      if (!Array.isArray(d?.records) || !Array.isArray(d.vars) || ![...d.records, ...d.vars].every(recordReads) || !Number.isSafeInteger(d.n) || d.n < 0) return out(400, { error: 'data' })
+      const stop = await mayRestore(s, a)
+      if (stop) return out(...stop)
+      for (const r of d.records) await s.put(`inc:${r.id}`, r)
+      for (const r of d.vars) await s.put(`var:${r.id}`, r)
+      await s.put('bkN', d.n)
+      await restored(s, a)
       await this.owed()
       return out(200, { ok: true })
     }

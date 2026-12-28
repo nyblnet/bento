@@ -11,6 +11,7 @@
 //         backup-offline.json  opens every backup and signs a restore. It is
 //                              NEVER online, and there are two copies of it.
 //         backup-online.json   the directory's signing key and the names' key, two secrets
+//         backup-public.json   the signing keys' public halves, for `check`
 //       and prints the lines for wrangler.toml. It never prints a private key.
 //   node server/directory/backup.mjs newsign --offline <f> --last <YYYY-MM-DD> --out <new offline dir>
 //       another signing key, for a directory whose secrets may be known: the
@@ -22,6 +23,17 @@
 //       tests the REAL bucket before the deploy: what the provider has to
 //       offer, tried with both keys. It writes one small object with nothing
 //       in it, twice.
+//   node server/directory/backup.mjs check --public <f> --read <f> [--log <f>]
+//       reads the whole bucket and says whether every object is there, whole,
+//       signed and new. No offline key. --log notes the day for where.mjs, which
+//       says STOP once the last good check is more than 14 days old.
+//   node server/directory/backup.mjs restore --offline <f> --read <f> --number <restore number>
+//        (--seen <checkpoint file> | --unseen) [--day "YYYY-MM-DD HH:MM"] [--follow <name>] [--report <f>] [--go]
+//       what a restore would write (nothing is sent without --go). README,
+//       "Restore", has the order: the directory must be empty and closed first.
+//       --seen is the newest checkpoint kept outside (where.mjs --log --keep);
+//       --unseen says there is none. --report writes the accounts, by address,
+//       to a file (mode 0600); the screen shows counts only.
 //
 // --read is the reading key's file: {"keyId": "...", "secret": "..."}; the
 // place is wrangler.toml's. A key's value never reaches a message.
@@ -33,6 +45,9 @@ import { b64uEnc } from '../../kernel/src/statements.ts'
 import { backupKey, cat, openingKey, openObject, sealObject, signingKeys } from './src/backupseal.js'
 import { errorCode, PREFIX, s3Request, storeConfig } from './src/backupstore.js'
 import { tomlVars } from './preflight.mjs'
+import { DIRECTORY_ORIGIN } from '../../scripts/lib/id-origins.mjs'
+import { RESTORE_HEADER, RESTORE_NO, RESTORE_PATH, restoreText } from './src/restore.js'
+import { checkRows, plan, readBucket } from './restore.mjs'
 
 const TOML = fileURLToPath(new URL('./wrangler.toml', import.meta.url))
 /** Replaced versions are kept this long: the backup's history, and how long a deleted account can still be in it. */
@@ -142,13 +157,34 @@ export async function nextSigner(offline, last) {
   }
 }
 
+/** Write a plan into the directory at `origin`, the log first, each part signed. Can be run again: what is there already is answered so. */
+export async function send(p, restoreKey, no, origin, fetchFn) {
+  const key = await crypto.subtle.importKey('jwk', restoreKey, { name: 'Ed25519' }, false, ['sign']), te = new TextEncoder()
+  let sent = 0
+  const put = async (kind, id, data) => {
+    const body = JSON.stringify(data)
+    const sig = b64uEnc(new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, key, te.encode(await restoreText(no, kind, id, body)))))
+    const r = await fetchFn(origin + RESTORE_PATH, { method: 'POST', body, headers: { 'content-type': 'text/plain', [RESTORE_HEADER]: `${kind}.${id}.${sig}` }, redirect: 'manual' })
+    if (r.status !== 200) throw new Error(`the directory answered ${r.status} ${(await r.text()).slice(0, 100)} to ${kind} ${id.slice(0, 12)}, after ${sent} parts. ${r.status === 409 ? 'It is not empty' : r.status === 404 ? 'It is not closed for a restore' : 'The same command goes on where it stopped'}`)
+    await r.arrayBuffer()
+    sent++
+  }
+  const { leaves, genesis, vkey, notes, at, n } = p.log
+  for (let i = 0; i < leaves.length; i += 1000) await put('log', String(i), { leaves: leaves.slice(i, i + 1000), genesis, vkey })
+  await put('logend', 'end', { size: leaves.length, notes, cpAt: at, n })
+  await put('incidents', 'all', p.incidents)
+  await put('numbers', 'all', { listN: p.listN })
+  for (let i = 0; i < p.accounts.length; i += 4) await Promise.all(p.accounts.slice(i, i + 4).map((a) => put('account', a.key, a)))
+  return sent
+}
+
 async function writeKeys(k, dir, log) {
   // the pair opens what it sealed, before anybody relies on it
   const signer = await signingKeys(k.online.BACKUP_SIGN_KEY, k.online.BACKUP_NAME_KEY), name = await signer.name('probe', 'keygen')
   const back = await openObject(await sealObject(await backupKey(k.vars.BACKUP_KEY), signer, { name, n: 1, at: 1 }, 'keygen'), k.offline.signers.at(-1).pub, name, await openingKey(k.offline.open))
   if (back.value !== 'keygen') throw new Error('the new key does not open what it sealed')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  for (const [f, v] of [['backup-offline.json', k.offline], ['backup-online.json', k.online]]) {
+  for (const [f, v] of [['backup-offline.json', k.offline], ['backup-online.json', k.online], ['backup-public.json', { signers: k.offline.signers }]]) {
     const path = join(dir, f)
     try { writeFileSync(path, JSON.stringify(v, null, 2) + '\n', { mode: 0o600, flag: 'wx' }) } catch { throw new Error(`${path} exists or cannot be created`) }
     log(`wrote ${path} (mode 0600)`)
@@ -161,7 +197,7 @@ async function writeKeys(k, dir, log) {
 
 export async function main(argv, log = console.log, io = {}) {
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined }
-  const usage = () => { log('usage: backup.mjs keygen --out <offline dir> | newsign --offline <file> --last <YYYY-MM-DD> --out <new offline dir> | probe --secrets <file> --read <file> [--toml <file>]'); return 2 }
+  const usage = () => { log('usage: backup.mjs keygen --out <offline dir> | newsign --offline <file> --last <YYYY-MM-DD> --out <new offline dir> | probe --secrets <file> --read <file> [--toml <file>] | check --public <file> --read <file> [--log <file>] | restore --offline <file> --read <file> --number <n> (--seen <file> | --unseen) [--day <UTC>] [--follow <name>] [--report <file>] [--go]'); return 2 }
   try {
     if (argv[0] === 'keygen') {
       const dir = opt('--out')
@@ -184,8 +220,42 @@ export async function main(argv, log = console.log, io = {}) {
       log(bad ? `\nNOT FIT: ${bad} row(s) failed` : '\nthe bucket does what the backup needs, but for what is NOT RUN above')
       return bad ? 1 : 0
     }
+    const readKey = (f) => json(f, (j) => typeof j.keyId === 'string' && typeof j.secret === 'string', 'a reading key file {"keyId", "secret"}')
+    const vars = { ...tomlVars(readFileSync(opt('--toml') ?? TOML, 'utf8')).vars, ...io.vars }
+    if (argv[0] === 'check') {
+      const [p, r, l] = [opt('--public'), opt('--read'), opt('--log')]
+      if (!p || !r) return usage()
+      const { signers } = json(p, (j) => Array.isArray(j.signers) && j.signers.length > 0, 'the public file backup.mjs keygen wrote')
+      const now = io.now ?? Date.now(), rows = checkRows(await readBucket(reader(vars, readKey(r), io.fetchFn), signers), now)
+      for (const x of rows) log(`  ${x.state.padEnd(4)}  ${x.text}`)
+      const good = !rows.some((x) => x.state === 'FAIL')
+      if (l && good) writeFileSync(l, JSON.stringify({ checked: now }) + '\n')
+      log(good ? '\nthe backup is whole' : '\nTHE BACKUP IS NOT WHOLE: RUNBOOK.md, "The backup", says what to do. Replaced versions are gone after 30 days')
+      return good ? 0 : 1
+    }
+    if (argv[0] === 'restore') {
+      const [f, r, no, seen, day, to] = ['--offline', '--read', '--number', '--seen', '--day', '--to'].map(opt), unseen = argv.includes('--unseen')
+      const at = day === undefined ? Infinity : Date.parse(`${day.replace(' ', 'T')}Z`)
+      if (!f || !r || !RESTORE_NO.test(no ?? '') || !!seen === unseen || Number.isNaN(at)) return usage()
+      if (to !== undefined && !/^http:\/\/127\.0\.0\.1:\d+$/.test(to)) throw new Error('--to is for a directory on this computer only')
+      const off = readOffline(f), bucket = await readBucket(reader(vars, readKey(r), io.fetchFn), off.signers, { follow: argv.flatMap((a, i) => (a === '--follow' ? [argv[i + 1]] : [])) })
+      const p = await plan(bucket, await openingKey(off.open), off.signers, { day: at, seen: seen ? readFileSync(seen, 'utf8') : null })
+      const n = (s) => p.report.filter((x) => x.state === s).length
+      log(`the log: ${p.log.leaves.length} lines, ${p.log.published} of them published; it gives every checkpoint known here${seen ? ', the kept one too' : ''}${p.log.added ? `. ${p.log.added} line(s) lost since the last checkpoint are put back` : ''}`)
+      log(`accounts: ${n('restored')} as they were, ${n('LOCKED')} LOCKED (the log knows a later change: a reset by mail), ${n('deleted')} deleted, ${n('mail stop')} stopped addresses without an account`)
+      if (n('passed over')) log(`copies passed over (a change on its way that never happened): ${n('passed over')}`)
+      if (n('NOT RESTORED')) log(`NOT RESTORED, no copy agrees with the log: ${n('NOT RESTORED')} (--report names them)`)
+      const jumps = [...bucket].filter(([, e]) => e.jumps.length)
+      for (const [name, e] of jumps) log(`NOT FOLLOWED: ${name} jumps from ${e.good[0].n} to ${e.jumps.join(', ')} (--follow ${name} takes it)`)
+      log(`incident records: ${p.incidents.records.length + p.incidents.vars.length}`)
+      if (opt('--report')) { writeFileSync(opt('--report'), JSON.stringify(p.report, null, 1) + '\n', { mode: 0o600, flag: 'wx' }); log(`wrote ${opt('--report')} (mode 0600): it holds addresses`) }
+      if (!argv.includes('--go')) { log('\nnothing was sent. The same command with --go writes this into the directory'); return 0 }
+      const sent = await send(p, off.restore, no, to ?? DIRECTORY_ORIGIN, io.sendFetch ?? fetch)
+      log(`\nwritten: ${sent} parts. Now empty RESTORE in wrangler.toml and deploy: README, "Restore"`)
+      return 0
+    }
     return usage()
-  } catch (e) { log(`refused: ${e.message}`); return 2 }
+  } catch (e) { log(`${/^STOP/.test(e.message) ? '' : 'refused: '}${e.message}`); return 2 }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = await main(process.argv.slice(2))

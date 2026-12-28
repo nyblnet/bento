@@ -253,6 +253,24 @@ its billing and to find faults, the internal number of the record a request
 used. That number does not show your address, but Cloudflare or we could work
 out which record belongs to an address.</p>
 
+<h2>The backup</h2>
+<p>So that nobody loses their account when something breaks, the directory
+writes a copy of every account and of the log of changes to a second place,
+also in the European Union: __BACKUP_PROVIDER__. The copy holds what the
+sections above describe. It is encrypted before it leaves, and only one key opens it,
+which we keep offline; neither that company nor Cloudflare has it. They can see
+how many copies there are, about how large, and when they were written. The
+directory also keeps a list of the accounts there are, by an internal number
+and not by address.</p>
+<p><b>How long:</b> older copies are deleted 30 days after a newer one replaced
+them. Once an account is deleted, only its deletion record (below) is written
+there, so everything else about it is gone from the backup 30 days later.
+Its number leaves our list a day after that.</p>
+<p><b>If we ever have to restore it:</b> an account you deleted stays deleted.
+Every browser is signed out. If your account was changed after the copy was
+made, no passkey works on it until you reset it by email, so that nobody can
+use a passkey you had removed; we email you then, and tell you how.</p>
+
 <h2>Deleting your account</h2>
 <p>It works like any other change: you ask on the sign-in page with one of
 your passkeys. The deletion then waits 72 hours, and its email carries a

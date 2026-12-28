@@ -217,7 +217,7 @@ const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async
       ok((await stored(w, e)).pend && w.leaves().length === leaves, `W4 the same, ${what}: it still waits, and no line is in the log`)
     }
     const ahead = await account(b, w, e)
-    ok(!isDeepStrictEqual(ahead.value.state, await stored(w, e)) && w.owed().includes(await w.id(e)), 'W4 ... the backup is ahead, and the account is owed')
+    ok(w.owed().includes(await w.id(e)) && (act ? (ahead.value.state!.pend as { mailed: boolean }).mailed === false : !isDeepStrictEqual(ahead.value.state, await stored(w, e))), `W4 ... the account is owed, and ${act ? 'the copy says that no notice went, so nobody would bring that change back' : 'the backup is ahead'}`)
     if (act) { await w.pass(2 * MIN); ok(await same(b, w, e) && !(await w.head(e)).j.pending && (await w.head(e)).head.members.length === members, 'W4 ... two minutes later it holds what is really stored') } else {
       await w.head(e); await w.pass(2 * MIN)
       ok((await w.head(e)).head.members.length === members + 1 && await same(b, w, e), 'W4 ... the change takes effect at the next chance, once, and the backup holds it')

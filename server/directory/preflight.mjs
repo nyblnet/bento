@@ -19,6 +19,7 @@
 //       wrangler itself refuses a deploy while one of [secrets] required is missing)
 //
 //   check --open            before strangers may come (RUNBOOK, D1): BACKUP "off" is a FAIL
+//   check --restore         for the deploy that takes a restore (README, "Restore"): RESTORE has to be a number
 //
 //   exit 0: every row held; 1: a row failed, do not deploy; 3: none failed but
 //   the secrets were not checked; 2: a usage error.
@@ -40,6 +41,7 @@ import { ourTopic } from './src/sns.js'
 import { JURISDICTION } from './src/stores.js'
 import { backupKey, signingKeys } from './src/backupseal.js'
 import { backupMode, storeConfig } from './src/backupstore.js'
+import { RESTORE_NO } from './src/restore.js'
 import { tomlProblems } from './tomlrules.mjs'
 
 /** Every secret the directory needs; wrangler.toml's [secrets] required is the same list. */
@@ -69,7 +71,7 @@ export function tomlVars(text) {
 }
 
 /** The rows for one configuration: [{ state: 'ok' | 'FAIL' | 'WARN' | 'NOT RUN', text }]. `secrets` null: not given. */
-export async function checkRows({ toml, secrets = null, now = Date.now(), open = false }) {
+export async function checkRows({ toml, secrets = null, now = Date.now(), open = false, restore = false }) {
   const rows = []
   const add = (state, text) => rows.push({ state, text })
   const { vars, bad } = tomlVars(toml)
@@ -90,7 +92,7 @@ export async function checkRows({ toml, secrets = null, now = Date.now(), open =
   for (const k of ['workers_dev', 'preview_urls']) add(new RegExp(`^${k} = false$`, 'm').test(toml.split(/^\[/m)[0]) ? 'ok' : 'FAIL', `${k} is false: the directory has one name`)
 
   const top = toml.split(/^\[/m)[0], line = (k) => new RegExp(`^${k} = (.*?)\\s*(?:#.*)?$`, 'm').exec(top)?.[1]
-  add(/^"bento-id-directory(-test)?"$/.test(line('name') ?? '') ? 'ok' : 'FAIL', 'name is bento-id-directory (or -test in a rehearsal): under another name the directory starts empty')
+  add(/^"bento-id-directory(-test)?(-r\d+)?"$/.test(line('name') ?? '') ? 'ok' : 'FAIL', 'name is bento-id-directory (-test in a rehearsal, -r2 and so on after a restore): under another name the directory starts empty')
   add(line('compatibility_flags') === '["webcrypto_modern_algorithms"]' ? 'ok' : 'FAIL', 'compatibility_flags has webcrypto_modern_algorithms: without it no seal can be made there')
   add(line('routes') === `[{ pattern = "${RP_ID}", custom_domain = true }]` ? 'ok' : 'FAIL', `routes is ${RP_ID}, as a custom domain, and nothing else`)
   const needed = /^\[secrets\]\s*\n(?:#.*\n)*required = (\[.*\])\s*$/m.exec(toml)?.[1]
@@ -134,6 +136,11 @@ export async function checkRows({ toml, secrets = null, now = Date.now(), open =
     // the bucket's own two values are secrets: looked at below, so a stand-in is enough here
     await reads('the bucket: BACKUP_ENDPOINT, BACKUP_REGION, BACKUP_BUCKET', () => storeConfig({ ...env, BACKUP_ACCESS_KEY_ID: 'stand-in', BACKUP_SECRET_ACCESS_KEY: 'stand-in-stand-in' }), true)
   }
+
+  const no = env.RESTORE ?? ''
+  if (restore) add(RESTORE_NO.test(no) ? 'ok' : 'FAIL', 'RESTORE is a restore number (8 to 40 of a-z, 0-9 and -): the directory answers only the restore')
+  else add(no === '' ? 'ok' : 'FAIL', 'RESTORE is empty: anything in it closes the directory (--restore for a restore)')
+  if (mode === 'on' || restore) await reads('RESTORE_PUBKEY is the offline restore key\'s public half', () => { if (b64uDec(env.RESTORE_PUBKEY)?.length !== 32) throw new Error() })
 
   // --- secrets ---
   if (!secrets) { add('NOT RUN', `the secrets (${SECRETS.join(', ')}): pass --secrets <file>`); return rows }
@@ -209,8 +216,8 @@ export async function main(argv, log = console.log) {
       log(`wrote ${out} (mode 0600). It holds every private key of the directory: fill in the empty values (SES's two, the bucket's two), and never put it in the repository`)
       return 0
     }
-    if (argv[0] !== 'check' || (argv.includes('--secrets') && !opt('--secrets'))) { log('usage: preflight.mjs check [--open] [--secrets <file>] [--toml <file>] | secrets …'); return 2 }
-    const rows = await checkRows({ toml, secrets: opt('--secrets') ? readSecrets(opt('--secrets')) : null, open: argv.includes('--open') })
+    if (argv[0] !== 'check' || (argv.includes('--secrets') && !opt('--secrets'))) { log('usage: preflight.mjs check [--open] [--restore] [--secrets <file>] [--toml <file>] | secrets …'); return 2 }
+    const rows = await checkRows({ toml, secrets: opt('--secrets') ? readSecrets(opt('--secrets')) : null, open: argv.includes('--open'), restore: argv.includes('--restore') })
     for (const r of rows) log(`  ${r.state.padEnd(7)}  ${r.text}`)
     const n = (s) => rows.filter((r) => r.state === s).length
     if (n('FAIL')) { log(`\nDO NOT DEPLOY: ${n('FAIL')} value(s) missing or wrong (${n('WARN')} warnings)`); return 1 }

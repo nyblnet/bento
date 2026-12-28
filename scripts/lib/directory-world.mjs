@@ -13,8 +13,9 @@ import { addressKey } from '../../server/directory/src/address.js'
 import { STORES } from '../../server/directory/src/stores.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../../server/directory/src/links.js'
 import { mintLogKeys } from '../../server/directory/logkeys.mjs'
-import { b64uDec, b64uEnc, sha256b64u } from '../../kernel/src/statements.ts'
+import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../../kernel/src/statements.ts'
 import { buildAdel, buildRos, parseRos } from '../../kernel/src/roster.ts'
+import { buildDeviceCert, buildWren } from '../../kernel/src/devices.ts'
 
 const CLASSES = { Ledger, Roster, ObIndex, RosterLog, Backup }
 const te = new TextEncoder()
@@ -95,7 +96,7 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
       if (!due) return
       await due.fire()
     }
-    throw new Error('alarms without an end (rig)')
+    throw new Error(`alarms without an end (rig): ${Object.values(w.objects).flatMap((m) => [...m.values()]).filter((r) => r.alarm !== null && r.alarm <= w.now).map((r) => `${r.binding} ${r.name.slice(0, 8)} ${r.alarm - w.now}`)}`)
   }
   /** Move the clock by `ms`, firing alarms at their times. */
   w.pass = async (ms) => {
@@ -109,6 +110,8 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
     w.now = end
   }
   w.key = addressKey
+  /** Go on with this world after another one was made: the clock is one, and never goes back. */
+  w.use = () => { w.now = Math.max(w.now, clock.now); clock = w }
   /** The platform's id of an account's object: what the owed list holds. */
   w.id = async (address) => idOf('ROSTER', await addressKey(address))
   w.store = async (address) => { w.env.ROSTER.get(await addressKey(address)); return w.objects.ROSTER.get(await addressKey(address)).store }
@@ -124,6 +127,8 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
     try { j = JSON.parse(text) } catch { /* not JSON */ }
     return { status: r.status, j, text }
   }
+  /** A request as it is, from outside a browser. */
+  w.raw = (u, i) => worker.fetch(new Request(u, i), w.env)
   const lastTo = (address) => w.mails.filter((m) => m.to === address).at(-1)
   const links = (m, parse) => (m?.body.match(/https?:\/\/\S+/g) ?? []).map((u) => parse(u)).filter(Boolean)
   w.voidLink = (address) => w.mails.filter((m) => m.to === address).map((m) => links(m, parseVoidLink)[0]).filter(Boolean).at(-1)
@@ -161,6 +166,19 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
   w.signin = async (email, a) => {
     const nonce = (await w.api('POST', '/v1/web/signin/challenge', {})).j.nonce
     return w.api('POST', '/v1/web/signin', { nonce, assertion: { id: a.cid, userHandle: b64uEnc(cat(Uint8Array.from(Buffer.from(await addressKey(email), 'hex')), new Uint8Array(16))), ...await a.assert(b64uDec(nonce)) } })
+  }
+  /** A browser signs in to bento/home with a passkey; then `proof()` is what it would show others, from a check-in. */
+  w.browser = async (email, a) => {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']), kx = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
+    const raw = async (k) => b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey))), pub = await raw(kp)
+    const c = (await w.api('POST', '/v1/web/challenge', { address: email })).j
+    const cert = buildDeviceCert({ kind: 'wdev', devicePub: pub, consentPub: null, kx: await raw(kx), address: email, rosHash: c.rosHash, label: 'rig', via: 'passkey', ceremonyAt: c.at, dirNonce: c.nonce })
+    const enrolled = await w.api('POST', '/v1/web/enrol', { text: cert, rq: HOME, assertion: { id: a.cid, userHandle: null, ...await a.assert(cert) } })
+    const checkin = async (on = w) => { // `on`: another directory, after a restore
+      const wren = buildWren({ devicePub: pub, address: email, challenge: (await on.api('POST', '/v1/home/challenge', { address: email }, HOME)).j.nonce })
+      return on.api('POST', '/v1/home/checkin', { wren, sig: await signStatement(kp.privateKey, wren) }, HOME)
+    }
+    return { pub, enrolled, checkin, proof: async () => { const r = await checkin(); return r.status === 200 ? { pub, proof: { chain: r.j.roster, device: { cert, signer: r.j.signer, assertion: r.j.assertion, watt: r.j.watt, wattSig: r.j.wattSig } } } : null } }
   }
   w.lastTo = lastTo
   w.HOUR = HOUR

@@ -1,0 +1,409 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/id directory: a restore of its backup into an empty directory, and `check` (server/directory/restore.mjs,
+// backup.mjs, src/restore.js), on the real worker in memory with a stand-in bucket. Test keys only.
+//
+//   node scripts/test-directory-restore.ts
+//
+//   R1  everything comes back: accounts, passkeys, waiting changes with their times and links, incidents, deletion records;
+//       people sign in; the log goes on where it stood
+//   R2  an older day: whoever changed something since is LOCKED until a mailed reset; the deleted stay deleted
+//   R3  changes that never happened, or stopped half way, lock nobody
+//   R4  STOP: a log that is not the published one
+//   R5  the way in: closed, signed, for one restore and one object, into an empty directory only
+//   R6  check: what is missing, broken, old, late or not the directory's
+//   R7  the numbers go on above the highest
+//   R8  what other people see: the kernel's own resolver, over a restore to an older day and the reset after it
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+// @ts-ignore: .js sources
+import { openObject, openingKey, sealObject, signingKeys, backupKey } from '../server/directory/src/backupseal.js'
+// @ts-ignore
+import { NOT_SAVED } from '../server/directory/src/backup.js'
+// @ts-ignore
+import { main, mintBackupKeys, nextSigner } from '../server/directory/backup.mjs'
+// @ts-ignore
+import { signIncident, putIncident } from '../server/directory/src/obindex.js'
+// @ts-ignore
+import { createProofResolver } from '../kernel/src/identityport.ts'
+// @ts-ignore
+import { directoryWorld, HOME, Passkey, SIGNIN } from './lib/directory-world.mjs'
+// @ts-ignore
+import { s3Mock } from './lib/s3-mock.mjs'
+
+let pass = 0, fail = 0
+const ok = (c: unknown, m: string) => { if (c) pass++; else fail++; quiet(`${c ? 'ok  ' : 'FAIL'} ${m}`) }
+const quiet = console.log, noise: string[] = []
+console.log = (...a: unknown[]) => { noise.push(a.join(' ')) } // the directory's own lines
+type W = Awaited<ReturnType<typeof directoryWorld>>
+type Bucket = ReturnType<typeof s3Mock>
+const dir = mkdtempSync(join(tmpdir(), 'bento-restore-')), f = (n: string) => join(dir, n)
+const MIN = 60_000, DAY = 86_400_000
+
+const K = await mintBackupKeys(), priv = await openingKey(K.offline.open)
+writeFileSync(f('offline.json'), JSON.stringify(K.offline)); writeFileSync(f('public.json'), JSON.stringify({ signers: K.offline.signers }))
+const varsFor = (b: Bucket) => ({ BACKUP: 'on', BACKUP_ENDPOINT: 'https://s3.example.eu', BACKUP_REGION: b.region, BACKUP_BUCKET: b.bucket, BACKUP_ACCESS_KEY_ID: b.write.keyId, BACKUP_SECRET_ACCESS_KEY: b.write.secret, BACKUP_KEY: K.vars.BACKUP_KEY, RESTORE_PUBKEY: K.vars.RESTORE_PUBKEY, ...K.online })
+async function start(now?: number) { const b = s3Mock(), w = await directoryWorld({ now, vars: varsFor(b), bucket: b }); return { b, w } }
+const NO = 'restore-2027-01'
+let runs = 0
+/** The command, on this bucket, into `to` when --go is among `more`. */
+async function restore(b: Bucket, to: W | null, more: string[] = [], offline = 'offline.json') {
+  writeFileSync(f('read.json'), JSON.stringify(b.read))
+  const out: string[] = [], report = f(`report-${++runs}.json`)
+  const code = await main(['restore', '--offline', f(offline), '--read', f('read.json'), '--number', NO, ...(more.includes('--seen') ? [] : ['--unseen']), '--report', report, ...more], (s: string) => out.push(s), {
+    vars: varsFor(b), fetchFn: b.fetch, sendFetch: async (u: string, i: RequestInit) => to!.raw(u, i),
+  })
+  let rows: { state: string, address?: string, why?: string, n?: number }[] = []
+  try { rows = JSON.parse(readFileSync(report, 'utf8')) } catch { /* stopped before it */ }
+  return { code, out: out.join('\n'), rows, state: (e: string) => rows.filter((r) => r.address === e).map((r) => r.state).join() }
+}
+/** A new, empty directory with the same keys, closed for the restore; then what is in the bucket goes in and it opens. */
+async function empty(w: W, b: Bucket) { return directoryWorld({ now: w.now, keys: w.keys, vars: { ...varsFor(b), RESTORE: NO }, bucket: b }) }
+async function open(w: W) { w.env.RESTORE = ''; await w.pass(2 * MIN) }
+async function intoNew(w: W, b: Bucket, more: string[] = []) { const n = await empty(w, b); const r = await restore(b, n, ['--go', ...more]); await open(n); return { n, r } }
+const MOVED = /^(signoutAt|wd:.*|locked|log:.*|logN|ended)$/
+const plain = async (w: W, e: string) => Object.fromEntries([...await w.store(e)].filter(([k]) => !NOT_SAVED.test(k) && !MOVED.test(k)).sort(([a], [b]) => (a < b ? -1 : 1)))
+const size = async (w: W) => Number((await w.api('GET', '/v1/log/checkpoint')).text.split('\n')[1])
+
+// --- R1 ---
+const at = (n: string) => `${n}@example.com`
+{
+  const { b, w } = await start(), keys = new Map<string, Passkey[]>()
+  const person = async (n: string, second = false) => {
+    const a = [await Passkey.make(), await Passkey.make(), await Passkey.make()]
+    keys.set(n, a)
+    const r = await w.setup(at(n), a[0]); if (r.status !== 200) throw new Error(`rig: setup ${n} ${r.text}`)
+    if (second) { await w.change(at(n), a[0], { add: a[1] }); await w.pass(73 * w.HOUR) }
+    return a
+  }
+  await person('plain', true); await person('gone'); await person('again'); await person('suspended', true); await person('undo', true)
+  for (const n of ['gone', 'again']) await w.remove(at(n), keys.get(n)![0])
+  await w.pass(73 * w.HOUR)
+  const again2 = await Passkey.make(); await w.setup(at('again'), again2)
+  await person('adding'); await person('resetting'); await person('leaving'); await person('stopped')
+  await w.change(at('adding'), keys.get('adding')![0], { add: keys.get('adding')![1] })
+  await w.reset(at('resetting'), keys.get('resetting')![1])
+  await w.remove(at('leaving'), keys.get('leaving')![0])
+  for (const n of ['suspended', 'undo']) { const k = keys.get(n)!; await w.change(at(n), k[1], { add: k[2] }); const r = await w.void(at(n), 'remove'); if (r.status !== 200) throw new Error(`rig: ${r.text}`) }
+  await w.change(at('stopped'), keys.get('stopped')![0], { add: keys.get('stopped')![1] }); await w.void(at('stopped'), 'cancel')
+  const third = await Passkey.make(); await w.change(at('plain'), keys.get('plain')![0], { add: third, rq: HOME }); await w.void(at('plain'), 'cancel') // asked for at bento/home: filed under this day
+  const filed = [...await w.store(at('plain'))].map(([k]) => k).find((k: string) => k.startsWith('obday:'))!.slice(6)
+  await w.pass(3 * w.HOUR)
+  const br = await w.browser(at('plain'), keys.get('plain')![1])
+  if (br.enrolled.status !== 200 || (await br.checkin()).status !== 200) throw new Error(`rig: browser ${br.enrolled.text}`)
+  await putIncident(w.env, await signIncident(w.env, { id: 'inc-1', from: w.now - w.HOUR, to: null, issuedAt: w.now }))
+  await w.pass(2 * MIN)
+  const seen = (await w.api('GET', '/v1/log/checkpoint')).text, leaves = w.leaves()
+  writeFileSync(f('seen.txt'), seen)
+  const undoLink = w.voidLink(at('undo'))
+  const people = ['plain', 'again', 'suspended', 'undo', 'adding', 'resetting', 'leaving', 'stopped']
+  const was = new Map(await Promise.all([...people, 'gone'].map(async (n) => [n, await plain(w, at(n))] as [string, Record<string, unknown>])))
+
+  const n = await empty(w, b), puts = b.requests.length
+  const dry = await restore(b, n, ['--seen', f('seen.txt')])
+  ok(dry.code === 0 && /nothing was sent/.test(dry.out) && Object.values(n.objects).every((m) => (m as Map<string, unknown>).size === 0), 'R1 without --go nothing is sent')
+  ok(/8 as they were, 0 LOCKED/.test(dry.out) && /1 deleted/.test(dry.out) && !dry.out.includes('@'), `R1 the screen shows counts and no address (${dry.out.split('\n')[1]})`)
+  const rep = f(`report-${runs}.json`)
+  ok((statSync(rep).mode & 0o777) === 0o600 && dry.state(at('plain')) === 'restored', 'R1 the report by address is a file for its owner only')
+  const go = await restore(b, n, ['--seen', f('seen.txt'), '--go'])
+  ok(go.code === 0 && /written: 13 parts/.test(go.out), `R1 --go writes it (${go.out.split('\n').at(-1)})`)
+  ok(b.requests.slice(puts).every((q: { method: string }) => q.method === 'GET'), 'R1 the bucket is only read')
+  const twice = await restore(b, n, ['--seen', f('seen.txt'), '--go'])
+  ok(twice.code === 0, 'R1 the same command again changes nothing, so an interrupted restore can go on')
+  await n.pass(3 * MIN)
+  ok(!n.objects.ROSTER.get(await n.key(at('adding')))!.store.get('ended'), 'R1 closed: no change takes effect yet')
+  await open(n)
+
+  const diff: string[] = []
+  for (const p of [...people, 'gone']) if (!isDeepStrictEqual(await plain(n, at(p)), was.get(p))) diff.push(p)
+  ok(diff.length === 0, `R1 every account is stored exactly as it was (${diff.join() || people.length + 1 + ' accounts'})`)
+  ok(isDeepStrictEqual(n.leaves().slice(0, leaves.length), leaves) && await size(n) >= Number(seen.split('\n')[1]), `R1 the log has every line it had, in its place (${leaves.length})`)
+  ok((await n.signin(at('plain'), keys.get('plain')![1])).status === 200 && (await n.signin(at('again'), again2)).status === 200, 'R1 people sign in with the passkeys they had')
+  const ci = await br.checkin(n), inc2 = await n.api('POST', '/v1/web/challenge', { address: at('plain') })
+  ok(ci.status === 403 && ci.j.error === 'revoked', `R1 every browser is signed out (${ci.status} ${ci.j.error})`)
+  ok(inc2.j.error === 'incident', `R1 the incident that was open is open: no new browser sign-in until it is closed (${inc2.j.error})`)
+  const dead = await n.head(at('gone'))
+  ok([404, 410].includes(dead.status) && (await n.store(at('gone'))).get('rdel') && (await n.signin(at('gone'), keys.get('gone')![0])).status === 403, `R1 the deleted account is still deleted (${dead.status} ${dead.j.error})`)
+  const h = await n.head(at('adding'))
+  ok(h.j.pending?.ripensAt === (was.get('adding')!.pend as { ripensAt: number }).ripensAt, 'R1 a waiting change waits until the same time')
+  ok((await n.void(at('undo'), 'undo', undoLink)).status === 200 && (await n.head(at('undo'))).head.members.every((m: { quarantined: boolean }) => !m.quarantined), 'R1 the link in a mail from before the restore still works')
+  await n.pass(74 * n.HOUR)
+  ok((await n.head(at('adding'))).head.members.length === 2 && (await n.head(at('suspended'))).head.members.length === 1 && (await n.head(at('resetting'))).head.members[0].pub === keys.get('resetting')![1].pub && !(await n.store(at('leaving'))).get('head'),
+    'R1 and then the addition, the removal, the reset and the deletion take effect')
+  ok(n.leaves().length > leaves.length && await size(n) === n.leaves().length, 'R1 the log goes on, and publishes')
+  // the checkpoint from before and the newest one are of ONE history: the old tree is a beginning of the new one
+  const { MerkleStore, leafHash, noteHolds, parseVkey } = await import('../server/directory/src/rosterlog.js' as string)
+  const m = new Map(), t = new MerkleStore({ get: async (k: string) => m.get(k), put: async (k: string, v: unknown) => { m.set(k, v) } })
+  for (const [i, l] of n.leaves().entries()) await t.append(i, await leafHash(new TextEncoder().encode(l)))
+  const v = await parseVkey(n.logStore().get('vkey')), key = { origin: seen.split('\n')[0], keyName: v.name, keyId: v.keyId, pub: v.pub }
+  const z = Number(seen.split('\n')[1])
+  ok(await noteHolds(key, z, await t.root(z), seen) && await noteHolds(key, await size(n), await t.root(await size(n)), (await n.api('GET', '/v1/log/checkpoint')).text), 'R1 the checkpoint signed before the loss and the newest one are both true of it')
+  const inc = [...n.objects.OBINDEX.get('incidents')!.store].filter(([k]) => k === 'inc:inc-1')
+  ok(inc.length === 1 && n.objects.OBINDEX.get(`ob:${filed}`)?.store.has(`a:${await n.key(at('plain'))}`), 'R1 the open incident is there, and the account is filed under its days again')
+  ok(n.owed().length === 0 && (await n.api('GET', '/v1/backup/status')).j.all, 'R1 and everything is in the backup again')
+}
+
+// --- R2 ---
+{
+  const { b, w } = await start(), a = await Passkey.make(), c = await Passkey.make(), d = await Passkey.make(), x = await Passkey.make(), y = await Passkey.make()
+  await w.setup(at('removed'), a); await w.change(at('removed'), a, { add: c }); await w.setup(at('same'), x); await w.setup(at('left'), y)
+  await w.pass(74 * w.HOUR)
+  await w.pass(3 * w.HOUR)
+  const day = new Date(w.now).toISOString().slice(0, 16).replace('T', ' ')
+  await w.pass(2 * w.HOUR)
+  await w.change(at('removed'), a, { remove: c.pub }); await w.remove(at('left'), y); await w.setup(at('new'), d); await w.pass(75 * w.HOUR)
+  const { n, r } = await intoNew(w, b, ['--day', day])
+  ok(r.code === 0 && r.state(at('removed')) === 'LOCKED' && r.state(at('same')) === 'restored' && r.state(at('new')) === 'restored' && /1 LOCKED/.test(r.out) && /1 deleted/.test(r.out), `R2 back to a day before a removal: that account is locked, one that did not change is not (${r.rows.map((z) => z.state)})`)
+  const old = await n.signin(at('removed'), c), good = await n.signin(at('removed'), a)
+  ok(old.status === 403 && old.j.error === 'locked' && good.j.error === 'locked' && (await n.signin(at('same'), x)).status === 200, 'R2 neither the removed passkey nor the other one signs in; the unchanged account does')
+  ok(!(await n.store(at('left'))).get('head') && (await n.store(at('left'))).get('rdel') && (await n.signin(at('new'), d)).status === 200, 'R2 who deleted the account after that day stays deleted; who set one up after it has it')
+  const mail = n.lastTo(at('removed'))
+  ok(/needs a reset/.test(mail?.subject) && /no passkey works on this account until you reset it/.test(mail.body) && mail.body.includes(day.slice(0, 10)) && mail.body.includes(`${SIGNIN}/account`) && n.mails.length === 1, 'R2 the person is told: of which day the copy is, when later changes were, and what to do; nobody else gets a mail')
+  const no = [await n.change(at('removed'), a, { add: d }), await n.remove(at('removed'), a)].map((q) => q.j.error)
+  ok(no.join() === 'locked,locked', 'R2 a locked account takes no change and no deletion from a passkey')
+  const e = await Passkey.make(), rs = await n.reset(at('removed'), e)
+  ok(rs.status === 202, 'R2 a reset by mailed link is taken')
+  await n.pass(73 * n.HOUR)
+  ok((await n.signin(at('removed'), e)).status === 200 && (await n.signin(at('removed'), c)).status === 403 && !(await n.store(at('removed'))).get('locked'), 'R2 72 hours later the account is unlocked, with the new passkey only')
+  ok(n.mails.filter((q: { subject: string }) => /needs a reset/.test(q.subject)).length === 1, 'R2 the mail went once')
+
+  // the bucket lost the newest versions of one account: noticed by the log, without anybody naming a day
+  const key = await w.key(at('removed'))
+  const w2 = await directoryWorld({ now: w.now, keys: w.keys, vars: varsFor(b), bucket: b }) // only its clock
+  for (const [k, vs] of b.objects) { const o = await openObject(vs[0].bytes, K.offline.signers[0].pub, k.slice(3), priv); if (o.value.key === key) { const keep = []; for (const v of vs) { const q = await openObject(v.bytes, K.offline.signers[0].pub, k.slice(3), priv); if (Object.keys(q.value.state).filter((s) => s.startsWith('link:')).length < 3) keep.push(v) } b.objects.set(k, keep) } }
+  ok((await restore(b, null)).state(at('removed')) === 'LOCKED' && w2, 'R2 newest versions lost at the provider: the log knows, and the account is locked')
+}
+
+// --- R3 ---
+{
+  const { b, w } = await start(), a = await Passkey.make(), c = await Passkey.make(), e = at('ahead')
+  await w.setup(e, a); await w.pass(2 * w.HOUR)
+  // refused, but the write arrived; the directory is lost before it could write again
+  b.fault = ((r: { path: string, body: Uint8Array }) => { b.store(r.path, r.body); return new Response('', { status: 503 }) }) as never
+  const r1 = await w.change(e, a, { add: c })
+  b.fault = null
+  const { n, r } = await intoNew(w, b)
+  ok(r1.status === 503 && r.state(e) === 'restored' && !(await n.head(e)).j.pending && (await n.signin(e, a)).status === 200, 'R3 a request the backup refused although it arrived: not locked, and nothing waits')
+
+}
+{
+  const { b, w } = await start(), a = await Passkey.make(), c = await Passkey.make(), e = at('ahead'), key = await w.key(e)
+  await w.setup(e, a)
+  // the same for a change taking effect. The first try arrives though it was refused, and no later one does
+  const o = at('witness'), op = await Passkey.make()
+  await w.setup(o, op); await w.change(o, op, { add: await Passkey.make() }); await w.pass(2 * w.HOUR)
+  await w.change(e, a, { add: c }); await w.pass(69 * w.HOUR); await w.void(o, 'cancel'); await w.pass(2 * w.HOUR)
+  let arrived = 0
+  b.fault = (async (q: { method: string, path: string, body: Uint8Array }) => {
+    if (q.method !== 'PUT') return null
+    const x = await openObject(q.body, K.offline.signers[0].pub, q.path.slice(3), priv)
+    if (x.value.key !== key) return null
+    if (x.value.state.head?.members.length === 2 && !arrived++) b.store(q.path, q.body)
+    return new Response('', { status: 503 })
+  }) as never
+  await w.pass(2 * w.HOUR)
+  const during = b.fault
+  b.fault = null
+  const soon = await restore(b, null)
+  ok(arrived > 0 && (await w.head(e)).head.members.length === 1 && soon.state(e) === 'restored', `R3 rig: a due change was refused by the backup, and its copy is there (${arrived} tries)`)
+  b.fault = during
+  const o2 = at('other'); await w.setup(o2, await Passkey.make()); await w.pass(2 * w.HOUR) // the log goes on, and is published without it
+  b.fault = null
+  const x = await restore(b, null), done = x.rows.filter((q) => q.state === 'passed over')
+  ok(done.length === 1 && /never took/.test(done[0].why!) && x.state(e) === 'restored', `R3 and once the log was published without it, that copy is passed over: the account as it was, not locked (${done.map((q) => q.why)})`)
+  const { n } = await intoNew(w, b)
+  await n.pass(3 * MIN)
+  ok((await n.head(e)).head.members.length === 2 && (await n.signin(e, a)).status === 200, 'R3 its change is still waiting there, due, and takes effect')
+}
+{
+  // the log took the line, and the object stopped before storing
+  const { b, w } = await start(), a = await Passkey.make(), c = await Passkey.make(), e = at('half'), key = await w.key(e)
+  await w.setup(e, a); await w.change(e, a, { add: c }); await w.pass(71 * w.HOUR)
+  const log = w.env.ROSTER_LOG, get = log.get.bind(log)
+  let armed = true
+  log.get = (n: string) => { const o = get(n); return { fetch: async (u: string, i: RequestInit) => { const r = await o.fetch(u, i); if (armed && String(i.body).includes('"append"')) { armed = false; w.stop('ROSTER', key) } return r } } }
+  const before = w.leaves().length
+  w.now += 2 * w.HOUR; await w.objects.ROSTER.get(key)!.fire().catch(() => {})
+  log.get = get
+  ok(w.leaves().length === before + 1 && (await w.store(e)).get('pend'), 'R3 rig: the log has the line of a change that is still waiting')
+  await w.objects.BACKUPS.get('backup')!.fire(); await w.objects.ROSTER_LOG.get('log')!.fire()
+  const { n, r } = await intoNew(w, b)
+  await n.pass(5 * MIN)
+  ok(r.state(e) === 'restored' && (await n.head(e)).head.members.length === 2, 'R3 the log had taken its line, the account had not: not locked, and the change takes effect once')
+
+}
+{
+  // the same, and then the person cancelled
+  const { b, w } = await start(), log = w.env.ROSTER_LOG, get = log.get.bind(log)
+  let armed = true
+  const f2 = at('cancelled'), p = await Passkey.make(), q = await Passkey.make(), k2 = await w.key(f2)
+  await w.setup(f2, p); await w.change(f2, p, { add: q }); await w.pass(71 * w.HOUR)
+  log.get = (n: string) => { const o = get(n); return { fetch: async (u: string, i: RequestInit) => { const r = await o.fetch(u, i); if (armed && String(i.body).includes('"append"')) { armed = false; w.stop('ROSTER', k2); const s = w.objects.ROSTER.get(k2)!.store, pend = s.get('pend') as { ripensAt: number }; s.set('pend', { ...pend, ripensAt: pend.ripensAt + 5 * w.HOUR }) } return r } } }
+  w.now += 2 * w.HOUR; await w.objects.ROSTER.get(k2)!.fire().catch(() => {})
+  log.get = get
+  const cx = await w.void(f2, 'cancel')
+  await w.pass(2 * w.HOUR)
+  const y = await restore(b, null)
+  ok(cx.status === 200 && y.state(f2) === 'restored', `R3 the same, cancelled afterwards: not locked (${cx.status} ${y.state(f2)})`)
+
+  // a stop the log knows and an old copy does not
+  const g = at('late-stop'), gp = await Passkey.make()
+  await w.setup(g, gp); await w.change(g, gp, { add: await Passkey.make() }); await w.pass(2 * w.HOUR)
+  const day = new Date(w.now).toISOString().slice(0, 16).replace('T', ' ')
+  await w.pass(w.HOUR); await w.void(g, 'cancel'); await w.pass(3 * w.HOUR)
+  const { n: n3, r: r3 } = await intoNew(w, b, ['--day', day])
+  ok(r3.state(g) === 'restored' && !(await n3.head(g)).j.pending, 'R3 a change that was waiting on that day and was stopped since is not brought back')
+}
+
+// --- R8 ---
+{
+  const { b, w } = await start(), e = at('seen'), a = await Passkey.make(), c = await Passkey.make(), other = at('calm'), oa = await Passkey.make()
+  const resolver = () => createProofResolver({ directoryKeys: { 'dir-1': w.keys.dir.pub }, rpId: 'id.bento.page', origins: [SIGNIN], now: () => Date.now() } as never)
+  await w.setup(e, a); await w.setup(other, oa); await w.change(e, a, { add: c }); await w.pass(74 * w.HOUR)
+  const day = new Date(w.now).toISOString().slice(0, 16).replace('T', ' ')
+  await w.pass(3 * w.HOUR); await w.change(e, a, { remove: c.pub }); await w.pass(76 * w.HOUR)
+  const br = await w.browser(e, a), calm = await w.browser(other, oa)
+  const open1 = resolver(), before = await open1.resolve(await br.proof()), calm1 = await open1.resolve(await calm.proof())
+  ok(before?.email === e && calm1?.email === other, 'R8 rig: before the loss, somebody with a document open sees both people verified')
+  const { n } = await intoNew(w, b, ['--day', day])
+  const gone = [await br.checkin(), await calm.checkin()].map((r) => `${r.status}`)
+  ok(gone.join() === '200,200', 'R8 rig: the old directory is still asked by those') // the browsers of the rig speak to the world they were made in
+  const e2 = await Passkey.make(); await n.reset(e, e2); await n.pass(73 * n.HOUR)
+  const br2 = await n.browser(e, e2), calm2 = await n.browser(other, oa)
+  const same1 = await open1.resolve(await br2.proof()), sameCalm = await open1.resolve(await calm2.proof()), again = await resolver().resolve(await br2.proof())
+  ok(br2.enrolled.status === 200 && again?.email === e, 'R8 after the reset, everybody who opens the document afresh sees the person verified')
+  ok(same1 === null && open1.stats.nulls.fork === 1, 'R8 only in a document that has been open since before the loss does the person read "not verified", until it is opened again')
+  ok(sameCalm?.email === other, 'R8 an account that did not change since the copy reads verified everywhere')
+}
+
+// --- R4 ---
+{
+  const { b, w } = await start()
+  for (const p of ['a1', 'a2', 'a3']) { await w.setup(at(p), await Passkey.make()); await w.pass(90 * MIN) }
+  const seen = (await w.api('GET', '/v1/log/checkpoint')).text
+  writeFileSync(f('seen4.txt'), seen)
+  const logs = []
+  for (const [k, vs] of b.objects) { const o = await openObject(vs.at(-1).bytes, K.offline.signers[0].pub, k.slice(3), priv); if (o.value.kind === 'log') logs.push({ k, vs, from: o.value.from, value: o.value }) }
+  logs.sort((x, y) => x.from - y.from)
+  const last = logs.at(-1)!, n = await empty(w, b)
+  b.objects.delete(last.k)
+  let r = await restore(b, n, ['--seen', f('seen4.txt'), '--go'])
+  ok(r.code === 2 && /^STOP: a checkpoint over \d+ lines/.test(r.out) && Object.values(n.objects).every((m) => (m as Map<string, unknown>).size === 0), `R4 the newest lines are missing: STOP, nothing sent (${r.out.slice(0, 70)})`)
+  r = await restore(b, n)
+  ok(r.code === 2 && /^STOP/.test(r.out), 'R4 the same without a kept checkpoint: the one in the backup says it')
+  b.objects.set(last.k, last.vs)
+  // a line exchanged, well signed: only the published checkpoint can tell
+  const S = await signingKeys(K.online.BACKUP_SIGN_KEY, K.online.BACKUP_NAME_KEY), BK = await backupKey(K.vars.BACKUP_KEY)
+  const other = { ...last.value, leaves: [last.value.leaves[0].replace(/\.[A-Za-z0-9_-]{43}$/, `.${'B'.repeat(42)}A`), ...last.value.leaves.slice(1)] }
+  b.store(last.k, await sealObject(BK, S, { name: last.k.slice(3), n: 500, at: w.now }, other))
+  r = await restore(b, n, ['--seen', f('seen4.txt')])
+  ok(r.code === 2 && /this is not the log that was published/.test(r.out), 'R4 a line was exchanged by somebody with every online key: STOP')
+}
+
+// --- R5 ---
+{
+  const { b, w } = await start(), a = await Passkey.make(), e = at('r5')
+  await w.setup(e, a); await w.pass(2 * w.HOUR)
+  const unknown = await w.api('POST', '/v1/nothing', { a: 1 }), off = await w.api('POST', '/v1/restore', { a: 1 }), offGet = await w.api('GET', '/v1/restore')
+  ok(off.status === unknown.status && off.text === unknown.text && offGet.text === (await w.api('GET', '/v1/nothing')).text, `R5 while RESTORE is empty the path answers as any unknown one (${off.status} ${off.text})`)
+  const parts: { u: string, i: RequestInit }[] = []
+  const n = await empty(w, b)
+  const real = n.raw; n.raw = async (u: string, i: RequestInit) => { parts.push({ u, i }); return real(u, i) }
+  const shut = await Promise.all([n.api('GET', '/v1/log/info'), n.api('GET', `/v1/roster?e=${e}`), n.api('POST', '/v1/roster/setup/start', { email: e }), n.api('GET', '/v1/restore'), n.api('POST', '/v1/roster/challenge', { email: e })])
+  ok(shut.every((r) => r.status === 503 && r.j.error === 'restoring') && Object.values(n.objects).every((m) => (m as Map<string, unknown>).size === 0), 'R5 closed: 503 to everything, and no log starts')
+  await restore(b, n, ['--go'])
+  n.raw = real
+  const acc = parts.find((p) => String((p.i.headers as Record<string, string>)['x-bento-restore']).startsWith('account.'))!, sigOf = (h: string) => ({ ...(acc.i.headers as Record<string, string>), 'x-bento-restore': h }), H = (acc.i.headers as Record<string, string>)['x-bento-restore']
+  const fresh = async (vars = {}) => { const x = await directoryWorld({ now: w.now, keys: w.keys, vars: { ...varsFor(b), RESTORE: NO, ...vars }, bucket: b }); return x }
+  const tryIt = async (x: W, i: RequestInit) => { const r = await x.raw(acc.u, i); return `${r.status} ${(await r.json()).error ?? 'ok'}` }
+  ok(await tryIt(await fresh(), acc.i) === '200 ok', 'R5 control: the same part goes into another empty directory of this restore')
+  ok(await tryIt(await fresh({ RESTORE: 'restore-2027-02' }), acc.i) === '403 signature', 'R5 but counts for nothing under another restore number')
+  const changed = { ...acc.i, body: String(acc.i.body).replace('"locked":null', '"locked":null ') }
+  ok(await tryIt(await fresh(), changed) === '403 signature', 'R5 nor with one byte more')
+  const otherId = 'a'.repeat(64)
+  ok(await tryIt(await fresh(), { ...acc.i, headers: sigOf(H.replace(/^account\.[0-9a-f]{64}/, `account.${otherId}`)) }) === '403 signature', 'R5 nor for another object')
+  ok(await tryIt(await fresh({ RESTORE_PUBKEY: (await mintBackupKeys()).vars.RESTORE_PUBKEY }), acc.i) === '403 signature' && await tryIt(await fresh({ RESTORE_PUBKEY: '' }), acc.i) === '503 restoring', 'R5 nor by another key, nor without one')
+  ok(await tryIt(await fresh({ RESTORE: '' }), acc.i) === '404 not-found', 'R5 nor once the directory is open')
+  const lived = await fresh({ RESTORE: '' }); await lived.setup(e, await Passkey.make()); lived.env.RESTORE = NO
+  const into = await restore(b, lived, ['--go'])
+  ok(into.code === 2 && /It is not empty/.test(into.out) && (await lived.store(e)).get('head'), 'R5 a directory that has lived is refused, at its log')
+  ok(await tryIt(lived, acc.i) === '409 not-empty', 'R5 and so is an account that is there')
+  // half a log, opened by mistake
+  const half = await fresh(), first = parts.find((p) => String((p.i.headers as Record<string, string>)['x-bento-restore']).startsWith('log.'))!
+  await half.raw(first.u, first.i); half.env.RESTORE = ''
+  const hs = await half.setup(at('x'), await Passkey.make())
+  ok((await half.api('GET', '/v1/log/info')).status === 500 && hs.status >= 500, 'R5 opened after half a log: the log refuses to go on, and nobody can set up')
+}
+
+// --- R6 and R7 ---
+{
+  const { b, w } = await start()
+  for (const p of ['c1', 'c2']) await w.setup(at(p), await Passkey.make())
+  await w.pass(3 * w.HOUR)
+  const check = async (signers = K.offline.signers) => {
+    writeFileSync(f('read.json'), JSON.stringify(b.read)); writeFileSync(f('public.json'), JSON.stringify({ signers }))
+    const out: string[] = [], code = await main(['check', '--public', f('public.json'), '--read', f('read.json'), '--log', f('checked.json')], (s: string) => out.push(s), { vars: varsFor(b), fetchFn: b.fetch, now: w.now })
+    return { code, bad: out.filter((l) => /^ {2}(FAIL|WARN)/.test(l)).join(' | ') }
+  }
+  await w.pass(25 * w.HOUR)
+  let c = await check()
+  ok(c.code === 0 && c.bad === '' && JSON.parse(readFileSync(f('checked.json'), 'utf8')).checked === w.now, `R6 a whole backup: every row holds, and the day is noted (${c.bad})`)
+  const keep = new Map([...b.objects].map(([k, v]) => [k, [...v]])), back = () => { b.objects.clear(); for (const [k, v] of keep) b.objects.set(k, [...v]) }
+  const names: { k: string, kind: string, key?: string }[] = []
+  for (const [k, vs] of b.objects) { const o = await openObject(vs.at(-1).bytes, K.offline.signers[0].pub, k.slice(3), priv); names.push({ k, kind: o.value.kind, key: o.value.key }) }
+  const acc = names.find((x) => x.kind === 'account')!.k
+  b.objects.delete(acc); c = await check()
+  ok(c.code === 1 && /every object of the directory's list is there .*, but not:/.test(c.bad), `R6 an object is missing: named (${c.bad.slice(0, 120)})`)
+  back(); b.store(acc, new TextEncoder().encode('rubbish')); c = await check()
+  ok(c.code === 1 && /but not: .*not a whole backup object/.test(c.bad), 'R6 rubbish on top: named')
+  back(); { const v = b.objects.get(acc).at(-1); b.store(acc, v.bytes.slice(0, v.bytes.length >> 1)) } c = await check()
+  ok(c.code === 1 && /not whole, or not signed/.test(c.bad), 'R6 half an object: named')
+  back(); { const vs = b.objects.get(acc); b.objects.set(acc, vs.slice(0, 1)) } c = await check()
+  ok(c.code === 1 && /as new as the list says, but not:/.test(c.bad), 'R6 only an old version is left: named')
+  back(); { const vs = b.objects.get(acc); b.store(acc, vs[0].bytes) } c = await check()
+  ok(c.code === 1 && /keeps for good is the newest one, but not of:/.test(c.bad), 'R6 an old write arrived last: named')
+  back(); { const n0 = names.find((x) => x.kind === 'list')?.k ?? names[0].k; void n0; await w.pass(0); b.objects.get(acc).at(-1).at -= 3 * DAY } c = await check()
+  ok(c.code === 0 && /clock and the provider's agree to a day, but not for:/.test(c.bad), 'R6 the two clocks differ by more than a day: said')
+  for (const v of b.objects.get(acc)) v.at = Math.max(v.at, w.now - 2 * DAY)
+  back(); w.now += 5 * DAY; c = await check(); w.now -= 5 * DAY
+  ok(c.code === 1 && /at most two days old/.test(c.bad), 'R6 the directory has stopped writing: said')
+
+  // R7: somebody with every online key writes one enormous number
+  const S = await signingKeys(K.online.BACKUP_SIGN_KEY, K.online.BACKUP_NAME_KEY), BK = await backupKey(K.vars.BACKUP_KEY)
+  const p1 = await openObject(b.objects.get(acc).at(-1).bytes, K.offline.signers[0].pub, acc.slice(3), priv), email = p1.value.key === await w.key(at('c1')) ? at('c1') : at('c2')
+  b.store(acc, await sealObject(BK, S, { name: acc.slice(3), n: Number.MAX_SAFE_INTEGER, at: w.now }, { ...p1.value, state: {} }))
+  c = await check()
+  ok(c.code === 1 && /but jump:/.test(c.bad), 'R7 a number far above the ones before it: check names it')
+  let r = await restore(b, null)
+  ok(/NOT FOLLOWED: .* jumps from \d+ to 9007199254740991/.test(r.out) && r.state(email) === 'restored', 'R7 and a restore does not follow it, and says so')
+  r = await restore(b, null, ['--follow', acc.slice(3)])
+  ok(r.state(email) === '' && !/NOT FOLLOWED/.test(r.out), 'R7 but for --follow')
+  back()
+  // an old signing key, after its last day: judged by when the provider got it
+  const next = await nextSigner(K.offline, w.now - w.HOUR)
+  b.store(acc, await sealObject(BK, S, { name: acc.slice(3), n: p1.n + 1, at: w.now - 9 * DAY }, { ...p1.value, state: {} }))
+  c = await check(next.offline.signers)
+  writeFileSync(f('offline2.json'), JSON.stringify(next.offline))
+  r = await restore(b, null, [], 'offline2.json')
+  ok(c.code === 1 && /no longer counted when it arrived/.test(c.bad) && r.state(email) === 'restored', 'R7 an old signing key after its last day, with an earlier time written in: not counted, whatever it says')
+  back()
+  await w.pass(2 * w.HOUR)
+  const day = new Date(w.now).toISOString().slice(0, 16).replace('T', ' ')
+  await w.pass(w.HOUR); const extra = await Passkey.make(); await w.setup(at('c3'), extra); await w.pass(3 * w.HOUR)
+  const top = async () => { const m = new Map<string, number>(); for (const [k, vs] of b.objects) for (const v of vs) m.set(k, Math.max(m.get(k) ?? 0, (await openObject(v.bytes, K.offline.signers[0].pub, k.slice(3), priv)).n)); return m }
+  const before = await top(), arrivals = b.seq
+  const { n } = await intoNew(w, b, ['--day', day])
+  await n.setup(at('c4'), await Passkey.make()); await n.pass(26 * n.HOUR)
+  const after = await top()
+  let written = 0, above = true
+  for (const [k, vs] of b.objects) for (const v of vs) if (Number(v.id.slice(4)) > arrivals && before.has(k)) { written++; if ((await openObject(v.bytes, K.offline.signers[0].pub, k.slice(3), priv)).n <= before.get(k)!) above = false }
+  ok(written > 5 && above && [...before].every(([k, x]) => after.get(k)! >= x), `R7 after a restore to an older day every new write has a number above the highest there was (${written} writes)`)
+  ok((await check()).code === 0, 'R7 and check finds the backup whole')
+}
+
+rmSync(dir, { recursive: true, force: true })
+quiet(`\n${pass} passed, ${fail} failed`)
+process.exit(fail ? 1 : 0)

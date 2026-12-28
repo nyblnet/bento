@@ -103,13 +103,14 @@
 
 import { COUNT_ONLY, oweFirst, saveAhead, settle, settleOwed, tracked, writeAccount } from './backup.js'
 import { BackupError } from './backupstore.js'
+import { lockedMail, restoreAccount, restoring } from './restore.js'
 import { mailEnv, putMailStop } from './mail.js' // the address's stop list (SES bounces and complaints)
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { buildRip, buildRos, parseRos, verifyResetStop, verifyRosterChain, ROSTER_WAIT_MS } from '../../../kernel/src/roster.ts'
 import { HOME_ORIGIN, PASSKEY, passkeyOrigins, verifyMemberAssertion, verifyRegistration } from './passkey.js'
 import { BROWSER_OPS, browserOp } from './browsers.js'
 import { deliver, MAIL_TIMEOUT_MS } from './mail.js'
-import { DELETION_OPS, DELETION_VOID_KINDS, deletionOp, deletionRecord, executeDeletion } from './deletion.js'
+import { DELETION_OPS, DELETION_VOID_KINDS, deletionOp, deletionRecord, executeDeletion, signRdel } from './deletion.js'
 import { resetLink, setupLink, voidLink } from './links.js'
 import { addressKey } from './address.js'
 import { devClock } from './devclock.js'
@@ -364,6 +365,9 @@ async function mailResetLink(env, to, token, now, until) {
 
 // --- the object ------------------------------------------------------------------
 
+/** What a locked account refuses: everything a passkey can do, the stop of a reset too, for a removed one could be on it again. */
+const LOCKED_OPS = Object.freeze(['request', 'resetVoid', 'deleteRequest', 'browserEnrol', 'browserSignin', 'browserSignout'])
+
 export class Roster {
   constructor(state, env) { devClock(env); this.unsaved = false; this.state = tracked(state, this); this.env = mailEnv(env, state.storage) } // mail.js reads this address's stop record through it
 
@@ -379,12 +383,20 @@ export class Roster {
   async alarm() {
     const s = this.state.storage
     const now = Date.now()
+    if (restoring(this.env)) return s.setAlarm(now + 60_000) // nothing takes effect before the directory is open again (restore.js)
+    if (await s.get('rst')) await s.delete('rst')
     await settleOwed(this)
     await this.ripen(now, true)
     await this.sweepSpent(now)
     const next = []
     const kept = await this.purge(now)
     if (kept !== null) next.push(kept)
+    const lock = await s.get('locked')
+    if (lock && !lock.told) {
+      const [subject, lines] = lockedMail(lock, when)
+      if (await notify(this.env, (await parseRos((await s.get('head')).ros)).value.address, subject, lines)) await s.put('locked', { ...lock, told: true })
+      else next.push(now + 600_000)
+    }
     const p = await s.get('pend')
     // a held change comes due again once the hold is off (released early, a later run of ripen does it)
     const h = await this.held(now)
@@ -685,6 +697,7 @@ export class Roster {
       }
       await s.put(`pk:${p.change.pub}`, { credId: p.reg.credId, signCount: p.reg.signCount, addedAt: now, how: p.how })
       await s.put(`cid:${p.reg.credId}`, p.change.pub)
+      if (await s.get('locked')) await s.delete('locked')
     } else if (kind === 'removal') {
       head = await this.link(p.ros, { auth: 'x', cause: p.cause, requestedAt: p.requestedAt, now, kind: 'removal' })
       const r = await s.get(`pk:${p.change.pub}`)
@@ -736,6 +749,12 @@ export class Roster {
         return out(503, { error: 'backup', why: e.message })
       }
     }
+    if (a.op === 'restore' && a.kind === 'account') {
+      this.unsaved = false
+      const [status, body] = await restoreAccount(this, a, Date.now(), { sign: (rip) => countersign(this.env, rip), signRdel: (text) => signRdel(this.env, text) })
+      await settle(this, a.id)
+      return out(status, body)
+    }
     const hint = typeof a.key === 'string' ? a.key : null
     try { return await this.op(req, a, out) } catch (e) {
       // a change that waits for the backup and did not get it: nothing changed
@@ -775,6 +794,8 @@ export class Roster {
     }
     // the incident lever (lever.js) reaches this object on its own path, which the worker's generic call never uses
     if (new URL(req.url).pathname === '/lever') return a.op === 'lever' || a.op === 'leverPlan' ? leverOp(this, a, now) : out(400, { error: 'bad-op' })
+    // restored from a copy older than the log knows: only a reset by mailed link goes on (restore.js)
+    if (LOCKED_OPS.includes(a.op) && (await s.get('locked'))) return out(403, { error: 'locked' })
     const origin = typeof a.os === 'string' ? a.os.slice(0, ROSTER_LIMITS.originMax) : ''
     // the browser certificates (browsers.js): the same object, its own ops
     // a deleted account (or certificate) answers "deleted" with the record, never "unknown" (D-A4): browsers.js
@@ -1045,7 +1066,7 @@ export class Roster {
       // the backup has the change, then the roster log takes the request (q), before its notice goes: a refusal of
       // either queues nothing, as a mailer outage does
       try {
-        await saveAhead(this, (o) => o.state.storage.put('pend', { ...p, mailed: true }))
+        await saveAhead(this, (o) => o.state.storage.put('pend', { ...p, mailed: false })) // no notice went yet: a restore of this copy drops it
         await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)
       } catch (e) {
         if (!(e instanceof LogError) && !(e instanceof BackupError)) throw e
@@ -1339,7 +1360,7 @@ export class Roster {
       }
       // the backup, then the roster log (q), before its notice goes: a refusal of either queues nothing
       try {
-        await saveAhead(this, (o) => o.state.storage.put('pend', queued))
+        await saveAhead(this, (o) => o.state.storage.put('pend', { ...queued, mailed: false }))
         await this.logLeaf('q', a.address, now, resetAt, `reset.${queued.hash}`)
       } catch (e) {
         if (!(e instanceof LogError) && !(e instanceof BackupError)) throw e

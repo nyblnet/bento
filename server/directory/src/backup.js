@@ -66,9 +66,9 @@ export const BACKUP_LIMITS = {
  * What an account's storage holds that is not saved: single-use challenges,
  * the links for a setup or reset not used yet (a day at most: ask again), how
  * often a setup link was mailed, a hold on a press under way, and this file's
- * own notes.
+ * own notes and the restore's.
  */
-export const NOT_SAVED = /^(?:spent:.*|setupTok|resetTok|hold|mail|logged|bk|bkOwe)$/
+export const NOT_SAVED = /^(?:spent:.*|setupTok|resetTok|hold|mail|logged|bk|bkOwe|rst)$/
 /** Third argument of a put that only moves a counter or a renewal time: not worth a write to the backup of its own. */
 export const COUNT_ONLY = Object.freeze({ countOnly: true })
 const KEY = /^[0-9a-f]{64}$/
@@ -263,6 +263,12 @@ export class Backup {
       await this.arm(now + BACKUP_LIMITS.EVERY_MS)
       return json(200, { ok: true })
     }
+    if (a.op === 'restore' && a.kind === 'numbers') {
+      // the list goes on above the one in the bucket (restore.js); what was restored notes itself as owed
+      if (!Number.isSafeInteger(a.data?.listN) || a.data.listN < 0) return json(400, { error: 'data' })
+      await s.put('listN', Math.max(a.data.listN, (await s.get('listN')) ?? 0))
+      return json(200, { ok: true })
+    }
     if (a.op === 'status') {
       const mode = this.mode()
       // switched on, or a new epoch: looked at now, not at the next hour
@@ -292,7 +298,9 @@ export class Backup {
     const s = this.state.storage
     let next = BACKUP_LIMITS.EVERY_MS
     try {
-      if (this.mode() === 'on') next = await this.run(Date.now())
+      // closed for a restore (restore.js): nothing is written before the directory is open again
+      if (typeof this.env.RESTORE === 'string' && this.env.RESTORE !== '') next = BACKUP_LIMITS.EVERY_MS
+      else if (this.mode() === 'on') next = await this.run(Date.now())
       else next = BACKUP_LIMITS.OFF_LOOK_MS
     } catch (e) { await this.failed(e) }
     // an alarm that threw would be tried a few times and then never again

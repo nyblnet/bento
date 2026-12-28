@@ -200,6 +200,8 @@ jobs:
         run: node scripts/test-directory-backup.ts
       - name: bento/id directory, when it writes its backup, and what waits for it
         run: node scripts/test-directory-backup-writes.ts
+      - name: bento/id directory, a restore into an empty one, and the check of the bucket
+        run: node scripts/test-directory-restore.ts
 
   share-home-web-live:
     needs: share-gate

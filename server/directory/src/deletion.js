@@ -73,23 +73,29 @@ function counterOf(ad) {
 }
 
 let dirSigner = null
+/** The directory's signature over an rdel. text. Throws without the key. */
+export async function signRdel(env, text) {
+  if (typeof env.DIR_KEY_JWK !== 'string' || typeof env.DIR_KID !== 'string') throw new Error('DIR_KEY_JWK and DIR_KID are not configured')
+  if (!dirSigner || dirSigner.jwk !== env.DIR_KEY_JWK) {
+    dirSigner = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
+  }
+  return signStatement(dirSigner.key, text)
+}
 /**
  * The directory's signature over the rdel. text, with its online key; throws
  * when it is not configured. The roster log takes the record (a d leaf) BEFORE
  * it is signed; its salt is returned to be kept in the retained record, which
  * is published anyway, so the d leaf still opens once the account's logSalt
- * is gone with the rest of it. `dry`: the same record before it is logged and
+ * is gone with the rest of it; so is the leaf's index, so a restore can tell
+ * that the log has it. `dry`: the same record before it is logged and
  * signed (`sig` null), for the backup, which has it first.
  */
 async function signRecord(env, state, address, rec, dry = false) {
-  if (typeof env.DIR_KEY_JWK !== 'string' || typeof env.DIR_KID !== 'string') throw new Error('DIR_KEY_JWK and DIR_KID are not configured')
-  if (!dirSigner || dirSigner.jwk !== env.DIR_KEY_JWK) {
-    dirSigner = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
-  }
+  if (typeof env.DIR_KID !== 'string') throw new Error('DIR_KEY_JWK and DIR_KID are not configured')
   floor(env, rec.requestedAt, rec.deletedAt)
   const text = buildRdel({ ...rec, kid: env.DIR_KID })
-  const { salt } = await accountLeaf(env, state, address, 'd', rec.requestedAt, rec.deletedAt, text, null, dry)
-  return { text, sig: dry ? null : await signStatement(dirSigner.key, text), rlSalt: salt }
+  const { salt, idx } = await accountLeaf(env, state, address, 'd', rec.requestedAt, rec.deletedAt, text, null, dry)
+  return { text, sig: dry ? null : await signRdel(env, text), rlSalt: salt, rlIdx: idx }
 }
 
 /** The stored deletion record, as peers get it: { text, sig }, or null. */
@@ -177,7 +183,7 @@ export async function deletionOp(obj, a, now, h) {
     // the roster log takes the request (q, over the head it names) before its notice goes: a refusal queues nothing
     // and the backup has it before the log does (backup.js)
     try {
-      await saveAhead(obj, (o) => o.state.storage.put('pend', { ...p, mailed: true }))
+      await saveAhead(obj, (o) => o.state.storage.put('pend', { ...p, mailed: false }))
       await accountLeaf(obj.env, obj.state, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)
     } catch (e) {
       if (!(e instanceof LogError) && !(e instanceof BackupError)) throw e

@@ -17,8 +17,6 @@ on another domain, static files).
   changes, checks from outside).
 - **A session deploys nothing unless the owner says so for that step.** Every
   deploy, publication and signature below waits for the owner's word.
-- **One part is missing** before the step that needs it: the backup (part E,
-  before D3).
 - **Ticks.** The repository is public. Copy this file out of it and tick there;
   write account names, addresses and dates only in that copy. You can stop
   after any step and go on days later.
@@ -103,6 +101,15 @@ on another domain, static files).
   verifier key and submission address. Its operator needs the log's `vkey`,
   which C1 prints: send it then, before C4. *Undo:* a witness can be added or taken
   out at any time.
+- [ ] **A9 · OWNER · The backup's provider**: object storage in the EU, at a
+  company that is not Cloudflare. What it has to offer is in README, "The
+  backup". Two buckets, the rehearsal's and the real one, each with versions, a
+  rule that removes replaced versions after 30 days, a key that can only write
+  and a key that can only read. The reading key goes into a file
+  `{"keyId": "…", "secret": "…"}` on the owner's computer. **Still open:** who
+  keeps the second copy of the backup's offline key: ____________ (the owner
+  decides it before C4b). *Shows:* `backup.mjs probe`, in B2b and C4b. *Undo:*
+  another provider, any time: a new bucket and another `BACKUP_EPOCH`.
 - [ ] **A8 · OWNER · Outside review and the privacy notice.** The review reads
   the code as it is on `main`; what it finds may change what is permanent, so
   it ends before C4. `site-src/id-privacy.html` has blanks only the owner can
@@ -134,6 +141,16 @@ from a renamed copy.
   nothing: README, "The first deploy", steps 2 to 4, with a sandboxed mail
   region. The `kernel/src/directory-keys.ts` of step C8 goes into the copy as
   well. *Shows:* `every needed value is there and reads`. *Undo:* delete them.
+- [ ] **B2b · LOCAL · The rehearsal's bucket.** *Needs:* A9. `BACKUP = "on"` and
+  its values in the copy's `wrangler.toml`, the writing key in the throwaway
+  secrets file. Then
+
+  ```sh
+  node server/directory/backup.mjs probe --secrets <throwaway secrets file> --read <reading key file>
+  ```
+
+  *Shows:* `the bucket does what the backup needs`; what it lists as NOT RUN is
+  looked at by hand at the provider. *Undo:* empty the bucket.
 - [ ] **B3 · LOCAL, on the owner's word · The directory.** *Needs:* B2, A5, the
   test zone on the account.
 
@@ -188,6 +205,15 @@ from a renamed copy.
 - [ ] **B8 · LOCAL · The emergency moves**, once each, on the rehearsal: "Switch
   it off" and "Go back" in part E, and the lever's dry run (README, "The
   incident lever"). *Shows:* what part E says. *Undo:* part E.
+- [ ] **B8b · OWNER, with a LOCAL session for all but the offline key · Lose it,
+  and get it back.** After B7, with its accounts still there: one with two
+  passkeys, one deleted, one with a change waiting. Do "Restore" in part E on the
+  rehearsal, whole. Then remove a passkey of one account, wait until
+  `where.mjs` says nothing is owed, and do it again with `--day` set to before
+  that. *Shows:* the first time, everybody signs in as before, the deleted one
+  is gone and the change waits until its old time; the second time, the account
+  that changed is LOCKED, gets the mail, and is open again after a reset and its
+  72 hours. *Undo:* nothing to undo: it is the rehearsal.
 - [ ] **B9 · OWNER · Is it good?** Everything that was not as written goes to a
   CLOUD session as a code or text change, and the part it touched is done
   again. Then take the rehearsal down.
@@ -200,8 +226,8 @@ can make an account. A stranger who asks gets the same answer as ever and no
 mail. The code itself has no list of testers.
 
 - [ ] **C1 · OWNER · The keys.** *Needs:* part B, A1, an offline machine with
-  this repository and Node. README, "The first deploy", step 2. *Shows:* five
-  files; public lines; the witness has the `vkey`. Two copies, in two places, tried once each by reading
+  this repository and Node. README, "The first deploy", step 2. *Shows:* the
+  files, eight in all; public lines; the witness has the `vkey`. Two copies, in two places, tried once each by reading
   them. *Undo:* free until C4: mint again.
 - [ ] **C2 · CLOUD · `[vars]`.** *Needs:* the public lines of C1, A5 and A6.
   README, step 3, as a pull request, with the **sandboxed** region's mail values
@@ -228,6 +254,15 @@ mail. The code itself has no list of testers.
   asked** (C5c, so `LOG_WITNESSES` is still empty here, and preflight warns of
   it): delete the Worker and its storage and begin again at C1. After that,
   never.
+- [ ] **C4b · OWNER · The backup.** Now, or at the latest before D1: until then
+  `BACKUP` stays `"off"` and `where.mjs` says so. *Needs:* A9 for the real
+  bucket, B8b, and the second copy of `backup-offline.json` in its place. On the
+  owner's computer, `backup.mjs probe` with the real bucket; then `BACKUP = "on"`
+  and its values in `[vars]` (a CLOUD pull request), the writing key with `npx
+  wrangler secret put BACKUP_ACCESS_KEY_ID` and `… BACKUP_SECRET_ACCESS_KEY`,
+  and `npx wrangler deploy`. *Shows:* after some minutes `where.mjs` says that
+  everything made before is in it and nothing is owed, and `backup.mjs check`
+  says `the backup is whole`. *Undo:* `"off"` again, before D3 only.
 - [ ] **C5 · LOCAL · Look at it.** README, step 6, and `where.mjs --log`,
   which must say that the log is stored in the jurisdiction `eu` (if not: stop,
   C4's *Undo*). It prints the log's two public keys: compare them with what C1
@@ -303,7 +338,8 @@ mail. The code itself has no list of testers.
   *Shows:* exit 0 from both; `where.mjs` counts a witness only when each one
   in `[vars]` has signed. The zone's export stays out of the repository.
 - [ ] **C12b · OWNER · ⛔ STOP: the privacy notice, before anybody else's
-  address is kept.** *Needs:* A8. The facts go into a file outside the
+  address is kept.** *Needs:* A8. It speaks of the backup: if that is still
+  `"off"` (C4b), the fact `BACKUP_PROVIDER` has to say so. The facts go into a file outside the
   repository; the page is built into the site and published with it. The build
   refuses while a blank is left:
 
@@ -322,13 +358,14 @@ mail. The code itself has no list of testers.
 
 - [ ] **D1 · OWNER · Ready?** The review's findings are closed; the privacy
   notice still says what is so (it was published at C12b); B8's moves are known; someone reads the mail at the
-  contact address. A backup of accounts and log exists and was restored once in
-  a drill (part E).
+  contact address. The backup is on and whole (C4b), and was restored in the
+  rehearsal (B8b). `node server/directory/preflight.mjs check --open` has no
+  `FAIL`: it refuses `BACKUP = "off"`.
 - [ ] **D2 · CLOUD · The open mail region.** *Needs:* A4 granted, A5 and A6 done
   there. `SES_REGION`, `MAIL_FROM`, `SES_CONFIGURATION_SET` and
   `SES_EVENTS_TOPIC_ARN` in `[vars]`, as a pull request.
 - [ ] **D3 · OWNER · ⛔ STOP: open it.** Strangers' accounts cannot be taken
-  back. `node server/directory/preflight.mjs check`, then in
+  back. `node server/directory/preflight.mjs check --open`, then in
   `server/directory` `npx wrangler whoami` (the account of A1) and `npx wrangler
   deploy` (it keeps the secrets; the mail key needs the new
   region's identity and set in its policy), then C5b for the new topic. *Shows:*
@@ -342,8 +379,10 @@ mail. The code itself has no list of testers.
 | what | how | how often |
 |---|---|---|
 | the hosts and the lists | `where.mjs --log`, `check-id-hosting.mjs --live --zone …` | every deploy; weekly |
+| the backup is written | `where.mjs`: owed for an hour says STOP | weekly, and when somebody reads that changes cannot be saved |
+| the bucket is whole | `backup.mjs check --log <file>`, then `where.mjs --log --keep <checkpoint> --backup-check <file>` | weekly; never less than every 14 days |
 | the log grows and is signed | `where.mjs --log`: entries, witness signatures | weekly |
-| errors | `npx wrangler tail` in `server/directory`: `directory error:`, `roster log:`, `setup mail failed:` | the first days, then on a complaint |
+| errors | `npx wrangler tail` in `server/directory`: `directory error:`, `roster log:`, `setup mail failed:`, `backup:` | the first days, then on a complaint |
 | mail | SES's bounce and complaint rates (AWS pauses an account over them) | daily at first |
 | storage and requests | the Cloudflare dashboard | weekly |
 
@@ -371,21 +410,67 @@ come from that commit, the secrets stay. Not past a commit that added a
 
 ### Backups, and who holds them
 
-- **The owner** holds the five key files, twice, in two places. Cloudflare
+- **The owner** holds the key files, twice, in two places. Cloudflare
   keeps a working copy of the deployed secrets and never shows it, so the
   sticks are the only way to deploy them anywhere again. Without the log's keys
   the log then ends; without `dir-1` and `dir-2` no sign-in counts until people
   have a newer build; without the lever's key there is no lever.
-- **The accounts and the log are not backed up.** The directory lists no
-  accounts and exports nothing, and no tool here restores them. If its storage
-  were lost, everybody would set up again, and the log would be a new one. That
-  is accepted for the testers, **not for D3**: the maintainer decided on a
-  backup before the public launch (its design is not in the repository yet).
+- **The accounts and the log** go into the backup (README, "The backup"), from
+  C4b on. What opens it is `backup-offline.json` alone: not Cloudflare, not the
+  provider, not a session. The second copy is with whoever A9 names.
+- While `BACKUP` is `"off"`, for the testers, a lost storage means that everybody
+  sets up again and that the log is a new one.
+- **The backup is down or not whole:** nothing to hurry about for a day: people
+  sign in and can stop everything, but nobody can set up or change an account.
+  Look at the provider first (outage, bill, a key that was withdrawn, a full
+  bucket), then README, "Changing a key". Once it is back, what is owed is
+  written within minutes.
 - The zone's records: export them after C12, outside the repository.
+
+### Restore
+
+⛔ STOP. For storage that is lost or wrong beyond repair, never to undo one
+person's change. The owner decides, and does what needs the offline key alone,
+on a computer that may read it; a session never sees that file. Accounts go
+back to the newest copy: usually nothing is missing.
+
+1. **OWNER · Stop the old one.** Take `id.bento.page` off the old Worker, and
+   make its **writing key inactive at the provider**: a Worker without a name
+   still runs, and would write over what you are about to read. Leave the old
+   Worker and its storage as they are; that is the way back.
+2. **LOCAL · Look at the bucket:** `backup.mjs check`. It says what is wrong
+   there; a restore goes round what is broken.
+3. **OWNER · Try it.** The number is any new word, `restore-<date>`:
+
+   ```sh
+   node server/directory/backup.mjs restore --offline <backup-offline.json> --read <reading key file> --number <restore number> --seen <checkpoint file> --report <a new file>
+   ```
+
+   `--seen` is the file `where.mjs --log --keep` wrote last; ask the witness's
+   operator for a newer one. `--day "<YYYY-MM-DD HH:MM>"` (UTC) only if the
+   newest state itself is wrong: whoever changed something since is locked until
+   a reset. *Shows:* the counts. `STOP` means what it says: README, "When the
+   log is lost".
+4. **CLOUD · A new, closed directory**, as a pull request: in `wrangler.toml`,
+   `name = "bento-id-directory-r2"` (the next free number) and `RESTORE =
+   "<restore number>"`. `preflight.mjs check --restore`.
+5. **OWNER · Deploy it** as in C4, with a secrets file made as in C3 and a **new**
+   writing key. *Shows:* `curl https://id.bento.page/v1/log/info` answers
+   `{"error":"restoring"}`.
+6. **OWNER · Write it:** the command of step 3 with `--go`. *Shows:* `written: …
+   parts`. If it breaks off, the same command goes on.
+7. **OWNER · Open it:** `RESTORE = ""`, `preflight.mjs check`, deploy. *Shows:*
+   sign in yourself; `where.mjs --log`; the log has at least the lines it had.
+   Every browser has to sign in again, and locked accounts have their mail.
+   Erase the report: it holds addresses.
+
+*Undo*, until step 7: the old Worker gets its name and its writing key back.
+After it, never: two directories with one log are worse than either.
 
 ### Costs
 
 The repository gives no basis for a monthly figure. What costs: Cloudflare
-(requests and storage of the directory, two static sites), SES per mail (each
+(requests and storage of the directory, two static sites), the backup's bucket
+(two writes for each step of a change, one or two an hour for the log), SES per mail (each
 account change sends at least one), the domains, the outside review. Read the
 providers' prices at A2 and A4, and the first real bill after C13.
