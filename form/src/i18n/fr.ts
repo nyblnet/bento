@@ -816,6 +816,8 @@ export const fr: Catalog = {
   "This browser could not make a key for the new form.": "Ce navigateur n'a pas pu créer de clé pour le nouveau formulaire.",
   "This browser could not make the key that seals answers, so this form cannot collect yet.": "Ce navigateur n'a pas pu créer la clé qui scelle les réponses : ce formulaire ne peut donc pas encore en recueillir.",
   "This browser kept a different version of this form than the file holds.": "Ce navigateur a conservé une version de ce formulaire différente de celle du fichier.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Ce document est trop volumineux pour une copie de récupération dans ce navigateur. Enregistrez le fichier pour conserver vos modifications.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Il n’y a pas assez de place pour une copie de récupération sur cet appareil. Enregistrez le fichier pour conserver vos modifications.",
   "This browser kept {n} response(s) that are not in this file.": "Ce navigateur a conservé {n} réponse(s) absente(s) de ce fichier.",
   "This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.": "Cette copie de collecte est pleine. Enregistrez les réponses pour le propriétaire, puis collectez les suivantes avec une nouvelle copie.",
   "This file could not be opened": "Ce fichier n'a pas pu être ouvert",

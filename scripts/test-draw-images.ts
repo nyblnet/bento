@@ -35,7 +35,7 @@
 //
 // Mutations, each turns this rig red: drop the sniff() comparison from
 // isImageDataUrl; let ASSET_KEY accept any string; skip the hash check in
-// adoptAssets; write the href without safeImageHref; prune without `keep`;
+// adoptAssets; write the href without safeImageHref; keep every picture in the file;
 // make lockAspect return the free box; have mayMove answer false; let
 // adoptAssets ignore `wanted`, or cap how many it looks at; leave the
 // rotation out of captionBounds; have freeSpot return the middle always, or
@@ -46,7 +46,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
 import {
   ASSET_KEY, MAX_ASSET_BYTES, adoptAssets, assetKeyOf, assetRefs, assetsWeight, captionBounds, dataUrlBytes, fromBase64, isImageDataUrl,
-  keysIn, lockAspect, mayMove, placeSize, pruneAssets, putAsset, rowOf, sha256, sniff, toBase64, toDataUrl,
+  lockAspect, mayMove, placeSize, putAsset, rowOf, sha256, sniff, toBase64, toDataUrl, withoutUnusedPictures,
 } from '../draw/src/images.ts'
 import { parseDoc, type DrawDoc, type Shape } from '../draw/src/model.ts'
 import { estimate, pageSvg, safeImageHref, shapeMarkup } from '../draw/src/svg.ts'
@@ -250,32 +250,22 @@ H('5. pruning')
   })) as DrawDoc
   const refs = assetRefs(doc)
   ok(refs.has(KEY) && refs.has(other) && !refs.has(gone) && !refs.has(undone), 'a key named anywhere in an item, at any depth or inside another string, counts; the assets map itself does not')
-  const dropped = pruneAssets(doc, new Set([undone]))
-  ok(JSON.stringify(dropped) === JSON.stringify([gone]) && Object.keys(doc.assets!).sort().join() === [KEY, other, undone, 'font-later'].sort().join(),
-    `only a sha256- key that nothing and no undo step names is dropped; a key this build does not own is kept (${JSON.stringify(dropped)})`)
-  const empty = { assets: { [gone]: png } } as unknown as DrawDoc
-  pruneAssets(empty)
-  ok(!('assets' in empty), 'an emptied map is removed, so a drawing without pictures has no assets key')
+  const whole = JSON.stringify(doc), out = withoutUnusedPictures(doc)
+  ok(JSON.stringify(Object.keys(out.assets!).sort()) === JSON.stringify([KEY, other, 'font-later'].sort()) && JSON.stringify(doc) === whole,
+    `in the file only a sha256- key that nothing names is missing; a key this build does not own is kept, and the open drawing has them all (${Object.keys(out.assets!).length} of ${Object.keys(doc.assets!).length})`)
+  ok(!('assets' in withoutUnusedPictures({ version: 1, router: 1, assets: { [gone]: png } })), 'an emptied map is left out, so a drawing without pictures has no assets key')
   ok(assetsWeight({ assets: { a: 'x'.repeat(4000) } }) === 3000, 'weight is the bytes, near enough')
 
-  // undo and redo hold the names a save must keep
+  // deleted, saved, undone: the open drawing had the bytes all the time
   const p = parseDoc(baseDoc([img('a', KEY)], { [KEY]: png }))
   if (!p.ok) throw new Error('no doc')
   const store = new Store(p.doc)
   store.change(() => { store.page.shapes = [] })
-  const kept = new Set<string>()
-  store.eachInHistory((j) => keysIn(j, kept))
-  pruneAssets(store.doc, kept)
-  ok(store.doc.assets?.[KEY] === png, 'a picture deleted and not yet saved keeps its bytes while undo can bring it back')
+  const file = withoutUnusedPictures(store.doc)
   store.undo()
-  const after = new Set<string>()
-  store.eachInHistory((j) => keysIn(j, after))
-  ok(after.has(KEY) && store.page.shapes.length === 1, 'undone, it is back, and redo still names it')
-  const fresh = new Store(JSON.parse(JSON.stringify(store.doc)))
-  fresh.change(() => { fresh.page.shapes = [] })
-  const none = new Set<string>()
-  fresh.eachInHistory((j) => keysIn(j, none))
-  ok(none.has(KEY), 'a removal is itself a step that names the picture')
+  ok(!file.assets && store.page.shapes.length === 1 && store.doc.assets?.[KEY] === png && withoutUnusedPictures(store.doc).assets?.[KEY] === png, 'a picture deleted, saved and undone is back with its bytes, and in the next file')
+  store.redo()
+  ok(!withoutUnusedPictures(store.doc).assets, 'redone, it is in no file again')
 }
 
 H('6. geometry')

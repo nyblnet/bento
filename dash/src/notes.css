@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+.dn-card, .dn-box {
+  position: fixed; z-index: 9998; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; font-size: 13px; line-height: 1.45;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
+}
+.dn-card[hidden] { display: none; }
+.dn-card { max-height: 50vh; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+.dn-box { width: min(300px, calc(100vw - 16px)); display: grid; gap: 6px; }
+.dn-box textarea { width: 100%; box-sizing: border-box; min-height: 84px; max-height: 50vh; resize: vertical; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px 8px; }
+.dn-box > div { display: flex; gap: 6px; justify-content: flex-end; }
+.dn-box button { font: inherit; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 6px; color: inherit; background: var(--surface); cursor: pointer; }
+.dn-box .dn-done { color: var(--accent-ink); background: var(--accent-wash); }
+.dn-why { margin: 0; color: var(--accent); }
+.dn-why:empty { display: none; }
+/* on a spreadsheet the mark is Excel's corner; a dataset keeps its edge, beside the marks of its comments */
+.dg-canvas .dg-cell.dg-noted { box-shadow: none; }
+.dg-canvas .dg-cell.dg-noted::after { content: ''; position: absolute; z-index: 2; top: 0; right: 0; border-style: solid; border-width: 0 7px 7px 0; border-color: transparent #d1343a transparent transparent; pointer-events: none; }

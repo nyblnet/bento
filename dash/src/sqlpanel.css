@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: MIT */
+/* The SQL query panel (sqlpanel.ts). Rides the shared dialog chrome (about.css);
+   only what is particular to a query editor lives here. */
+
+.dx-about.dx-sql { width: min(820px, 100%); }
+
+.dx-sql-edit { position: relative; }
+
+/* The look is THE FIELD (styles.css); this sizes it and sets the monospace
+   face, because a query is read character by character. */
+.dx-sql-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  tab-size: 2;
+}
+
+.dx-sql-complete {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: calc(100% - 4px);
+  z-index: 2;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+.dx-sql-opt {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.dx-sql-opt.on, .dx-sql-opt:hover { background: var(--sel); }
+.dx-sql-opt-kind { color: var(--muted); font-family: var(--ui); font-size: var(--fs-small); }
+
+.dx-sql-hint { margin-top: 4px; }
+
+.dx-sql-status { font-size: var(--fs-small); color: var(--muted); margin: 8px 0 4px; min-height: 1em; }
+.dx-sql-status[data-state='error'] { color: var(--err-ink); }
+
+.dx-sql-issue {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: var(--fs-small);
+}
+.dx-sql-issue.fatal { background: var(--err-bg); color: var(--err-ink); }
+.dx-sql-where {
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.dx-sql-caret {
+  margin: 4px 0 0;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.dx-sql-preview { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.dx-sql-preview:empty { display: none; }
+.dx-sql-preview table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.dx-sql-preview th, .dx-sql-preview td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--grid-line);
+  text-align: start;
+  white-space: nowrap;
+}
+.dx-sql-preview th { position: sticky; top: 0; background: var(--grid-head); color: var(--grid-head-ink); }
+.dx-sql-preview td.num { text-align: end; font-variant-numeric: tabular-nums; }
+.dx-sql-col { display: block; font-weight: 600; }
+.dx-sql-type { display: block; font-weight: 400; font-size: var(--fs-micro); color: var(--muted); }

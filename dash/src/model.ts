@@ -21,6 +21,8 @@
 // and reships the whole column on every edit under collab.
 
 import { validatePlacements } from './placement.ts'
+import { keyComments } from './commentparts.ts'
+import { makeSound, remember } from './sound.ts'
 
 export const FORMAT = 'bento/dash'
 export const FORMAT_VERSION = 1
@@ -46,6 +48,32 @@ export type KnownOp =
   | 'group' | 'join' | 'union' | 'pivot' | 'unpivot' | 'limit' | 'patch'
 
 export type ColumnType = 'text' | 'number' | 'money' | 'percent' | 'date' | 'bool' | 'enum'
+
+/**
+ * The Airtable layer's field kinds (docs/dash-unified.md) — carried BESIDE a
+ * base `type`, never instead of one.
+ *
+ * MEASURED, which is why: the first draft added these to `ColumnType`, and a
+ * build from the day before could not open the file at all — its header looks
+ * the type up in a label table, got `undefined`, and the boot died on
+ * `.replace` ("This file could not start"). A column that keeps a base type
+ * every build knows (`text` for a link, a lookup, tags, an attachment or a
+ * URL; `number` for a rollup, a rating or a duration) opens in that build as
+ * exactly that, and only a build that knows `kind` gives it the new meaning.
+ */
+export type ColumnKind =
+  | 'link' | 'lookup' | 'rollup' | 'multi' | 'attachment'
+  | 'url' | 'email' | 'phone' | 'rating' | 'duration'
+
+/** The base type a kind is stored under, so an older build reads it sensibly. */
+export const KIND_BASE: Record<ColumnKind, ColumnType> = {
+  link: 'text', lookup: 'text', multi: 'text', attachment: 'text',
+  url: 'text', email: 'text', phone: 'text',
+  rollup: 'number', rating: 'number', duration: 'number',
+}
+
+/** How a rollup folds the linked values into one. */
+export type RollupAgg = 'sum' | 'avg' | 'count' | 'min' | 'max' | 'counta' | 'concat' | 'and' | 'or'
 
 /**
  * A column.
@@ -89,6 +117,28 @@ export interface Column {
    *  answer's clothes. */
   failed?: number
   w?: number
+  // --- the Airtable layer: all flat, all optional (see the FLAT note above) ---
+  /** The field kind, beside `type` — see `ColumnKind`. */
+  kind?: ColumnKind
+  /** `link`: the table whose rows this column links to (its sheet id). Each
+   *  cell is an ARRAY of that table's rids, in the existing `raw` encoding. */
+  to?: string
+  /** `link` on the TARGET side: the owning link column this one mirrors. Its
+   *  values are DERIVED, never stored — one stored side cannot diverge from
+   *  itself under collaboration; two could. Editing it writes the owner. */
+  inverseOf?: { table: string; col: string }
+  /** `lookup`/`rollup`: the link column (on this table) to follow. */
+  via?: string
+  /** `lookup`/`rollup`: the column on the linked table to read. */
+  field?: string
+  /** `rollup`: how the linked values fold into one. */
+  agg?: RollupAgg
+  /** the `format`, or `text`, where dash took it from the column's first values and nobody has chosen one (growth.ts) */
+  seen?: string
+  /** `enum`/`multi`: the choices, in display order. */
+  options?: string[]
+  /** `rating`: the top of the scale (default 5). */
+  max?: number
   [extra: string]: unknown
 }
 
@@ -124,6 +174,19 @@ export interface CellOverride {
    * shows the cached VALUE rather than a blank or a zero.
    */
   xlsxF?: string
+  /** With `xlsxF`: the block an Excel ARRAY formula covered (`C1:C3`), so the
+   *  export writes `<f t="array">` back. Spreadsheet cells carry it too. */
+  xlsxArray?: string
+  /** With `xlsxF` on a spreadsheet cell: the value it was kept against. Once
+   *  `v` no longer equals it somebody edited the cell, and `xlsxF` is not
+   *  written back (xlsx.ts `xlsxStill`).
+   *  Beside a LIVE formula, for as long as `xlsxF` equals `f`: Excel's result,
+   *  which dash's differs from (xlsxlive.ts). */
+  xlsxV?: unknown
+  /** With a kept `xlsxF` that dash CAN work out but came to something else: what dash came
+   *  to on importing, and the formula it would use (keptcells.ts). */
+  hereV?: unknown
+  hereF?: string
   /** Volatiles (`TODAY()`): the moment this value was committed. */
   froze?: string
   /**
@@ -159,6 +222,10 @@ export interface CellOverride {
   border?: string
   borderColor?: string
   borderStyle?: string
+  strike?: boolean
+  font?: string
+  size?: number
+  valign?: string
   [extra: string]: unknown
 }
 
@@ -254,8 +321,15 @@ export type Step =
 export interface TableSheet {
   /** discussion threads — see the comments block at the foot of this file */
   comments?: Comment[]
+  /** Excel-style page setup, read only through pagesetup.ts `readPageSetup` */
+  pageSetup?: PageSetup
+  /** The sheet was hidden in the Excel file it came from. dash shows it; an export hides it again. Additive: an older build keeps it and exports the sheet shown. */
+  excelState?: 'hidden' | 'veryHidden'
   id: string
   name: string
+  /** What Excel called the table this came from: `Sales[Amount]` in a formula means it as
+   *  the sheet's own name does, and it goes back out under it. */
+  tableName?: string
   kind: 'table'
   /**
    * Row ids: minted at insert, never reused, run-length encoded as
@@ -293,6 +367,11 @@ export interface TableSheet {
   steps: Step[]
   /** Derived sheet: the source sheet id. */
   from?: string
+  /** Saved views of this table — grid, kanban, gallery, calendar, form. See
+   *  `TableView`. Not `doc.views`, which are dashboards and keep their name. */
+  tableViews?: TableView[]
+  /** The id of the view showing now; absent = the plain grid. */
+  view?: string
   /**
    * Where this table sits on a grid: header row at (r, c), 0-based, on the
    * canvas sheet `on`. ABSENT = the table fills its own sheet, which is every
@@ -300,7 +379,31 @@ export interface TableSheet {
    * One flat register under collab: a move is one write. See placement.ts and
    * docs/dash-unified.md.
    */
-  placed?: { on: string; r: number; c: number }
+  /** `under`: cells of that sheet that lie under it, by name, and somebody said that they may (growthui.ts) */
+  placed?: { on: string; r: number; c: number; under?: string[] }
+  [extra: string]: unknown
+}
+
+/**
+ * A saved way of looking at one table (docs/dash-unified.md) — Airtable's
+ * views. Every kind is a projection of the SAME rows: dragging a kanban card
+ * writes its `by` column, nothing else. Flat, like every other format object.
+ */
+export interface TableView {
+  id: string
+  name: string
+  /** A kind this build does not know is kept and shown as a grid. */
+  kind: 'grid' | 'kanban' | 'gallery' | 'calendar' | 'form' | (string & {})
+  filter?: StoredFilter[]
+  sort?: SortKey[]
+  /** grid: column ids grouped by, outermost first */
+  group?: string[]
+  /** column ids this view does not show */
+  hidden?: string[]
+  /** kanban: the category column the lanes are; calendar: the date column */
+  by?: string
+  /** gallery: the attachment column for the card image */
+  cover?: string
   [extra: string]: unknown
 }
 
@@ -312,12 +415,28 @@ export interface TableSheet {
 export interface CanvasSheet {
   /** discussion threads — see the comments block at the foot of this file */
   comments?: Comment[]
+  /** Excel-style page setup, read only through pagesetup.ts `readPageSetup` */
+  pageSetup?: PageSetup
+  /** The sheet was hidden in the Excel file it came from. dash shows it; an export hides it again. Additive: an older build keeps it and exports the sheet shown. */
+  excelState?: 'hidden' | 'veryHidden'
   id: string
   name: string
   kind: 'canvas'
   cells: Record<string, CanvasCell>
   cols?: Record<string, number>
   rows?: Record<string, number>
+  /** Data ▸ Group: outline levels, hidden (collapsed) rows/columns and the
+   *  collapsed flags, per axis, run-length and 0-based. Optional and additive —
+   *  absent means no outline; an older build shows every row. See outline.ts. */
+  /** Which rows and columns were put in and taken out, by identity (sync/lines.ts), so
+   *  that copies edited apart still mean the same row by the same name. Written by the
+   *  app; absent until somebody inserts or deletes. It holds no text. */
+  lines?: { r?: unknown; c?: unknown }
+  /** The range that is filtered, for everybody; each column's condition, with the rows that it hid, is a field
+   *  `filterBy:<id>`. Optional and additive: an older build shows every row. See sheetfilter.ts. */
+  filter?: { ref?: string; n: number; [extra: string]: unknown }
+  rowOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
+  colOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
   [extra: string]: unknown
 }
 
@@ -338,6 +457,17 @@ export interface CanvasCell {
   border?: string
   borderColor?: string
   borderStyle?: string
+  strike?: boolean
+  font?: string
+  size?: number
+  valign?: string
+  /** an in-cell CHECKBOX (Insert ▸ Checkbox): the value is the boolean, this
+   *  is only the face. Optional, absent = a plain cell; content, not
+   *  appearance — checkcell.ts says why. */
+  check?: boolean
+  /** where the cell leads (Excel's hyperlink), whatever it says. Untrusted: opened through hyperlink.ts `openLink` only, and never
+   *  written into the page. A formula with HYPERLINK leads where that says. */
+  link?: string
   [extra: string]: unknown
 }
 
@@ -374,6 +504,12 @@ export interface CanvasCell {
 //                would let a merge produce three sides of one.
 //   borderColor  `#rrggbb`. Absent = the grid's own rule colour.
 //   borderStyle  'solid' | 'dashed' | 'dotted'. Absent = solid.
+//   strike       struck out.
+//   font         a font's name. Untrusted, like every text of a file: fonts.ts
+//                says which are drawn; any other is kept, for Excel.
+//   size         in points, 1 to 409. Absent = the usual one, Excel's 11.
+//   valign       'top' | 'middle' | 'bottom', in a row that is higher than its
+//                text. Absent = one line in the middle, several from the top.
 //
 // EVERY ONE IS OPTIONAL AND ABSENT MEANS OFF (PLATFORM §3). A cleared field is
 // DELETED, never stored as `false` or `''` — otherwise un-bolding a cell leaves
@@ -410,6 +546,7 @@ export interface CanvasCell {
 export const APPEARANCE_FIELDS = [
   'bold', 'italic', 'underline', 'wrap', 'align',
   'color', 'bg', 'border', 'borderColor', 'borderStyle',
+  'strike', 'font', 'size', 'valign',
 ] as const
 
 export type AppearanceField = typeof APPEARANCE_FIELDS[number]
@@ -599,6 +736,9 @@ export interface DocMeta {
 // defined that", which is a lie about what happened.
 
 export interface DefinedName {
+  /** From an .xlsx: a range that took in a dataset's headings, which have no row here. `was`
+   *  goes back to Excel for as long as `ref` is still `now`. */
+  xlsx?: { now: string; was: string }
   /** A literal — `TaxRate` = 0.2. Mutually exclusive with `ref`; `ref` wins. */
   v?: number | string
   /** An A1 reference or range, sheet-qualified where it needs to be. */
@@ -612,6 +752,12 @@ export interface DashDoc {
   format: typeof FORMAT
   version: number
   policy?: Policy
+  /** In a FILE only: what formulas point to where their text cannot say it, a range cut short by a
+   *  delete for instance (docs/dash-collab.md §6.9c). No text and no values; the text wins. */
+  refs?: unknown
+  /** In a FILE with a filtered spreadsheet only: `modified` as it was when a dash that knows filters wrote it. Where that is
+   *  not so any more, another dash has changed the workbook (sheetfilter.ts `planUnfit`). */
+  fits?: unknown
   /** Minted once at creation/load and NEVER regenerated (PLATFORM §3). */
   docId: string
   title: string
@@ -619,6 +765,8 @@ export interface DashDoc {
   meta?: DocMeta
   sheets: Sheet[]
   measures?: Record<string, Measure>
+  /** OPTIONAL. Set by F9: RAND and RANDBETWEEN give other numbers, the same ones to everybody (chance.ts). */
+  rand?: number
   /** the data story — see the Story block at the foot of this file */
   story?: Story
   /**
@@ -696,7 +844,7 @@ export const docBudget = (canWriteInPlace: boolean): number =>
 // --- Parsing -------------------------------------------------------------
 
 export interface Repair {
-  what: 'sheet-id' | 'column-id' | 'column-width' | 'row-ids' | 'duplicate-id' | 'missing-id' | 'doc-id' | 'placement'
+  what: 'damaged' | 'sheet-id' | 'column-id' | 'column-width' | 'row-ids' | 'duplicate-id' | 'missing-id' | 'doc-id' | 'placement'
   id: string
   became: string
 }
@@ -733,7 +881,7 @@ export const newDocId = (): string =>
     : `d-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
 
 export type ParseResult =
-  | { ok: true; doc: DashDoc; repairs: Repair[]; frozen?: 'policy' | 'version' }
+  | { ok: true; doc: DashDoc; repairs: Repair[]; frozen?: 'policy' | 'version' | 'shared' }
   | { ok: false; err: 'empty' }
   | { ok: false; err: 'unreadable'; detail: string }
   | { ok: false; err: 'json' | 'format' | 'shape'; detail: string; found?: string }
@@ -868,6 +1016,9 @@ export function parseDoc(json: string): ParseResult {
         : undefined
 
   const repairs: Repair[] = []
+  // (a frozen file is saved as it was, `Saving.letter`: what does not fit is left out of the view alone, and that is no repair)
+  const left = makeSound(raw)
+  if (!frozen) for (const x of left ?? []) repairs.push({ what: 'damaged', id: x.at, became: x.was })
   idSeq = 0
 
   /**
@@ -946,7 +1097,7 @@ export function parseDoc(json: string): ParseResult {
         // to lose data.
         const fixW = !frozen && 'w' in c && c.w !== colW(c)
         if (fixW) repairs.push({ what: 'column-width', id: now, became: String(colW(c)) })
-        return { ...c, id: now, ...(fixW ? { w: colW(c) } : {}) } as unknown as Column
+        return { ...c, id: now, ...(fixW ? { w: colW(c) } : {}), ...(!frozen && typeof c.name !== 'string' ? { name: String(c.name ?? now) } : {}), ...(!frozen && typeof c.type !== 'string' ? { type: 'text' } : {}) } as unknown as Column
       })
       : []
 
@@ -991,6 +1142,14 @@ export function parseDoc(json: string): ParseResult {
   // identity once and keeps it.
   const docId = typeof raw.docId === 'string' && raw.docId ? raw.docId : newDocId()
   if (docId !== raw.docId) repairs.push({ what: 'doc-id', id: '', became: docId })
+  if (!frozen) {
+    for (const s of sheets) {
+      const own = s as { comments?: unknown }
+      if (!Array.isArray(own.comments)) continue
+      own.comments = JSON.parse(JSON.stringify(own.comments)) // the caller keeps what it passed
+      for (const x of keyComments(own)) repairs.push({ what: x.id ? 'duplicate-id' : 'missing-id', ...x })
+    }
+  }
   const doc = { ...raw, format: FORMAT, version, docId, sheets } as unknown as DashDoc
   // A placement that cannot be honoured is dropped, and the table fills its own
   // sheet — what an older build shows for it anyway. NOT for a frozen file: a
@@ -999,6 +1158,14 @@ export function parseDoc(json: string): ParseResult {
   if (!frozen) {
     for (const p of validatePlacements(doc)) repairs.push({ what: 'placement', id: p.id, became: p.problem })
   }
+  // (an id or a width that was missing, a workbook without its own id: given, and nothing lost)
+  const more = repairs.some((r) => !['damaged', 'missing-id', 'doc-id', 'column-width'].includes(r.what))
+  // (a number written out as text, a title that was not there: nothing is lost by that, and the file may be saved into as ever)
+  if ((left?.length || more) && !frozen) remember(doc, left ?? [])
+  // The sync state in a file is about the document as it was written. Beside a changed one it is about nothing, and with it go
+  // the edits that were not sent yet: such a file is shown, and stays what it is.
+  const c = isObj(raw.collab) ? raw.collab : {}
+  if (left && !frozen && c.sync !== undefined && c.on !== false) return { ok: true, doc, repairs, frozen: 'shared' }
   return frozen ? { ok: true, doc, repairs, frozen } : { ok: true, doc, repairs }
 }
 
@@ -1020,6 +1187,7 @@ export const rowCount = (doc: DashDoc): number =>
 // TYPE-ONLY and therefore erased, so this does not create a runtime cycle with
 // chart.ts/viz3d.ts, which import model.ts back.
 import type { ChartBinding } from './chart.ts'
+import type { PageSetup } from './pagesetup.ts'
 import type { Viz3dBinding } from './viz3d.ts'
 
 /**
@@ -1135,6 +1303,12 @@ export interface StoryStep {
   /** sheet id. A step whose sheet was deleted is SKIPPED, never guessed at. */
   sheet: string
   caption?: string
+  /**
+   * Speaker notes — ADDITIVE, optional, plain text. Shown only in the
+   * presenter view (storypresent.ts); never painted on the audience window.
+   * An older build keeps it through `normalizeStep`'s spread.
+   */
+  notes?: string
   filters?: StoredFilter[]
   sorts?: SortKey[]
   /** the same binding shape chart.ts uses — columns, not numbers */
@@ -1188,6 +1362,10 @@ export interface CommentReply {
   /** ISO 8601, UTC. The reader's locale formats it; the file never carries one. */
   at: string
   text: string
+  /** ISO time of the last edit of `text`; absent = never edited. Additive. */
+  edited?: string
+  /** names @mentioned in `text`, as typed — plain strings, never markup. Additive. */
+  mentions?: string[]
   [extra: string]: unknown
 }
 
@@ -1205,6 +1383,13 @@ export interface Comment {
    * interface produces no diff for every other reader to notice.
    */
   resolved?: boolean
+  /** who resolved it and when — written with `resolved`, removed with it. Additive. */
+  resolvedBy?: string
+  resolvedAt?: string
+  /** ISO time of the last edit of `text`; absent = never edited. Additive. */
+  edited?: string
+  /** names @mentioned in `text`, as typed — plain strings, never markup. Additive. */
+  mentions?: string[]
   /**
    * What the anchor NAMED when the comment was written — the column's name, the
    * 1-based row, and the cell's value as it was DISPLAYED.
@@ -1288,6 +1473,8 @@ export interface DataRule {
    *  may be absent, which is how "at least 0" is spelled. */
   min?: number | string
   max?: number | string
+  /** `kind:'number'` — a whole number, Excel's `whole`. Additive: an older build asks for a number only. */
+  whole?: boolean
   /** `kind:'formula'` — carried verbatim, checked only when this build can. */
   formula?: string
   /** ABSENT means an empty cell is allowed (Excel's `ignoreBlank`, defaulted

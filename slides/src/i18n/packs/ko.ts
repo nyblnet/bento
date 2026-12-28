@@ -1551,4 +1551,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "자동 진행 재개 (A)",
   "Pause or resume auto-advance": "자동 진행 일시 정지 또는 재개",
   "Auto-advance waits while the show’s window is covered or minimised.": "쇼 창이 가려져 있거나 최소화되어 있는 동안 자동 진행은 기다립니다.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "이 문서는 너무 커서 이 브라우저에 복구 사본을 보관할 수 없습니다. 변경 사항을 유지하려면 파일을 저장하세요.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "이 기기에 복구 사본을 보관할 공간이 없습니다. 변경 사항을 유지하려면 파일을 저장하세요.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "이 문서는 너무 커서 이 브라우저에 복구 사본을 보관할 수 없습니다. 그 사본만 없을 뿐, 변경 사항은 파일에 저장되어 있습니다.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "이 기기에 복구 사본을 보관할 공간이 없습니다. 그 사본만 없을 뿐, 변경 사항은 파일에 저장되어 있습니다.",
 }

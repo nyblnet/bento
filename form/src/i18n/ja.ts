@@ -816,6 +816,8 @@ export const ja: Catalog = {
   "This browser could not make a key for the new form.": "このブラウザーでは、新しいフォームの鍵を作成できませんでした。",
   "This browser could not make the key that seals answers, so this form cannot collect yet.": "このブラウザーでは回答を封印する鍵を作成できなかったため、このフォームではまだ回答を集められません。",
   "This browser kept a different version of this form than the file holds.": "このブラウザーには、ファイルの内容とは異なるバージョンのフォームが残っています。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "このドキュメントは大きすぎるため、このブラウザーに復元用コピーを保存できません。変更を残すにはファイルを保存してください。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "このデバイスには復元用コピーを保存する空きがありません。変更を残すにはファイルを保存してください。",
   "This browser kept {n} response(s) that are not in this file.": "このブラウザーには、このファイルにない回答が {n} 件残っています。",
   "This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.": "この収集用コピーはいっぱいです。作成者に渡す回答を保存し、残りは新しいコピーで集めてください。",
   "This file could not be opened": "このファイルを開けませんでした",

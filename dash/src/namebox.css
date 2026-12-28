@@ -1,0 +1,89 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* The Name Box (an input now, wearing .dx-ref's box), its ▾ menu and the
+   Name Manager. The box keeps the formula bar's furniture look: a field you can
+   type in, not a search bar. */
+input.dx-ref {
+  /* the suite's one field look (styles.css :where(input)), which .dx-ref's
+     span-era box would otherwise override; sized to shrink on a phone */
+  flex: 0 1 96px;
+  width: 96px;
+  min-width: 52px;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  text-align: start;
+  cursor: text;
+  box-sizing: border-box;
+}
+input.dx-ref:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.dx-nb-trig {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-inline-start: 2px;
+  padding: 0 4px;
+  min-width: 0;
+  height: 26px;
+  color: var(--muted);
+}
+.dx-nb-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 200px;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+.dx-nb-menu .dx-btn {
+  width: 100%;
+  justify-content: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 6px 9px;
+}
+.dx-nb-menu .dx-btn:hover { background: var(--hover); }
+.dx-nb-menu .dx-nb-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.dx-nb-sep { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
+.dx-nm { width: min(720px, calc(100vw - 32px)); }
+.dx-nm-filter { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.dx-nm-list {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin-bottom: 10px;
+}
+.dx-nm-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dx-nm-table th {
+  position: sticky;
+  top: 0;
+  background: var(--grid-head);
+  text-align: start;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.dx-nm-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-nm-row { cursor: pointer; }
+.dx-nm-row:hover { background: var(--hover); }
+.dx-nm-row[data-selected="true"] { background: var(--sel); }
+.dx-nm-row td:nth-child(2) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.dx-nm-empty { color: var(--muted); text-align: center; }
+.dx-nm-err { color: var(--err-ink); min-height: 1.2em; margin: 4px 0; font-size: 12px; }

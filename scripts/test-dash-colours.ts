@@ -61,6 +61,10 @@ const BAD = [
   `red\\3b ${MARK}`,
   `red<img src=x onerror=${MARK}()>`,
   `@import ${MARK}`,
+  `paint(${MARK})`,
+  `image-set(${MARK} 1x)`,
+  `src(${MARK})`,
+  `env(${MARK})`,
   `#${'a'.repeat(30)}${MARK}`,
 ]
 const NOT_STRINGS: unknown[] = [42, null, undefined, { toString: () => MARK }, [MARK]]
