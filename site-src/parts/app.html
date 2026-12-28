@@ -1,8 +1,8 @@
-<!-- app, word, text, alt -->
+<!-- app, word, text; film, near, w, h, what, alt: its film (demo.html) -->
 <article class="app" id="{{app}}"><div>
   <span class="s {{state:{{app}}}}">{{Word:{{app}}}}</span>
   <h3 class="n">bento<i>/</i>{{app}}</h3>
   <p style="color:var(--ink);font-weight:550;margin-top:8px">{{word}}</p>
   <p style="margin-top:8px">{{text}}</p>
   <div class="acts"><!--#if {{app}}=out--><a class="btn" href="/{{app}}/">Open</a><a class="btn line" href="{{file:{{app}}}}" download>Download <small>{{kb:{{app}}}}</small></a><!--#end--><a class="go" href="/apps/{{app}}/">More about {{app}}</a></div>
-</div><!--#if {{app}}=out--><a class="shot" href="/{{app}}/" data-live="{{app}}" aria-label="Open the example in bento/{{app}}"><!--#else--><a class="shot" href="/apps/{{app}}/" aria-label="More about bento/{{app}}"><!--#end--><img src="{{asset:img/d-{{app}}.avif}}" width="1440" height="900" loading="lazy" decoding="async" alt="{{alt}}"></a></article>
+</div><!--#parts/demo.html name="{{film}}" near="{{near}}" w="{{w}}" h="{{h}}" what="{{what}}" alt="{{alt}}" --></article>

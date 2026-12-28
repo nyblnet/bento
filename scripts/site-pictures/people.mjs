@@ -8,9 +8,9 @@ import { createRequire } from 'node:module'
 import fs from 'node:fs'
 const { chromium } = createRequire('/')('playwright')
 const D = new URL('../../working/site-pictures/', import.meta.url).pathname; fs.mkdirSync(D + 'cap', { recursive: true })
-const PEOPLE = [['ingrid', 'Ingrid', '#5E7699', 'ingrid@vesper.example', 'title', 3], ['jonas', 'Jonas', '#D9604A', 'jonas@vesper.example', 'sub', 3], ['guest', 'Guest', '#7A6A9A', null, null, 1]]
+const PEOPLE = [['ingrid', 'Ingrid', '#5E7699', 'ingrid@vesper.example', 'title', 3], ['jonas', 'Jonas', '#D9604A', 'jonas@vesper.example', 'q', 3], ['guest', 'Guest', '#7A6A9A', null, null, 1]]
 // the same deck one change earlier: the title before Ingrid's edit
-fs.writeFileSync(D + 'out/deck-before.html', fs.readFileSync(D + 'out/deck.html', 'utf8').replace('"html":"Sleep through\\u003cbr>Europe."', () => '"html":"Sleep across\\u003cbr>Europe."'))
+fs.writeFileSync(D + 'out/deck-before.html', fs.readFileSync(D + 'out/deck.html', 'utf8').replace('them in Venice.', () => 'them in Milan.'))
 const b = await chromium.launch()
 await Promise.all([['light', 1440, 800, 2, 'deck'], ['dark', 1440, 800, 2, 'deck'], ['light', 1440, 800, 2, 'deck-before'], ['dark', 1440, 800, 2, 'deck-before'], ['light', 390, 700, 4, 'deck']].map(async ([theme, w, h, dpr, name]) => {
   const c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, colorScheme: theme, locale: 'en-US', isMobile: w < 500, hasTouch: w < 500 })
@@ -23,7 +23,7 @@ await Promise.all([['light', 1440, 800, 2, 'deck'], ['dark', 1440, 800, 2, 'deck
       sign: async () => ({ ok: false, reason: 'unavailable' }), resolve: async (q) => (q.proof?.device?.devicePub !== q.pub ? null : window.__answers[q.pub] ?? null) }) })
   })
   const p = await c.newPage(); p.on('pageerror', (e) => console.log('page:', e.message))
-  await p.goto(`file://${D}out/${name}.html`); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-title')); await p.waitForTimeout(900)
+  await p.goto(`file://${D}out/${name}.html`); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-title')); await p.waitForTimeout(900); if (w > 500) await p.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb')[4].click())
   const share = () => p.evaluate(() => { const s = document.querySelector('.ed-btn-share'), m = s.parentElement.parentElement.closest('.ed-dropdown'); if (m && !m.classList.contains('open')) m.querySelector(':scope > button').click(); s.click() })
   const open = () => p.evaluate(() => !!document.querySelector('.ed-btn-share')?.parentElement?.classList.contains('open'))
   await p.evaluate(() => { const ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`); window.__ch = ch; ch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv } })
@@ -43,7 +43,7 @@ await Promise.all([['light', 1440, 800, 2, 'deck'], ['dark', 1440, 800, 2, 'deck
     }
     let last = 0
     window.__beat = async () => { for (const q of all) {
-      const t = (last = Math.max(Date.now(), last + 1)), f = { pv: window.__pv, t: 'p', a: q.actor, p: { name: q.name, color: q.color, slide: window.bento.doc.slides[q.actor === 'guest' ? 2 : 0].id, sel: q.sel ? [q.sel] : [], pub: q.k.pub, role: 'editor' } }
+      const t = (last = Math.max(Date.now(), last + 1)), f = { pv: window.__pv, t: 'p', a: q.actor, p: { name: q.name, color: q.color, slide: window.bento.doc.slides[q.actor === 'guest' ? 2 : 4].id, sel: q.sel ? [q.sel] : [], pub: q.k.pub, role: 'editor' } }
       if (q.id) { const n = (await sha(`idpres.v1.${room()}.${q.actor}.${q.id.pub}.${q.idh}.${t}`)).slice(0, 16); Object.assign(f, { idk: q.id.pub, idh: q.idh, ik: { t, g: await sign(q.id.key, `prove.${u(n)}.${room()}`) }, idp: q.proof }) }
       f.kp = { t, g: await sign(q.k.key, `pres.v1.${room()}.${q.actor}.${q.k.pub}.${t}`) }
       window.__ch.postMessage(f) } }

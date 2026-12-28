@@ -8,8 +8,10 @@ import fs from 'node:fs'
 import { parseHeaders } from '../../home/web/serve.mjs'
 const { chromium } = createRequire('/')('playwright')
 const R = new URL('../..', import.meta.url).pathname, D = R + 'working/site-pictures/'
-execFileSync('node', [R + 'home/web/build.mjs', '--dev', '--library-origin', 'http://127.0.0.1:5310', '--frame-origin', 'http://localhost:5311', '--release-base', 'http://127.0.0.1:5312/releases/', '--out', D + 'home-web'], { stdio: 'ignore' })
-const real = R + 'home/fixtures/gate1/real/slides-1.2.10/', shell = fs.readFileSync(real + fs.readdirSync(real).find((f) => f.endsWith('.html')), 'utf8'), doc = fs.readFileSync(D + 'out/deck.html', 'utf8').match(/id="bento-doc">\s*([\s\S]*?)\s*<\/script>/)[1]
+// the released bento/slides and its signed history, as bento.page has them
+fs.mkdirSync(D + 'released', { recursive: true }); for (const [f, to] of [['history.json', 'history.json'], ['Bento_Slides.bento.html', 'shell.html']]) { const r = await fetch(`https://bento.page/releases/slides/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); fs.writeFileSync(D + 'released/' + to, await r.text()) }
+execFileSync('node', [R + 'home/web/build.mjs', '--dev', '--library-origin', 'http://127.0.0.1:5310', '--frame-origin', 'http://localhost:5311', '--release-base', 'http://127.0.0.1:5312/releases/', '--history', D + 'released/history.json', '--out', D + 'home-web'], { stdio: 'ignore' })
+const shell = fs.readFileSync(D + 'released/shell.html', 'utf8'), doc = fs.readFileSync(D + 'out/deck.html', 'utf8').match(/id="bento-doc">\s*([\s\S]*?)\s*<\/script>/)[1]
 const file = shell.replace(/<script type="application\/bento\+json" id="bento-doc">[\s\S]*?<\/script>/, () => `<script type="application/bento+json" id="bento-doc">\n${doc}\n</script>`)
 fs.writeFileSync(D + 'out/Winter_timetable_2027_28.bento.html', file); fs.writeFileSync(D + 'out/Changed.bento.html', file.replace('</body>', '<script>/* not from bento */</script></body>'))
 const b = await chromium.launch({ args: ['--disable-features=IsolateOrigins,site-per-process', '--disable-site-isolation-trials'] }) // one process, or the picture of the frame is drawn at half its size
@@ -23,6 +25,6 @@ try {
   await c.route('http://127.0.0.1:5312/**', (r) => r.fulfill({ status: 404, body: '' }))
   const open = async (f) => { await p.goto('http://127.0.0.1:5310/'); await p.waitForTimeout(600); await p.setInputFiles('input[type=file]', D + 'out/' + f) }
   await p.goto('http://127.0.0.1:5310/'); await p.waitForTimeout(600); await p.screenshot({ path: D + 'cap/home-start.png' })
-  await open('Winter_timetable_2027_28.bento.html'); await p.waitForTimeout(6000); await p.screenshot({ path: D + 'cap/home-open.png' })
+  await open('Winter_timetable_2027_28.bento.html'); await p.waitForTimeout(6000); const f = p.frames().find((x) => x.url().includes('5311')); await f?.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb')[2]?.click()).catch(() => {}); await p.waitForTimeout(900); await p.screenshot({ path: D + 'cap/home-open.png' })
   await open('Changed.bento.html'); await p.waitForTimeout(5000); await p.screenshot({ path: D + 'cap/home-refused.png' }); console.log(await p.evaluate(() => document.body.innerText.slice(0, 900)))
 } finally { await b.close() }

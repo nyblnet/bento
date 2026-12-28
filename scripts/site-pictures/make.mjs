@@ -148,6 +148,24 @@ console.log('made')
   {id:'g2',name:'Berths',background:INK,transition:'morph',notes:'',elements:[bg(),...mark(true),head('1,400 beds, every night.'),...LINES.flatMap((l,i)=>{const h=l.berths*1.02,x=80+i*232;return[sh('b-'+l.id,'rect',x,618-h,176,h,col(l),{radius:14}),tx('n-'+l.id,x,618-h+18,176,50,l.id,34,{align:'center',fontWeight:700,color:ink(l)}),tx('v-'+l.id,x,618-h-44,176,36,String(l.berths),24,{align:'center',fontWeight:600,color:'#fff'}),tx('r-'+l.id,x-28,632,232,28,`${l.from} to ${l.to}`,15,{align:'center',color:MIST})]})]},
   {id:'g3',name:'Night',background:INK,transition:'morph',notes:'',elements:[bg(),...mark(true),head('You sleep through all of them.'),...[18,21,24,27,30,33].flatMap((h)=>[sh('t'+h,'rect',X(h),246,1.5,388,'rgba(255,255,255,.13)'),tx('u'+h,X(h)-40,642,80,24,`${String(h%24).padStart(2,'0')}:00`,15,{align:'center',color:MIST})]),...LINES.flatMap((l,i)=>{const[a,z]=TIMES[l.id],y=254+i*76;return[sh('b-'+l.id,'rect',X(a),y,X(z)-X(a),52,col(l),{radius:26}),tx('n-'+l.id,X(a)+8,y+13,74,28,l.id,20,{align:'center',fontWeight:700,color:ink(l)}),tx('r-'+l.id,80,y+13,330,28,`${l.from} to ${l.to}`,19,{color:'#fff'})]})]}]
  const deck=JSON.parse(fs.readFileSync(here+'out/deck.html','utf8').match(/id="bento-doc">\s*([\s\S]*?)\s*<\/script>/)[1])
- fs.writeFileSync(here+'out/morph.html',splice(fs.readFileSync(R+'/slides/dist-single/Bento_Slides.bento.html','utf8'),{...deck,docId:'d-morph',title:'The night',slides:three,assets:Object.fromEntries(Object.entries(deck.assets).filter(([k])=>k.startsWith('font-')))}))
+ fs.writeFileSync(here+'out/morph.html',splice(fs.readFileSync(R+'/slides/dist-single/Bento_Slides.bento.html','utf8'),{...deck,docId:'d-morph',title:'The night',present:{...deck.present,morphSeconds:1.3},slides:three,assets:Object.fromEntries(Object.entries(deck.assets).filter(([k])=>k.startsWith('font-')))}))
  fs.copyFileSync(R+'/slides/dist-single/Bento_Slides.bento.html',here+'out/starter.html')
+}
+
+// --- the slide that stands beside the sentence that asked for it (landing.html, "Your assistant can work in it
+// too"). An AI assistant wrote it from that sentence, by docs/agents.md, as the JSON below.
+{
+ const deck=JSON.parse(fs.readFileSync(here+'out/deck.html','utf8').match(/id="bento-doc">\s*([\s\S]*?)\s*<\/script>/)[1])
+ const full=LINES.map((l)=>({...l,pct:Math.round(ROWS.filter((r)=>r.line===l.id).reduce((a,r)=>a+r.sold,0)/ROWS.filter((r)=>r.line===l.id).reduce((a,r)=>a+r.berths,0)*100)}))
+ const slide={id:'v3b',name:'How full',background:PAPER,transition:'morph',notes:'The N5 is new. It is the only line below eighty percent.',elements:[...mark(false),foot(4),
+  H('The new line starts<br>a quarter empty.',128),
+  sh('card','rect',80,262,790,392,'#FFFFFF',{radius:18,shadow:{x:0,y:16,blur:40,color:'rgba(22,39,62,.10)'}}),
+  ...full.flatMap((l,i)=>{const y=292+i*68,hot=l.id==='N5';return[tx('fn-'+l.id,112,y+9,210,28,`<b>${l.id}</b> ${l.from}`,18,{color:INK}),sh('ft-'+l.id,'rect',300,y+4,440,36,'#EEF1F5',{radius:10}),sh('ff-'+l.id,'rect',300,y+4,440*l.pct/100,36,hot?PEACH:'#5E7699',{radius:10}),tx('fv-'+l.id,756,y+8,84,28,`${l.pct}%`,20,{align:'right',fontWeight:700,color:INK})]}),
+  sh('side','rect',894,262,306,392,PANEL,{radius:18}),
+  tx('big',922,290,260,100,`${full.at(-1).pct}%`,82,{fontFamily:FR,fontWeight:900,color:PEACH,lineHeight:1,letterSpacing:4}),
+  tx('bigt',922,392,250,60,'of the beds in the N5<br>are taken this winter',18,{color:'#fff',lineHeight:1.4}),
+  sh('hr','rect',922,474,250,1,'rgba(255,255,255,.18)'),
+  tx('why',922,494,250,120,'Nobody has slept in it yet. The other four had a winter to be found.',18,{color:'#fff',lineHeight:1.45})]}
+ const at=deck.slides.findIndex((s)=>s.id==='v3')
+ fs.writeFileSync(here+'out/assist.html',splice(fs.readFileSync(R+'/slides/dist-single/Bento_Slides.bento.html','utf8'),{...deck,docId:'d-assist',slides:deck.slides.toSpliced(at+1,0,slide)}))
 }

@@ -8,6 +8,7 @@
 //                                                 (default: working/site/index.html)
 //   node scripts/build-site.mjs <dir>             the real tree (into site/; release.mjs
 //                                                 calls this for every app's release)
+//     --state id=next     in a preview: another state than suite.json has (id=next,dash=later)
 //     --slides            the help and the guestbook too: with a release of slides
 //     --only <page>       one page of site-src/ and nothing else
 //
@@ -181,6 +182,7 @@ const walk = (dir, base = dir) => readdirSync(dir, { withFileTypes: true }).flat
 export async function buildSite({ out, preview = false, slides = preview, only = null, suite = readSuite(), shells = null, log = () => {} } = {}) {
   const all = { ...PAGES, ...SLIDES_PAGES }, pages = only ? { [only]: all[only] } : slides ? all : PAGES
   if (only && !all[only]) throw new Error(`no page ${only}: ${Object.keys(all).join(', ')}`)
+  const given = !!shells // (a rig hands in its own files, and means the suite as it says)
   if (!shells) {
     shells = {}
     for (const k of SHOWN) {
@@ -191,14 +193,19 @@ export async function buildSite({ out, preview = false, slides = preview, only =
       else { log(`${out}/releases/ holds no release of ${k}: shown as ${STATES.next}`); suite = { ...suite, [k]: 'next' } }
     }
   }
+  // An account is offered only beside its privacy notice (build-id-pages.mjs), and bento/home only once its first
+  // status is published, which its first deploy does last (home/web/README.md): before that their buttons lead nowhere.
+  if (!preview && !given) for (const [k, sign] of [['id', 'id/privacy/index.html'], ['home', 'releases/home/status.json']]) if (suite[k] === 'out' && !existsSync(join(out, sign))) { log(`${out}/${sign} is not there: ${k} is shown as ${STATES.next}`); suite = { ...suite, [k]: 'next' } }
   const built = {}
   for (const [src, to] of Object.entries(pages)) {
     const html = render(read(src), { suite, shells, loose: preview, page: to })
     const left = html.match(/\{\{[^}]*\}\}|<!--#[^>]*-->/)
     if (left) throw new Error(`${src}: ${left[0]} is left over`)
-    built[to] = html
+    const here = `<a href="/${to.replace(/index\.html$/, '')}">`
+    built[to] = html.replace(/<nav aria-label="Main">.*?<\/nav>|<ul><li>.*?<\/ul><\/dialog>/gs, (m) => m.replace(here, here.replace('>', ' aria-current="page">')))
   }
   mkdirSync(out, { recursive: true })
+  if (only && !existsSync(join(out, 'assets/css/site.css'))) throw new Error(`${out} has none of the files that ${only} needs (assets/): build the whole site there first`)
   if (only) { mkdirSync(dirname(join(out, all[only])), { recursive: true }); writeFileSync(join(out, all[only]), built[all[only]]); return built }
   const assets = walk(join(SRC, 'assets')).map((f) => `assets/${f}`)
   const have = new Set([...Object.keys(built), ...COPIES, ...assets])
@@ -217,10 +224,13 @@ export async function buildSite({ out, preview = false, slides = preview, only =
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2), preview = args.includes('--preview'), only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null
-  const dir = args.find((a) => !a.startsWith('--') && a !== only) ?? (preview ? join(root, 'working/site') : null)
+  // --state id=next,home=next: look at another day than the one in suite.json
+  const state = args.includes('--state') ? args[args.indexOf('--state') + 1] : null, suite = { ...readSuite(), ...(state ? Object.fromEntries(state.split(',').map((x) => x.split('='))) : {}) }
+  if (state && !preview) { console.error('--state is for a preview: the real tree is what suite.json says'); process.exit(1) }
+  const dir = args.find((a) => !a.startsWith('--') && a !== only && a !== state) ?? (preview ? join(root, 'working/site') : null)
   if (!dir) { console.error('usage: build-site.mjs --preview [dir] | build-site.mjs [--slides] [--only <page>] <dir>'); process.exit(1) }
   try {
-    const out = join(dir), built = await buildSite({ out, preview, only, slides: preview || args.includes('--slides'), log: (m) => console.log(m) })
+    const out = join(dir), built = await buildSite({ out, preview, only, suite: readSuite(JSON.stringify(suite)), slides: preview || args.includes('--slides'), log: (m) => console.log(m) })
     for (const [f, h] of Object.entries(built)) console.log(`${String(Math.round(Buffer.byteLength(h) / 1000)).padStart(5)} KB  ${join(dir, f)}`)
     if (preview) console.log(`\nOpen ${join(out, 'index.html')} in a browser.`)
   } catch (e) { console.error(`✗ ${e.message}`); process.exit(1) }

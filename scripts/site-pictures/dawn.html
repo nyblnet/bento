@@ -6,6 +6,15 @@ let seed=+(new URLSearchParams(location.search).get('s')||7);const rnd=()=>{seed
 const perm=Array.from({length:512},()=>rnd());const n1=(t,o)=>{const i=Math.floor(t),f=t-i,u=f*f*f*(f*(f*6-15)+10);const a=perm[(i+o*37)&511],b=perm[(i+1+o*37)&511];return a+(b-a)*u}
 const fbm=(t,o,oct=6,g=.5)=>{let s=0,a=1,m=0;for(let k=0;k<oct;k++){s+=a*n1(t*2**k,o+k*3);m+=a;a*=g}return s/m}
 const mix=(a,b,t)=>{const p=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));const A=p(a),B=p(b);return `rgb(${A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')})`}
+// nine carriages from T0 on; bent gives the height of the track
+function train(T0,bent){const L=112,gap=5,N=new URLSearchParams(location.search).get('train')==='0'?0:9;x.save()
+for(let k=0;k<N;k++){const a=T0+k*(L+gap),yb=bent(a+L/2),sl=(bent(a+L)-bent(a))/L;x.save();x.translate(a,yb);x.transform(1,sl,0,1,0,0);const nose=k===N-1;x.fillStyle=D('#0C1628','#1C3050');x.beginPath();if(nose){x.moveTo(0,-23);x.lineTo(L-30,-23);x.quadraticCurveTo(L-4,-21,L,-5);x.lineTo(L,-2);x.lineTo(0,-2)}else x.roundRect(0,-23,L,21,3);x.fill();x.fillStyle='rgba(255,190,164,.5)';x.fillRect(2,-23,nose?L-32:L-4,1.3)
+ const wn=nose?6:9;for(let w=0;w<wn;w++){const lit=rnd();const wx=8+w*(L-14)/9.2;x.shadowColor='rgba(255,196,140,.95)';x.shadowBlur=DAY?0:lit>.25?15:0;x.fillStyle=DAY?(lit>.4?'#FFF3DF':'#9DB6D2'):lit>.25?(lit>.7?'#FFE7BE':'#FFCF98'):'#33425F';x.fillRect(wx,-17,6.6,6.4)}x.shadowBlur=0
+ if(nose&&!DAY){x.shadowColor='#FFF2D6';x.shadowBlur=34;x.fillStyle='#FFF7E6';x.beginPath();x.arc(L-5,-7,2.8,0,7);x.fill();x.shadowBlur=0;const b=x.createLinearGradient(L,0,L+420,0);b.addColorStop(0,'rgba(255,236,205,.5)');b.addColorStop(1,'rgba(255,236,205,0)');x.fillStyle=b;x.beginPath();x.moveTo(L-4,-8);x.lineTo(L+420,-34);x.lineTo(L+420,16);x.lineTo(L-4,-5);x.fill()}
+ x.restore()}
+x.restore()}
+// ?only=train paints the train by itself, on straight track, for the page to drive over the viaduct
+if(new URLSearchParams(location.search).get('only')==='train'){train(30,()=>64);document.title='done'}else{
 // sky
 let g=x.createLinearGradient(0,0,0,H*.74);for(const[s,k]of D([[0,'#060D1A'],[.22,'#0B1729'],[.45,'#1A2C4B'],[.62,'#3A4A70'],[.76,'#7B6E8E'],[.87,'#CE8E88'],[.95,'#FFAB92'],[1,'#FFD0B2']],[[0,'#6E9AC9'],[.22,'#8DB2D8'],[.45,'#B4CDE4'],[.62,'#D5DFE6'],[.76,'#F0E4D8'],[.87,'#FCDDC4'],[.95,'#FFD9BC'],[1,'#FFE6CC']],[[0,'#2F5C8F'],[.22,'#5C8AB3'],[.45,'#9DB4C0'],[.62,'#DCC7A6'],[.76,'#F3C486'],[.87,'#F7B071'],[.95,'#F9B87A'],[1,'#FFD3A0']],[[0,'#02060D'],[.25,'#061020'],[.48,'#0C1C36'],[.66,'#16304F'],[.8,'#274766'],[.92,'#3C6080'],[1,'#527893']]))g.addColorStop(s,k);x.fillStyle=g;x.fillRect(0,0,W,H)
 // glow of the sun that is not up yet
@@ -35,13 +44,7 @@ const STONE=D('#182640','#5A7191','#4B5B73','#0E1C31')
 const vy=H*.792,vx0=W*.0,vx1=W*1.0,bent=i=>vy-H*.018*Math.sin(i/W*Math.PI)
 x.fillStyle=STONE;x.beginPath();x.moveTo(vx0,bent(0)-2);for(let i=0;i<=W;i+=8)x.lineTo(i,bent(i));for(let i=W;i>=0;i-=8)x.lineTo(i,bent(i)+17);x.fill()
 const span=86;for(let i=-20;i<W;i+=span){const yb=bent(i);const gp=x.createLinearGradient(0,yb,0,yb+H*.16);gp.addColorStop(0,STONE);gp.addColorStop(1,D('rgba(38,50,78,0)','rgba(110,132,160,0)','rgba(100,110,128,0)','rgba(24,42,66,0)'));x.fillStyle=gp;x.beginPath();x.moveTo(i-9,yb+10);x.lineTo(i+9,yb+10);x.lineTo(i+12,yb+H*.17);x.lineTo(i-12,yb+H*.17);x.fill();x.strokeStyle=STONE;x.lineWidth=11;x.beginPath();x.arc(i+span/2,yb+17+span/2-7,span/2-7,Math.PI,0);x.stroke()}
-// carriages
-const T0=W*D(.335,.52,.2,.1),L=112,gap=5,N=new URLSearchParams(location.search).get('train')==='0'?0:9;x.save()
-for(let k=0;k<N;k++){const a=T0+k*(L+gap),yb=bent(a+L/2),sl=(bent(a+L)-bent(a))/L;x.save();x.translate(a,yb);x.transform(1,sl,0,1,0,0);const nose=k===N-1;x.fillStyle=D('#0C1628','#1C3050');x.beginPath();if(nose){x.moveTo(0,-23);x.lineTo(L-30,-23);x.quadraticCurveTo(L-4,-21,L,-5);x.lineTo(L,-2);x.lineTo(0,-2)}else x.roundRect(0,-23,L,21,3);x.fill();x.fillStyle='rgba(255,190,164,.5)';x.fillRect(2,-23,nose?L-32:L-4,1.3)
- const wn=nose?6:9;for(let w=0;w<wn;w++){const lit=rnd();const wx=8+w*(L-14)/9.2;x.shadowColor='rgba(255,196,140,.95)';x.shadowBlur=DAY?0:lit>.25?15:0;x.fillStyle=DAY?(lit>.4?'#FFF3DF':'#9DB6D2'):lit>.25?(lit>.7?'#FFE7BE':'#FFCF98'):'#33425F';x.fillRect(wx,-17,6.6,6.4)}x.shadowBlur=0
- if(nose&&!DAY){x.shadowColor='#FFF2D6';x.shadowBlur=34;x.fillStyle='#FFF7E6';x.beginPath();x.arc(L-5,-7,2.8,0,7);x.fill();x.shadowBlur=0;const b=x.createLinearGradient(L,0,L+420,0);b.addColorStop(0,'rgba(255,236,205,.5)');b.addColorStop(1,'rgba(255,236,205,0)');x.fillStyle=b;x.beginPath();x.moveTo(L-4,-8);x.lineTo(L+420,-34);x.lineTo(L+420,16);x.lineTo(L-4,-5);x.fill()}
- x.restore()}
-x.restore()
+train(W*D(.335,.52,.2,.1),bent)
 mist(H*.90,H*.075,D('112,116,148','214,222,230','206,178,158','48,74,104'),.5)
 // near hills with trees
 const trees=(o,base,amp,freq,col,foot,dens,size)=>{const y=ridge(o,base,amp,freq,col,foot,0,.4,.8);x.fillStyle=col;for(let i=0;i<W;i+=dens*(.35+rnd()*1.1)){const h=size*(.45+rnd()*.9),w=h*.27,b=y(i)+6;x.beginPath();x.moveTo(i,b-h);for(let s=1;s<=5;s++){x.lineTo(i+w*s/5*(.8+rnd()*.5),b-h+h*s/5.4);x.lineTo(i+w*s/5*.45,b-h+h*s/5.4)}x.lineTo(i+w*.3,b+6);x.lineTo(i-w*.3,b+6);for(let s=5;s>=1;s--){x.lineTo(i-w*s/5*.45,b-h+h*s/5.4);x.lineTo(i-w*s/5*(.8+rnd()*.5),b-h+h*s/5.4)}x.closePath();x.fill()}return y}
@@ -51,5 +54,5 @@ trees(23,H*1.035,H*.115,1.1,D('#0A1322','#1D3A57','#1C3147','#060D18'),D('#0A132
 // vignette + grain so that no gradient bands
 g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,D('rgba(4,8,16,.28)','rgba(60,100,150,.14)','rgba(24,56,96,.2)','rgba(2,5,10,.3)'));g.addColorStop(.3,'rgba(4,8,16,0)');x.fillStyle=g;x.fillRect(0,0,W,H)
 const im=x.getImageData(0,0,W,H),dd=im.data;for(let i=0;i<dd.length;i+=4){const r=(Math.random()+Math.random()-1)*5;dd[i]+=r;dd[i+1]+=r;dd[i+2]+=r}x.putImageData(im,0,0)
-document.title='done'
+document.title='done'}
 </script>

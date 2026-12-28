@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <!--#parts/head.html card="og.png" title="bento, an office suite, one file at a time" description="Presentations, notes and spreadsheets. Each document is one HTML file, with its viewer and its editor inside. Free and open source, no account, nothing to install." path="/" colour="#0A1220" -->
-<link rel="preload" as="image" href="{{asset:img/slides-dark.avif}}" type="image/avif" media="(min-width: 861px)" fetchpriority="high">
+<link rel="preload" as="image" href="{{asset:img/slides-dark.avif}}" type="image/avif" media="(min-width: 601px)" fetchpriority="high">
 <link rel="stylesheet" href="{{asset:css/film.css}}">
+<link rel="stylesheet" href="{{asset:css/page.css}}">
 </head>
 <body>
 <!--#parts/bar.html tone="dark" -->
 <main id="main">
 <section class="film dark" id="film" data-tone="film" aria-label="One file, opened">
   <div class="stage" id="stage">
-    <div class="world"><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-night.avif}}"><img id="world" src="{{asset:img/night.avif}}" alt="" fetchpriority="high"></picture></div><div class="veil" id="veil"></div>
-    <div class="morning" id="morning"><img id="sun" data-src="{{asset:img/day.avif}}" alt="" decoding="async"></div>
+    <div class="world"><div class="rail" id="world"><picture><source media="(max-width: 600px)" srcset="{{asset:img/m-empty.avif}}"><img src="{{asset:img/empty.avif}}" width="2000" height="1125" alt="" fetchpriority="high"></picture><img class="train" id="late" src="{{asset:img/train.avif}}" alt=""></div></div><div class="veil" id="veil"></div>
+    <div class="morning" id="morning"><div class="rail" id="sun"><img data-src="{{asset:img/day-empty.avif}}" alt="" decoding="async"><img class="train" id="early" data-src="{{asset:img/train-day.avif}}" alt="" decoding="async"></div></div>
     <div class="lead" id="lead">
       <h1>An office suite, one file at a time.</h1>
       <p>{{say:today}} Each document is one file, with its viewer and its editor inside.</p>
@@ -20,22 +21,22 @@
     </div>
     <noscript><img class="plain" src="{{asset:img/slides-dark.avif}}" width="1440" height="800" alt="bento/slides with a deck open"></noscript>
     <div class="space3d">
-      <div class="win side" id="k2"><div class="frame"><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-edge-book.avif}}"><img src="{{asset:img/edge-book.avif}}" alt="" decoding="async"></picture></div></div>
-      <div class="win side" id="k1"><div class="frame"><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-edge-space.avif}}"><img src="{{asset:img/edge-space.avif}}" alt="" decoding="async"></picture></div></div>
+      <div class="win side" id="k2"><div class="frame"><picture><source media="(max-width: 600px)" srcset="{{asset:img/m-edge-book.avif}}"><img src="{{asset:img/edge-book.avif}}" alt="" decoding="async"></picture></div></div>
+      <div class="win side" id="k1"><div class="frame"><picture><source media="(max-width: 600px)" srcset="{{asset:img/m-edge-space.avif}}"><img src="{{asset:img/edge-space.avif}}" alt="" decoding="async"></picture></div></div>
       <div class="win" id="w"><div class="frame" id="fr">
-        <div class="ui" id="u1"><div class="lay" id="night"><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-deck-dark.avif}}"><img src="{{asset:img/slides-dark.avif}}" alt="bento/slides with a deck open: seven slides on the left, the title slide “Sleep through Europe.” in the middle" decoding="async" fetchpriority="high"></picture></div><div class="lay" id="day"><picture><source media="(max-width: 860px)" data-srcset="{{asset:img/m-deck-light.avif}}"><img data-src="{{asset:img/slides-light.avif}}" alt="" decoding="async"></picture></div><i id="hole"></i></div>
+        <div class="ui" id="u1"><div class="lay" id="night"><picture><source media="(max-width: 600px)" srcset="{{asset:img/m-deck-dark.avif}}"><img src="{{asset:img/slides-dark.avif}}" alt="bento/slides with a deck open: seven slides on the left, the title slide “Sleep through Europe.” in the middle" decoding="async" fetchpriority="high"></picture></div><div class="lay" id="day"><picture><source media="(max-width: 600px)" data-srcset="{{asset:img/m-deck-light.avif}}"><img data-src="{{asset:img/slides-light.avif}}" alt="" decoding="async"></picture></div><i id="hole"></i></div>
         <i id="rim"></i>
-        <div class="ui" id="u2"><picture><source media="(max-width: 860px)" data-srcset="{{asset:img/m-space-light.avif}}"><img data-src="{{asset:img/space-light.avif}}" alt="bento/spaces with the plan for a winter timetable: a list of pages, tasks and dates" decoding="async"></picture></div>
+        <div class="ui" id="u2"><picture><source media="(max-width: 600px)" data-srcset="{{asset:img/m-space-light.avif}}"><img data-src="{{asset:img/space-light.avif}}" alt="bento/spaces with the plan for a winter timetable: a list of pages, tasks and dates" decoding="async"></picture></div>
         <div class="art" id="art"><img data-src="{{asset:img/night.avif}}" alt="" decoding="async"></div>
         <div class="dim" id="dim"></div>
-        <div class="ui" id="u3"><picture><source media="(max-width: 860px)" data-srcset="{{asset:img/m-book-light.avif}}"><img data-src="{{asset:img/book-light.avif}}" alt="bento/dash with a forecast of the winter: a table of five lines, live formulas and two charts" decoding="async"></picture></div>
+        <div class="ui" id="u3"><picture><source media="(max-width: 600px)" data-srcset="{{asset:img/m-book-light.avif}}"><img data-src="{{asset:img/book-light.avif}}" alt="bento/dash with a forecast of the winter: a table of five lines, live formulas and two charts" decoding="async"></picture></div>
       </div></div>
     </div>
     <!--#if spaces, dash=out--><!--#else--><span class="tag" id="g0"><i class="on"></i>{{Word:slides}}</span><span class="tag" id="g1">{{Word:spaces}}</span><span class="tag" id="g2">{{Word:dash}}</span><!--#end-->
     <div class="play" id="play"><img data-src="{{asset:img/slide1.avif}}" alt="" decoding="sync"><img class="mo" data-src="{{asset:img/m-slide2.avif}}" alt="" decoding="sync"><img class="mo" data-src="{{asset:img/m-slide3.avif}}" alt="" decoding="sync"></div>
-    <a class="name" id="n0" href="/slides/" data-live="slides"><picture><source media="(max-width: 860px)" data-srcset="{{asset:img/t-m-deck.avif}}"><img data-src="{{asset:img/t-slides.avif}}" alt="" decoding="async" width="760" height="422"></picture><b>Winter_timetable_2027_28.bento.html</b><div><span>bento/slides, {{word:slides}}</span><span>{{docmb:slides}}</span></div></a>
-    <a class="name" id="n1" href="/apps/spaces/"<!--#if spaces=out--> data-live="spaces"<!--#end-->><picture><source media="(max-width: 860px)" data-srcset="{{asset:img/t-m-space.avif}}"><img data-src="{{asset:img/t-space.avif}}" alt="" decoding="async" width="760" height="422"></picture><b>Vesper.bento.html</b><div><span>bento/spaces, {{word:spaces}}</span><!--#if spaces=out--><span>{{docmb:spaces}}</span><!--#end--></div></a>
-    <a class="name" id="n2" href="/apps/dash/"<!--#if dash=out--> data-live="dash"<!--#end-->><picture><source media="(max-width: 860px)" data-srcset="{{asset:img/t-m-book.avif}}"><img data-src="{{asset:img/t-book.avif}}" alt="" decoding="async" width="760" height="422"></picture><b>Winter_bookings.bento.html</b><div><span>bento/dash, {{word:dash}}</span><!--#if dash=out--><span>{{docmb:dash}}</span><!--#end--></div></a>
+    <a class="name" id="n0" href="/slides/" data-live="slides"><picture><source media="(max-width: 600px)" data-srcset="{{asset:img/t-m-deck.avif}}"><img data-src="{{asset:img/t-slides.avif}}" alt="" decoding="async" width="760" height="422"></picture><b>Winter_timetable_2027_28.bento.html</b><div><span>bento/slides, {{word:slides}}</span><span>{{docmb:slides}}</span></div></a>
+    <a class="name" id="n1" href="/apps/spaces/"<!--#if spaces=out--> data-live="spaces"<!--#end-->><picture><source media="(max-width: 600px)" data-srcset="{{asset:img/t-m-space.avif}}"><img data-src="{{asset:img/t-space.avif}}" alt="" decoding="async" width="760" height="422"></picture><b>Vesper.bento.html</b><div><span>bento/spaces, {{word:spaces}}</span><!--#if spaces=out--><span>{{docmb:spaces}}</span><!--#end--></div></a>
+    <a class="name" id="n2" href="/apps/dash/"<!--#if dash=out--> data-live="dash"<!--#end-->><picture><source media="(max-width: 600px)" data-srcset="{{asset:img/t-m-book.avif}}"><img data-src="{{asset:img/t-book.avif}}" alt="" decoding="async" width="760" height="422"></picture><b>Winter_bookings.bento.html</b><div><span>bento/dash, {{word:dash}}</span><!--#if dash=out--><span>{{docmb:dash}}</span><!--#end--></div></a>
     <div class="file" id="file"><h2>Three documents. Three files.</h2><p>Each one brings its own software and opens in any modern browser. They are real: open one, change it, and take it with you.</p><div class="acts"><a class="btn" href="/slides/" data-live="slides" style="background:var(--ink);color:#fff">Open one now</a></div></div>
     <div class="cap" id="cap">
       <div id="c1"><span class="mk">{{svg:mark}}</span><div><h2>Press play, and it presents.</h2><p>The viewer is in the file. The person you send it to needs nothing else.</p></div><span class="state {{state:slides}}"><i></i>bento/slides, {{word:slides}}</span></div>
@@ -50,9 +51,9 @@
   <h2>Three apps, one idea.</h2>
   <p class="lede">Whatever you make is one file: the document, the viewer and the editor together. Nobody you send it to has to install, sign up or ask you for another format.</p>
   <div class="apps">
-    <!--#parts/app.html app="slides" word="Presentations that move" text="Charts that stay live while you present, elements that glide from one slide to the next, speaker notes, and the presenter in the same file." alt="A slide with the map of a rail network, open for editing" -->
-    <!--#parts/app.html app="spaces" word="Notes, a wiki and a tracker" text="Pages that link both ways, boards and calendars over the same pages, and one search across everything. Bring your notes from Notion, Obsidian, Word or Markdown." alt="A board with the columns Backlog, Todo and In progress" -->
-    <!--#parts/app.html app="dash" word="Spreadsheets and dashboards" text="More than 230 functions, pivots and charts that change with your numbers, tables with typed columns, and SQL when you want it. Excel files come in and go out." alt="A workbook with four key figures, a table of five lines and two charts" -->
+    <!--#parts/app.html app="slides" word="Presentations that move" text="Charts that stay live while you present, elements that glide from one slide to the next, speaker notes, and the presenter in the same file." film="slides-chart" near="" w="1280" h="720" what="pointing at a chart during the show" alt="A bar chart during a presentation. A small label on the last bar says: March, this winter, 36,229" -->
+    <!--#parts/app.html app="spaces" word="Notes, a wiki and a tracker" text="Pages that link both ways, boards and calendars over the same pages, and one search across everything. Bring your notes from Notion, Obsidian, Word or Markdown." film="spaces-links" near="--x:50%;--y:55%;--z:1.25" w="1024" h="640" what="following a link back, and the graph" alt="The graph of a space: nineteen pages as dots, with a line for every link between them" -->
+    <!--#parts/app.html app="dash" word="Spreadsheets and dashboards" text="More than 230 functions, pivots and charts that change with your numbers, tables with typed columns, and SQL when you want it. Excel files come in and go out." film="dash-pivot" near="--x:100%;--y:18%;--z:1.12" w="1024" h="640" what="building a pivot" alt="A pivot table by route and status, with the list of fields beside it" -->
   </div>
   <div class="later"><h3>{{say:count}}</h3><ul><!--#if type=later|next--><li><b>type</b> for text</li><!--#end--><!--#if draw=later|next--><li><b>draw</b> for diagrams</li><!--#end--><!--#if form=later|next--><li><b>form</b> for surveys</li><!--#end--><!--#if talk=later|next--><li><b>talk</b> for messages</li><!--#end--><!--#if mail=later|next--><li><b>mail</b> for post and calendars</li><!--#end--><li><a class="go" style="min-height:0" href="https://github.com/nyblnet/bento">See them being built</a></li></ul></div>
 </div></section>
@@ -62,21 +63,21 @@
   <p class="lede">The example deck, {{docmb:slides}}, weighed part by part. Most of it is the app, and what you wrote is the smallest part. That is why a file opens on a computer that has never heard of bento.</p>
   <div class="weigh"><div class="rod" aria-hidden="true"><span style="--c:var(--ember);flex:{{share:slides.words}}"></span><span style="--c:var(--peach);flex:{{share:slides.assets}}"></span><span style="--c:var(--panel);flex:{{share:slides.app}}"></span></div>
     <dl><div style="--c:var(--ember)"><dt>What you wrote <span>{{part:slides.words}}</span></dt><dd>Every word, number and position, as plain text.</dd></div><div style="--c:var(--peach)"><dt>Pictures and fonts <span>{{part:slides.assets}}</span></dt><dd>So that it looks the same on every machine.</dd></div><div style="--c:var(--panel)"><dt>Viewer and editor <span>{{part:slides.app}}</span></dt><dd>The whole of bento/slides {{version:slides}}, signed by us.</dd></div></dl></div>
-  <figure class="edge"><div class="pane"><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-deck-light.avif}}"><img src="{{asset:img/slides-light.avif}}" width="1440" height="800" loading="lazy" decoding="async" alt="The deck in bento/slides. On the right of an edge of light, the same slide as the file stores it: readable text."></picture><div class="src" aria-hidden="true"><!--#parts/source.html--></div></div><div class="beam"></div><button class="grip" role="slider" aria-label="Move the edge between the app and the text of the file" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 8 3.5 12l4 4M16.5 8l4 4-4 4"/><path d="M13.4 6.4 10.6 17.6" stroke="#C9503A"/></svg></button>
+  <figure class="edge"><div class="pane"><picture><source media="(max-width: 600px)" srcset="{{asset:img/m-deck-light.avif}}"><img src="{{asset:img/slides-light.avif}}" width="1440" height="800" loading="lazy" decoding="async" alt="The deck in bento/slides. On the right of an edge of light, the same slide as the file stores it: readable text."></picture><div class="src" aria-hidden="true"><!--#parts/source.html--></div></div><div class="beam"></div><button class="grip" role="slider" aria-label="Move the edge between the app and the text of the file" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 8 3.5 12l4 4M16.5 8l4 4-4 4"/><path d="M13.4 6.4 10.6 17.6" stroke="#C9503A"/></svg></button>
   <figcaption class="split" style="margin-top:40px;align-items:start"><h3 style="font-size:clamp(22px,2vw,28px)">Your words stay readable, with or without us.</h3><p style="color:var(--soft)">On the right, the same slide as the file stores it. If bento were gone tomorrow, your documents would still open, and any text editor could still find your words.</p></figcaption></figure>
 </div></section>
 
 <section class="sec" id="together" data-tone="light"><div class="in">
   <h2>Work in it together</h2>
-  <div class="split" style="align-items:start;margin-top:4px"><p class="lede">Send a copy with Share, and the file itself is the invitation. Everybody who opens it writes in the same document, live. What somebody changed offline finds its place when they are back.</p><p class="lede">What travels between you is encrypted on your computer. The keys are in the file, and our relay never gets them: it passes on data that it cannot read. <a href="https://github.com/nyblnet/bento/blob/main/docs/security.md">How that works, in detail</a></p></div>
+  <div class="split" style="align-items:start;margin-top:4px"><p class="lede">Send a copy with Share, and the file itself is the invitation. Everybody who opens it writes in the same document, live. A view-only copy follows along and changes nothing. What somebody changed offline finds its place when they are back.</p><p class="lede">What travels between you is encrypted on your computer. The keys are in the file, and our relay never gets them: it passes on data that it cannot read. <a href="https://github.com/nyblnet/bento/blob/main/docs/security.md">How that works, in detail</a></p></div>
   <div class="pair" id="pair"><div class="shot"><img src="{{asset:img/together-light.avif}}" width="2000" height="1111" loading="lazy" decoding="async" alt="A shared deck in bento/slides. A frame with the name Ingrid stands around the title that she has just changed"><img class="was" src="{{asset:img/together-light-before.avif}}" width="2000" height="1111" loading="lazy" decoding="async" alt=""></div><div class="shot"><img src="{{asset:img/together-dark.avif}}" width="2000" height="1111" loading="lazy" decoding="async" alt="The same deck on another computer, in dark colours, with the same change"><img class="was" src="{{asset:img/together-dark-before.avif}}" width="2000" height="1111" loading="lazy" decoding="async" alt=""></div></div>
 </div></section>
 
 <section class="sec dark" id="id" data-tone="dark" style="background:radial-gradient(90% 120% at 78% 40%,#24406A 0%,#142743 46%,#0D1B2E 100%)"><div class="in split">
   <div><h2>Know who is on the other side</h2>
-  <p class="lede">Anybody can type a name. bento/id is an optional account, your address and your passkeys and no password, that lets others see it is really you.</p>
-  <p class="lede">Open a shared file in bento/home and sign in: from then on the others read your address, with a ✓ beside it.</p>
-  <!--#if id=out--><div class="acts"><a class="btn" href="https://signin.id.bento.page/account">Get your bento/id</a><a class="btn line" href="/id/">How it works</a></div>
+  <p class="lede">Anybody can type a name. bento/id is an optional account, your address and your passkeys and no password, that lets others see that it is your address.</p>
+  <!--#if id=out--><p class="lede">Sign in at bento/home and open a shared deck there. It asks whether to show your address, and the others read it with a ✓ beside it.</p>
+  <div class="acts"><a class="btn" href="https://signin.id.bento.page/account">Get your bento/id</a><a class="btn line" href="/id/">How it works</a></div>
   <p class="fine" style="margin-top:18px">You never need it to write, to present or to share.</p><!--#else--><div class="acts"><a class="btn line" href="/id/">How it will work</a></div>
   <p class="fine" style="margin-top:18px">bento/id is {{word:id}}. You will never need it to write, to present or to share.</p><!--#end--></div>
   <div class="people"><img src="{{asset:img/people.avif}}" width="1180" height="475" loading="lazy" decoding="async" alt="The People list of a shared deck. Mette is the owner. Ingrid and Jonas are shown with their addresses and “✓ via id.bento.page”. A guest is shown as “not verified”."></div>
@@ -94,22 +95,28 @@
 <section class="sec" id="assistant" data-tone="light"><div class="in">
   <h2>Your assistant can work in it too</h2>
   <p class="lede">A bento file is text at heart, so an AI assistant can read it and change it without a converter. You choose which one, or none: nothing in bento asks for it.</p>
-  <div class="ways">
-    <div class="way"><div><h3>In a chat</h3><p>Attach the file, say what you want, and get the changed file back. <a href="/agents.md">bento.page/agents.md</a> is the guide it reads first.</p></div><div class="say"><q style="quotes:none">Here is my deck. Following bento.page/agents.md, add a slide that compares the third and the fourth quarter as a bar chart.</q><button class="copy" type="button">Copy</button></div></div>
-    <div class="way" id="get-skill"><div><h3>With the bento-slides skill</h3><p>Install it once in Claude Code, then ask for a deck in plain words. For claude.ai, <a href="/skills/bento-slides.zip">download the skill</a> and add it under Settings, Skills.</p></div><div><div class="say"><code>/plugin marketplace add nyblnet/bento
-/plugin install bento-slides@bento</code><button class="copy" type="button">Copy</button></div><div class="say"><code>mkdir -p ~/.claude/skills/bento-slides && curl -fsSL https://bento.page/skills/bento-slides/SKILL.md -o ~/.claude/skills/bento-slides/SKILL.md</code><button class="copy" type="button">Copy</button></div></div></div>
-    <div class="way"><div><h3>On your own computer</h3><p>Point any coding agent at the file on disk, a local model included. Then nothing leaves your machine.</p></div><div class="say"><q style="quotes:none">Read bento.page/agents.md, then edit Deck.bento.html: turn the price table into a chart and add speaker notes to every slide.</q><button class="copy" type="button">Copy</button></div></div>
+  <div class="made">
+    <figure class="ask"><blockquote><q style="quotes:none">Read bento.page/agents.md. Then add a slide after the third: how full each line is, from Winter_bookings.bento.html, with the N5 in our peach and a line on why it is lower.</q></blockquote><button class="copy" type="button">Copy</button></figure>
+    <figure><div class="shot"><img src="{{asset:img/f-slides-assist.avif}}" width="1600" height="900" loading="lazy" decoding="async" alt="A slide with the title “The new line starts a quarter empty.” Five bars show how full each line is, the N5 in peach at 74 percent, with a sentence beside it: Nobody has slept in it yet."></div><figcaption class="fine">What came back, written by an AI assistant from that sentence and the numbers in the workbook.</figcaption></figure>
   </div>
+  <details class="setup" id="get-skill"><summary>How to set it up: in a chat, with the bento-slides skill, or on your own computer</summary>
+  <div class="ways">
+    <div class="way"><h3>In a chat</h3><p>Attach the file, say what you want, and get the changed file back. <a href="/agents.md">bento.page/agents.md</a> is the guide it reads first. A deck that was shared, or saved by 1.3.2 or earlier, holds the keys to its live session. Leave them out: “Copy document JSON” in the Save menu does.</p></div>
+    <div class="way"><div><h3>With the bento-slides skill</h3><p>Install it once in Claude Code, then ask for a deck in plain words. For claude.ai, <a href="/skills/bento-slides.zip">download the skill</a> and add it under Settings, Skills.</p></div><div><div class="say"><code>/plugin marketplace add nyblnet/bento
+/plugin install bento-slides@bento</code><button class="copy" type="button">Copy</button></div><div class="say"><code>mkdir -p ~/.claude/skills/bento-slides && curl -fsSL https://bento.page/skills/bento-slides/SKILL.md -o ~/.claude/skills/bento-slides/SKILL.md</code><button class="copy" type="button">Copy</button></div></div></div>
+    <div class="way"><div><h3>On your own computer</h3><p>Point a coding agent at the file on disk. With a model that runs on your machine as well, nothing leaves it.</p></div><div class="say"><q style="quotes:none">Read bento.page/agents.md, then edit Deck.bento.html: turn the price table into a chart and add speaker notes to every slide.</q><button class="copy" type="button">Copy</button></div></div>
+  </div>
+  </details>
 </div></section>
 
 <section class="sec white" id="security" data-tone="light"><div class="in">
   <h2>What leaves your computer</h2>
-  <p class="lede">Exactly this, and nothing else. <a href="https://github.com/nyblnet/bento/blob/main/docs/security.md">The long version</a> links to the code for every line.</p>
+  <p class="lede">This is the short version. <a href="https://github.com/nyblnet/bento/blob/main/docs/security.md">The long one</a> goes into every part of it, limits included.</p>
   <dl class="facts">
-    <div><dt>You write, save and present</dt><dd><strong>Nothing you wrote.</strong> When a file opens it asks bento.page whether there is a newer version, and sends nothing about you or the document. Offline mode in the settings turns that off as well.</dd></div>
-    <div><dt>You share a file</dt><dd><strong>Encrypted changes, through our relay.</strong> It sees their size and timing, your IP address and a hash of the room key, never the content and never your name. It keeps the encrypted copy for about 30 days after the last connection.</dd></div>
-    <div><dt>You use bento/id</dt><dd><strong>Your address and the public half of your passkeys.</strong> They go to the directory at id.bento.page, which never gets a document.</dd></div>
-    <div><dt>You read this page</dt><dd><strong>Nothing, to anybody else.</strong> No cookies, no tracking, no request to another company.</dd></div>
+    <div><dt>You write, save and present</dt><dd><strong>Nothing you wrote.</strong> When a file opens it asks bento.page whether there is a newer version, and sends nothing about you or the document. Offline mode in the settings turns that off as well. Pictures and videos that a document takes from the web are fetched from where they lie.</dd></div>
+    <div><dt>You share a file</dt><dd><strong>Encrypted changes, through our relay.</strong> It sees their size and timing, your IP address, a hash of the room key and the public key your changes are signed with, never the content and never your name. It keeps the encrypted copy for about 30 days after the last connection.</dd></div>
+    <!--#if id=out--><div><dt>You use bento/id</dt><dd><strong>Your address, the public half of your passkeys, and each change to them.</strong> They are kept by the directory at id.bento.page, which never gets a document. <a href="/id/privacy/">The privacy notice</a></dd></div>
+<!--#end-->    <div><dt>You read this page</dt><dd><strong>Nothing, to anybody else.</strong> No cookies, no tracking, no request to another company.</dd></div>
   </dl>
   <p class="fine" style="margin-top:26px;max-width:46em">Decks saved by bento/slides 1.3.2 or earlier connect to the relay whenever they are opened, shared or not. <a href="/help/#collab">How to stop that</a></p>
 </div></section>
@@ -117,24 +124,26 @@
 <section class="sec" id="questions" data-tone="light"><div class="in">
   <h2>Before you decide</h2>
   <div class="asks">
-    <div><h3>What happens when I save?</h3><p>In Chrome and Edge the app writes into the file you opened. Safari and Firefox do not let a page do that, so there you get a new copy.</p></div>
+    <div><h3>What happens when I save?</h3><p>In Chrome and Edge you choose the file once, and from then on the app saves into it. Safari and Firefox do not let a page do that, so there you get a new copy each time.</p></div>
     <div><h3>Does it work without a network?</h3><p>Yes. Everything it needs is in the file. Only working together live needs a connection.</p></div>
     <div><h3>What about the files I have?</h3><p>PowerPoint decks come in and go out at <a href="/convert/">bento.page/convert</a>, Excel files in bento/dash, each with a list of what does not come along. bento/spaces takes notes from Notion, Obsidian, Word and Markdown.</p></div>
     <div><h3>And if bento goes away?</h3><p>Your files go on working, because each one carries its app. The code is open source under the MIT licence, so anybody may go on with it.</p></div>
     <div><h3>Who decides about updates?</h3><p>You do. A file tells you when there is a newer version and checks our signature before it takes one. It never updates by itself.</p></div>
+    <div><h3>Can I lock a file?</h3><p>Yes, with a password. The file is then encrypted, and it opens only for whoever knows the password. Nobody can reset it, not even we.</p></div>
     <div><h3>What does it cost?</h3><p>Nothing.</p></div>
+    <div><h3>Who can see how it works?</h3><p>Everybody. <a href="https://github.com/nyblnet/bento">All of the code is public.</a></p></div>
   </div>
 </div></section>
 </main>
 
-<div class="sec last dark" data-tone="dark"><div class="sky"><img src="{{asset:img/night.avif}}" width="2000" height="1125" loading="lazy" decoding="async" alt=""><div class="in">
+<div class="sec last dark" data-tone="dark"><div class="sky"><div class="rail"><img src="{{asset:img/empty.avif}}" loading="lazy" decoding="async" width="2000" height="1125" alt=""><img class="train" src="{{asset:img/train.avif}}" loading="lazy" decoding="async" width="1480" height="70" alt=""></div><div class="in">
   <h2>One file. Yours.</h2>
   <p class="lede">Take an app home. It is a single file too: open it, and start your first document.</p>
   <div class="acts"><a class="btn" href="{{file:slides}}" download>bento/slides <small>{{kb:slides}}</small></a><!--#if spaces=out--><a class="btn" href="{{file:spaces}}" download>bento/spaces <small>{{kb:spaces}}</small></a><!--#end--><!--#if dash=out--><a class="btn" href="{{file:dash}}" download>bento/dash <small>{{kb:dash}}</small></a><!--#end--></div>
 </div></div>
 <!--#parts/foot.html--></div>
 <!--#parts/live.html -->
-<script src="{{asset:js/film.js}}" defer></script>
 <script src="{{asset:js/site.js}}" defer></script>
+<script src="{{asset:js/film.js}}" defer></script>
 </body>
 </html>

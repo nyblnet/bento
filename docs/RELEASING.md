@@ -253,7 +253,10 @@ matters. Neither needs the signing key.
    - `site-src/` — the landing (`landing.html`), the page of each app, guestbook,
      404 and QR pages. `site-src/suite.json` says which apps are out, one line per
      app; `node scripts/build-site.mjs --preview` builds the pages into
-     `working/site/`, which opens from the disk.
+     `working/site/`, which opens from the disk. An app is shown as out only once
+     `site/` holds its release; bento/id once it holds `id/privacy/index.html`, and
+     bento/home once it holds `releases/home/status.json`. So put those there first,
+     and build the pages after them.
    - `scripts/build-example-decks.mjs` + `scripts/gallery-photos/` — the gallery.
 
    So a content-only change is: edit `site-src/` (or the deck scripts) → rebuild

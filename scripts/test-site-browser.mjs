@@ -10,6 +10,7 @@
 //              menu and the example open, close with Escape and give the focus back
 //   [calm]     with reduced motion nothing runs by itself, and the film is a row of stills
 //   [no-js]    without JavaScript every word of the page is there to read
+//   [pull]     the film on the page of slides goes where its handle is
 //   [load]     what the first view weighs, when its largest part stands, that nothing jumps
 //   [quiet]    through the whole page no request to another site, and none that is not there
 //
@@ -43,9 +44,10 @@ const LOOK = (whole) => {
   const list = [], bad = [], clip = (e) => { for (let x = e.parentElement; x; x = x.parentElement) if (/auto|scroll/.test(getComputedStyle(x).overflowX)) return true; return false }
   for (const e of document.querySelectorAll('h1,h2,h3,p,a,button,dt,dd,li,b,span,small,code,q,figcaption,label')) {
     if (e.closest('.win,.src,.live,.vh,.skip,.sheet:not([open])') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
+    if (!e.checkVisibility()) continue // folded away in a closed <details>: it has a place and is not drawn
     const o = op(e); if (o < .02) continue
     const own = [...e.childNodes].filter((k) => k.nodeType === 3 && k.textContent.trim()), g = document.createRange(); g.setStartBefore(own[0]); g.setEndAfter(own.at(-1)); const r = e.matches('.btn') ? e.getBoundingClientRect() : g.getBoundingClientRect(), lines = e.matches('.btn') ? [r] : [...g.getClientRects()]; if (r.width < 3) continue
-    const said = e.innerText.trim().replace(/\s+/g, ' ').slice(0, 32), inFilm = !!e.closest('.stage'), bar = !!e.closest('.bar')
+    const said = e.innerText.trim().replace(/\s+/g, ' ').slice(0, 32), inFilm = !!e.closest('.stage') && !document.documentElement.classList.contains('flat'), bar = !!e.closest('.bar')
     if (!whole && !inFilm && !bar && r.top > innerHeight) continue
     if (whole && (inFilm || bar)) continue
     list.push([said, lines, e])
@@ -55,14 +57,15 @@ const LOOK = (whole) => {
   }
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const [a, A, x] = list[i], [b, B, y] = list[j]; if (x.contains(y) || y.contains(x)) continue
-    if (x.closest('.bar') !== y.closest('.bar') && !(x.closest('.stage') || y.closest('.stage'))) continue
+    if (x.closest('.bar') !== y.closest('.bar') && (document.documentElement.classList.contains('flat') || !(x.closest('.stage') || y.closest('.stage')))) continue // the bar passes over a page, not over the film
     if (A.some((p) => B.some((q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4))) bad.push(`one over the other: “${a}” and “${b}”`)
   }
   const wide = document.documentElement.scrollWidth - innerWidth; if (wide > 0) bad.push(`the page is ${wide} px wider than the screen`)
   return { bad, n: list.length }
 }
 
-const SIZES = [[360, 640], [390, 844], [430, 932], [600, 960], [768, 1024], [820, 1180], [900, 700], [1024, 768], [1180, 820], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440]]
+// (the last three: a phone on its side, a page zoomed to 200 %, and one to 400 %)
+const SIZES = [[360, 640], [390, 844], [430, 932], [600, 960], [768, 1024], [820, 1180], [900, 700], [1024, 768], [1180, 820], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [844, 390], [640, 400], [320, 256]]
 await run('[fit] every size', async () => {
   for (const p of PAGES) {
     const bad = []; let n = 0
@@ -140,6 +143,16 @@ await run('[keys] the keyboard', async () => {
   }
 })
 
+await run('[pull] the film with a handle', async () => {
+  const p = 'apps/slides/index.html'; if (!PAGES.includes(p)) return
+  const page = await open(p, [1280, 900], { reducedMotion: 'reduce' }), at = () => page.evaluate(() => [document.querySelector('.pull video, .demo:has(.pull) video').currentTime, +document.querySelector('.pull input').value, document.querySelector('.pull input').getAttribute('aria-valuetext')])
+  await page.locator('.pull').scrollIntoViewIfNeeded(); await page.locator('.pull input').focus(); const stops = await page.evaluate(() => document.querySelector('.demo:has(.pull)').dataset.stops.split(' ').map(Number))
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(900); const two = await at(); ok(Math.abs(two[0] - stops[2]) < .05 && two[2] === 'Slide 2', `ten steps back from slide 3 the film stands on slide 2 (${two.join(', ')})`)
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(500); const one = await at(); ok(Math.abs(one[0] - stops[0]) < .05 && one[2] === 'Slide 1', `ten more, and it stands on slide 1 (${one.join(', ')})`)
+  const long = await page.evaluate(() => document.querySelector('.demo:has(.pull) video').duration); ok(stops[3] < long && long - stops[3] < 1.2, `the stops written in the page are inside the film (${stops.join(' ')} of ${long.toFixed(2)})`)
+  await page.locator('.pull .again').click(); await page.waitForTimeout(900); const on = await at(); ok(on[0] > one[0] + .3, 'the button plays on from there'); await page.context().close()
+})
+
 await run('[calm] reduced motion', async () => {
   for (const p of PAGES) {
     const page = await open(p, [1280, 800], { reducedMotion: 'reduce' }), H = await page.evaluate(() => document.documentElement.scrollHeight), run = []
@@ -157,7 +170,7 @@ await run('[no-js] without JavaScript', async () => {
   for (const p of PAGES) for (const s of [[1440, 900], [390, 844]]) {
     const page = await open(p, s, { js: false }), kept = await browser.newPage(); await kept.close()
     // the example needs its app, and an app needs scripts: its buttons are not shown
-    const r = await page.evaluate(LOOK, true), t = await page.evaluate(() => { const gone = []; for (const e of document.querySelectorAll('main h1,main h2,main h3,main p,main dd,main .btn')) { const b = e.getBoundingClientRect(); let o = 1; for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x); o *= c.visibility === 'hidden' || c.display === 'none' ? 0 : +c.opacity } if ((o < .9 || b.width < 2) && !e.matches('[data-live]')) gone.push(e.textContent.trim().slice(0, 40)) } const blank = [...document.images].filter((i) => !i.getAttribute('src') && i.offsetParent).length, first = document.querySelector('h1').getBoundingClientRect(); return { gone, blank, first: first.top >= 0 && first.bottom <= innerHeight } })
+    const r = await page.evaluate(LOOK, true), t = await page.evaluate(() => { const gone = []; for (const e of document.querySelectorAll('main h1,main h2,main h3,main p,main dd,main .btn')) { const b = e.getBoundingClientRect(); let o = 1; for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x); o *= c.visibility === 'hidden' || c.display === 'none' ? 0 : +c.opacity } if ((o < .9 || b.width < 2) && !e.closest('[data-live]')) gone.push(e.textContent.trim().slice(0, 40)) } const blank = [...document.images].filter((i) => !i.getAttribute('src') && i.offsetParent).length, first = document.querySelector('h1').getBoundingClientRect(); return { gone, blank, first: first.top >= 0 && first.bottom <= innerHeight } })
     ok(!r.bad.length && !t.gone.length && !t.blank && t.first, `${p} at ${s[0]}: every word is there, no empty picture`, [...r.bad, ...t.gone.map((x) => `not to be seen: “${x}”`), ...(t.blank ? [`${t.blank} pictures without a source`] : []), ...(t.first ? [] : ['the heading is not in the first view'])]); await page.context().close()
   }
 })

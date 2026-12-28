@@ -10,19 +10,19 @@
 <section class="hero dark" data-tone="dark"><picture class="place"><source media="(max-width: 860px)" srcset="{{asset:img/m-night.avif}}"><img src="{{asset:img/night.avif}}" width="2000" height="1125" alt="" fetchpriority="high"></picture><div class="in room"><div class="text">
   <p class="which">A public experiment</p><h1>One deck. Everyone.</h1>
   <p>The Guestbook is a single presentation file that <b>everyone edits at
-  once, live</b>. There is no login and no server that can read it — the
+  once, live</b>. There is no login — the
   encryption keys travel inside the file, so opening it <i>is</i> joining it.
   Leave a note on a wall, watch strangers' cursors wander, take a copy home.</p>
   <ul>
     <li><b>Add, don't wipe.</b> Be kind. Anything goes except cruelty.</li>
-    <li><b>It resets on a schedule</b> — fresh keys, blank walls. Beautiful
-        epochs get archived; everything else evaporates.</li>
+    <li><b>It resets on a schedule</b> — fresh keys, blank walls. An archivist
+        of ours sits in the room like any other guest and keeps what it sees.</li>
     <li>Your saved copy keeps working forever, offline. That's the product.</li>
   </ul>
   <div class="acts"><a class="btn" href="/guestbook.bento.html">Open the Guestbook</a><a class="btn line" href="/guestbook.bento.html" download="Guestbook.bento.html">Download</a></div>
   <p class="fine">Under the hood this is stock Bento collaboration — E2EE
-  (AES-GCM), a <a href="/">blind relay</a> that stores ciphertext, and a CRDT
-  that merges everyone's edits. Nothing special was built for this page.
+  (AES-GCM), a <a href="https://github.com/nyblnet/bento/blob/main/docs/security.md">blind relay</a> that stores ciphertext, and a CRDT
+  that merges everyone's edits. The archivist is the only thing that was built for this page, and it opens the file as you do.
   Set your name via the <b>Live</b> button so your cursor has one.</p>
 </div></div></section>
 </main>

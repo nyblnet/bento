@@ -38,10 +38,10 @@ const hand = (page, film) => {
 const hide = (p, on) => p.evaluate((on) => { if (window.__pointer) window.__pointer.style.display = on ? 'none' : '' }, on)
 const POINTER = () => addEventListener('DOMContentLoaded', () => { const i = document.createElement('div'); i.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;width:22px;height:26px;transform:translate(-100px,-100px)'; i.innerHTML = '<svg width="22" height="26" viewBox="0 0 22 26"><path d="M3 2v18.5l4.9-4.3 3.1 7.2 3.4-1.5-3.1-7h6.6z" fill="#0D1B2E" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>'; document.documentElement.append(i); window.__pointer = i; const f = (e) => { if (!i.isConnected || document.fullscreenElement && !document.fullscreenElement.contains(i)) (document.fullscreenElement || document.documentElement).append(i); i.style.transform = `translate(${e.clientX - 3}px,${e.clientY - 2}px)` }; addEventListener('mousemove', f, true); addEventListener('pointermove', f, true); addEventListener('dragover', f, true) })
 
-for (let i = 0, all = Object.entries(STORIES).filter(([n]) => !want.length || want.includes(n)); i < all.length; i += 3) await Promise.all(all.slice(i, i + 3).map(async ([name, s]) => {
+for (let i = 0, all = Object.entries(STORIES).filter(([n]) => !want.length || want.includes(n)); i < all.length; i += 2) await Promise.all(all.slice(i, i + 2).map(async ([name, s]) => {
   const [w, h] = s.size ?? [1024, 640], c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme: 'light', locale: 'en-US' })
   await c.route(/^https?:/, (r) => r.abort()); await c.addInitScript(() => localStorage.setItem('bento-theme', 'light')); if (s.act) await c.addInitScript(POINTER)
-  let p = await c.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', (e) => console.log(name, 'page:', e.message)); await p.goto(`file://${D}out/${s.file}.html`); await p.waitForTimeout(1500)
+  let p = await c.newPage(); p.setDefaultTimeout(30_000); p.on('pageerror', (e) => console.log(name, 'page:', e.message)); await p.goto(`file://${D}out/${s.file}.html`); await p.waitForTimeout(1500)
   try {
     p = (await s.before?.(p, hand(p), c)) ?? p
     if (s.act) {
@@ -50,11 +50,11 @@ for (let i = 0, all = Object.entries(STORIES).filter(([n]) => !want.length || wa
       film.still = `${D}films/${name}.png`
       await s.act(p, hand(p, film)); fs.writeFileSync(dir + 'list.txt', `${list.join('\n')}\nfile '${String(list.length).padStart(4, '0')}.jpg'\n`)
       const W = s.out ?? 1440
-      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-i', dir + 'list.txt', '-vf', `fps=${s.fps ?? 30},scale=${W}:${Math.round(W * h / w / 2) * 2}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryslow', '-crf', String(s.crf ?? 27), '-movflags', '+faststart', '-an', `${D}films/${name}.mp4`])
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-i', dir + 'list.txt', '-vf', `fps=${s.fps ?? 30},scale=${W}:${Math.round(W * h / w / 2) * 2}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryslow', '-crf', String(s.crf ?? 27), ...(s.keys ? ['-g', String(s.keys), '-bf', '0'] : []), '-movflags', '+faststart', '-an', `${D}films/${name}.mp4`])
       console.log(name, list.length, 'pictures', (ms / 1000).toFixed(1), 's', Math.round(fs.statSync(`${D}films/${name}.mp4`).size / 1000), 'KB')
     }
     if (!s.keeps) { await hide(p, true); await p.screenshot({ path: `${D}films/${name}.png` }) }
-  } catch (e) { console.log('✗', name, e.message.slice(0, 300)); await p.screenshot({ path: `${D}films/${name}.png` }).catch(() => {}) }
+  } catch (e) { process.exitCode = 1; console.log('✗', name, e.message.slice(0, 300)); await p.screenshot({ path: `${D}films/${name}.png` }).catch(() => {}) }
   await c.close()
 }))
 await b.close()

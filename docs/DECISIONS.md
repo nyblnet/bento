@@ -25384,9 +25384,14 @@ The start page and the page of each app are built by `scripts/build-site.mjs` fr
 
 - **`site-src/suite.json` holds the state of each app** (out, next, later), one line per app, and every page reads it. In the real tree an
   app is shown as out only when `releases/` holds its release as well, so no page can offer a file that is not there.
+- **bento/id and bento/home have no file there, so each has a sign of its own.** bento/id is out when the tree holds its privacy notice
+  (`id/privacy/index.html`), bento/home when it holds the status of its releases (`releases/home/status.json`). Until then their pages
+  say "coming next" and link to neither. `--preview --state id=next,home=next` shows that state.
 - **Every app's release builds these pages again**, not only a slides release: they embed no shell, and they say how large each app's file is.
 - **The pages share their styles, scripts, fonts and pictures** (`/assets/…`, addressed with a hash of the bytes), where the start page used to
   be one self-contained file. They ask nothing of another site and keep nothing in the browser.
+- **A film is fetched whole and played from memory.** bento.page answers a request for a part of a file with all of it, and Safari does not
+  play a film from such a server.
 - **The pictures are the real apps**, captured from three example documents of an invented company (`scripts/site-pictures/`), and those
   documents open in the released apps on the page itself.
 

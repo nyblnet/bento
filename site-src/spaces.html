@@ -12,16 +12,16 @@
   <p class="lede">Notes, a wiki and a tracker in one HTML file. Whoever gets it can read it and write in it, with nothing to install.</p>
   <!--#if spaces=out--><div class="acts"><a class="btn" href="/spaces/">Open bento/spaces</a><a class="btn line" href="{{file:spaces}}" download>Download <small>{{kb:spaces}}</small></a></div>
   <p class="fine">Version {{version:spaces}}. Free and open source.</p><!--#else--><p class="soon">{{Word:spaces}}</p><!--#end--></div>
-  <!--#if spaces=out--><a class="shot stand" href="/spaces/" data-live="spaces" aria-label="Open the example space in bento/spaces"><!--#else--><div class="shot stand"><!--#end--><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-space-light.avif}}"><img src="{{asset:img/space-light.avif}}" width="1440" height="800" alt="bento/spaces with the plan for a winter timetable: a list of pages on the left, tasks and dates on the page"></picture><!--#if spaces=out--></a><!--#else--></div><!--#end-->
+  <!--#if spaces=out--><a class="shot stand" href="/spaces/" data-live="spaces" aria-label="Open the example space in bento/spaces"><!--#else--><div class="shot stand"><!--#end--><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-space-light.avif}}"><img src="{{asset:img/space-light.avif}}" width="1440" height="800" alt="bento/spaces with the plan for a winter timetable: a list of pages on the left, tasks and dates on the page"></picture><!--#if spaces=out--><span class="btn tryit">Try this space here</span></a><!--#else--></div><!--#end-->
 </div></section>
 
 <section class="sec first" data-tone="light"><div class="in">
   <div class="split top"><h2>Write, and leave the mouse alone.</h2><p class="lede">Markdown becomes formatting while you type. A slash adds any kind of block, two brackets link a page, and an @ brings a date or a person.</p></div>
-  <!--#parts/demo.html name="spaces-write" w="1024" h="640" what="writing minutes with a link and two tasks" alt="The page Minutes in bento/spaces, with a link to another page, a heading and two open tasks that have just been typed" -->
+  <!--#parts/demo.html name="spaces-write" near="--x:36%;--y:8%;--z:1.5" w="1024" h="640" what="writing minutes with a link and two tasks" alt="The page Minutes in bento/spaces, with a link to another page, a heading and two open tasks that have just been typed" -->
   <div class="rows">
-    <article class="row"><div><h3>Links go both ways</h3><p>Every page lists the pages that link to it, and the places that name it without a link. The graph shows how all of it hangs together.</p></div><!--#parts/demo.html name="spaces-links" w="1024" h="640" what="following a link back, and the graph" alt="The graph of a space: nineteen pages as dots, with a line for every link between them" --></article>
-    <article class="row"><div><h3>The same pages, as a board</h3><p>Give pages a status, a date or an owner, and see them as a board, a list, a table, a gallery, a calendar, a timeline or a chart of who has how much to do.</p></div><!--#parts/demo.html name="spaces-board" w="1024" h="640" what="moving a card on the board" alt="A board with the columns Backlog, Todo and In progress. A card has just moved to In progress" --></article>
-    <article class="row"><div><h3>One search over everything</h3><p>It looks through every page and every line, and it opens with two keys.</p></div><!--#parts/demo.html name="spaces-search" w="1024" h="640" what="searching for two words" alt="The page Station signs, Hamburg, found by two words of its text" --></article>
+    <article class="row"><div><h3>Links go both ways</h3><p>Every page lists the pages that link to it, and the places that name it without a link. The graph shows how all of it hangs together.</p></div><!--#parts/demo.html name="spaces-links" near="--x:50%;--y:55%;--z:1.25" w="1024" h="640" what="following a link back, and the graph" alt="The graph of a space: nineteen pages as dots, with a line for every link between them" --></article>
+    <article class="row"><div><h3>The same pages, as a board</h3><p>Give pages a status, a date or an owner, and see them as a board, a list, a table, a gallery, a calendar, a timeline or a chart of who has how much to do.</p></div><!--#parts/demo.html name="spaces-board" near="--x:88%;--y:45%;--z:1.35" w="1024" h="640" what="moving a card on the board" alt="A board with the columns Backlog, Todo and In progress. A card has just moved to In progress" --></article>
+    <article class="row"><div><h3>One search over everything</h3><p>It looks through every page and every line, and it opens with two keys.</p></div><!--#parts/demo.html name="spaces-search" near="--x:38%;--y:18%;--z:1.4" w="1024" h="640" what="searching for two words" alt="The page Station signs, Hamburg, found by two words of its text" --></article>
   </div>
 </div></section>
 
@@ -45,13 +45,13 @@
   <ul class="know">
     <li>To work with somebody, send the copy that the Share button makes. A plain copy is a space of its own.</li>
     <li>In running text both people’s letters are kept. A table cell, a title or a property is one value: if two people change the same one in the same moment, one version wins.</li>
-    <li>Chrome and Edge save into the file you opened. Safari and Firefox give you a new copy.</li>
+    <li>In Chrome and Edge you choose the file once, and from then on the app saves into it. Safari and Firefox give you a new copy each time.</li>
     <li>Versions in the file hold what you deleted as well. An invite can leave them out.</li>
   </ul>
 </div></section>
 </main>
 <!--#parts/live.html -->
-<div class="sec last dark" data-tone="dark"><div class="sky"><img src="{{asset:img/night.avif}}" width="2000" height="1125" loading="lazy" decoding="async" alt=""><div class="in">
+<div class="sec last dark" data-tone="dark"><div class="sky"><div class="rail"><img src="{{asset:img/empty.avif}}" loading="lazy" decoding="async" width="2000" height="1125" alt=""><img class="train" src="{{asset:img/train.avif}}" loading="lazy" decoding="async" width="1480" height="70" alt=""></div><div class="in">
   <!--#if spaces=out--><h2>Start your first page</h2>
   <p class="lede">Open it in the browser, or keep the file. It is the same app.</p>
   <div class="acts"><a class="btn" href="/spaces/">Open bento/spaces</a><a class="btn line" href="{{file:spaces}}" download>Download <small>{{kb:spaces}}</small></a></div><!--#else--><h2>bento/spaces is {{word:spaces}}</h2>

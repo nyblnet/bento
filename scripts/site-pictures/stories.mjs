@@ -11,14 +11,18 @@ export const STORIES = {
       await p.evaluate(() => { for (const s of window.bento.doc.slides) if (s.id === 'v3') s.notes = 'Every month is ahead of last winter.\n\nThe N5 brings a quarter of the growth. Say it slowly: it is the new line.\n\nThen the fares.'; document.querySelectorAll('.ed-sidebar .ed-thumb')[2].click() }); await a.wait(400)
       await p.evaluate(() => document.querySelector('[aria-label*="lideshow options"],[title*="lideshow options"]')?.click() ?? [...document.querySelectorAll('button')].find((e) => /^Slideshow$/.test(e.textContent.trim()))?.nextElementSibling?.click()); await a.wait(400)
       const [w] = await Promise.all([c.waitForEvent('page'), p.evaluate(() => [...document.querySelectorAll('button')].find((e) => /speaker/i.test(e.textContent) && e.offsetParent)?.click())]); await w.setViewportSize({ width: 1024, height: 640 }); await w.waitForTimeout(600); await press(p, '^Slideshow$'); await w.waitForTimeout(2500); return w } },
-  'slides-morph': { file: 'morph', size: [1280, 720], crf: 21, fps: 60,
+  // keys: a whole picture every so many, because the page lets you pull this one back and forth.
+  // Its clock (.8 rest, 1.4 with a glide of 1.3, .9 rest, the same again, .7 rest) is written into data-stops in slides.html.
+  'slides-morph': { file: 'morph', size: [1280, 720], crf: 26, fps: 60, keys: 30, out: 1280,
     async before(p, a) { await p.mouse.move(2, 718); await press(p, '^Slideshow$'); await a.wait(1800); await p.evaluate(() => window.bento.anim.setManual(true)) },
-    async act(p, a) { await a.wait(800); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150); await a.glide(1.3); await a.wait(900); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150); await a.glide(1.3); await a.wait(700) } },
+    async act(p, a) { await a.wait(800); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150); await a.glide(1.4); await a.wait(900); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150); await a.glide(1.4); await a.wait(700) } },
   'slides-themes': { file: 'starter',
     async before(p, a) { await a.wait(200) },
     async act(p, a) {
       const t = await p.evaluateHandle(() => [...document.querySelectorAll('button')].find((e) => /Themes…/.test(e.textContent) && e.offsetParent)); await a.wait(400); await a.click(t.asElement()); await a.wait(500)
       for (const n of ['Swiss', 'Midnight', 'Dune']) { const c = p.locator(`text=${n}`).last(); await c.scrollIntoViewIfNeeded(); await a.wait(120); await a.click(c, .5, -1.6, 420); await a.wait(800) } } },
+  'slides-assist': { file: 'assist', size: [1280, 720],
+    async before(p, a) { console.log('assist', JSON.stringify(await p.evaluate(() => window.bento.validate())).slice(0, 200)); await p.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb')[3].click()); await a.wait(500); await press(p, '^Slideshow$'); await a.wait(2600); await p.addStyleTag({ content: '.slide-number,.progress{display:none!important}' }) } },
   'slides-chart': { file: 'deck', size: [1280, 720],
     async before(p, a) { await p.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb')[2].click()); await a.wait(500); await press(p, '^Slideshow$'); await a.wait(2600) },
     async act(p, a) { await a.to(300, 520); await a.wait(700); await a.to(480, 480); await a.wait(700); await a.to(760, 460); await a.wait(900) } },

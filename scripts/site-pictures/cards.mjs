@@ -9,7 +9,7 @@ import fs from 'node:fs'
 const { chromium } = createRequire('/')('playwright')
 const S = new URL('../../site-src/', import.meta.url).pathname, D = new URL('../../working/site-pictures/cards/', import.meta.url).pathname; fs.mkdirSync(D, { recursive: true }); fs.mkdirSync(S + 'assets/og', { recursive: true })
 const svg = fs.readFileSync(S + 'parts/mark.svg', 'utf8')
-const CARDS = [['start', 'night', 'bento/.', 'An office suite, one file at a time.', 'slides-dark', 1], ['slides', 'night', 'bento/slides', 'Presentations that move.', 'slides-dark', 1], ['spaces', 'day', 'bento/spaces', 'Notes that find each other.', 'space-light', 0], ['dash', 'gold', 'bento/dash', 'Numbers that keep up.', 'book-light', 1], ['id', 'deep', 'bento/id', 'Show that it is you.', 'people', 1], ['home', 'far', 'bento/home', 'A careful place to open a file.', 'home-open', 1]]
+const CARDS = [['start', 'night', 'bento/.', 'An office suite, one file at a time.', 'slides-dark', 1], ['slides', 'night', 'bento/slides', 'Presentations that move.', 'slides-map', 1], ['spaces', 'day', 'bento/spaces', 'Notes that find each other.', 'space-light', 0], ['dash', 'gold', 'bento/dash', 'Numbers that keep up.', 'book-light', 1], ['id', 'deep', 'bento/id', 'Show that it is you.', 'people', 1], ['home', 'far', 'bento/home', 'A careful place to open a file.', 'home-open', 1]]
 const b = await chromium.launch()
 await Promise.all(CARDS.map(async ([name, place, app, words, pic, dark]) => {
   const p = await b.newPage({ viewport: { width: 1200, height: 630 } }), file = `${D}${name}.html`

@@ -3,9 +3,26 @@
 (() => {
   const root = document.documentElement, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)]
   const bar = $('.bar')
-  // the bar takes the light of what it stands over; the film sets it for itself
-  const tone = () => { const y = bar.offsetHeight / 2, s = $$('[data-tone]').findLast((e) => e.getBoundingClientRect().top <= y); if (!s || s.dataset.tone === 'film') return; bar.classList.toggle('dark', s.dataset.tone === 'dark'); bar.classList.toggle('solid', s.dataset.tone === 'light' && scrollY > 8) }
-  let due = 0; addEventListener('scroll', () => { due ||= requestAnimationFrame(() => { due = 0; tone() }) }, { passive: true }); addEventListener('resize', tone); tone()
+  // the bar takes the light of what it stands over, and has a ground of its own as soon as text passes under it
+  const tone = () => {
+    const y = bar.offsetHeight / 2, s = $$('[data-tone]').findLast((e) => e.getBoundingClientRect().top <= y); if (!s) return
+    const r = s.getBoundingClientRect(), film = s.dataset.tone === 'film' && !root.classList.contains('flat'); if (film && r.bottom >= innerHeight - 6) return // film.js sees to it
+    if (!film) bar.classList.toggle('dark', /dark|film/.test(s.dataset.tone))
+    bar.classList.toggle('sky', film || s.dataset.tone === 'sky'); bar.classList.toggle('ground', film || (r.top < 0 && scrollY > 8))
+  }
+
+  // The train is a picture of its own. A page says where its nose is, in pixels of the screen, and it stands on the
+  // viaduct there: the viaduct is a shallow arc, painted 2000 by 1125, and lies in its box as object-fit lays it.
+  const rail = (box, train, nose) => {
+    const w = box.offsetWidth, h = box.offsetHeight, s = Math.max(w / 2000, h / 1125), k = s * 2000 / 2880, x = nose - 524 * k, u = (x - (w - 2000 * s) / 2) / (2000 * s), y = h - 1125 * s + 1125 * s * (.7925 - .018 * Math.sin(Math.PI * u)), a = -Math.atan(.018 * 1125 * Math.PI / 2000 * Math.cos(Math.PI * u))
+    train.style.width = `${(1480 * k).toFixed(1)}px`; train.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${a.toFixed(5)}rad) translate(${(-542 * k).toFixed(1)}px,${(-42 * k).toFixed(1)}px)`; train.style.visibility = 'visible'
+  }
+  window.__rail = rail
+  // at the end of a page it crosses once more while the reader arrives
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const trains = $$('.last .rail').map((b) => () => { const r = b.getBoundingClientRect(); if (r.top < innerHeight && r.bottom > 0) rail(b, $('.train', b), b.offsetWidth * (calm ? .62 : Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight * .4 + r.height))) * 1.32 - .3)) })
+  const moved = () => { tone(); trains.forEach((t) => t()) }
+  let due = 0; addEventListener('scroll', () => { due ||= requestAnimationFrame(() => { due = 0; moved() }) }, { passive: true }); addEventListener('resize', moved); moved()
 
   // what only stands far below is fetched once the first view is there
   const late = () => root.classList.add('late'); document.readyState === 'complete' ? late() : addEventListener('load', () => setTimeout(late, 200))
@@ -19,14 +36,31 @@
   // the change that Ingrid makes arrives on the other screen, once, when both can be seen
   const pair = $('#pair'); if (pair) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); Promise.all($$('img', pair).map((i) => i.decode().catch(() => {}))).then(() => setTimeout(() => pair.classList.add('done'), 1100)) } }, { threshold: .6 }).observe(pair)
 
+  // a link to the skill opens the part of the page it is in
+  const unfold = () => { const d = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (d?.tagName === 'DETAILS') { d.open = true; d.scrollIntoView() } }; addEventListener('hashchange', unfold); unfold()
+
   // the films: one plays when it comes into view, once; the button stops it and plays it again
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   $$('.demo').forEach((d) => {
     const v = $('video', d), b = $('.again', d); if (!v) return
-    const say = (t) => { b.firstChild.data = t }, start = () => { v.src ||= v.dataset.film; if (v.ended) v.currentTime = 0; v.play().catch(() => {}) }
+    // Fetched whole and played from memory: Safari plays, and every browser jumps about in, only what a server
+    // hands out in pieces, and not every server does. From the disk, where nothing can be fetched, straight.
+    let got = null
+    const fetched = () => got ??= fetch(v.dataset.film).then((r) => { if (!r.ok) throw 0; return r.blob() }).then((f) => new Promise((yes, no) => { v.onloadeddata = yes; v.onerror = no; v.preload = 'auto'; v.src = URL.createObjectURL(new Blob([f], { type: 'video/mp4' })) })).catch(() => { v.preload = 'auto'; v.src = v.dataset.film })
+    const say = (t) => { b.firstChild.data = t }, start = () => fetched().then(() => { if (v.ended) v.currentTime = 0; return v.play() }).catch(() => {})
     v.onplaying = () => { d.classList.add('on', 'run'); say('Pause') }; v.onpause = () => { d.classList.remove('run'); say(v.ended ? 'Play again' : 'Play') }
     b.onclick = () => { v.paused ? start() : v.pause() }
     if (!calm) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); start() } }, { threshold: .6 }).observe(d)
+    // the one with a handle: it goes along while the film plays, and the film goes along when it is pulled
+    const r = $('input[type=range]', d); if (!r) return
+    const [a, b1, c, e1] = d.dataset.stops.split(' ').map(Number), even = (u, k) => u < .5 ? (2 * u) ** k / 2 : 1 - (2 - 2 * u) ** k / 2, part = (t, x, y) => even(Math.min(1, Math.max(0, (t - x) / (y - x))), 1 / .6)
+    // the glide itself starts and ends slowly; under a hand it should answer evenly
+    const when = (u) => u < 1 ? a + even(u, .6) * (b1 - a) : u < 2 ? c + even(u - 1, .6) * (e1 - c) : e1 + .1, where = (t) => part(t, a, b1) + part(t, c, e1)
+    const tell = () => { const u = +r.value; r.style.setProperty('--u', u / 2); r.setAttribute('aria-valuetext', Math.abs(u - Math.round(u)) < .03 ? `Slide ${Math.round(u) + 1}` : `Between slide ${Math.floor(u) + 1} and slide ${Math.floor(u) + 2}`) }
+    let want = null; const seek = () => { if (want === null || v.seeking || v.readyState < 1) return; const t = want; want = null; v.currentTime = t; d.classList.add('on') }
+    v.addEventListener('seeked', seek); v.addEventListener('loadedmetadata', seek)
+    const pull = () => { fetched(); v.pause(); d.classList.add('mine'); want = when(+r.value); tell(); seek() }
+    r.oninput = pull; r.onkeydown = (k) => { const s = { ArrowRight: .1, ArrowUp: .1, ArrowLeft: -.1, ArrowDown: -.1 }[k.key]; if (s) { k.preventDefault(); r.value = Math.round((+r.value + s) * 10) / 10; pull() } }
+    const follow = () => { if (v.paused) return; r.value = where(v.currentTime); tell(); requestAnimationFrame(follow) }; v.addEventListener('playing', () => { want = null; follow() }); tell()
   })
 
   // ---- the documents of the pictures, opened in the released apps
@@ -43,7 +77,7 @@
   }
   const LOCAL = location.protocol === 'file:' || root.hasAttribute('data-try')
   const show = async (k) => {
-    now = k; $$('.tab', dlg).forEach((t) => t.setAttribute('aria-selected', t.dataset.app === k)); $$('iframe', dlg).forEach((f) => f.classList.toggle('on', f.dataset.app === k && f.dataset.up === '1'))
+    now = k; $$('.tab', dlg).forEach((t) => t.setAttribute('aria-pressed', t.dataset.app === k)); $$('iframe', dlg).forEach((f) => f.classList.toggle('on', f.dataset.app === k && f.dataset.up === '1'))
     if ($(`iframe[data-app=${k}]`, dlg)) return
     const room = $('.room', dlg), say = $('p', room), line = $('i', room); say.textContent = `Opening bento/${k}`; line.style.transform = 'scaleX(0)'
     try {
@@ -55,7 +89,7 @@
   const open = (k) => {
     if (!dlg) {
       dlg = document.createElement('dialog'); dlg.className = 'live'; dlg.setAttribute('aria-label', 'The documents in their real apps')
-      dlg.innerHTML = `<div class="top"><div role="tablist" aria-label="Documents" style="display:flex">${Object.entries(APPS).map(([a, d]) => `<button class="tab" type="button" role="tab" data-app="${a}">${d.short}<span>.bento.html</span></button>`).join('')}</div><button class="btn sm line take" type="button">Take this file with you</button><button class="btn sm x" type="button">Close</button></div><div class="room"><p role="status"></p><i></i></div>`
+      dlg.innerHTML = `<div class="top"><div role="group" aria-label="Documents" style="display:flex">${Object.entries(APPS).map(([a, d]) => `<button class="tab" type="button" data-app="${a}">${d.short}<span>.bento.html</span></button>`).join('')}</div><button class="btn sm line take" type="button">Take this file with you</button><button class="btn sm x" type="button">Close</button></div><div class="room"><p role="status"></p><i></i></div>`
       document.body.append(dlg); $('.x', dlg).onclick = () => dlg.close(); $$('.tab', dlg).forEach((t) => { t.onclick = () => show(t.dataset.app) }); if (LOCAL) $('.take', dlg).hidden = true
       $('.take', dlg).onclick = async () => { const a = document.createElement('a'); a.href = await file(now); a.download = `${APPS[now].name}.bento.html`; a.click() }
     }

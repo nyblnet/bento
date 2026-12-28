@@ -3,7 +3,7 @@
 .stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: linear-gradient(180deg, #070D18 0%, #0A1424 38%, #0E1C31 100%); isolation: isolate }
 .stage::after { content: ''; position: absolute; inset: 0; background: url(../grain.png); pointer-events: none; z-index: 1; opacity: .5 }
 /* the page stands in the same place as the deck: the picture behind it is the picture on the slide */
-.world { position: absolute; inset: 0; animation: dawn 1.6s ease-out both } .world img, .morning img { position: absolute; inset: -4% 0 0; width: 100%; height: 108%; object-fit: cover; object-position: 50% 100%; transform-origin: 50% 0; will-change: transform }
+.world { position: absolute; inset: 0; animation: dawn 1.6s ease-out both } .stage .rail { position: absolute; inset: -4% 0 auto; height: 108%; transform-origin: 50% 0; will-change: transform }
 .world::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7, 13, 24, .62) 0%, rgba(9, 17, 31, .34) 34%, rgba(9, 17, 31, .12) 58%, rgba(7, 13, 24, .55) 100%) }
 /* and in the morning */
 .film .morning { position: absolute; inset: 0; opacity: 0; will-change: opacity } .morning::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(247, 250, 253, .34), rgba(247, 250, 253, .12) 40%, rgba(247, 250, 253, 0) 70%) }
@@ -17,8 +17,9 @@
 
 /* a window is the real app at 1440 by 800 (390 by 560 on a phone) and is only ever scaled */
 picture { display: contents }
-@keyframes rise { from { opacity: 0; transform: translateY(70px) } }
-@keyframes dawn { from { opacity: 0 } }
+/* (nothing starts from nothing: the first picture is there with the first frame, and then moves) */
+@keyframes rise { from { transform: translateY(70px) } }
+@keyframes dawn { from { opacity: .4 } }
 .space3d { animation: rise 1.25s var(--ease) both .08s; position: absolute; inset: 0; z-index: 2; pointer-events: none }
 .film .win { --W: 1440px; --H: 800px; position: absolute; left: 50%; top: 0; width: var(--W); height: var(--H); margin-left: calc(var(--W) / -2); transform-origin: 50% 0; border-radius: 16px; will-change: transform }
 .film .win::before, .film .win::after { content: ''; position: absolute; inset: 0; border-radius: inherit; transition: opacity .2s }
@@ -36,7 +37,7 @@ picture { display: contents }
 .film .lay { position: absolute; inset: 0 } .film .lay img { height: auto !important } .mk { display: none }
 .film .tag { position: absolute; z-index: 3; left: 0; top: 0; font-size: 14px; font-weight: 550; line-height: 20px; color: #fff; white-space: nowrap; display: flex; align-items: center; gap: 9px } .film .tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--peach) }
 #hole { position: absolute; visibility: hidden }
-#rim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; visibility: hidden; border-radius: 14px; box-shadow: 0 24px 70px rgba(13, 27, 46, .34), 0 0 0 1px rgba(13, 27, 46, .08) }
+#rim { background: #fff; position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; visibility: hidden; border-radius: 14px; box-shadow: 0 24px 70px rgba(13, 27, 46, .34), 0 0 0 1px rgba(13, 27, 46, .08) }
 #n0, #n1 { z-index: 1 }
 .film .art { position: absolute; inset: 0; opacity: 0; will-change: transform, clip-path }
 .film .art img { inset: auto; left: 0; top: 0; width: 1440px; height: 810px; transform-origin: 0 0; will-change: transform }
@@ -49,16 +50,16 @@ picture { display: contents }
 .film .cap p { color: #B4C1D3; font-size: 16.5px; margin-top: 6px; text-wrap: pretty }
 .film .state { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; color: #DCE4EE; padding-top: 10px; white-space: nowrap }
 .film .state i { width: 8px; height: 8px; border-radius: 50%; background: var(--mist) } .film .state.out i { background: var(--peach); box-shadow: 0 0 0 4px rgba(255, 158, 138, .2) }
-@media (min-width: 861px) { .film .cap #c1 { top: 8px; width: max-content; padding: 15px 26px 16px 18px; grid-template-columns: auto 1fr auto; gap: 0 18px; align-items: center; background: rgba(10, 18, 32, .93); border-radius: 18px; box-shadow: 0 24px 60px rgba(2, 6, 14, .5), inset 0 0 0 1px rgba(255, 255, 255, .12) } #c1 .state { padding: 0 0 0 54px } #c1 .mk { display: block } #c1 .mk svg { display: block; width: 44px; height: 44px } #c1 h2 { font-size: 26px } #c1 p { margin-top: 4px } }
+@media (min-width: 601px) { .film .cap #c1 { top: 8px; width: max-content; padding: 15px 26px 16px 18px; grid-template-columns: auto 1fr auto; gap: 0 18px; align-items: center; background: rgba(10, 18, 32, .93); border-radius: 18px; box-shadow: 0 24px 60px rgba(2, 6, 14, .5), inset 0 0 0 1px rgba(255, 255, 255, .12) } #c1 .state { padding: 0 0 0 54px } #c1 .mk { display: block } #c1 .mk svg { display: block; width: 44px; height: 44px } #c1 h2 { font-size: 26px } #c1 p { margin-top: 4px } }
 
 .film .name { color: var(--ink); text-decoration: none; position: absolute; z-index: 9; left: 50%; top: 0; width: var(--fw, 340px); margin-left: calc(var(--fw, 340px) / -2); opacity: 0; will-change: transform, opacity; font-size: 15px; line-height: 1.4 }
 .film .name img { opacity: var(--pic, 1); width: 100%; height: auto; border-radius: 11px; box-shadow: 0 0 0 1px rgba(13, 27, 46, .1), 0 24px 50px rgba(20, 44, 76, .34); margin-bottom: 14px; transition: transform .4s var(--ease) }
-.film .name b, .film .name div { opacity: var(--say, 1) } .film .name b { font-size: clamp(11.5px, calc(var(--fw, 340px) / 18.4), 15px); display: block; font-weight: 600; white-space: nowrap; letter-spacing: -.005em } .film .name div { display: flex; justify-content: space-between; color: #2A3D57; font-size: 14.5px } .film .name em, .film .name i { font-style: normal } .film .name .t { display: none }
+.film .name b, .film .name div { opacity: var(--say, 1) } .film .name b { font-size: clamp(11.5px, calc(var(--fw, 340px) / 18.4), 15px); display: block; font-weight: 600; white-space: nowrap; letter-spacing: -.005em } .film .name div { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; color: #2A3D57; font-size: clamp(11.5px, calc(var(--fw, 340px) / 17), 14.5px) } .film .name em, .film .name i { font-style: normal } .film .name .t { display: none }
 .film .file .fine { font-size: 15px; margin-top: 18px; color: #22364F }
 .film .file { position: absolute; z-index: 9; left: 0; right: 0; top: calc(50% + 26px); text-align: center; opacity: 0; padding: 0 24px; will-change: opacity, transform }
 .film .file h2 { font-size: clamp(34px, 4.6vw, 78px) } .film .file { color: var(--ink) } .film .file p { color: #22364F; font-size: clamp(16.5px, 1.3vw, 20px); margin: 16px auto 0; max-width: 31em; text-wrap: balance }
 
-@media (max-width: 860px) {
+@media (max-width: 600px) {
   .film .lead { top: 86px; padding: 0 20px } .film .lead p { font-size: 16.5px; margin-top: 15px } .film .lead h1 { font-size: clamp(39px, 11.7vw, 54px) }
   .film .acts { max-width: 380px; margin: 22px auto 0; gap: 10px } .film .acts .btn { padding: 0 18px } .film .acts .btn:first-child { flex: 1 } .film .acts small { display: none }
   .film .win { --W: 390px; --H: 560px; border-radius: 26px }
@@ -70,8 +71,12 @@ picture { display: contents }
 }
 
 .film .name:hover img, .film .name:focus-visible img { transform: translateY(-5px) } .film .name:hover b { text-decoration: underline; text-underline-offset: 3px }
-/* without scripts: the first screen, and the app as a picture */
-html:not(.js) .film { height: auto } html:not(.js) .stage { position: relative; height: auto; min-height: 100vh; padding-bottom: 60px } html:not(.js) .stage > :is(.space3d, .play, .name, .tag, .veil, .morning), html:not(.js) .film :is([data-live], .state, .mk) { display: none !important } html:not(.js) .film .cap { position: relative; height: auto; width: min(1120px, 100% - 40px); margin: 56px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 32px 40px } html:not(.js) .film .cap h2 { font-size: 24px } html:not(.js) .world img { opacity: .5 } html:not(.js) .film .cap > div { all: unset !important; display: block !important } html:not(.js) .stage { display: flex; flex-direction: column } html:not(.js) .film .file { order: 2 } html:not(.js) .film .file { position: relative; top: 0; opacity: 1; margin-top: 72px; color: #fff } html:not(.js) .film .file p { color: #CBD5E3 } html:not(.js) .film .lead { position: relative; top: 0; padding-top: 116px } .plain { display: block; position: relative; z-index: 3; width: min(1120px, 100% - 40px); height: auto; margin: 46px auto 0; border-radius: 14px; box-shadow: 0 30px 80px rgba(0, 0, 0, .4) }
+/* without scripts, and in a window too low for the film (.flat, film.js): the first screen, the app as a picture, and the words of the film */
+:is(html:not(.js), .flat) .film { height: auto } :is(html:not(.js), .flat) .stage { position: relative; height: auto; min-height: 100vh; padding-bottom: 60px; display: flex; flex-direction: column } :is(html:not(.js), .flat) .stage > :is(.space3d, .play, .name, .tag, .veil, .morning), :is(html:not(.js), .flat) .film :is(.state, .mk), html:not(.js) .film [data-live] { display: none !important }
+:is(html:not(.js), .flat) .film .lead { position: relative; top: 0; padding-top: 104px; transform: none !important; opacity: 1 !important; visibility: visible !important } :is(html:not(.js), .flat) .world .rail { opacity: .5 }
+:is(html:not(.js), .flat) .film .cap { position: relative; height: auto; width: min(1120px, 100% - 40px); margin: 56px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 32px 40px } :is(html:not(.js), .flat) .film .cap > div { all: unset !important; display: block !important } :is(html:not(.js), .flat) .film .cap h2 { font-size: 24px }
+:is(html:not(.js), .flat) .film .file { position: relative; top: 0; order: 2; margin-top: 72px; color: #fff; opacity: 1 !important; transform: none !important } :is(html:not(.js), .flat) .film .file p { color: #CBD5E3 } .flat .film .file .acts { visibility: visible !important } .flat .film .file .btn { background: var(--cream) !important; color: var(--ink) !important }
+.plain { display: none } :is(html:not(.js), .flat) .plain { display: block; position: relative; z-index: 3; width: min(1120px, 100% - 40px); height: auto; margin: 46px auto 0; border-radius: 14px; box-shadow: 0 30px 80px rgba(0, 0, 0, .4) }
 
 /* the text of the file, and an edge of light that moves over it */
 .edge { position: relative; container-type: inline-size; aspect-ratio: 1440 / 800; margin-top: clamp(48px, 6vw, 88px); --e: 57 } .edge .pane { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px rgba(13, 27, 46, .1), 0 40px 90px -10px rgba(40, 48, 74, .26) } .edge .pane > picture img { width: 100%; height: auto }
@@ -83,4 +88,5 @@ html { --title: Fraunces, serif } html:is(.late, :not(.js)) { --title: 'Fraunces
 .src .gl { position: absolute; transform-origin: 0 0; font: 900 104px/.98 var(--title);  letter-spacing: -1.4px; font-size: 4.74cqw; letter-spacing: -.064cqw; color: rgba(255, 158, 138, .06); -webkit-text-stroke: .08cqw #FFAB97; white-space: nowrap } .src .lb { position: absolute; font: 500 1.05cqw/1.5 'Instrument Sans', sans-serif; color: #DCE4EE } .src .m { display: none }
 .beam { position: absolute; z-index: 2; top: -5%; bottom: -5%; left: calc(var(--e) * 1%); width: 0; transform: skewX(-12deg); pointer-events: none } .beam::before { content: ''; position: absolute; left: -9cqw; width: 18cqw; inset-block: 0; background: linear-gradient(90deg, rgba(255, 170, 144, 0), rgba(255, 190, 168, .20) 44%, rgba(255, 224, 212, .5) 50%, rgba(255, 158, 138, .24) 56%, rgba(255, 158, 138, 0)); -webkit-mask: linear-gradient(#0000, #000 12%, #000 88%, #0000); mask: linear-gradient(#0000, #000 12%, #000 88%, #0000) } .beam::after { content: ''; position: absolute; left: -1.5px; width: 3px; inset-block: 0; background: linear-gradient(180deg, rgba(255, 158, 138, 0), #FFB7A4 10%, #FFF4EF 38%, #FFF 55%, #FFB7A4 90%, rgba(255, 158, 138, 0)) }
 .grip { position: absolute; z-index: 3; left: 0; transform: translateX(calc(var(--e) * 1cqw - 3.55cqw)); top: 80%; width: 56px; height: 56px; margin: -28px; border-radius: 50%; border: 0; padding: 0; background: rgba(255, 255, 255, .95); color: var(--ink); box-shadow: 0 10px 28px rgba(8, 17, 32, .38), 0 0 0 1px rgba(13, 27, 46, .08); display: grid; place-items: center; cursor: ew-resize; touch-action: none } html:not(.js) .grip { display: none }
-@media (max-width: 860px) { .edge { aspect-ratio: 390 / 400 } .src { font-size: 2.85cqw; line-height: 1.62; --s: 10.9cqw } .src .d { display: none } .src .m { display: block } .src .gl { font-size: 6.584cqw; letter-spacing: -.0886cqw; -webkit-text-stroke-width: .2cqw } .grip { transform: translateX(calc(var(--e) * 1cqw - 6.5cqw)) } }
+@media (max-width: 600px) { .edge { aspect-ratio: 390 / 400 } .src { font-size: 2.85cqw; line-height: 1.62; --s: 10.9cqw } .src .d { display: none } .src .m { display: block } .src .gl { font-size: 6.584cqw; letter-spacing: -.0886cqw; -webkit-text-stroke-width: .2cqw } .grip { transform: translateX(calc(var(--e) * 1cqw - 6.5cqw)) } }
+@media (min-width: 601px) and (max-width: 980px) { .film .cap #c1 { width: min(max-content, 100% - 40px) } #c1 .state { display: none } }
