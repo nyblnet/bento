@@ -54,6 +54,12 @@ for new files since its first release. In the development builds in this
 repository, type and talk follow it too, and dash still connects when a saved
 file is opened again.*
 
+**A view-only copy follows the whole document.** The file you send leaves out what
+only you should have: the keys to change it, the version history and, in
+bento/spaces, the pages in the Trash. But once it is connected it is sent
+everything the session holds, those pages too. To hand over exactly what is on
+the pages and nothing later, save a reading copy: it never connects.
+
 ## What the relay sees — and doesn't
 
 While a file is connected, frames travel through a relay (a single Cloudflare
