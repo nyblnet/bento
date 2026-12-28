@@ -479,7 +479,7 @@ export class Roster {
       return
     }
     if (await heldUp(this, p, now, fromAlarm, { notify, when, voidLines, parseRos, mintToken })) return
-    if (now < p.ripensAt) return
+    if (now < (await s.get('pend')).ripensAt) return // a deletion whose mail was refused for two weeks is due now (closed.js)
     // F1: a Remove or a reset pressed before the deadline holds the change while
     // its mail goes; the change must not take effect under it
     if (await this.held(now)) return
@@ -1231,7 +1231,7 @@ export class Roster {
           resetAt = again.resetAt
           const { parked: _set, ...reset } = p
           // C4′: the re-ask keeps the reset's FIRST request time, which a member's stop judges the account's age by
-          await s.put('pend', { ...reset, ros: again.ros, hash: again.hash, requestedAt: now, ripensAt: resetAt, left: undefined, asked: undefined, tellAt: undefined, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
+          await s.put('pend', { ...reset, ros: again.ros, hash: again.hash, requestedAt: now, ripensAt: resetAt, left: undefined, asked: undefined, tellAt: undefined, mailFrom: undefined, tries: undefined, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
           await this.waitFor(resetAt)
         } else {
           await s.delete('pend')

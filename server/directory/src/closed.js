@@ -14,12 +14,19 @@
 // link that works, was accepted, as its first notice was (roster.js, D1). The
 // links from before keep working too.
 //
+// A DELETION alone does not wait for that mail for ever: refused for
+// DELETION_GIVE_UP_MS, it takes effect. The person asked for it, was mailed
+// when they did, and the link in that mail has worked again all this time; an
+// address that takes no mail any more must not keep an account from being
+// deleted. A reset or a change of passkeys goes on waiting.
+//
 // How an account knows: while a change waits it wakes once an hour and notes
 // that the directory was open (`seen`). Its first alarm in a closed one keeps
 // that time (`shut`). A closure of less than an hour can pass unnoticed.
 
 const HOUR = 3_600_000
 export const STRETCH_MIN_MS = 24 * HOUR
+export const DELETION_GIVE_UP_MS = 14 * 24 * HOUR
 /** In a closed directory an alarm looks again this much later, and so soon after the opening things go on. */
 export const CLOSED_LOOK_MS = 5 * 60_000
 export const CLOSED_RE = /^(?:restore|pause)-[a-z0-9-]{4,32}$/
@@ -40,7 +47,7 @@ export async function whileClosed(obj, now) {
 /** `p` with what was left of its waiting at `from`; `asked` keeps the time its line in the roster log names. */
 export function stretched(p, from) {
   if (!p) return p
-  const one = (x) => ({ ...x, left: Math.max(x.left ?? 0, x.ripensAt - from, STRETCH_MIN_MS), asked: x.asked ?? x.ripensAt })
+  const one = ({ mailFrom: _m, ...x }) => ({ ...x, left: Math.max(x.left ?? 0, x.ripensAt - from, STRETCH_MIN_MS), asked: x.asked ?? x.ripensAt })
   return { ...one(p), ...(p.parked ? { parked: one(p.parked) } : {}) }
 }
 
@@ -72,8 +79,13 @@ export async function heldUp(obj, p, now, fromAlarm, h) {
     const q = await s.get('pend')
     // stopped or replaced while the mail was out
     if (!q || q.left === undefined || q.voidTok !== p.voidTok || q.requestedAt !== p.requestedAt) return true
-    if (!sent) { const n = (q.tries ?? 0) + 1, tellAt = Date.now() + tryAgainIn(n - 1); await s.put('pend', { ...q, tries: n, tellAt }); return true }
-    const { left, tries: _n, tellAt: _t, ...rest } = q, from = Date.now()
+    const { left, tries: _n, tellAt: _t, mailFrom = now, ...rest } = q, from = Date.now()
+    if (!sent) {
+      if (p.kind === 'deletion' && from - mailFrom >= DELETION_GIVE_UP_MS) { await s.put('pend', { ...rest, ripensAt: from }); return false }
+      const n = (q.tries ?? 0) + 1
+      await s.put('pend', { ...q, mailFrom, tries: n, tellAt: from + tryAgainIn(n - 1) })
+      return true
+    }
     const was = await s.get('voidOld')
     await s.put('voidOld', { to: t.h, old: [...(was?.to === q.voidTok ? was.old : []), q.voidTok].slice(-10) })
     await s.put('pend', { ...rest, ripensAt: from + left, voidTok: t.h })

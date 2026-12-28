@@ -911,7 +911,9 @@ least as long as was left when it closed (for a restore: when the copy was
 made), and never less than 24 hours. That begins only once a mail that says so,
 with a link that works, was accepted; until then it waits, and the mail is tried
 again after 10 to 15 minutes, then more and more rarely, up to 6 to 9 hours
-apart. The links from before keep working too. An account notices within an hour
+apart. A **deletion** alone does not wait for that mail for ever: refused for 14
+days, it takes effect, since the person asked for it and had a mail with a link
+when they did. The links from before keep working too. An account notices within an hour
 that the directory was closed: a shorter closure can pass unnoticed, and then
 the time counts.
 

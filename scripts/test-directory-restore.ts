@@ -340,6 +340,17 @@ const at = (n: string) => `${n}@example.com`
   ok(t > w.now + 13 * w.HOUR, 'R9 and once it is sent, the time begins')
   await w.pass(2 * w.HOUR); w.env.CLOSED = 'pause-2028'; await w.pass(30 * w.HOUR); w.env.CLOSED = ''; await w.pass(10 * MIN)
   ok((await w.head(e)).j.pending.ripensAt >= w.now + 23 * w.HOUR && (await w.void(e, 'cancel')).status === 200, 'R9 closed a second time: the same again')
+  // a deletion alone does not wait for ever for a mailbox that is gone
+  {
+    const { w } = await start(), d = at('mailbox-gone'), r = at('reset-gone'), k = await Passkey.make(), c = await Passkey.make()
+    await w.setup(d, k); await w.setup(r, k); await w.remove(d, k); await w.reset(r, c); const link = w.voidLink(d)
+    await w.pass(50 * w.HOUR); w.env.CLOSED = 'pause-2027'; await w.pass(30 * w.HOUR); w.env.CLOSED = ''; w.mailDown = true
+    await w.pass(13.5 * DAY)
+    const waits = !!(await w.head(d)).j.pending
+    await w.pass(DAY)
+    ok(waits && !(await w.store(d)).get('head') && (await w.store(d)).get('rdel'), 'R9 a deletion whose mail is refused for 14 days takes effect, and not before')
+    ok((await w.head(r)).j.pending && (await w.head(r)).head.members[0].pub === k.pub && !!link, 'R9 a reset in the same case goes on waiting')
+  }
   // an account where nothing waits notices nothing
   const f1 = at('quiet'); await w.setup(f1, a); const m = w.mails.length
   w.env.CLOSED = 'pause-2029'; await w.pass(30 * w.HOUR); w.env.CLOSED = ''; await w.pass(w.HOUR)
