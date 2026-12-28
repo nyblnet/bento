@@ -100,7 +100,7 @@
 //   that does not read is an error: nothing is countersigned under it.
 // - While an incident record is OPEN, a new browser enrolment is refused
 //   (503 incident), and so is the challenge for one, so nobody is asked for a
-//   passkey that cannot work: INCIDENT_ENROL below, the maintainer's call (D1).
+//   passkey that cannot work: INCIDENT_ENROL below (D1).
 // - A revoked certificate's status says why (`by`): `incident` (the lever,
 //   with the incident's id), `signout` (sign out everywhere) or `member` (its
 //   passkey was removed, suspended or re-added since the ceremony).
@@ -127,14 +127,13 @@ import { floor } from './floor.js'
 import { checkinSeals } from './pqseal.js'
 
 /**
- * D1, THE MAINTAINER'S CALL (security's ruling on #957): while any incident
- * record is open, is a new browser enrolment refused? 'refuse' (the lead's
- * recommendation, built and the default until the maintainer rules) answers
- * 503 {error: 'incident'} to the enrolment and to its challenge, before the
- * challenge is opened, so nothing is stored or countersigned and the
+ * D1 (security's ruling on #957): while any incident
+ * record is open, is a new browser enrolment refused? 'refuse' (the
+ * maintainer's ruling, confirmed 2026-12-28) answers 503 {error: 'incident'}
+ * to the enrolment and to its challenge, before the challenge is opened, so nothing is stored or countersigned and the
  * challenge is left. 'allow' enrols as before the lever existed.
  */
-export const INCIDENT_ENROL = 'refuse' // 'refuse' | 'allow': D1 awaits the maintainer's ruling
+export const INCIDENT_ENROL = 'refuse' // 'refuse' | 'allow'
 
 const DAY = 86_400_000
 

@@ -37,7 +37,7 @@
 //   · the event log carries ob on every entry; the status route reports the
 //     standing; CORS is per route, and a path that is no route gets none;
 //   · the post-quantum seals (pqseal.js): none unless PQ_SEALS is exactly
-//     "on" (wrangler.toml ships "off"); while on, a check-in carries an
+//     "on" (wrangler.toml ships "on" from day 1); while on, a check-in carries an
 //     ML-DSA-65 chain seal over every link from seq 0 and a device seal over
 //     its own watt., under the context string, that the kernel's proof parser
 //     takes; a missing or broken key renews nothing; a chain linked before the
@@ -1619,7 +1619,7 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
 {
   const toml = readFileSync(new URL('../server/directory/wrangler.toml', import.meta.url), 'utf8').replace(/^\s*#.*$/gm, '')
   ok(/^compatibility_flags = \["webcrypto_modern_algorithms"\]$/m.test(toml), 'wrangler.toml turns on webcrypto_modern_algorithms (ML-DSA-65 in workerd)')
-  ok(/^PQ_SEALS = "off"$/m.test(toml) && /^DIR_PQ_KID = "pq-1"$/m.test(toml), 'wrangler.toml ships the switch OFF, and names the seal key pq-1')
+  ok(/^PQ_SEALS = "on"$/m.test(toml) && /^DIR_PQ_KID = "pq-1"$/m.test(toml), 'wrangler.toml ships the switch ON from day 1, and names the seal key pq-1')
   const te = new TextEncoder()
   const pqKp = (await crypto.subtle.generateKey({ name: 'ML-DSA-65' } as never, true, ['sign', 'verify'])) as CryptoKeyPair
   const SEED = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw-seed' as never, pqKp.privateKey)))

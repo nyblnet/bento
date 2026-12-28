@@ -43,7 +43,7 @@ const CERT_TIMEOUT_MS = 10_000
 const te = new TextEncoder()
 
 /** The topic ARN we accept, or null (an absent, empty or malformed one refuses everything). */
-function ourTopic(env) {
+export function ourTopic(env) {
   const region = typeof env.SES_REGION === 'string' && SES_REGION_RE.test(env.SES_REGION) ? env.SES_REGION : null
   const arn = typeof env.SES_EVENTS_TOPIC_ARN === 'string' ? env.SES_EVENTS_TOPIC_ARN : ''
   if (!region || !new RegExp(`^arn:aws:sns:${region}:\\d{12}:[A-Za-z0-9_-]{1,256}$`).test(arn)) return null

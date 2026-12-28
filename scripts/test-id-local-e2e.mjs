@@ -115,6 +115,11 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify((({ kty, crv, x, y, d }) => ({ kty, crv, x, y, d }))(await crypto.subtle.exportKey('jwk', dirKp.privateKey)))
 const dirKeysFile = join(work, 'directory-keys.json')
 writeFileSync(dirKeysFile, JSON.stringify({ 'dev-1': b64u(await crypto.subtle.exportKey('raw', dirKp.publicKey)) }))
+// post-quantum ML-DSA-65 seal key (wrangler.toml ships PQ_SEALS = "on" from day 1; test key)
+const dirPqKp = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])
+const DIR_PQ_KEY = b64u(await crypto.subtle.exportKey('raw-seed', dirPqKp.privateKey))
+const dirPqKeysFile = join(work, 'directory-pq-keys.json')
+writeFileSync(dirPqKeysFile, JSON.stringify({ 'pq-1': { alg: 'ML-DSA-65', pub: b64u(await crypto.subtle.exportKey('raw-public', dirPqKp.publicKey)) } }))
 // the roster log: the directory signs nothing without its keys and the minimum countersign date (test values)
 const rosterLog = (await mintLogKeys('id.bento.page/roster-log/v1')).secrets
 const MIN_COUNTERSIGN_AT = String(Date.parse('2026-01-01T00:00:00Z'))
@@ -132,8 +137,8 @@ async function startDirectory(skew = 0) {
   dir.skew = skew
   dir.log = []
   const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, 'directory-state'),
-    '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
-    '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
+    '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `DIR_PQ_KEY:${DIR_PQ_KEY}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
+    '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', 'LOG_WITNESSES:[]', '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
     ...(skew ? ['--var', `DEV_CLOCK_SKEW_MS:${skew}`] : [])]
   const child = spawn(wranglerBin(), args, { cwd: join(ROOT, 'server/directory'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } })
   children.add(child)
@@ -425,6 +430,8 @@ const verified = (r) => /✓/.test(r.text) && r.text.includes('id.bento.page')
 const verifiedActors = (rows, email) => rowsFor(rows, email).filter(verified).map((r) => r.actor)
 /** Past every way an old ✓ can still stand: an accepted possession proof (ID_RESEND_WINDOW_MS, 45 s) and then the panel's cached answer (30 s). */
 const OLD_PROOF_MS = 80_000
+/** How long a row may read "checking…": the panel gives the agent 5 s (vouch.ts RESOLVE_TIMEOUT_MS), then it says "couldn't check". */
+const CHECKING_MS = 6_000
 
 /** "Confirm it's you" from the bar, after routine signing lapsed: a new ceremony in the sign-in window. */
 async function confirmAgain(p) {
@@ -530,7 +537,7 @@ try {
   writeFileSync(historyFile, signedHistory)
 
   const out = join(work, 'home-web')
-  const b = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', dirKeysFile, '--key', relKeyFile,
+  const b = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', dirKeysFile, '--directory-pq-keys', dirPqKeysFile, '--key', relKeyFile,
     '--history', historyFile, '--live', '--frame-origin', FRAME, '--out', out], { encoding: 'utf8' })
   ok(b.status === 0, `bento/home builds (--dev --identity --live, test directory and release keys)${b.status ? ': ' + b.stderr.slice(-400) : ''}`)
   if (b.status !== 0) throw new Error('no build')
@@ -665,12 +672,23 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       // moment, so "exactly one" is read BEFORE the old ✓ has gone, then both, then one again (the
       // timeline printed below). So the wait is the bound itself (OLD_PROOF_MS), and then as long again:
       // the second browser's ✓ in every reading, and after the bound no other.
+      // WHAT A READING ALLOWS, and only this: "checking…". The panel keeps an answer 30 s; the redraw after
+      // that asks the agent again and paints "checking…" until it answers (measured: 6 to 15 ms, five times
+      // in the 160 s), and a reading can fall into it. That is no answer yet, so the row is read again until
+      // it has one, at most CHECKING_MS; what it says then counts. Every other state counts as read: a proof
+      // that is really away ("unproven") or a failed check stands until the next beat, 5 s, or longer.
       {
         const name = (a) => (a === first ? 'first' : a === second ? 'second' : 'other')
         const t0 = Date.now()
-        const readings = [], timeline = []
+        const readings = [], timeline = [], waits = []
         while (Date.now() - t0 < 2 * OLD_PROOF_MS) {
-          const rows = await peopleRows(fb)
+          let rows = await peopleRows(fb)
+          const asked = Date.now()
+          const checking = () => rowsFor(rows, PEOPLE.alice).concat(rows.filter((x) => x.actor === second)).some((x) => x.kind === 'checking')
+          if (checking()) {
+            while (checking() && Date.now() - asked < CHECKING_MS) { await sleep(50); rows = await peopleRows(fb) }
+            waits.push(Date.now() - asked)
+          }
           const at = Date.now() - t0
           readings.push({ at, on: verifiedActors(rows, PEOPLE.alice) })
           const now = rows.map((x) => `${name(x.actor)} ${x.kind}`).sort().join(', ')
@@ -689,7 +707,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
         const never = readings.filter((x) => !x.on.includes(second)).length
         const b2 = await box(alice2.page)
         const held = onlyLate(second) && never === 0 && b2?.state === 'signed-in'
-        const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; second browser ${b2?.state}`
+        const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; ${waits.length} read again while "checking…"${waits.length ? `, at most ${Math.max(...waits)} ms` : ''}; second browser ${b2?.state}`
         ok(held, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design), and only it, past every old proof (${said})`)
       }
       // (a deleted account's row names no address: slides draws it as a guest, "account deleted")

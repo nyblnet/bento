@@ -105,6 +105,7 @@ const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve
 const { spliceDoc, Histories, judge } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { RELEASE_KEY } = await import(path.join(ROOT, 'home/webext/src/release.js'))
 const { scanBlocks, executableScripts, sha256hex } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
+const { HOME_WEB_BUDGET } = await import(path.join(ROOT, 'scripts/lib/home-web-budget.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { guardBrowser, apiLogger } = await import(path.join(ROOT, 'scripts/lib/browser-guard.mjs'))
 
@@ -245,10 +246,9 @@ const B = await build('b', ['--key', path.join(work, 'test-key.json'), '--histor
 const SAVE_CAP = 3_000_000
 const C = await build('c', ['--history', path.join(work, 'history-130.json'), '--save-cap', String(SAVE_CAP)])
 if (C) ok(C.info.saveCap === SAVE_CAP && A.info.saveCap === 0, `[T8-m] build c lowers the save cap to ${C.info.saveCap} B; build a keeps the default (${A.info.saveCap})`)
-// [T7] the library's budget (stage 1 set 32 KB; saving adds the write-back: 40 KB; the security floor, B5: 44 KB)
-const BUDGET = { library: 44 * 1024, frame: 4 * 1024 }
-ok(A.info.bytes.libraryWithoutHistories <= BUDGET.library, `[T7] library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${BUDGET.library} B`)
-ok(A.info.bytes.frame <= BUDGET.frame, `[T7] frame page ${A.info.bytes.frame} B, with the save polyfill, is within ${BUDGET.frame} B`)
+// [T7] the budgets (the numbers and their history: scripts/lib/home-web-budget.mjs)
+ok(A.info.bytes.libraryWithoutHistories <= HOME_WEB_BUDGET.library, `[T7] library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${HOME_WEB_BUDGET.library} B`)
+ok(A.info.bytes.frame <= HOME_WEB_BUDGET.frame, `[T7] frame page ${A.info.bytes.frame} B, with the save polyfill, is within ${HOME_WEB_BUDGET.frame} B`)
 
 // --- browser -------------------------------------------------------------------
 // BENTO_CHANNEL=chrome runs system Chrome; the default is Playwright's bundled headless shell, as in CI

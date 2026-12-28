@@ -586,8 +586,8 @@ const routed = (fetched: string[]) => async (url: string, init?: RequestInit) =>
     const first = await run(vars, key)
     const varsText = existsSync(vars) ? readFileSync(vars, 'utf8') : '', keyText = existsSync(key) ? readFileSync(key, 'utf8') : ''
     const kpub = keyText ? (() => { const j = JSON.parse(keyText); return b64uEnc(new Uint8Array([4, ...b64uDec(j.x)!, ...b64uDec(j.y)!])) })() : '?'
-    row('DV', first.code === 0 && /^DEV=1$/m.test(varsText) && /^MAILER=log$/m.test(varsText) && varsText.includes(`LEVER_PUBKEY=${kpub}`) && (statSync(vars).mode & 0o777) === 0o600 && (statSync(key).mode & 0o777) === 0o600,
-      `positive control: devvars writes .dev.vars (DEV=1, MAILER=log, LEVER_PUBKEY of the key it writes) and the drill key, both mode 600 (${first.code})`)
+    row('DV', first.code === 0 && /^DEV=1$/m.test(varsText) && /^MAILER=log$/m.test(varsText) && /^DIR_PQ_KEY=[A-Za-z0-9_-]{43}$/m.test(varsText) && varsText.includes(`LEVER_PUBKEY=${kpub}`) && (statSync(vars).mode & 0o777) === 0o600 && (statSync(key).mode & 0o777) === 0o600,
+      `positive control: devvars writes .dev.vars (DEV=1, MAILER=log, DIR_PQ_KEY, LEVER_PUBKEY of the key it writes) and the drill key, both mode 600 (${first.code})`)
     const again = await run(vars, key)
     row('DV', again.code === 2 && again.said.some((l) => l.includes(`refuses to write over ${key} and ${vars}`)) && readFileSync(vars, 'utf8') === varsText && readFileSync(key, 'utf8') === keyText,
       `a second run refuses with a message, and both files are byte for byte the same (${again.code}: ${again.said.join(' | ')})`)
