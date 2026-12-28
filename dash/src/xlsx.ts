@@ -70,6 +70,10 @@ import {
 import {
   cellKey, documentNames, expandNames, nameText, recalcWorkbook, translateCellFormula, validateDefinedName, workbookSources, type CellRecalc, type NameProblem,
 } from './cellformula.ts'
+import { readPivotSpec } from './pivot.ts'
+import { pivotCells } from './pivotcells.ts'
+import { pivotsAsSheets } from './pivotgrid.ts'
+import { placedList } from './placedgrid.ts'
 import { emptyArgumentTo, FormulaError, FUNCTIONS, hasOwnFormulas, isErr } from './formula.ts'
 import { numberIn } from './xlrules.ts'
 import { COUNTS_PLACES, needsArray, readsOf, respell, settle, tableCells, unreachable, withoutTables, type LiveCell, type TableAt, type Reads, type Spelling, type Stored } from './xlsxlive.ts'
@@ -128,7 +132,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'formula-differs' | 'as-seconds' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
+    | 'pivot-values' | 'formula-not-live' | 'formula-differs' | 'as-seconds' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'author' | 'notes' | 'cell-format' | 'look-dropped' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -3631,6 +3635,13 @@ export async function exportXlsx(
     && (hasOwnFormulas(x) || x.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup')))
   if (derived.length) opts = { ...opts, computed: { ...opts.computed, ...Object.fromEntries(derived.map((x) => [x.id, seenColumns(doc, x)])) } }
   const findings: XlsxFinding[] = []
+  // A pivot goes out as the values it shows now, on a plain sheet in its place.
+  const calculated = doc.sheets.some((s) => { const spec = readPivotSpec(s); return !!spec && !!pivotCells(spec) }) ? recalcWorkbook(workbookSources(doc), doc.modified) : undefined
+  const pivots = pivotsAsSheets(doc, (id) => calculated?.get(id)?.values, (s) => opts.computed?.[s.id] ?? seenColumns(doc, s), (id) => placedList(doc, id).map((j) => ({ name: j.table.name, ...j.rect })))
+  doc = pivots.doc
+  if (pivots.plain.length) findings.push({ code: 'pivot-values', message: t('Pivots go out as the values they show now, on a plain sheet, without the pivot itself: {names}.', { names: pivots.plain.join(', ') }) })
+  if (pivots.none.length) findings.push({ code: 'part-dropped', message: t('Pivots that show nothing here are not in the export, because what they are made from is gone or they have no value: {names}.', { names: pivots.none.join(', ') }) })
+  for (const p of pivots.large) findings.push({ code: 'part-dropped', sheet: p.name, message: t('The pivot “{sheet}” is larger than a sheet in Excel. Left out of the export at its end: {rows} rows and {cols} columns.', { sheet: p.name, rows: p.rows, cols: p.cols }) })
   ;({ doc, opts } = durationsAsDays(doc, opts, findings))
   // A table placed on a spreadsheet goes out where it sits, as cells: written
   // as a sheet of its own, the formulas around it summed blanks.

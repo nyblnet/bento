@@ -85,6 +85,20 @@ try {
     for (const i of [1, 2]) { await q.locator('.dx-tab').nth(i).click(); await wait(q) } await q.locator('.dx-tab').nth(1).click(); await wait(q); eq([(await table(q)).length, await q.evaluate(() => [window.hit ?? 0, document.querySelectorAll('img[src*="example"]').length]), asked], [3, [0, 0], []], 'shown as text, and nothing is asked for'); await q.close()
   }
 
+  console.log('out to Excel, as the values that are shown')
+  {
+    const at = (r) => `2026-0${1 + (r % 2)}-05`, l = [['Region', 'Day', 'Amount', 'Share'], ...[0, 1, 2, 3, 4].map((r) => ['NS'[r % 2], { v: at(r), format: 'yyyy-mm-dd' }, { v: 1000.5 * (r + 1), format: '#,##0.00' }, { v: r / 10, format: '0%' }])]
+    const from = { from: 'g', rows: ['r'], cols: ['d'], values: [{ col: 'a', fn: 'sum' }, { col: 'a', fn: 'sum', showAs: { mode: 'pctGrand' } }], cells: { ref: 'A1:D6', cols: { r: 'A:A', d: 'B:B', a: 'C:C' } } }
+    const p = await open(book('excel', cells(l), { id: 'pv', name: 'By region', kind: 'pivot', pivot: from }, { id: 'z', name: 'Last', kind: 'canvas', cells: { A1: { v: 'z' } } })); await tab(p, 'By region')
+    const seen = await p.evaluate(() => [...document.querySelectorAll('.dx-pivotview .dxp-table tbody tr')].map((r) => [...r.children].map((c) => c.textContent)))
+    await p.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click()); await p.waitForTimeout(600); eq(/Pivots go out as the values they show now.*By region/.test(await p.locator('.dxl-card').innerText()), true, 'the list before the export says so')
+    const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.dxl-go').click()]), out = join(dir, 'out.xlsx'); await d.saveAs(out); if (process.env.KEEP) writeFileSync(process.env.KEEP, readFileSync(out))
+    const q = await open(book('back', { A1: { v: 'x' } })), [ask] = await Promise.all([q.waitForEvent('filechooser'), q.evaluate(() => document.querySelector('[data-act="import-xlsx"]').click())]); await ask.setFiles(out); await q.waitForFunction(() => window.bento.doc.sheets.length === 4); await tab(q, 'By region')
+    const s = await q.evaluate(() => { const x = window.bento.doc.sheets.find((y) => y.name === 'By region'); return { kinds: window.bento.doc.sheets.map((y) => `${y.name} ${y.kind}`).slice(2), day: x.cells?.B1 ?? null, frozen: x.frozen ?? null } })
+    eq([s.kinds, s.day?.v, s.frozen], [['By region canvas', 'Last canvas'], '2026-01-05', { rows: 2, cols: 1 }], 'read again: a plain sheet at its place, a day is a day, and the headings stay in view')
+    const shown = await q.evaluate((n) => Array.from({ length: n }, (_, r) => Array.from({ length: 7 }, (_, c) => document.querySelector(`.dg-cell[data-key="${'ABCDEFG'[c]}${r + 3}"]`)?.innerText.trim() ?? '')), seen.length); eq(shown, seen, 'and it shows what the pivot shows'); if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT })
+  }
+
   console.log('50,000 rows')
   {
     const many = { A1: { v: 'k' }, B1: { v: 'n' }, C1: { v: 'd' } }; for (let r = 2; r <= 50_001; r++) { many[`A${r}`] = { v: `g${r % 40}` }; many[`B${r}`] = { v: r }; many[`C${r}`] = { v: `x${r % 7}` } }

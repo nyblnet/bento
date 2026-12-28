@@ -21,6 +21,10 @@ The version that came out of watching somebody use 0.2.0.
   charts, the print area, checks on input, conditional formats and pivots. A formula about a
   cell that you paste over shows `#REF!`. One undo takes back the cut and the paste.
   Pasted in another window nothing follows, and that is said.
+- **A pivot goes along to Excel with the values it shows**, on a plain sheet at its place:
+  headings, totals and number formats as on the screen, and days, times and percentages as
+  what they are. The list before the export says that the pivot itself stays behind.
+- **A pivot of a Yes/No column shows numbers.** The sum of three that are Yes was ✓.
 - **A pivot straight from cells.** Stand in a list on a spreadsheet, or select it, and
   press Pivot. It is live: a number that changes in a cell changes in the pivot, and
   its range moves with rows and columns. A field stays its column when you give it

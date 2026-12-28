@@ -61,6 +61,7 @@ import { ridBase, ridBlockFor, docForExport, type Repair } from './model.ts'
 import { setRidBlock } from './rowcol.ts'
 import { importXlsx, importedAuthor, importPatches, exportXlsx, xlsxFileName } from './xlsx.ts'
 import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPivotSpec, type PivotSheet, type PivotSpec } from './pivot.ts'
+import './pivot.css'
 import { buildPivotFields } from './pivotfields.ts'
 import { placedHit, placedList } from './placedgrid.ts'
 import { rangeText } from './cellrules.ts'
@@ -3866,11 +3867,11 @@ async function saveXlsx(
   shown: { id: string; computed: Map<string, unknown[]> } | null,
 ): Promise<void> {
   // WHAT IS NOT IN THE FILE HAS TO BE SAID. `exportXlsx` writes datasets and
-  // spreadsheets and skips every other kind (pivots, dashboards) in silence,
-  // so a workbook with a pivot downloads as a plausible-looking .xlsx that is
+  // spreadsheets, and the values of pivots, and skips every other kind in silence,
+  // so a workbook with one downloads as a plausible-looking .xlsx that is
   // quietly missing part of the work. It reports the no-datasets case itself; the dropped ones
   // it does not, and a colleague opening the file has no way to know.
-  const dropped = store.doc.sheets.filter((s) => s.kind !== 'table' && s.kind !== 'canvas')
+  const dropped = store.doc.sheets.filter((s) => s.kind !== 'table' && s.kind !== 'canvas' && s.kind !== 'pivot')
   if (dropped.length === store.doc.sheets.length) {
     showFindings(host, [{
       message: t('This workbook has no dataset sheet, and .xlsx export writes datasets. Nothing was downloaded.'),
@@ -3883,7 +3884,7 @@ async function saveXlsx(
       .map((s) => [s.id, shown?.id === s.id ? shown.computed : columnsSeen(store.doc, s)])),
   }), store.doc.sheets.reduce((n, s) => n + (s.kind === 'canvas' ? Object.keys(s.cells).length : s.kind === 'table' ? s.columns.length * s.rids.reduce((k, [, c]) => k + c, 0) : 0), 0) > 20_000)
   const more: Listed[] = [...r.findings, ...(dropped.length ? [{
-    code: 'part-dropped', message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.', { n: String(dropped.length), names: dropped.map((s) => s.name).join(', ') }),
+    code: 'part-dropped', message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.', { n: String(dropped.length), names: dropped.map((s) => (s as { name: string }).name).join(', ') }),
   }] : [])]
   if (!await askExport(store.doc.docId, more)) return
   const a = document.createElement('a')

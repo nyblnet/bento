@@ -25080,3 +25080,11 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **A table on the sheet takes cut cells or none of them.** A heading, a calculated column, a formula and a value of another kind have no place there: nothing is pasted, and that is said. What is cut from a heading or a calculated column stays, nothing follows it, and that is said too.
 - **What somebody types at the same moment stays**, over a formula that follows and in the cell that is cut; a formula that they write about the cells follows too (docs/dash-collab.md §6.9c, rule 8). This is part of sync version 6.
 - **Left:** a dataset's cells have no address, so nothing follows to or from one; nor after Paste Special with rows and columns exchanged, nor in the range of a pivot of which only one column went; a chart whose cells go to another sheet follows when all of them do; what a conditional format names with only one `$` is a distance, and stays one.
+
+## 2026-12-28 — dash: a pivot's values go into an .xlsx
+
+- **A plain sheet, at the pivot's place and under its name** (`dash/src/pivotgrid.ts`), made while the file is written; nothing in the workbook changes. The list before the export says that the pivot itself is not in it. Read again it is a spreadsheet.
+- **It says what the page says**, from the same words (`pivotWords`): headings, "(blank)", totals, a label once and not repeated. Each field of the rows has its caption above its own column, where the page has them in one corner. All rows go out, though the page draws 2,000.
+- **Numbers, days, times and percentages are values with a format that shows them alike**; whatever a format cannot show the same way is the text of the page (hours before 0, which Excel has not). A text that begins with `=` stays one.
+- **What does not fit into a sheet of Excel is left out at the end and counted.** A pivot whose source is gone, or without a value, is not in the file, and that is said.
+- **A formula that names a pivot's tab** is an error here, since a pivot's cells have no address. In the file there are cells, and it reads them.

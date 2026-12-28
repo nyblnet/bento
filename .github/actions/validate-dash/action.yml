@@ -352,6 +352,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-cellmove-people.ts
 
+    - name: dash — a pivot goes out to Excel as the values that the page shows
+      shell: bento-step {0}
+      run: node scripts/test-dash-pivotgrid.ts
+
     - name: dash — a pivot straight from cells, which stays about its own rows and columns
       shell: bento-step {0}
       run: node scripts/test-dash-pivotcells.ts

@@ -77,7 +77,6 @@
 import { canvasShown } from './canvascell.ts'
 import { serialOf } from './xlrules.ts'
 import { readTemporal } from './datetime.ts'
-import './pivot.css'
 import type { Column, ColumnData, Sheet, StoredPredicate, TableSheet } from './model.ts'
 import { readCell } from './store.ts'
 import { buildOrder, isBlank, type ColumnFilter, type Get, type Predicate } from './filter.ts'
@@ -1387,7 +1386,7 @@ function buildHeader(
   return out
 }
 
-const totalCaption = (path: unknown[], say: (v: unknown, level: number) => string = label): string =>
+export const totalCaption = (path: unknown[], say: (v: unknown, level: number) => string = label): string =>
   t('{name} total', { name: say(path[path.length - 1], path.length - 1) })
 
 /** The caption for a value field. Generated rather than stored, so renaming the
@@ -1557,6 +1556,30 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return e
 }
 
+/** The format of hours that are a number of a pivot, where its column has times of day; null: it has none. */
+export const timeLike = (v: number, fn: AggFn, format: string): string | null => (!timeFormat(format) ? null : (fn === 'sum' || v < 0 || v >= 1) && !format.includes('[') ? (/s/i.test(format) ? '[h]:mm:ss' : '[h]:mm') : format)
+/** …or is it one of days? */
+export const dayLike = (format: string): boolean => { const bare = bareFormat(format); return !timeFormat(format) && /[yd]/i.test(bare) && !/[#0]/.test(bare) }
+
+/** What the page calls the things of a pivot, and a file that has its values (pivotgrid.ts). */
+export function pivotWords(res: PivotResult, sheet: TableSheet, asCells: boolean) {
+  const colOf = (id: string): Column | undefined => sheet.columns.find((c) => c.id === id)
+  const nameOf = (id: string): string => colOf(id)?.name ?? id
+  const grouped = (id: string): boolean => dateGroups(res.spec.fieldOpts?.[id]?.group).length > 0
+  const says = (ids: readonly string[]) => (v: unknown, level: number): string => {
+    const c = colOf(ids[level] ?? '')
+    return !asCells || !c || grouped(c.id) ? label(v) : cellLabel(v, c)
+  }
+  // (one name for each level: a field of days that is grouped has several)
+  const levels = (ids: readonly string[]): string[] => ids.filter(colOf).flatMap((id) => (grouped(id) ? dateGroups(res.spec.fieldOpts?.[id]?.group).map(() => id) : [id]))
+  const rowLevels = levels(res.spec.rows), colLevels = levels(res.spec.cols)
+  return {
+    colOf, nameOf, grouped, rowLevels, colLevels, sayRow: says(rowLevels), sayCol: says(colLevels), captions: res.rowCaptions ?? res.rowFields.map(nameOf),
+    /** does this row say what the one above it says, up to here? */
+    repeats: (prev: PivotRow | null, row: PivotRow, l: number): boolean => !!prev && prev.kind === 'leaf' && prev.codes[l] === row.codes[l] && prev.codes.slice(0, l).join(',') === row.codes.slice(0, l).join(','),
+  }
+}
+
 /**
  * Format an aggregated number.
  *
@@ -1565,7 +1588,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(
  * plain integer format and everything else inherits the source column's — an
  * average of a money column is money, a sum of a percent column is a percent.
  */
-function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell?: PivotCell, showAs?: unknown, asCells = false): string {
+export function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell?: PivotCell, showAs?: unknown, asCells = false): string {
   if (cell?.err) return cell.err
   if (v === null) return ''
   const mode = isObj(showAs) && SHOW_AS.includes(showAs.mode as ShowAs) ? showAs.mode as ShowAs : null
@@ -1581,12 +1604,13 @@ function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell
   }
   if (asCells && source?.format) {
     // hours added up go on after 24, and days added up are no day
-    const hours = timeFormat(source.format), bare = bareFormat(source.format), day = !hours && /[yd]/i.test(bare) && !/[#0]/.test(bare)
-    if (hours) return cellLabel(v, { format: (fn === 'sum' || v < 0 || v >= 1) && !source.format.includes('[') ? (/s/i.test(source.format) ? '[h]:mm:ss' : '[h]:mm') : source.format })
+    const hours = timeLike(v, fn, source.format), day = dayLike(source.format)
+    if (hours) return cellLabel(v, { format: hours })
     // (days between two days, and days added up, are a number)
     if (day) return fn === 'sum' || mode ? formatValue(v, { type: 'number' }) : cellLabel(v, source)
   }
-  return formatValue(v, averaged(source ?? { type: 'number' as const }, fn))
+  // (of Yes and No a number too: three that are paid are 3, and no ✓)
+  return formatValue(v, averaged(source && source.type !== 'bool' ? source : { type: 'number' as const }, fn))
 }
 
 /**
@@ -1598,17 +1622,7 @@ function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell
  */
 export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewOpts): () => void {
   const { sheet } = opts
-  const colOf = (id: string): Column | undefined => sheet.columns.find((c) => c.id === id)
-  const nameOf = (id: string): string => colOf(id)?.name ?? id
-
-  const says = (ids: readonly string[]) => (v: unknown, level: number): string => {
-    const c = colOf(ids[level] ?? '')
-    return !opts.asCells || !c || grouped(c.id) ? label(v) : cellLabel(v, c)
-  }
-  const grouped = (id: string): boolean => dateGroups(res.spec.fieldOpts?.[id]?.group).length > 0
-  // (one name for each level: a field of days that is grouped has several)
-  const levels = (ids: readonly string[]): string[] => ids.filter(colOf).flatMap((id) => (grouped(id) ? dateGroups(res.spec.fieldOpts?.[id]?.group).map(() => id) : [id]))
-  const sayRow = says(levels(res.spec.rows)), sayCol = says(levels(res.spec.cols))
+  const { colOf, nameOf, sayRow, sayCol, captions, repeats } = pivotWords(res, sheet, !!opts.asCells)
 
   host.textContent = ''
   const wrap = el('div', 'dxp')
@@ -1638,7 +1652,7 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
   const corner = el('th', 'dxp-corner')
   corner.rowSpan = rowSpan
   corner.colSpan = Math.max(1, res.rowFields.length)
-  corner.textContent = (res.rowCaptions ?? res.rowFields.map(nameOf)).join(' · ')
+  corner.textContent = captions.join(' · ')
 
   res.header.forEach((hrow, i) => {
     const tr = el('tr')
@@ -1680,9 +1694,7 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
       tr.append(th)
     } else {
       for (let l = 0; l < Math.max(1, res.rowFields.length); l++) {
-        const same = prev && prev.kind === 'leaf' && prev.codes[l] === row.codes[l]
-          && prev.codes.slice(0, l).join(',') === row.codes.slice(0, l).join(',')
-        tr.append(el('th', 'dxp-rh', same ? '' : sayRow(row.path[l], l)))
+        tr.append(el('th', 'dxp-rh', repeats(prev, row, l) ? '' : sayRow(row.path[l], l)))
       }
     }
 
