@@ -27,7 +27,7 @@
 // test keys, from server/directory:
 //
 //   node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk
-//   npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1
+//   npx wrangler dev --port 8787 --ip 127.0.0.1 --local --var DEV:1
 //
 // (`devvars` writes DEV=1, MAILER=log, MIN_COUNTERSIGN_AT, test roster-log keys, a fresh test DIR_KEY_JWK with its
 // DIR_KID and DIR_PUBKEYS, a CHALLENGE_KEY, and LEVER_PUBKEY for the drill key
@@ -134,7 +134,7 @@ export async function main(argv, io = {}) {
       if (e?.code !== 'EEXIST') throw e
       say(`devvars refuses to write over ${e.path ?? 'an existing file'}: it appeared while devvars ran`); return { code: 2 }
     }
-    say(`wrote ${o.out} (test keys, local only) and the drill key ${o.key}; start with: npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1`)
+    say(`wrote ${o.out} (test keys, local only) and the drill key ${o.key}; start with: npx wrangler dev --port 8787 --ip 127.0.0.1 --local --var DEV:1`)
     return { code: 0 }
   }
 

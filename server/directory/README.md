@@ -52,11 +52,13 @@ read 2026-12-28), and what not:
   to whoever runs it, from anywhere.
 - Mail goes through Amazon SES in the region `SES_REGION` names; from there it
   goes wherever the mailbox is. The sign-in host and bento/home store nothing.
-- Whoever holds the Cloudflare account can list the objects' ids (never the
-  names) and export one object's storage.
+- Whoever holds the Cloudflare account can list the objects' ids and export
+  their storage, and an account's storage holds its address (every version of
+  the roster names it).
 
 A local directory (`DEV=1`, `MAILER=log`) keeps its objects on the computer it
-runs on: `wrangler dev` has no jurisdictions and refuses them.
+runs on: `wrangler dev` answers that it has no jurisdictions. Start it with
+`--local`, so that it cannot be switched to a remote preview.
 
 **What it keeps only for a while** (the privacy notice states each; the
 rigs pin the code to it). Each is deleted by the object's own alarm, so an
@@ -407,10 +409,8 @@ SubscriptionConfirmation is confirmed by fetching its SubscribeURL only once
 that URL is pinned to the same host, action and topic.
 
 Which kinds a stop refuses is `MAIL_STOP_APPLIES` in `src/mail.js`:
-`'budget'` (setup links only; the maintainer's ruling), because a
-stranger's setup requests could provoke a bounce marked Permanent on a real
-mailbox and no stranger-fillable thing may hold back a roster, reset or void
-mail; `'all'` refuses every kind. Either way a refusal is an error, never a
+`'budget'`, the maintainer's ruling: a stop holds back setup links only, and
+account notices are always tried; `'all'` would refuse every kind. Either way a refusal is an error, never a
 silent success. A refused setup link is withdrawn, as any refused link is.
 How an address leaves the stop list, and how long a record is kept, are the
 maintainer's (no expiry and no way out are built).
@@ -851,7 +851,7 @@ anything. Start a local directory with TEST keys first (from
 
 ```sh
 node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk   # fresh test keys; refuses to overwrite either file
-npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1                      # reads .dev.vars (git ignores it)
+npx wrangler dev --port 8787 --ip 127.0.0.1 --local --var DEV:1                      # reads .dev.vars (git ignores it)
 node lever.mjs --drill --directory http://127.0.0.1:8787 --key <scratch path>/drill-key.jwk
 ```
 

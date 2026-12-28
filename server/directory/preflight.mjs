@@ -34,7 +34,7 @@ import { floorOf } from './src/floor.js'
 import { logConfig } from './src/rosterlog.js'
 import { sesConfig } from './src/ses.js'
 import { ourTopic } from './src/sns.js'
-import { JURISDICTION } from './src/stores.js'
+import { JURISDICTION, STORES } from './src/stores.js'
 
 /** Every secret the directory needs; wrangler.toml's [secrets] required is the same list. */
 export const SECRETS = ['CHALLENGE_KEY', 'DIR_KEY_JWK', 'DIR_PQ_KEY', 'LOG_KEY_JWK', 'VRF_KEY', 'SES_ACCESS_KEY_ID', 'SES_SECRET_ACCESS_KEY']
@@ -62,6 +62,33 @@ export function tomlVars(text) {
   return { vars, bad }
 }
 
+/**
+ * What in a wrangler.toml changes where things are kept or by which name they
+ * are reached, against the exact lines it may have: sentences, [] when none.
+ * Anything not named here is refused, a new kind of binding included.
+ */
+export function tomlProblems(text) {
+  const tables = [['', []]]
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    if (line.startsWith('[')) tables.push([line.replace(/\s*#.*$/, ''), []]); else tables[tables.length - 1][1].push(line)
+  }
+  const out = [], binds = []
+  const has = (name, lines) => { const t = tables.filter(([n]) => n === name); return t.length === 1 && t[0][1].join('\n') === lines.join('\n') }
+  for (const line of tables[0][1]) if (!/^(name|main|compatibility_date|compatibility_flags|workers_dev|preview_urls|routes) = /.test(line)) out.push(`a top-level setting that is not known here: ${line.split('=')[0].trim()}`)
+  for (const k of ['workers_dev', 'preview_urls']) if (!tables[0][1].includes(`${k} = false`)) out.push(`${k} is not false: the directory would be reached at a second name`)
+  if (!has('[observability]', ['enabled = false'])) out.push('[observability] is not exactly enabled = false: Workers Logs would keep request addresses, outside the EU too')
+  for (const [name, lines] of tables.slice(1)) {
+    if (name === '[[durable_objects.bindings]]') {
+      const m = /^name = "(\w+)"\nclass_name = "(\w+)"$/.exec(lines.join('\n'))
+      if (m) binds.push(`${m[1]}:${m[2]}`); else out.push('a Durable Object binding with more than a name and a class of this Worker')
+    } else if (!['[secrets]', '[observability]', '[vars]', '[[migrations]]'].includes(name)) out.push(`a table that is not known here: ${name}`)
+  }
+  if (binds.sort().join() !== Object.entries(STORES).map(([b, c]) => `${b}:${c}`).sort().join()) out.push('the Durable Object bindings are not exactly those of src/stores.js')
+  return out
+}
+
 /** The rows for one configuration: [{ state: 'ok' | 'FAIL' | 'WARN' | 'NOT RUN', text }]. `secrets` null: not given. */
 export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   const rows = []
@@ -78,7 +105,9 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   for (const k of SECRETS) if (k in vars) add('FAIL', `${k} is in wrangler.toml, which is public: it is a secret. Take it out, and mint a new one`)
 
   add(JURISDICTION === 'eu' ? 'ok' : 'FAIL', `accounts and log are kept in the jurisdiction "${JURISDICTION}" (src/stores.js): PERMANENT from the first request on, and it is to be "eu"`)
-  add(/^\[observability\]\s*\nenabled = false$/m.test(toml) ? 'ok' : 'FAIL', '[observability] is off in wrangler.toml: Workers Logs would keep request addresses, outside the EU too')
+  const odd = tomlProblems(toml)
+  for (const p of odd) add('FAIL', `wrangler.toml: ${p}`)
+  if (!odd.length) add('ok', 'wrangler.toml: no other storage, no second name, no Workers Logs')
 
   // --- [vars] ---
   if (await reads('MIN_COUNTERSIGN_AT (without it nothing is signed or logged)', () => floorOf(env), true)) {

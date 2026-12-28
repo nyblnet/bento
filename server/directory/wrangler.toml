@@ -8,7 +8,7 @@
 # Rotating DIR_KEY_JWK: first add the old key's public point to DIR_RETIRED_KEYS ('{"<old kid>": "<raw point b64u>"}', README).
 # Local (fresh TEST keys, mail to the log):
 #   node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk
-#   npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1
+#   npx wrangler dev --port 8787 --ip 127.0.0.1 --local --var DEV:1
 name = "bento-id-directory"
 main = "src/worker.js"
 compatibility_date = "2026-07-01"
