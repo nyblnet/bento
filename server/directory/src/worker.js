@@ -35,6 +35,7 @@ import { ObIndex } from './obindex.js'
 import { LEVER_ROUTE, leverRoute } from './lever.js'
 import { DEV_ROUTE, devRoute } from './devdrill.js'
 import { devClock } from './devclock.js'
+import { Backup, backupStatus } from './backup.js'
 import { RosterLog } from './rosterlog.js'
 import { objectIn } from './stores.js'
 
@@ -130,9 +131,11 @@ async function body(req) {
 export const RETIRED = Object.freeze([
   '/v1/bind/start', '/v1/bind/complete', '/v1/lookup', '/v1/delete', '/v1/delete/start', '/v1/delete/complete',
 ])
+/** The backup's state, GET. */
+const BACKUP_STATUS = '/v1/backup/status'
 /** Every route anyone's page may call (CORS `*`): the ones below, and the retired ones' 410. */
 const PUBLIC = Object.freeze([
-  LOG_ROUTES.checkpoint, LOG_ROUTES.info,
+  LOG_ROUTES.checkpoint, LOG_ROUTES.info, BACKUP_STATUS,
   '/v1/keys', '/v1/roster', '/v1/roster/challenge', '/v1/roster/setup/start', '/v1/roster/setup', '/v1/roster/request', '/v1/void',
   '/v1/roster/reset/start', '/v1/roster/reset', '/v1/roster/reset/void', '/v1/roster/delete/challenge', '/v1/roster/delete', STATUS_ROUTE, ...RETIRED,
 ])
@@ -186,7 +189,7 @@ async function route(req, env) {
   if (p === SNS_PATH) {
     return snsRoute(req, env, {
       json: (status, b) => json(status, b, BASE),
-      stop: async (email, rec) => { const r = await call(await rosterStub(env, email), 'mailStop', rec); if (r.status !== 200) throw new Error('mail stop not stored') },
+      stop: async (email, rec) => { const r = await call(await rosterStub(env, email), 'mailStop', { ...rec, key: await addressKey(email) }); if (r.status !== 200) throw new Error('mail stop not stored') },
     })
   }
 
@@ -196,6 +199,13 @@ async function route(req, env) {
 
   if (p === '/v1/keys' && req.method === 'GET') {
     return json(200, { keys: JSON.parse(env.DIR_PUBKEYS || '[]') })
+  }
+
+  if (p === BACKUP_STATUS && req.method === 'GET') {
+    // for where.mjs: on or off, since when something is owed, when something was last written; never how much
+    if (!(await ledger(env, ip, 'lookup'))) return json(429, { error: 'rate-limited' })
+    const { failed, ...st } = await backupStatus(env)
+    return json(200, { ...st, failedAt: failed?.at ?? null })
   }
 
   if (p === '/v1/roster' && req.method === 'GET') {
@@ -392,7 +402,7 @@ async function logRoute(req, env, p, ip) {
 /** The sealed audience of a deletion request's challenge (challenge.js). */
 const DELETE_AUDIENCE = 'adel'
 
-export { Roster, ObIndex, RosterLog }
+export { Roster, ObIndex, RosterLog, Backup }
 
 // --- the per-IP ledger ----------------------------------------------------------------
 // Keys on HMAC(daySalt, ip); the salt is minted in storage per UTC day and

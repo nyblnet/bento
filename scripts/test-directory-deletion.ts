@@ -418,7 +418,7 @@ const [A1, A2] = await twoKeys(ann)
   ok(v?.ok && v.value.atPin && v.value.by === 'm' && v.value.deletedAt === now && v.value.requestedAt === t0, `the record verifies against a peer's pin of the last head (kernel verifyDeletion: ${v?.ok ? 'ok' : v?.reason})`)
   ok(v?.ok && v.value.accountName === b64uEnc((await accountNameOf(ann))!) && !rec!.text.includes(b64uEnc(te.encode(ann))), 'the record names the storage name, never the address')
   const st = await storeOf(ann)
-  ok(JSON.stringify([...st.keys()].sort()) === JSON.stringify(['ended', 'rdel']), `nothing else is kept: ${[...st.keys()].sort().join(', ')}`)
+  ok(JSON.stringify([...st.keys()].sort()) === JSON.stringify(['bk', 'ended', 'rdel']), `nothing else is kept: ${[...st.keys()].sort().join(', ')}`)
   // the only alarm left is retention's (roster.js purge): the deletion's own ended void link goes endedKeepMs after it
   ok((await rosterObj(ann)).alarm === now + ROSTER_LIMITS.endedKeepMs, `the only alarm left is the ended link's retention (${(await rosterObj(ann)).alarm} vs ${now + ROSTER_LIMITS.endedKeepMs})`)
   ok(/was deleted/.test(lastMail(ann)?.subject ?? ''), 'the address is told it was deleted')
@@ -634,7 +634,7 @@ const keysOf = async (email: string) => [...(await storeOf(email)).keys()].sort(
   ok(got && !!(await storeOf(e)).get('rdel') && !(await storeOf(e)).get('head'), `the deletion is carried out while the incident mail is out (reached ${got})`)
   hg.release(true)
   const lr = await lp
-  ok(lr.status === 200 && (await keysOf(e)) === 'ended,rdel', `once the lever returns, only the ended link and the record are kept: no lever mark or log entry (${lr.status}; ${await keysOf(e)})`)
+  ok(lr.status === 200 && (await keysOf(e)) === 'bk,ended,rdel', `once the lever returns, only the ended link, the record and the backup's note (storage name, number) are kept: no lever mark or log entry (${lr.status}; ${await keysOf(e)})`)
   ok(!(await indexed(e)), 'no day of the lever\'s index names the deleted account')
   // a new account at the address, a change at bento/home's request, and the same incident run again: its revert is offered
   now += HOUR
@@ -664,7 +664,7 @@ const keysOf = async (email: string) => [...(await storeOf(email)).keys()].sort(
   now += DELETE_WAIT_MS + MIN // due, no alarm: the void op's ripen carries it out
   const pr = rv ? await voidPost(e, rv.token, 'revert') : null
   const rec = (await storeOf(e)).get('rdel') as { deletedAt?: number } | undefined
-  ok(d.status === 202 && !!rv && pr?.status === 409 && pr.j.error === 'deleted' && pr.j.at === rec?.deletedAt && (await keysOf(e)) === 'ended,rdel',
+  ok(d.status === 202 && !!rv && pr?.status === 409 && pr.j.error === 'deleted' && pr.j.at === rec?.deletedAt && (await keysOf(e)) === 'bk,ended,rdel',
     `a revert link from before the deletion: 409 deleted at its time (got ${pr?.status} ${JSON.stringify(pr?.j)}; ${await keysOf(e)})`)
 }
 // n2: a deletion carried out by a REQUEST's ripen leaves the ended link's retention alarm, as the alarm path does
@@ -780,7 +780,7 @@ const deletedMails = (e: string) => mailsTo(e).filter((m) => /was deleted/.test(
   ok(deletedMails(c) - m0 === 1, `a reader during the hung index call does not carry the deletion out again: one "was deleted" mail (${deletedMails(c) - m0})`)
   ok(rdel1 === JSON.stringify((await storeOf(c)).get('rdel')), 'the record is signed once, never re-signed by a second run')
   ok(add.status === 409 && add.j.error === 'pending', `a change at bento/home's request meanwhile: 409 pending, the deletion still waits for its one run (got ${add.status} ${add.j.error})`)
-  ok((await shardsOf(c)).length === 0 && keys === 'ended,rdel', `afterwards the account is in no day of the index and only ended+rdel are kept (${keys})`)
+  ok((await shardsOf(c)).length === 0 && keys === 'bk,ended,rdel', `afterwards the account is in no day of the index and only ended+rdel+bk are kept (${keys})`)
 }
 // M4 Q4: a new account cannot be set up at the address while the one run is under way, so none is wiped when it resumes
 {
@@ -1383,7 +1383,7 @@ for (const lapsed of [false, true]) {
   now += 60_000
   await fire(o)
   const keys = [...(await storeOf(pu)).keys()].sort()
-  ok(JSON.stringify(keys) === JSON.stringify(['ended', 'rdel']), `M1 the next alarm finishes the purge, and nothing else is kept: ${keys.join(', ')}`)
+  ok(JSON.stringify(keys) === JSON.stringify(['bk', 'ended', 'rdel']), `M1 the next alarm finishes the purge, and nothing else is kept: ${keys.join(', ')}`)
   const done = await head(pu)
   ok(done.status === 410 && done.j.error === 'deleted' && !!done.j.deleted, `M1 the address answers 410 deleted with the record, never a bare 404 (got ${done.status})`)
 }

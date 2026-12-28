@@ -50,6 +50,8 @@ import { b64uEnc, b64uDec } from '../../../kernel/src/statements.ts'
 import { publicKey as vrfPublicKey, accountIndex } from './vrf.js'
 import { devClock } from './devclock.js'
 import { objectIn } from './stores.js'
+import { owe, writeObject, BACKUP_LIMITS } from './backup.js'
+import { BackupError, backupMode } from './backupstore.js'
 
 const MIN = 60_000, HOUR = 60 * MIN
 export const LOG_LIMITS = {
@@ -61,6 +63,8 @@ export const LOG_LIMITS = {
   WITNESS_TIMEOUT_MS: 10_000,
   /** one append from a Roster object, bounded: its gate is closed meanwhile, and the platform resets an object whose gate stays closed 30 s */
   APPEND_TIMEOUT_MS: 10_000,
+  /** lines in one object of the backup */
+  SAVE_RUN: 4_000,
   /** signed-note verifiers must accept 16 signatures; we never configure more */
   MAX_WITNESSES: 15,
 }
@@ -267,7 +271,65 @@ export class RosterLog {
     if (b && b.op === 'checkpoint') return json(200, { note: (await this.state.storage.get('cp:latest')) ?? null })
     if (b && b.op === 'archived' && Number.isSafeInteger(b.size) && b.size > 0) return json(200, { note: (await this.state.storage.get(`cp:${pad12(b.size)}`)) ?? null })
     if (b && b.op === 'info') return json(200, { origin: cfg.origin, logKey: cfg.vkey, vrfPub: b64uEnc(cfg.vrfPub), minCountersignAt: cfg.floor, witnesses: cfg.witnesses.map((w) => w.vkey), genesis: await this.state.storage.get('genesis'), storedIn: this.state.id?.jurisdiction ?? null })
+    if (b && b.op === 'backupWrite') {
+      if (backupMode(this.env) !== 'on') return json(503, { error: 'backup', why: 'off' })
+      try {
+        await this.save(await this.state.storage.get('size'))
+        await this.saveNote()
+        return json(200, { wrote: [...(await this.state.storage.list({ prefix: 'bkw:' })).values()] })
+      } catch (e) {
+        if (!(e instanceof BackupError)) throw e
+        return json(503, { error: 'backup', why: e.message })
+      }
+    }
+    if (b && b.op === 'backupSeen' && Array.isArray(b.names)) {
+      for (const n of b.names) await this.state.storage.delete(`bkw:${n}`)
+      return json(200, { ok: true })
+    }
     return json(400, { error: 'op' })
+  }
+
+  /**
+   * THE BACKUP (backup.js): every line below `size` that is not in it yet, in
+   * runs of at most SAVE_RUN lines. A run's bounds are kept before it is
+   * written and a retry writes the same lines, so whichever try arrives last
+   * holds the same. Each carries the checkpoints published since the run
+   * before it. Throws a BackupError.
+   */
+  async save(size) {
+    // one at a time: the hourly checkpoint and the owed list may both ask
+    const run = (this.saving ?? Promise.resolve()).then(() => this.saveNow(size))
+    this.saving = run.catch(() => {})
+    return run
+  }
+  async saveNow(size) {
+    const s = this.state.storage
+    for (;;) {
+      const from = (await s.get('bkSize')) ?? 0
+      if (from >= size) return
+      const to = (await s.get('bkTo')) ?? Math.min(size, from + LOG_LIMITS.SAVE_RUN)
+      await s.put('bkTo', to)
+      const n = ((await s.get('bkN')) ?? 0) + 1
+      await s.put('bkN', n)
+      const leaves = []
+      for (let i = from; i < to; i++) leaves.push(await s.get(`leaf:${pad12(i)}`))
+      const seen = (await s.get('bkNote')) ?? 0
+      const notes = [...await s.list({ prefix: 'cp:0', startAfter: `cp:${pad12(seen)}` })].map(([k, v]) => [Number(k.slice(3)), v]).filter(([z]) => z > seen && z <= to)
+      const w = await writeObject(this.env, 'log', String(from), n, { from, to, leaves, notes, genesis: await s.get('genesis'), vkey: await s.get('vkey') }, BACKUP_LIMITS.BACKGROUND_PUT_MS)
+      await s.put(`bkw:${w.name}`, w) // for the owed list's record of what there is, until it says it has it
+      if (notes.length) await s.put('bkNote', notes.at(-1)[0])
+      await s.put('bkSize', to)
+      await s.delete('bkTo')
+    }
+  }
+  /** The newest checkpoint with its witnesses' signatures: a restore is held against it. */
+  async saveNote() {
+    const s = this.state.storage, note = await s.get('cp:latest')
+    if (typeof note !== 'string') return
+    const n = ((await s.get('bkN')) ?? 0) + 1
+    await s.put('bkN', n)
+    const w = await writeObject(this.env, 'checkpoint', 'latest', n, { note, at: await s.get('cpAt'), size: await s.get('cpSize') }, BACKUP_LIMITS.BACKGROUND_PUT_MS)
+    await s.put(`bkw:${w.name}`, w)
   }
 
   async config() { return (this.cfg ??= await logConfig(this.env).catch((e) => { this.cfg = null; throw e })) }
@@ -332,13 +394,21 @@ export class RosterLog {
     let cfg
     try { cfg = await this.config() } catch (e) { console.log(`roster log: ${e && e.message}`); return }
     if (!(await this.boot(cfg))) return
-    await this.checkpoint(cfg)
+    try { await this.checkpoint(cfg) } catch (e) {
+      if (!(e instanceof BackupError)) throw e
+      // nothing is published that the backup lacks: no checkpoint now, tried again in a minute; lines are still taken
+      console.log(`roster log: no checkpoint: ${e.message}`)
+      await this.state.storage.setAlarm(Date.now() + BACKUP_LIMITS.EVERY_MS)
+      await owe(this.env, 'log').catch(() => {})
+    }
   }
 
   /** Sign and publish a checkpoint at the current size, then ask each witness to cosign it. */
   async checkpoint(cfg) {
     const s = this.state.storage, now = Date.now()
     const size = await s.get('size'), before = (await s.get('cpSize')) ?? 0
+    const saves = backupMode(this.env) === 'on'
+    if (saves) await this.save(size) // first: what is about to be published is in the backup
     const body = checkpointBody(cfg.origin, size, await this.tree.root(size))
     const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, cfg.signKey, enc.encode(body)))
     const note = `${body}\n— ${cfg.keyName} ${b64(cat(cfg.keyId, sig))}\n`
@@ -357,6 +427,7 @@ export class RosterLog {
       await s.put(`cp:${pad12(size)}`, full)
       if ((await s.get('cpSize')) === size) await s.put('cp:latest', full)
     }
+    if (saves) await owe(this.env, 'log').catch(() => {}) // its note, and the objects' numbers for the list
     return size
   }
 
@@ -456,8 +527,10 @@ async function generationOf(s, first) {
  * 200 that the ripening then overrides, or two setups that each sign a first
  * link). So it runs under `closed`, and to its caller it is as atomic as a
  * storage write.
+ *
+ * `dry` (backup.js, a change tried on a copy): everything but the append.
  */
-export async function accountLeaf(env, state, address, T, t1, t2, payload, first = null) {
+export async function accountLeaf(env, state, address, T, t1, t2, payload, first = null, dry = false) {
   const s = state.storage
   const k = vrfKeyOf(env)
   let v = await s.get('vrf')
@@ -471,6 +544,7 @@ export async function accountLeaf(env, state, address, T, t1, t2, payload, first
   if (typeof ls !== 'string') { ls = b64uEnc(crypto.getRandomValues(new Uint8Array(32))); await s.put('logSalt', ls) }
   const salt = await leafSalt(b64uDec(ls), payload)
   const leaf = buildLeaf({ T, idx: v.idx, t1, t2, commit: await commitOf(salt, payload) })
+  if (dry) return { index: null, salt: b64uEnc(salt), leaf }
   return { index: await closed(state, () => appendLeaf(env, leaf)), salt: b64uEnc(salt) }
 }
 

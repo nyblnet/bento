@@ -20,7 +20,7 @@
 /** Where every object lives. Another value is another, empty directory. */
 export const JURISDICTION = 'eu'
 /** Every binding, and the class behind it (wrangler.toml). */
-export const STORES = Object.freeze({ LEDGER: 'Ledger', ROSTER: 'Roster', OBINDEX: 'ObIndex', ROSTER_LOG: 'RosterLog' })
+export const STORES = Object.freeze({ LEDGER: 'Ledger', ROSTER: 'Roster', OBINDEX: 'ObIndex', ROSTER_LOG: 'RosterLog', BACKUPS: 'Backup' })
 
 const NOT_HERE = 'Jurisdiction restrictions are not implemented in workerd.'
 

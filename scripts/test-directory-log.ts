@@ -157,7 +157,7 @@ function logEnv(over: Record<string, unknown> = {}) {
   return {
     LOG_ORIGIN: ORIGIN, LOG_KEY_NAME: ORIGIN, LOG_KEY_JWK: JSON.stringify(logJwk), VRF_KEY: b64uEnc(vrfSk),
     MIN_COUNTERSIGN_AT: String(FLOOR), LOG_WITNESSES: JSON.stringify([{ name: W.name, vkey: W.vkey, url: 'https://witness.test/w1' }]),
-    LOG_WITNESS_FETCH: (u: string, i: RequestInit) => W.fetch(u, i), DIR_KID: 'dir-1', ...over,
+    LOG_WITNESS_FETCH: (u: string, i: RequestInit) => W.fetch(u, i), DIR_KID: 'dir-1', BACKUP: 'off', ...over,
   } as Record<string, unknown>
 }
 const st = store()

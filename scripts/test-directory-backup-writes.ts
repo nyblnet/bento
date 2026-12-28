@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/id directory: when it writes its backup, and what waits for it (server/directory/src/backup.js), on the real
+// worker and objects in memory (lib/directory-world.mjs) with a stand-in bucket (lib/s3-mock.mjs).
+//
+//   node scripts/test-directory-backup-writes.ts
+//
+//   W1  after every kind of change the backup holds the account exactly as it is stored; a check-in or a sign-in writes nothing
+//   W2  a change that gives or takes: written before it exists; refused, it did not happen: no mail, no line, nothing kept
+//   W3  what stops something, a sign-in and the due change's Cancel work while the backup is down, and are written later
+//   W4  a write we gave up on, a stop at any moment: owed at once, put right, and the highest number wins
+//   W5  the log: no checkpoint before its lines are in the backup
+//   W6  BACKUP "off" owes everything; switched on, all of it is written; BACKUP_EPOCH; the list; the status
+import { isDeepStrictEqual } from 'node:util'
+// @ts-ignore: .js sources
+import { openObject, openingKey, readHeader, readOpen } from '../server/directory/src/backupseal.js'
+// @ts-ignore
+import { NOT_SAVED } from '../server/directory/src/backup.js'
+// @ts-ignore
+import { mintBackupKeys } from '../server/directory/backup.mjs'
+// @ts-ignore
+import { directoryWorld, Passkey } from './lib/directory-world.mjs'
+// @ts-ignore
+import { s3Mock } from './lib/s3-mock.mjs'
+
+let pass = 0, fail = 0
+const ok = (c: unknown, m: string) => { if (c) pass++; else fail++; console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`) }
+const quiet = console.log, noise: string[] = []
+console.log = (...a: unknown[]) => { const s = a.join(' '); if (/^(ok  |FAIL|\n)/.test(s)) quiet(s); else noise.push(s) } // the directory's own lines
+
+const K = await mintBackupKeys(), priv = await openingKey(K.offline.open)
+type W = Awaited<ReturnType<typeof directoryWorld>>
+type Bucket = ReturnType<typeof s3Mock>
+const varsFor = (b: Bucket) => ({ BACKUP: 'on', BACKUP_ENDPOINT: 'https://s3.example.eu', BACKUP_REGION: b.region, BACKUP_BUCKET: b.bucket, BACKUP_ACCESS_KEY_ID: b.write.keyId, BACKUP_SECRET_ACCESS_KEY: b.write.secret, BACKUP_KEY: K.vars.BACKUP_KEY, ...K.online })
+async function start(vars: Record<string, string> = {}) {
+  const b = s3Mock(), w = await directoryWorld({ vars: { ...varsFor(b), ...vars }, bucket: b })
+  return { b, w }
+}
+type Opened = { name: string, n: number, at: number, value: { kind: string, key?: string, state?: Record<string, unknown>, from?: number, to?: number, leaves?: string[], note?: string, objects?: [string, number][] }, arrived: number }
+/** Every version in the bucket, opened with the offline key. */
+const all = async (b: Bucket): Promise<Opened[]> => (await Promise.all([...b.objects].flatMap(([k, vs]) => vs.map(async (v: { bytes: Uint8Array }, i: number) => ({ ...await openObject(v.bytes, K.offline.signPub, k.slice(3), priv), arrived: i }))))) as Opened[]
+/** The newest version of an account: the highest number. */
+const account = async (b: Bucket, w: W, email: string) => { const key = await w.key(email); return (await all(b)).filter((o) => o.value.key === key).sort((x, y) => y.n - x.n)[0] }
+const stored = async (w: W, email: string) => Object.fromEntries([...await w.store(email)].filter(([k]) => !NOT_SAVED.test(k)))
+const same = async (b: Bucket, w: W, email: string) => { const a = await account(b, w, email); return !!a && isDeepStrictEqual(a.value.state, await stored(w, email)) }
+const MIN = 60_000
+const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async () => new Response(how === 'down' ? '' : '<Error><Code>AccessDenied</Code></Error>', { status: how === 'down' ? 503 : 403 })) as never }
+
+// --- W1 ---
+{
+  const { b, w } = await start(), e = 'alice@example.com', a = await Passkey.make(), c = await Passkey.make(), d = await Passkey.make()
+  let wrote = 0
+  const step = async (what: string, r: { status: number, text: string }, want: number, waited: number) => {
+    const during = b.requests.length - wrote
+    await w.pass(2 * MIN)
+    ok(r.status === want && during === waited && await same(b, w, e) && w.owed().length === 0, `W1 ${what}: ${waited} write(s) to wait for; two minutes later the backup is exactly what is stored, and nothing is owed (${r.status}, ${during}${r.status === want ? '' : ', ' + r.text})`)
+    wrote = b.requests.length
+  }
+  await step('setup', await w.setup(e, a), 200, 1)
+  const bytes = [...b.objects.values()].flat().map((v: { bytes: Uint8Array }) => Buffer.from(v.bytes).toString('latin1')).join('\n')
+  ok(!bytes.includes('alice') && !bytes.includes(await w.key(e)) && [...b.objects.keys()].every((k: string) => /^v1\/[A-Za-z0-9_-]{43}$/.test(k)), 'W1 the bucket shows neither the address nor its storage name')
+  await step('asking to add a passkey', await w.change(e, a, { add: c }), 202, 1)
+  ok((await account(b, w, e)).value.state!.pend && (await w.head(e)).j.pending, 'W1 a waiting change is in it, with its time')
+  await w.pass(73 * w.HOUR); wrote = b.requests.length
+  ok((await w.head(e)).head.members.length === 2 && await same(b, w, e), 'W1 taken effect: the same')
+  await step('the same, stopped by the asking passkey\'s removal', await w.change(e, c, { add: d }).then(() => { wrote++; return w.void(e, 'remove') }), 200, 0)
+  await step('the suspended passkey put back', await w.void(e, 'undo'), 200, 0)
+  await step('a reset asked for', await w.reset(e, d), 202, 1)
+  await step('the reset stopped', await w.void(e, 'cancel'), 200, 0)
+  await w.pass(73 * w.HOUR); wrote = b.requests.length
+  await step('a passkey removing itself', await w.change(e, c, { remove: c.pub }), 200, 1)
+  const quietly = b.requests.length
+  const s = await w.signin(e, a)
+  await w.pass(2 * MIN)
+  ok(s.status === 200 && b.requests.length === quietly && w.owed().length === 0, 'W1 a sign-in writes nothing')
+  await step('asking to delete the account', await w.remove(e, a), 202, 1)
+  await w.pass(73 * w.HOUR)
+  const gone = await account(b, w, e)
+  ok(gone.value.state!.rdel && !gone.value.state!.head && !JSON.stringify(gone.value.state).includes('ros.') && await same(b, w, e), `W1 deleted: the deletion record stands in its place (${Object.keys(gone.value.state!)})`)
+  const before = (await account(b, w, e)).n
+  await w.pass(26 * w.HOUR)
+  const later = await account(b, w, e), n = later.n
+  await w.pass(100 * w.HOUR)
+  ok(n > before && later.value.state!.rdel && (await account(b, w, e)).n === n, 'W1 a day later the record is written once more, and then no more')
+  b.expire(w.now + 31 * 24 * w.HOUR)
+  const left = (await all(b)).filter((o) => o.value.kind === 'account')
+  ok(left.length === 1 && left[0].value.state!.rdel, 'W1 30 days on, the provider has nothing of the account but that record')
+  const seen = (await all(b)).filter((o) => o.value.state).flatMap((o) => Object.keys(o.value.state!))
+  ok(!seen.some((k) => NOT_SAVED.test(k)), 'W1 no challenge, unused link or hold is ever in it')
+}
+
+// --- W2 ---
+{
+  const kinds: [string, (w: W, e: string, a: Passkey, c: Passkey) => Promise<{ status: number, j: Record<string, unknown> }>, boolean][] = [
+    ['setup', (w, _e, _a, c) => w.setup('new@example.com', c), false],
+    ['asking to add', (w, e, a, c) => w.change(e, a, { add: c }), true],
+    ['asking to remove', (w, e, a, c) => w.change(e, a, { remove: c.pub }), true],
+    ['removing itself', (w, e, _a, c) => w.change(e, c, { remove: c.pub }), true],
+    ['asking for a reset', async (w, e) => w.reset(e, await Passkey.make()), true],
+    ['asking for a deletion', (w, e, a) => w.remove(e, a), true],
+  ]
+  for (const how of ['down', 'refused'] as const) for (const [what, f, has] of kinds) {
+    const { b, w } = await start(), e = 'bob@example.com', a = await Passkey.make(), c = await Passkey.make()
+    await w.setup(e, a)
+    if (!what.includes('add')) { await w.change(e, a, { add: c }); await w.pass(73 * w.HOUR) }
+    await w.pass(2 * MIN)
+    const who = has ? e : 'new@example.com'
+    const plain = (o: Record<string, unknown>) => JSON.stringify(o, (k, v) => (k === 'signCount' ? undefined : v))
+    const was = plain(await stored(w, who)), leaves = w.leaves().length, mails = w.mails.length, puts = b.requests.length
+    down(b, how)
+    const links = (m: { kind: string }) => m.kind === 'setup' || m.kind === 'reset' && /link/i.test(JSON.stringify(m))
+    const r = await f(w, e, a, c)
+    const told = w.mails.slice(mails).filter((m: { subject: string }) => !/^(Set up|Reset|Finish)/i.test(m.subject) && !links(m as never))
+    ok(r.status === 503 && r.j.error === 'backup' && b.requests.length === puts + 1, `W2 ${what}, the provider ${how}: 503 "backup" after one try (${r.status} ${r.j.error})`)
+    ok(plain(await stored(w, who)) === was && w.leaves().length === leaves && told.length === 0, `W2 ... nothing is stored, no line is in the log, no mail says it happened (${told.map((m: { subject: string }) => m.subject)})`)
+    ok(w.owed().includes(await w.key(who)), 'W2 ... and the account is owed')
+    b.fault = null
+    await w.pass(2 * MIN)
+    ok(w.owed().length === 0 && await same(b, w, who), 'W2 ... the backup back, it holds what is really stored')
+    const again = what === 'setup' ? await w.api('POST', '/v1/roster/setup/start', { email: who }) && null : await f(w, e, a, c)
+    if (again) ok(again.status < 300, `W2 ... and the same request then works (${again.status} ${again.j.error ?? ''})`)
+  }
+}
+
+// --- W3 ---
+{
+  const { b, w } = await start(), e = 'carol@example.com', a = await Passkey.make(), c = await Passkey.make(), d = await Passkey.make()
+  await w.setup(e, a); await w.change(e, a, { add: c })
+  await w.pass(70 * w.HOUR)
+  down(b)
+  await w.pass(4 * w.HOUR)
+  let h = await w.head(e)
+  ok(h.head.members.length === 1 && h.j.pending, 'W3 a change that is due waits on while the backup is down')
+  const tries = b.requests.length
+  await w.signin(e, a); await w.signin(e, a); await w.head(e)
+  const s = await w.signin(e, a)
+  ok(s.status === 200 && s.j.passkeys.length === 1 && b.requests.length === tries, 'W3 signing in goes on, and does not wait for the backup each time')
+  const st = await w.api('GET', '/v1/backup/status')
+  ok(st.j.backup === 'on' && w.now - st.j.owedSince > 1.5 * w.HOUR && st.j.failedAt, 'W3 the status says since when something is owed')
+  const x = await w.void(e, 'cancel')
+  ok(x.status === 200 && !(await w.head(e)).j.pending, 'W3 and the change can still be cancelled')
+  b.fault = null
+  await w.pass(2 * MIN)
+  ok(await same(b, w, e) && w.owed().length === 0 && !(await account(b, w, e)).value.state!.pend, 'W3 the backup back: the account without that change')
+
+  await w.pass(73 * w.HOUR); await w.change(e, a, { add: c })
+  await w.pass(71 * w.HOUR); down(b); await w.pass(3 * w.HOUR); b.fault = null; await w.pass(2 * MIN)
+  h = await w.head(e)
+  ok(h.head.members.length === 2 && await same(b, w, e), 'W3 a due change that was not stopped takes effect once the backup is back')
+
+  for (const [what, ask, stop] of [
+    ['Cancel, and remove the passkey that asked', () => w.change(e, c, { add: d }), () => w.void(e, 'remove')],
+    ['putting it back', null, () => w.void(e, 'undo')],
+    ['stopping a reset by its link', () => w.reset(e, d), () => w.void(e, 'cancel')],
+    ['stopping a deletion', () => w.remove(e, a), () => w.void(e, 'cancel')],
+  ] as const) {
+    if (ask) { await w.pass(73 * w.HOUR); const q = await ask(); if (q.status !== 202) ok(false, `W3 rig: ${what}: ${q.status} ${q.text}`) }
+    down(b)
+    const r = await stop(), left = b.requests.length
+    ok(r.status === 200, `W3 ${what} works while the backup is down (${r.status} ${r.text.slice(0, 60)})`)
+    w.down.add('BACKUPS')
+    b.fault = null; w.down.delete('BACKUPS')
+    await w.pass(2 * MIN)
+    ok(left >= 0 && await same(b, w, e) && w.owed().length === 0, 'W3 ... and is in the backup two minutes after it is back')
+  }
+  // the owed list itself does not answer
+  await w.pass(73 * w.HOUR); await w.change(e, a, { add: d }); await w.pass(2 * MIN)
+  w.down.add('BACKUPS')
+  const cx = await w.void(e, 'cancel'), ask = await w.change(e, c, { add: d })
+  ok(cx.status === 200 && ask.status === 503 && ask.j.error === 'backup', 'W3 the owed list down: a cancel works, a new change is refused')
+  w.down.delete('BACKUPS')
+  await w.pass(3 * MIN)
+  ok(await same(b, w, e) && w.owed().length === 0, 'W3 ... and the account itself remembers that it is owed')
+}
+
+// --- W4 ---
+{
+  const { b, w } = await start(), e = 'dave@example.com', a = await Passkey.make(), c = await Passkey.make(), key = await w.key(e)
+  await w.setup(e, a); await w.pass(2 * MIN)
+  // the write leaves, no answer comes in time, and it arrives after the ones that follow it
+  let late: (() => void) | null = null
+  const real = setTimeout
+  b.fault = ((r: { path: string, body: Uint8Array }) => { late = () => b.store(r.path, r.body); b.fault = null; return new Promise(() => {}) }) as never
+  globalThis.setTimeout = ((f: () => void, ms: number) => real(f, ms > 1000 ? 20 : ms)) as never // the 5 seconds, sooner
+  const r = await w.change(e, a, { add: c })
+  globalThis.setTimeout = real
+  ok(r.status === 503 && r.j.error === 'backup' && !(await w.head(e)).j.pending && w.owed().join() === key, 'W4 no answer from the provider in time: refused, nothing waits, and the account is owed at once')
+  await w.pass(2 * MIN)
+  const right = await account(b, w, e)
+  late!()
+  const newest = [...b.objects.get(`v1/${right.name}`)].at(-1)
+  const arrived = await openObject(newest.bytes, K.offline.signPub, right.name, priv) as Opened
+  const top = await account(b, w, e)
+  ok(arrived.value.state!.pend && arrived.n < right.n && top.n === right.n && !top.value.state!.pend, `W4 the late write arrives last, with the change that was refused; the higher number is the account as it is (${arrived.n} < ${right.n})`)
+  await w.pass(25 * w.HOUR)
+  const settled = await openObject([...b.objects.get(`v1/${right.name}`)].at(-1).bytes, K.offline.signPub, right.name, priv) as Opened
+  ok(settled.n > right.n && !settled.value.state!.pend && await same(b, w, e), 'W4 a day later it is written once more, so what the provider keeps for good is the right one')
+  const n = settled.n; await w.pass(60 * w.HOUR)
+  ok((await account(b, w, e)).n === n, 'W4 ... and only once')
+
+  // the object stops right after the provider has it
+  for (const [what, act] of [['a request', () => w.change(e, a, { add: c })], ['a change taking effect', null]] as const) {
+    if (!act) { await w.pass(w.HOUR); const q = await w.change(e, a, { add: c }); if (q.status !== 202) ok(false, `W4 rig: ${q.text}`); await w.pass(71 * w.HOUR) }
+    const members = (await w.head(e)).head.members.length, leaves = w.leaves().length
+    b.fault = ((r: { path: string, body: Uint8Array }) => { b.fault = null; b.store(r.path, r.body); w.stop('ROSTER', key); return new Response(null, { status: 200 }) }) as never
+    if (act) { const x = await act().then((r) => r.status, () => 500); ok(x >= 500, `W4 the object stops after the write and before storing, ${what}: the person is told it failed (${x})`) } else {
+      w.now += 2 * w.HOUR
+      await w.objects.ROSTER.get(key).fire().catch(() => {})
+      ok((await stored(w, e)).pend && w.leaves().length === leaves, `W4 the same, ${what}: it still waits, and no line is in the log`)
+    }
+    const ahead = await account(b, w, e)
+    ok(!isDeepStrictEqual(ahead.value.state, await stored(w, e)) && w.owed().includes(key), 'W4 ... the backup is ahead, and the account is owed')
+    if (act) { await w.pass(2 * MIN); ok(await same(b, w, e) && !(await w.head(e)).j.pending && (await w.head(e)).head.members.length === members, 'W4 ... two minutes later it holds what is really stored') } else {
+      await w.head(e); await w.pass(2 * MIN)
+      ok((await w.head(e)).head.members.length === members + 1 && await same(b, w, e), 'W4 ... the change takes effect at the next chance, once, and the backup holds it')
+    }
+  }
+
+  // two changes at once, on one account and on two
+  const f = 'erin@example.com', x = await Passkey.make(), y = await Passkey.make(), z = await Passkey.make()
+  await w.setup(f, x)
+  const rs = await Promise.all([w.change(f, x, { add: y }), w.change(f, x, { add: z }), w.change(e, a, { remove: c.pub })])
+  await w.pass(2 * MIN)
+  ok(rs.slice(0, 2).map((r) => r.status).sort().join() === '202,409' && rs[2].status === 202 && await same(b, w, f) && await same(b, w, e), `W4 two changes at once: one waits, the other is refused, and the backup agrees (${rs.map((r) => r.status)})`)
+  const ns = (await all(b)).filter((o) => o.value.kind === 'account')
+  ok(new Set(ns.map((o) => `${o.name} ${o.n}`)).size === ns.length, 'W4 no number was used twice')
+}
+
+// --- W5 ---
+{
+  const { b, w } = await start(), people = ['f1', 'f2', 'f3'].map((x) => `${x}@example.com`)
+  const covered = async () => { const runs = (await all(b)).filter((o) => o.value.kind === 'log'); const have = new Map(runs.flatMap((o) => o.value.leaves!.map((l, i) => [o.value.from! + i, l] as [number, string]))); let n = 0; while (have.has(n)) n++; return { n, right: [...have].every(([i, l]) => w.leaves()[i] === l) } }
+  const published = async () => Number((await w.api('GET', '/v1/log/checkpoint')).text.split('\n')[1])
+  await w.setup(people[0], await Passkey.make()); await w.pass(61 * MIN)
+  let c = await covered()
+  ok(c.n >= await published() && c.right && await published() === w.leaves().length, `W5 every line below the published size is in the backup (${c.n}, ${await published()})`)
+  await w.pass(2 * w.HOUR)
+  const size = await published()
+  // the bucket refuses the log's writes only: accounts still go
+  const logNames = new Set((await all(b)).filter((o) => ['log', 'checkpoint'].includes(o.value.kind)).map((o) => `v1/${o.name}`))
+  let blocked = 0
+  b.fault = (async (r: { path: string, body: Uint8Array }) => { const o = await openObject(r.body, K.offline.signPub, r.path.slice(3), priv) as Opened; if (o.value.kind !== 'account') { blocked++; return new Response('', { status: 503 }) } }) as never
+  await w.setup(people[1], await Passkey.make()); await w.pass(3 * w.HOUR)
+  ok(w.leaves().length > size && await published() === size && blocked > 10, `W5 the log's lines cannot be written: they are taken, but nothing new is published, and it is tried again (${blocked} tries)`)
+  b.fault = null
+  await w.pass(3 * MIN)
+  c = await covered()
+  ok(await published() === w.leaves().length && c.n >= await published() && c.right && logNames.size > 0, 'W5 the backup back: published, with every line in it')
+  await w.pass(2 * MIN)
+  const note = (await all(b)).filter((o) => o.value.kind === 'checkpoint').sort((x, y) => y.n - x.n)[0]
+  ok(note.value.note === (await w.api('GET', '/v1/log/checkpoint')).text || Number(note.value.note!.split('\n')[1]) === await published(), 'W5 the newest checkpoint is in it too')
+  const quietly = b.requests.length
+  await w.pass(5 * w.HOUR)
+  ok(b.requests.length - quietly <= 2, `W5 an idle log writes nothing (${b.requests.length - quietly})`)
+}
+
+// --- W6 ---
+{
+  const { b, w } = await start({ BACKUP: 'off' })
+  const ten = Array.from({ length: 10 }, (_, i) => `t${i}@example.com`)
+  for (const e of ten) { const r = await w.setup(e, await Passkey.make()); if (r.status !== 200) ok(false, `W6 rig: ${r.status}`) }
+  await w.pass(5 * w.HOUR)
+  const off = await w.api('GET', '/v1/backup/status')
+  ok(b.requests.length === 0 && off.j.backup === 'off' && off.j.owedSince && w.owed().length >= 10, 'W6 off: nothing is written, and ten accounts are owed')
+  ok(!/10|t0/.test(JSON.stringify({ ...off.j, owedSince: 0, listed: 0, written: 0 })) && !('failed' in off.j), `W6 the public status gives no count (${off.text})`)
+  w.env.BACKUP = 'on'
+  const on = await w.api('GET', '/v1/backup/status')
+  ok(on.j.backup === 'on' && on.j.all === false && on.j.owedSince, 'W6 switched on: not content yet')
+  await w.pass(2 * MIN)
+  const got = await Promise.all(ten.map((e) => same(b, w, e)))
+  const done = await w.api('GET', '/v1/backup/status')
+  ok(got.every(Boolean) && done.j.all && done.j.owedSince === null && done.j.written, `W6 two minutes later all ten are in the backup as they are stored, and nothing is owed (${got.filter(Boolean).length})`)
+  const kinds = (await all(b)).map((o) => o.value.kind)
+  ok(kinds.includes('log') && kinds.includes('incidents') && kinds.includes('list'), 'W6 the log and the incident records too, though no change asked for them')
+  const listed = [...b.objects].map(([k, v]) => [k.slice(3), v.at(-1).bytes] as [string, Uint8Array])
+  let open: Opened['value'] | null = null
+  for (const [name, bytes] of listed) { const h = await readHeader(bytes, K.offline.signPub, name); if (h.open) open = readOpen(bytes, h) }
+  const real = (await all(b)).filter((o) => o.value.kind !== 'list')
+  await w.pass(25 * w.HOUR)
+  for (const [k, v] of b.objects) { const h = await readHeader(v.at(-1).bytes, K.offline.signPub, k.slice(3)); if (h.open) open = readOpen(v.at(-1).bytes, h) }
+  ok(open && ['objects', 'part', 'parts', 'kind'].every((k) => k in open!) && new Set(real.map((o) => o.name)).size === open.objects!.length, `W6 the daily list names every object and its number, and is read without the offline key (${open?.objects?.length})`)
+  const before = new Map(await Promise.all(ten.map(async (e) => [e, (await account(b, w, e)).n] as [string, number])))
+  for (const k of [...b.objects.keys()]) b.store(k, new TextEncoder().encode('rubbish')) // the writing key in wrong hands
+  w.env.BACKUP_EPOCH = '2'
+  await w.api('GET', '/v1/backup/status'); await w.pass(3 * MIN)
+  const last = await Promise.all([...b.objects].map(async ([k, v]) => { try { await readHeader(v.at(-1).bytes, K.offline.signPub, k.slice(3)); return true } catch { return false } }))
+  const fresh = (await Promise.all(ten.map(async (e) => { const name = [...b.objects.keys()].length && (await w.objects.BACKUPS.get('backup').store); const key = await w.key(e); const n = [...name].find(([k, v]: [string, { key?: string }]) => k.startsWith('w:') && v.key === key)![1].n; return n > before.get(e)! })))
+  ok(fresh.every(Boolean) && last.filter(Boolean).length >= 11, `W6 a new BACKUP_EPOCH has everything written again, over whatever is there (${last.filter(Boolean).length} of ${last.length})`)
+  w.env.BACKUP = 'yes'
+  const bad = await w.setup('x@example.com', await Passkey.make()), st = await w.api('GET', '/v1/backup/status')
+  ok(bad.status === 503 && st.j.backup === 'not set', 'W6 a misspelled BACKUP is not "off": changes are refused')
+}
+
+console.log(`\n${pass} passed, ${fail} failed`)
+process.exit(fail ? 1 : 0)

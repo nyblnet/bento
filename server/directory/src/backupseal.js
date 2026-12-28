@@ -115,6 +115,18 @@ export async function readHeader(bytes, signPub, name) {
   return { ...h, length: nl + 1 }
 }
 
+/**
+ * An object anybody with the reading key may read, signed as the others are:
+ * the list of what there is. Its header says "open".
+ */
+export async function signOpen(signer, { name, n, at }, value) {
+  if (!NAME_RE.test(name) || !Number.isSafeInteger(n) || n < 1 || !Number.isSafeInteger(at)) throw new Error('a backup object without its name, number and time')
+  const body = te.encode(`${JSON.stringify({ v: 1, name, n, at, open: true })}\n${JSON.stringify(value).padEnd(16)}`)
+  return cat(body, await signer.sign(cat(te.encode(SIG_DOMAIN), await sha256(body))))
+}
+/** The content of an open object whose header `h` readHeader gave. */
+export const readOpen = (bytes, h) => JSON.parse(td.decode(bytes.subarray(h.length, bytes.length - SIG)))
+
 /** The offline private key from its file's fields { x: PKCS#8, k: 64-byte seed } (both b64u). */
 export async function openingKey({ x, k }) {
   const seed = typeof k === 'string' ? b64uDec(k) : null
@@ -128,6 +140,7 @@ export async function openingKey({ x, k }) {
 /** Open an object: { name, n, at, value }. Verifies it first (readHeader). */
 export async function openObject(bytes, signPub, name, priv) {
   const h = await readHeader(bytes, signPub, name)
+  if (h.open) return { name: h.name, n: h.n, at: h.at, value: readOpen(bytes, h) }
   const header = bytes.subarray(0, h.length)
   const ct = b64uDec(h.k), x = b64uDec(h.x)
   if (!ct || ct.length !== KEM_CT || !x || x.length !== X_LEN) throw new Error('an unknown header')

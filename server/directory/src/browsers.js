@@ -110,6 +110,7 @@
 // key in the same request as a new ceremony (bento/home retires it by its own
 // request instead, retire.js); the mail for a new browser.
 
+import { COUNT_ONLY } from './backup.js'
 import { parseDeviceCert, buildWatt, verifyWren, CEREMONY_CAP_MS, WATT_MAX_MS } from '../../../kernel/src/devices.ts'
 import { b64uDec, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { parseRos, verifyRosterChain, verifyWout } from '../../../kernel/src/roster.ts'
@@ -477,7 +478,7 @@ async function chainFrom(s, pin) {
 async function storeCount(s, pub, before, count) {
   const rec = await s.get(`pk:${pub}`)
   if (!rec || rec.signCount !== before) return false
-  await s.put(`pk:${pub}`, { ...rec, signCount: count })
+  await s.put(`pk:${pub}`, { ...rec, signCount: count }, COUNT_ONLY)
   return true
 }
 
@@ -652,7 +653,7 @@ export async function browserOp(obj, a, now, h) {
     // the post-quantum seals (pqseal.js), only while PQ_SEALS is on: over the WHOLE chain from seq 0 and this watt.,
     // made before anything is stored, so a seal key that is missing or broken renews nothing
     const pq = await checkinSeals(obj.env, [...(await s.list({ prefix: 'link:' })).values()].map((l) => l.rip), w.text)
-    await s.put(`wd:${a.devicePub}`, { ...rec, renewedAt: now })
+    await s.put(`wd:${a.devicePub}`, { ...rec, renewedAt: now }, COUNT_ONLY)
     return out(200, { watt: w.text, wattSig: w.sig, signer: rec.signer, assertion: rec.assertion, roster: await chainFrom(s, a.pin), ...(pq ? { pq } : {}) })
   }
 

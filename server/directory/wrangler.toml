@@ -108,6 +108,9 @@ BACKUP_ENDPOINT = ""
 BACKUP_REGION = ""
 BACKUP_BUCKET = ""
 BACKUP_KEY = ""
+# Any other text than the last one has everything written again, once (after a
+# lost bucket, or a writing key in wrong hands).
+BACKUP_EPOCH = "1"
 
 # Every object is made in the EU jurisdiction, in ONE place: src/stores.js. No
 # setting here can say it, and it can never be changed for an object that exists.
@@ -129,6 +132,11 @@ class_name = "ObIndex"
 name = "ROSTER_LOG"
 class_name = "RosterLog"
 
+# What the backup still owes, and what it has written (src/backup.js), one instance named "backup"
+[[durable_objects.bindings]]
+name = "BACKUPS"
+class_name = "Backup"
+
 # Never deployed, so the migrations were rewritten rather than extended: the
 # first design's Address object (typed-code bindings) is gone, and v1 no longer
 # creates it. Once anything is deployed, migrations only ever grow.
@@ -147,3 +155,7 @@ new_sqlite_classes = ["ObIndex"]
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["RosterLog"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["Backup"]

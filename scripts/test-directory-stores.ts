@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 // @ts-ignore: .js sources
 import { JURISDICTION, STORES, objectIn } from '../server/directory/src/stores.js'
 // @ts-ignore
-import worker, { Ledger, ObIndex, Roster, RosterLog } from '../server/directory/src/worker.js'
+import worker, { Backup, Ledger, ObIndex, Roster, RosterLog } from '../server/directory/src/worker.js'
 // @ts-ignore
 import { appendLeaf } from '../server/directory/src/rosterlog.js'
 // @ts-ignore
@@ -83,7 +83,7 @@ function platform(Klass: (new (s: unknown, e: unknown) => Obj) | null, env: () =
   made.length = 0
   ok([{}, { DEV: '1' }, { MAILER: 'log' }, { DEV: '1', MAILER: 'ses' }].every((e) => thrown(() => objectIn({ LEDGER: refusing(none), ...e }, 'LEDGER', 'x')) === none) && made.length === 0, 'E1 the same answer anywhere else is an error, and no object is made')
   ok(thrown(() => objectIn({ LEDGER: refusing('internal error'), ...local }, 'LEDGER', 'x')) === 'internal error' && made.length === 0, 'E1 any other refusal is an error, a local directory included')
-  for (const [store, name] of [['LEDGER', 'ledger'], ['ROSTER', 'a'.repeat(64)], ['OBINDEX', 'ob:2026-12-28'], ['OBINDEX', 'incidents'], ['ROSTER_LOG', 'log']]) {
+  for (const [store, name] of [['LEDGER', 'ledger'], ['ROSTER', 'a'.repeat(64)], ['OBINDEX', 'ob:2026-12-28'], ['OBINDEX', 'incidents'], ['ROSTER_LOG', 'log'], ['BACKUPS', 'backup']]) {
     made.length = 0; objectIn({ [store]: platform(null, () => ({}), made), STORE_IN: 'us' }, store, name)
     ok(made.length === 1 && made[0].jurisdiction === 'eu' && made[0].name === name, `E1 ${store} ${name.slice(0, 13)}: eu`)
   }
@@ -103,7 +103,7 @@ const code = (t: string) => {
 }
 {
   const sum = createHash('sha256').update(readFileSync(join(D, 'src/stores.js'))).digest('hex')
-  ok(sum === 'a656d857fd8709a9b83159f2bbf5e33b257d32e42984a52e62b4de00c9e7f3cd', `E1b stores.js is the code that was reviewed; if you meant to change it, read its head first, then put the new sum here (${sum})`)
+  ok(sum === 'b9a0c749b7d67cece4265520329eef0f23b5b9d96eb40ee4ad3b445c8bb20cb8', `E1b stores.js is the code that was reviewed; if you meant to change it, read its head first, then put the new sum here (${sum})`)
 }
 
 // ---- E2 ----
@@ -142,7 +142,7 @@ const code = (t: string) => {
 {
   const made: Id[] = []
   const env: Record<string, unknown> = { ...directoryLogEnv(null), CHALLENGE_KEY: 'x'.repeat(40), DIR_KID: 'dir-1', INCIDENTS: '[]', MAILER: { send: async () => {} } }
-  const classes: Record<string, unknown> = { Ledger, Roster, ObIndex, RosterLog }
+  const classes: Record<string, unknown> = { Ledger, Roster, ObIndex, RosterLog, Backup }
   for (const [b, c] of Object.entries(STORES)) env[b] = platform(classes[c as string] as never, () => env, made)
   const seen: Record<string, number> = {}
   const real = { ...env }
@@ -153,7 +153,7 @@ const code = (t: string) => {
   for (const r of [
     await ask(`/v1/roster?e=${encodeURIComponent(a)}`), await ask('/v1/roster/setup/start', { email: a }), await ask('/v1/roster/reset/start', { email: a }),
     await ask('/v1/web/challenge', { address: a }, 'https://signin.id.bento.page'), await ask(`/v1/device/status?e=${encodeURIComponent(a)}&c=${'A'.repeat(43)}`),
-    await ask('/v1/log/checkpoint'),
+    await ask('/v1/log/checkpoint'), await ask('/v1/backup/status'),
   ]) status.push(r.status)
   const info = await (await ask('/v1/log/info')).json() as { storedIn?: string }
   await appendLeaf(env, 'not a leaf').catch(() => {})

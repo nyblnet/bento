@@ -51,6 +51,8 @@ import { PASSKEY } from './passkey.js'
 import { unindexOb } from './obindex.js'
 import { floor } from './floor.js'
 import { LogError, accountLeaf } from './rosterlog.js'
+import { saveAhead, saveState } from './backup.js'
+import { BackupError } from './backupstore.js'
 
 export const DELETION_OPS = Object.freeze(['deleteRequest'])
 
@@ -76,17 +78,18 @@ let dirSigner = null
  * when it is not configured. The roster log takes the record (a d leaf) BEFORE
  * it is signed; its salt is returned to be kept in the retained record, which
  * is published anyway, so the d leaf still opens once the account's logSalt
- * is gone with the rest of it.
+ * is gone with the rest of it. `dry`: the same record before it is logged and
+ * signed (`sig` null), for the backup, which has it first.
  */
-async function signRecord(env, state, address, rec) {
+async function signRecord(env, state, address, rec, dry = false) {
   if (typeof env.DIR_KEY_JWK !== 'string' || typeof env.DIR_KID !== 'string') throw new Error('DIR_KEY_JWK and DIR_KID are not configured')
   if (!dirSigner || dirSigner.jwk !== env.DIR_KEY_JWK) {
     dirSigner = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
   }
   floor(env, rec.requestedAt, rec.deletedAt)
   const text = buildRdel({ ...rec, kid: env.DIR_KID })
-  const { salt } = await accountLeaf(env, state, address, 'd', rec.requestedAt, rec.deletedAt, text)
-  return { text, sig: await signStatement(dirSigner.key, text), rlSalt: salt }
+  const { salt } = await accountLeaf(env, state, address, 'd', rec.requestedAt, rec.deletedAt, text, null, dry)
+  return { text, sig: dry ? null : await signStatement(dirSigner.key, text), rlSalt: salt }
 }
 
 /** The stored deletion record, as peers get it: { text, sig }, or null. */
@@ -172,12 +175,14 @@ export async function deletionOp(obj, a, now, h) {
       return !!q && q.mailed === false && q.ros === p.ros && q.requestedAt === p.requestedAt
     }
     // the roster log takes the request (q, over the head it names) before its notice goes: a refusal queues nothing
+    // and the backup has it before the log does (backup.js)
     try {
+      await saveAhead(obj, (o) => o.state.storage.put('pend', { ...p, mailed: true }))
       await accountLeaf(obj.env, obj.state, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)
     } catch (e) {
-      if (!(e instanceof LogError)) throw e
+      if (!(e instanceof LogError) && !(e instanceof BackupError)) throw e
       if (await ours()) await s.delete('pend')
-      return out(503, { error: 'mail' })
+      return out(503, { error: e instanceof BackupError ? 'backup' : 'mail' })
     }
     const records = await obj.records(cur.members)
     const asker = member.kind === 'pk' ? await h.named(member.pub, records[member.pub])
@@ -247,9 +252,10 @@ async function executeDeletionOnce(obj, p, now, h) {
   const name = await accountNameOf(address)
   if (!name) throw new Error('an address with no storage name') // never: the head parsed
   // the record FIRST: without the key nothing is removed
-  const rec = await signRecord(obj.env, obj.state, address, {
-    accountName: b64uEnc(name), lastHeadHash: cur.hash, lastSeq: cur.seq, requestedAt: p.requestedAt, deletedAt: now, by: 'm',
-  })
+  const fields = { accountName: b64uEnc(name), lastHeadHash: cur.hash, lastSeq: cur.seq, requestedAt: p.requestedAt, deletedAt: now, by: 'm' }
+  // the backup before anything: there, the record takes the place of the account. Refused, the deletion goes on waiting
+  await saveState(obj, new Map([['rdel', { ...await signRecord(obj.env, obj.state, address, fields, true), deletedAt: now }]]))
+  const rec = await signRecord(obj.env, obj.state, address, fields)
   // From here the run holds the roster (security's M6 on #1018): the index calls below open the input gate, and the
   // one-run guard makes a ripen landing then skip, so without the hold the deletion still looks waiting and an
   // owner's Cancel or Remove, a reset or a request would be accepted and then overridden by this run. Every op that
@@ -276,7 +282,7 @@ async function executeDeletionOnce(obj, p, now, h) {
   // and the head go LAST, in one batch, so a purge that fails part way leaves
   // the deletion waiting and the next alarm (or request) finishes it
   // vrf goes last too: a retry's d leaf still names the account by it, once the chain its generation comes from is gone
-  const keep = new Set(['rdel', 'pend', 'head', 'vrf'])
+  const keep = new Set(['rdel', 'pend', 'head', 'vrf', 'bk', 'bkOwe'])
   for (;;) {
     const keys = [...(await s.list({ limit: 128 })).keys()].filter((k) => !keep.has(k))
     if (!keys.length) break

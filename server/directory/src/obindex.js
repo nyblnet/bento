@@ -24,6 +24,7 @@
 // Nothing iterates this object but the lever route (lever.js), which only a
 // command signed by the maintainer's offline lever key reaches.
 
+import { BACKUP_LIMITS, owe, writeObject } from './backup.js'
 import { objectIn } from './stores.js'
 import { buildInc } from '../../../kernel/src/devices.ts'
 import { signStatement } from '../../../kernel/src/statements.ts'
@@ -158,6 +159,9 @@ export const putVarIncident = async (env, rec) => (await call(env, INCIDENTS_NAM
 export class ObIndex {
   constructor(state, env) { devClock(env); this.state = state; this.env = env }
 
+  /** The incident records are owed to the backup. The lever never waits for it; the daily list has them written again anyway. */
+  async owed() { try { await owe(this.env, INCIDENTS_NAME) } catch (e) { console.log(`obindex: ${e && e.message}`) } }
+
   async fetch(req) {
     const s = this.state.storage
     const out = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -190,12 +194,21 @@ export class ObIndex {
       const had = await s.get(`var:${a.rec.id}`)
       if (had && had.from === a.rec.from && had.to === a.rec.to && had.kid === a.rec.kid) return out(200, { rec: had })
       await s.put(`var:${a.rec.id}`, a.rec)
+      await this.owed()
       return out(200, { rec: a.rec })
     }
     if (a.op === 'put') {
       if (!recordReads(a.rec)) return out(400, { error: 'record' })
       await s.put(`inc:${a.rec.id}`, a.rec)
+      await this.owed()
       return out(200, { ok: true })
+    }
+    if (a.op === 'backupWrite') {
+      // the days' lists are not saved: each account notes its own days, and a restore files it again
+      const records = [...(await s.list({ prefix: 'inc:' })).values()], vars = [...(await s.list({ prefix: 'var:' })).values()]
+      const n = ((await s.get('bkN')) ?? 0) + 1
+      await s.put('bkN', n)
+      try { return out(200, { wrote: [await writeObject(this.env, 'incidents', 'incidents', n, { records, vars }, BACKUP_LIMITS.BACKGROUND_PUT_MS)] }) } catch (e) { return out(503, { error: 'backup', why: e.message }) }
     }
     if (a.op === 'nonce') {
       if (typeof a.nonce !== 'string' || !NONCE.test(a.nonce) || !Number.isSafeInteger(a.until)) return out(400, { error: 'nonce' })

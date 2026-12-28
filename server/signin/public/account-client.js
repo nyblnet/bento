@@ -274,7 +274,7 @@ export function vrsText({ address, resetHash, nonce }) {
  * answer is `no-answer` (refusalOf), never "nothing changed".
  */
 const send = (route, body) => post(route, body).catch(() => ({ status: 0, body: {} }))
-const refusalOf = (r) => new Refused(r.status === 429 ? named(r, 'busy') : r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'mail-timeout', 'incident'].includes(r.body.error) ? named(r, 'refused') : 'no-answer')
+const refusalOf = (r) => new Refused(r.status === 429 ? named(r, 'busy') : r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'mail-timeout', 'incident', 'backup'].includes(r.body.error) ? named(r, 'refused') : 'no-answer')
 
 const named = (r, fallback) => (typeof r.body.error === 'string' && /^[a-z-]{1,40}$/.test(r.body.error) ? r.body.error : fallback)
 

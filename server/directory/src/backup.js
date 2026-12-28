@@ -1,0 +1,373 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 The Bento authors
+//
+// THE BACKUP of accounts and log (README, "The backup"): what is written, when,
+// and what a person's change waits for. backupseal.js makes one object,
+// backupstore.js sends it, backup.mjs is the owner's side.
+//
+// A CHANGE THAT GIVES OR TAKES waits for the backup (saveAhead): setup, asking
+// to add or remove a key, asking for a reset or a deletion, and each of them
+// when it takes effect. Its order: noted as owed; worked out on a COPY of the
+// account in memory (the same code, `dry`: nothing is logged, signed, mailed
+// or stored); the copy written to the backup; and only then done for real, the
+// roster log's line first. So a change the backup refused left no line, and a
+// published line is never missing from the backup.
+//
+// WHAT STOPS SOMETHING never waits for it: every void link's choice, a reset
+// stopped with a passkey, a sign-out everywhere, the incident lever. Neither
+// does a sign-in or a check-in. They are stored first and owed.
+//
+// OWED. Every write to an account's storage goes through `tracked`, so an op
+// that stored anything ends by noting the account in the one Backup object
+// (settle), and that object has it written again, as it is really stored,
+// within about a minute, until the provider has it. An account is struck off
+// only by such a write. So a copy that ran AHEAD (we gave up on a write that
+// then arrived, or the object stopped before storing) is put right, and each
+// write takes a higher number than any before it: the highest number is the
+// newest, whichever arrives last.
+//
+// LATE WRITES. The provider keeps replaced versions for 30 days and the last
+// one to ARRIVE for good. After a write whose outcome is unknown, and after a
+// deletion, the account is therefore written once more a day later, so what
+// stays is the newest.
+//
+// BACKUP "off" (testers only) writes nothing and owes everything, from the
+// first account on; switched on, all of it is written.
+
+import { b64uEnc } from '../../../kernel/src/statements.ts'
+import { sealObject, signOpen } from './backupseal.js'
+import { BackupError, backupConfig, backupMode, putObject } from './backupstore.js'
+import { devClock } from './devclock.js'
+import { objectIn } from './stores.js'
+
+const MIN = 60_000, DAY = 86_400_000
+export const BACKUP_LIMITS = {
+  /** noting an account as owed: a call to another object */
+  OWE_TIMEOUT_MS: 3_000,
+  /** a write nobody waits for */
+  BACKGROUND_PUT_MS: 20_000,
+  /** how soon what is owed is written, and tried again */
+  EVERY_MS: MIN,
+  /** while BACKUP is "off": how soon it is noticed that it is on */
+  OFF_LOOK_MS: 60 * MIN,
+  /** written once more this long after a write that may still arrive */
+  AGAIN_MS: DAY,
+  /** the signed list of every object and its number */
+  LIST_MS: DAY,
+  /** writes at once, and how long one run goes on */
+  AT_ONCE: 5, RUN_MS: 25_000, PAGE: 500,
+  /** names in one object of the list */
+  LIST_PAGE: 20_000,
+}
+
+/**
+ * What an account's storage holds that is not saved: single-use challenges,
+ * the links for a setup or reset not used yet (a day at most: ask again), how
+ * often a setup link was mailed, a hold on a press under way, and this file's
+ * own notes.
+ */
+export const NOT_SAVED = /^(?:spent:.*|setupTok|resetTok|hold|mail|logged|bk|bkOwe)$/
+/** Third argument of a put that only moves a counter or a renewal time: not worth a write to the backup of its own. */
+export const COUNT_ONLY = Object.freeze({ countOnly: true })
+const KEY = /^[0-9a-f]{64}$/
+
+/** The state of an account as it is saved: an object, storage key → value. */
+export const savedState = (entries) => Object.fromEntries([...entries].filter(([k]) => !NOT_SAVED.test(k)))
+
+/** `state` with every write to its storage noted on `obj.unsaved`. */
+export function tracked(state, obj) {
+  const s = () => state.storage
+  const note = (keys) => { if ([].concat(keys).some((k) => !NOT_SAVED.test(k))) obj.unsaved = true }
+  const storage = {
+    get: (...a) => s().get(...a), list: (...a) => s().list(...a),
+    put(k, v, how) { if (how !== COUNT_ONLY) note(k); return s().put(k, v) },
+    delete(k) { note(k); return s().delete(k) },
+    getAlarm: () => s().getAlarm(), setAlarm: (t) => s().setAlarm(t),
+    ...(typeof s().deleteAlarm === 'function' ? { deleteAlarm: () => s().deleteAlarm() } : {}),
+  }
+  return { id: state.id, storage, ...(typeof state.blockConcurrencyWhile === 'function' ? { blockConcurrencyWhile: (f) => state.blockConcurrencyWhile(f) } : {}) }
+}
+
+/** Storage in memory over what `base` (a Map) holds: a change is tried on it. */
+function copyOf(base) {
+  const m = new Map(base)
+  return {
+    entries: () => m,
+    get: async (k) => structuredClone(m.get(k)),
+    put: async (k, v) => { m.set(k, structuredClone(v)) },
+    delete: async (k) => { for (const x of [].concat(k)) m.delete(x) },
+    list: async (o = {}) => new Map([...m].filter(([k]) => !o.prefix || k.startsWith(o.prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, o.limit ?? Infinity).map(([k, v]) => [k, structuredClone(v)])),
+    getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {},
+  }
+}
+
+const within = (p, ms, message) => {
+  let t
+  return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new BackupError(message, true)), ms) })]).finally(() => clearTimeout(t))
+}
+/** Run `f` with the object's input gate closed (rosterlog.js `closed`): to its caller it is as atomic as a storage write. */
+async function gated(state, f) {
+  if (typeof state.blockConcurrencyWhile !== 'function') throw new BackupError('no blockConcurrencyWhile')
+  let r
+  await state.blockConcurrencyWhile(async () => { try { r = { v: await f() } } catch (e) { r = { e } } })
+  if ('e' in r) throw r.e
+  return r.v
+}
+
+/** Note `key` (an account's storage name, or 'log' or 'incidents') as owed. Throws a BackupError. */
+export async function owe(env, key) {
+  let r
+  try {
+    r = await within(objectIn(env, 'BACKUPS', 'backup').fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'owe', key }) }), BACKUP_LIMITS.OWE_TIMEOUT_MS, 'the owed list did not answer')
+  } catch (e) { throw e instanceof BackupError ? e : new BackupError(`the owed list: ${e && e.message}`) }
+  if (r.status !== 200) throw new BackupError(`the owed list answered ${r.status}`)
+}
+
+/** Seal `value` as object (kind, id), number `n`, and write it. Answers { name, n, at }. */
+export async function writeObject(env, kind, id, n, value, timeoutMs) {
+  const cfg = await backupConfig(env), name = await cfg.signer.name(kind, id), at = Date.now()
+  await putObject(env, cfg.store, name, await sealObject(cfg.key, cfg.signer, { name, n, at }, { kind, ...value }), timeoutMs)
+  return { name, n, at }
+}
+
+// ---------- an account ----------
+
+/** This account's storage name: as noted, else from its head, else `hint`. */
+async function keyOf(obj, hint = null) {
+  const key = (await obj.state.storage.get('bk'))?.key ?? (await obj.addressKey()) ?? hint
+  return typeof key === 'string' && KEY.test(key) ? key : null
+}
+
+/** Take the next number for a write of this account. */
+async function nextNumber(s, key, late) {
+  const n = ((await s.get('bk'))?.n ?? 0) + 1
+  await s.put('bk', { key, n, late })
+  return n
+}
+
+/**
+ * Before a change that waits for the backup: `change(o)` does everything the
+ * change stores, on `o`, here a copy; what comes out is written. Throws a
+ * BackupError when it is not, and the caller then changes nothing. `hint`: the
+ * storage name, for an address without an account.
+ */
+export async function saveAhead(obj, change, hint = null) {
+  const s = obj.state.storage, base = await s.list(), copy = copyOf(base)
+  const o = Object.create(obj, {
+    state: { value: { storage: copy, blockConcurrencyWhile: (f) => f() } },
+    dry: { value: true }, unsaved: { value: false, writable: true }, logRetry: { value: 0, writable: true },
+  })
+  await change(o)
+  await saveState(obj, copy.entries(), hint)
+  // drawn while the change was tried, and in the backup now: the change itself must use the same
+  for (const k of ['vrf', 'logSalt']) if (!base.has(k) && copy.entries().has(k)) await s.put(k, copy.entries().get(k))
+}
+
+/** The same with the state itself (`entries`, a Map). */
+export async function saveState(obj, entries, hint = null) {
+  const key = await keyOf(obj, hint)
+  if (!key) throw new BackupError('no name for this account')
+  const mode = backupMode(obj.env), s = obj.state.storage
+  await gated(obj.state, async () => {
+    await owe(obj.env, key)
+    if (mode === 'off') return
+    // `late` until the write is known to have arrived: the object may stop meanwhile
+    const late = (await s.get('bk'))?.late === true
+    const n = await nextNumber(s, key, true)
+    try { await writeObject(obj.env, 'account', key, n, { key, state: savedState(entries) }) } catch (e) {
+      if (e instanceof BackupError && !e.unknown) await s.put('bk', { key, n, late }) // refused: it cannot arrive
+      throw e
+    }
+    await s.put('bk', { key, n, late })
+  })
+}
+
+/** Before something that never waits for the backup, best effort: noted first, so a stop right after it is stored is not forgotten. */
+export async function oweFirst(obj) {
+  if (obj.dry) return
+  try { const key = await keyOf(obj); if (key) await gated(obj.state, () => owe(obj.env, key)) } catch (e) { console.log(`roster: ${e && e.message}`) }
+}
+
+/** The end of every op: what it stored is owed. Never throws; an owed list that does not answer is asked again by the alarm. */
+export async function settle(obj, hint = null) {
+  if (!obj.unsaved) return
+  obj.unsaved = false
+  const s = obj.state.storage
+  try {
+    const key = await keyOf(obj, hint)
+    if (!key) return // nothing is stored for good under an address nobody has set up
+    if (!(await s.get('bk'))) await s.put('bk', { key, n: 0, late: false }) // the name outlives the head (a deletion)
+    await owe(obj.env, key)
+    if (await s.get('bkOwe')) await s.delete('bkOwe')
+  } catch (e) {
+    console.log(`roster: ${e && e.message}`)
+    await s.put('bkOwe', 1)
+    await obj.schedule(Date.now() + BACKUP_LIMITS.EVERY_MS)
+  }
+}
+/** At the start of the alarm: what an earlier op could not note is noted now. */
+export async function settleOwed(obj) { if (await obj.state.storage.get('bkOwe')) obj.unsaved = true }
+
+/** The Backup object asks: write this account as it is stored. `last`: a day after a write that might still arrive. */
+export async function writeAccount(obj, { last = false } = {}) {
+  const s = obj.state.storage
+  // read and numbered in one step: no change can come between, so a higher number is never an older state
+  const all = await s.list(), bk = all.get('bk'), key = bk?.key ?? (await keyOf(obj))
+  if (!key) return { none: true }
+  const gone = !all.has('head') && all.has('rdel'), n = await nextNumber(s, key, bk?.late === true && !last)
+  const late = () => s.get('bk').then((b) => s.put('bk', { ...b, late: true }))
+  try {
+    const w = await writeObject(obj.env, 'account', key, n, { key, state: savedState(all) }, BACKUP_LIMITS.BACKGROUND_PUT_MS)
+    return { wrote: [w], again: !last && (gone || bk?.late === true) }
+  } catch (e) {
+    if (e instanceof BackupError && e.unknown) await late()
+    throw e
+  }
+}
+
+// ---------- the one Backup object ----------
+
+const json = (status, body) => Response.json(body, { status })
+/** For the owed list: a provider's or the platform's reason, in few words, never a value. */
+const why = (e) => String((e && e.message) || 'unknown').replace(/[^\x20-\x7e]/g, '').slice(0, 120)
+
+/**
+ * What is owed, since when, and what was written: one object, "backup".
+ *
+ *   o:<key>    { since, t }          owed; `t` changes each time it is noted
+ *   w:<name>   { n, at, key }        the newest write of each object
+ *   again:<key> <time>               written once more then (LATE WRITES)
+ *   last, fail, listAt, epoch, after   when something was last written, the last failure, the list, the
+ *                                    BACKUP_EPOCH everything was written under, where the next run goes on
+ *
+ * It holds every account's storage name (a hash of the address), for good: the
+ * only list of accounts there is.
+ */
+export class Backup {
+  constructor(state, env) { devClock(env); this.state = state; this.env = env }
+
+  async fetch(req) {
+    const s = this.state.storage, now = Date.now()
+    let a
+    try { a = await req.json() } catch { return json(400, { error: 'bad-request' }) }
+    if (a.op === 'owe') {
+      if (a.key !== 'log' && a.key !== 'incidents' && !(typeof a.key === 'string' && KEY.test(a.key))) return json(400, { error: 'key' })
+      await this.note(a.key, now)
+      await this.arm(now + BACKUP_LIMITS.EVERY_MS)
+      return json(200, { ok: true })
+    }
+    if (a.op === 'status') {
+      const mode = this.mode()
+      // switched on, or a new epoch: looked at now, not at the next hour
+      if (mode === 'on' && !(await this.sameEpoch())) await this.arm(now)
+      let since = null
+      for (const [, o] of await s.list({ prefix: 'o:' })) if (since === null || o.since < since) since = o.since
+      const fail = await s.get('fail')
+      return json(200, { backup: mode ?? 'not set', owedSince: since, written: (await s.get('last')) ?? null, listed: (await s.get('listAt')) ?? null, all: mode === 'on' && (await this.sameEpoch()), failed: fail ?? null })
+    }
+    return json(400, { error: 'op' })
+  }
+
+  mode() { try { return backupMode(this.env) } catch { return null } }
+  epoch() { return `1.${typeof this.env.BACKUP_EPOCH === 'string' ? this.env.BACKUP_EPOCH : ''}` }
+  async sameEpoch() { return (await this.state.storage.get('epoch')) === this.epoch() }
+
+  async note(key, now) {
+    const s = this.state.storage, had = await s.get(`o:${key}`)
+    await s.put(`o:${key}`, { since: had?.since ?? now, t: b64uEnc(crypto.getRandomValues(new Uint8Array(9))) })
+  }
+  async arm(t) {
+    const at = await this.state.storage.getAlarm()
+    if (at === null || at === undefined || at > t) await this.state.storage.setAlarm(t)
+  }
+
+  async alarm() {
+    const s = this.state.storage
+    let next = BACKUP_LIMITS.EVERY_MS
+    try {
+      if (this.mode() === 'on') next = await this.run(Date.now())
+      else next = BACKUP_LIMITS.OFF_LOOK_MS
+    } catch (e) { await this.failed(e) }
+    // an alarm that threw would be tried a few times and then never again
+    await s.setAlarm(Date.now() + next)
+  }
+  async failed(e) {
+    console.log(`backup: ${why(e)}`)
+    await this.state.storage.put('fail', { at: Date.now(), why: why(e) })
+  }
+
+  /** One run; answers how long until the next. */
+  async run(start) {
+    const s = this.state.storage
+    if (!(await this.sameEpoch())) {
+      // first time on, or BACKUP_EPOCH was changed: everything there is, the log and the incidents too
+      for (const k of ['log', 'incidents', ...new Set([...(await s.list({ prefix: 'w:' })).values()].map((w) => w.key))]) if (!(await s.get(`o:${k}`))) await this.note(k, start)
+      await s.put('epoch', this.epoch())
+    }
+    for (const [k, at] of await s.list({ prefix: 'again:' })) if (at <= start) { await this.note(k.slice(6), start); await s.put(`last:${k.slice(6)}`, 1); await s.delete(k) }
+
+    const after = await s.get('after')
+    let page = [...await s.list({ prefix: 'o:', limit: BACKUP_LIMITS.PAGE, ...(after ? { startAfter: after } : {}) })]
+    if (!page.length && after) page = [...await s.list({ prefix: 'o:', limit: BACKUP_LIMITS.PAGE })]
+    let stopped = false
+    for (let i = 0; i < page.length && !stopped; i += BACKUP_LIMITS.AT_ONCE) {
+      const some = page.slice(i, i + BACKUP_LIMITS.AT_ONCE)
+      const done = await Promise.all(some.map(([k, o]) => this.write(k.slice(2), o)))
+      await s.put('after', some.at(-1)[0])
+      // nothing went: the provider is down or refuses, and asking for everybody else would only tell us again
+      stopped = done.every((d) => !d) || Date.now() - start > BACKUP_LIMITS.RUN_MS
+      if (stopped && done.some((d) => d)) return 1000 // only the time was up
+    }
+    if (stopped) return BACKUP_LIMITS.EVERY_MS
+    if (page.length === BACKUP_LIMITS.PAGE) return 1000
+    await s.delete('after')
+
+    const listAt = (await s.get('listAt')) ?? 0
+    if (start - listAt >= BACKUP_LIMITS.LIST_MS) { await this.list(start); await this.note('incidents', start) }
+    const owed = (await s.list({ prefix: 'o:', limit: 1 })).size
+    const soon = [...(await s.list({ prefix: 'again:' })).values()].map((t) => t - Date.now())
+    return Math.max(1000, Math.min(owed ? BACKUP_LIMITS.EVERY_MS : Infinity, BACKUP_LIMITS.LIST_MS, ...soon))
+  }
+
+  /** Have one owed object written; true when it was. */
+  async write(key, o) {
+    const s = this.state.storage, last = (await s.get(`last:${key}`)) === 1
+    try {
+      const [store, name] = key === 'log' ? ['ROSTER_LOG', 'log'] : key === 'incidents' ? ['OBINDEX', 'incidents'] : ['ROSTER', key]
+      const r = await objectIn(this.env, store, name).fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupWrite', last }) })
+      const j = await r.json()
+      if (r.status !== 200) throw new BackupError(typeof j.why === 'string' ? j.why : `${store} answered ${r.status}`)
+      for (const w of j.wrote ?? []) {
+        const had = await s.get(`w:${w.name}`)
+        if (!had || had.n < w.n) await s.put(`w:${w.name}`, { n: w.n, at: w.at, key })
+        await s.put('last', w.at)
+      }
+      if (key === 'log' && j.wrote?.length) await objectIn(this.env, store, name).fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupSeen', names: j.wrote.map((w) => w.name) }) })
+      if (last) await s.delete(`last:${key}`)
+      if (j.again && !(await s.get(`again:${key}`))) await s.put(`again:${key}`, Date.now() + BACKUP_LIMITS.AGAIN_MS)
+      // struck off only if nothing was noted while it was written
+      if ((await s.get(`o:${key}`))?.t === o.t) await s.delete(`o:${key}`)
+      return true
+    } catch (e) { await this.failed(e); return false }
+  }
+
+  /** The signed list: every object's name and number, readable without the offline key (backup.mjs check). */
+  async list(now) {
+    const s = this.state.storage, cfg = await backupConfig(this.env)
+    const all = [...await s.list({ prefix: 'w:' })].map(([k, w]) => [k.slice(2), w.n])
+    const n = ((await s.get('listN')) ?? 0) + 1, parts = Math.max(1, Math.ceil(all.length / BACKUP_LIMITS.LIST_PAGE))
+    await s.put('listN', n)
+    for (let i = 0; i < parts; i++) {
+      const name = await cfg.signer.name('list', String(i))
+      await putObject(this.env, cfg.store, name, await signOpen(cfg.signer, { name, n, at: now }, { kind: 'list', part: i, parts, objects: all.slice(i * BACKUP_LIMITS.LIST_PAGE, (i + 1) * BACKUP_LIMITS.LIST_PAGE) }), BACKUP_LIMITS.BACKGROUND_PUT_MS)
+    }
+    await s.put('listAt', now)
+  }
+}
+
+/** The public status (worker.js): on or off, since when something is owed, when something was last written. No counts. */
+export async function backupStatus(env) {
+  const r = await objectIn(env, 'BACKUPS', 'backup').fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'status' }) })
+  if (r.status !== 200) throw new Error('the backup status does not answer')
+  return r.json()
+}

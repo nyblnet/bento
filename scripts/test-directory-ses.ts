@@ -694,7 +694,7 @@ const stopOf = async (a: string) => (await storeOf(a)).get(MAIL_STOP_KEY) as Rec
     const store = await storeOf(fresh)
     const dump = JSON.stringify([...store])
     ok(ROSTER.objs.has(await addressKey(fresh)) && ![...ROSTER.objs.keys()].some((k) => k.includes('@')), 'R16 objects are named by the address hash, never the address')
-    ok(store.size === 1 && store.has(MAIL_STOP_KEY) && !dump.includes(fresh) && !dump.toLowerCase().includes('sns-privacy'), `R16 the stop record holds no address (${dump})`)
+    ok([...store.keys()].sort().join() === `bk,${MAIL_STOP_KEY}` && !dump.includes(fresh) && !dump.toLowerCase().includes('sns-privacy'), `R16 the stop record holds no address (${dump})`)
     ok(JSON.stringify(Object.keys((store.get(MAIL_STOP_KEY) ?? {}) as object).sort()) === '["at","reason","subtype"]', 'R16 the record is exactly {reason, subtype, at}')
   }
 

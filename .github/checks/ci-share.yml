@@ -198,6 +198,8 @@ jobs:
         run: node scripts/test-directory-stores.ts
       - name: bento/id directory, the backup of accounts and log
         run: node scripts/test-directory-backup.ts
+      - name: bento/id directory, when it writes its backup, and what waits for it
+        run: node scripts/test-directory-backup-writes.ts
 
   share-home-web-live:
     needs: share-gate
