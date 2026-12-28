@@ -63,7 +63,7 @@ function logNamespace(RosterLog, logEnv, outgoing) {
   const ns = {
     store, down: false, afterAppend: null, refuse: null,
     leaves: () => [...store].filter(([k]) => k.startsWith('leaf:')).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => v),
-    idFromName: (n) => n,
+    jurisdiction() { return this }, idFromName: (n) => n,
     get: () => ({
       fetch: (u, init) => outgoing(async () => {
         if (ns.down) throw new TypeError('the roster log is down (rig)')
