@@ -52,6 +52,7 @@ const ONLY = (process.env.BENTO_HW3_ONLY || '').split(',').filter(Boolean)
 const runs = (s) => !ONLY.length || ONLY.includes(s)
 const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
+const { HOME_WEB_BUDGET } = await import(path.join(ROOT, 'scripts/lib/home-web-budget.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0, failures = 0
@@ -153,10 +154,9 @@ if (runs('build')) {
   section('[build] the built files [T7]')
   const sw = fs.readFileSync(path.join(X.out, 'library/sw.js'), 'utf8')
   ok(!/importScripts|\beval\b|\bFunction\s*\(|\bimport\s*\(/.test(sw), 'the worker has no importScripts, eval, Function or dynamic import')
-  // the library: 40 KB from stage 2 (the write-back), 44 KB from the security floor (B5), as scripts/test-home-web.mjs
-  const BUDGET = { library: 44 * 1024, sw: 3 * 1024 }
-  ok(X.info.bytes.libraryWithoutHistories <= BUDGET.library, `library page ${X.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${BUDGET.library} B`)
-  ok(X.info.bytes.sw <= BUDGET.sw, `worker ${X.info.bytes.sw} B is within ${BUDGET.sw} B`)
+  // (the numbers and their history: scripts/lib/home-web-budget.mjs)
+  ok(X.info.bytes.libraryWithoutHistories <= HOME_WEB_BUDGET.library, `library page ${X.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${HOME_WEB_BUDGET.library} B`)
+  ok(X.info.bytes.sw <= HOME_WEB_BUDGET.sw, `worker ${X.info.bytes.sw} B is within ${HOME_WEB_BUDGET.sw} B`)
   ok(X.info.offline.precache.map((p) => p.path).join(' ') === '/ /manifest.webmanifest /icon-192.png /icon-512.png',
     `the worker precaches the library's own files only (${X.info.offline.precache.map((p) => p.path).join(' ')})`)
   const pol = X.info.libraryPolicy.split('; ')

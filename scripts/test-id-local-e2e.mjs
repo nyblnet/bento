@@ -430,6 +430,8 @@ const verified = (r) => /✓/.test(r.text) && r.text.includes('id.bento.page')
 const verifiedActors = (rows, email) => rowsFor(rows, email).filter(verified).map((r) => r.actor)
 /** Past every way an old ✓ can still stand: an accepted possession proof (ID_RESEND_WINDOW_MS, 45 s) and then the panel's cached answer (30 s). */
 const OLD_PROOF_MS = 80_000
+/** How long a row may read "checking…": the panel gives the agent 5 s (vouch.ts RESOLVE_TIMEOUT_MS), then it says "couldn't check". */
+const CHECKING_MS = 6_000
 
 /** "Confirm it's you" from the bar, after routine signing lapsed: a new ceremony in the sign-in window. */
 async function confirmAgain(p) {
@@ -670,12 +672,23 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       // moment, so "exactly one" is read BEFORE the old ✓ has gone, then both, then one again (the
       // timeline printed below). So the wait is the bound itself (OLD_PROOF_MS), and then as long again:
       // the second browser's ✓ in every reading, and after the bound no other.
+      // WHAT A READING ALLOWS, and only this: "checking…". The panel keeps an answer 30 s; the redraw after
+      // that asks the agent again and paints "checking…" until it answers (measured: 6 to 15 ms, five times
+      // in the 160 s), and a reading can fall into it. That is no answer yet, so the row is read again until
+      // it has one, at most CHECKING_MS; what it says then counts. Every other state counts as read: a proof
+      // that is really away ("unproven") or a failed check stands until the next beat, 5 s, or longer.
       {
         const name = (a) => (a === first ? 'first' : a === second ? 'second' : 'other')
         const t0 = Date.now()
-        const readings = [], timeline = []
+        const readings = [], timeline = [], waits = []
         while (Date.now() - t0 < 2 * OLD_PROOF_MS) {
-          const rows = await peopleRows(fb)
+          let rows = await peopleRows(fb)
+          const asked = Date.now()
+          const checking = () => rowsFor(rows, PEOPLE.alice).concat(rows.filter((x) => x.actor === second)).some((x) => x.kind === 'checking')
+          if (checking()) {
+            while (checking() && Date.now() - asked < CHECKING_MS) { await sleep(50); rows = await peopleRows(fb) }
+            waits.push(Date.now() - asked)
+          }
           const at = Date.now() - t0
           readings.push({ at, on: verifiedActors(rows, PEOPLE.alice) })
           const now = rows.map((x) => `${name(x.actor)} ${x.kind}`).sort().join(', ')
@@ -694,7 +707,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
         const never = readings.filter((x) => !x.on.includes(second)).length
         const b2 = await box(alice2.page)
         const held = onlyLate(second) && never === 0 && b2?.state === 'signed-in'
-        const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; second browser ${b2?.state}`
+        const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; ${waits.length} read again while "checking…"${waits.length ? `, at most ${Math.max(...waits)} ms` : ''}; second browser ${b2?.state}`
         ok(held, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design), and only it, past every old proof (${said})`)
       }
       // (a deleted account's row names no address: slides draws it as a guest, "account deleted")
