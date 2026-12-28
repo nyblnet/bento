@@ -8,6 +8,8 @@
 //                                                 (default: working/site/index.html)
 //   node scripts/build-site.mjs <dir>             the real tree (into site/; release.mjs
 //                                                 calls this for every app's release)
+//     --slides            the help and the guestbook too: with a release of slides
+//     --only <page>       one page of site-src/ and nothing else
 //
 // WHAT IS OUT is held in ONE place, site-src/suite.json: one line per app, "out",
 // "next" or "later". Every page takes its words, its links and its buttons from
@@ -54,6 +56,11 @@ export const PAGES = {
   'id.html': 'id/index.html',
   'home.html': 'home/index.html',
   '404.html': '404.html',
+}
+/** Pages that speak about bento/slides as it is in one release, so only its release builds them (--slides). */
+export const SLIDES_PAGES = {
+  'help.html': 'help/index.html',
+  'guestbook.html': 'guestbook/index.html',
 }
 const COPIES = ['og.png', 'robots.txt']
 /** Other addresses a search engine should know: path, how often it changes, weight. */
@@ -171,7 +178,9 @@ export function forDisk(html, page, have) {
 
 const walk = (dir, base = dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), base) : [relative(base, join(dir, e.name)).split('\\').join('/')]))
 
-export async function buildSite({ out, preview = false, suite = readSuite(), shells = null, pages = PAGES, log = () => {} } = {}) {
+export async function buildSite({ out, preview = false, slides = preview, only = null, suite = readSuite(), shells = null, log = () => {} } = {}) {
+  const all = { ...PAGES, ...SLIDES_PAGES }, pages = only ? { [only]: all[only] } : slides ? all : PAGES
+  if (only && !all[only]) throw new Error(`no page ${only}: ${Object.keys(all).join(', ')}`)
   if (!shells) {
     shells = {}
     for (const k of SHOWN) {
@@ -190,9 +199,10 @@ export async function buildSite({ out, preview = false, suite = readSuite(), she
     built[to] = html
   }
   mkdirSync(out, { recursive: true })
+  if (only) { mkdirSync(dirname(join(out, all[only])), { recursive: true }); writeFileSync(join(out, all[only]), built[all[only]]); return built }
   const assets = walk(join(SRC, 'assets')).map((f) => `assets/${f}`)
   const have = new Set([...Object.keys(built), ...COPIES, ...assets])
-  writeFileSync(join(out, 'sitemap.xml'), sitemap(pages)); writeFileSync(join(out, 'llms.txt'), render(read('llms.txt'), { suite, shells, loose: preview }))
+  writeFileSync(join(out, 'sitemap.xml'), sitemap()); writeFileSync(join(out, 'llms.txt'), render(read('llms.txt'), { suite, shells, loose: preview }))
   if (preview) rmSync(join(out, 'assets'), { recursive: true, force: true })
   cpSync(join(SRC, 'assets'), join(out, 'assets'), { recursive: true })
   for (const [to, html] of Object.entries(built)) {
@@ -206,11 +216,11 @@ export async function buildSite({ out, preview = false, suite = readSuite(), she
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const args = process.argv.slice(2), preview = args.includes('--preview')
-  const dir = args.find((a) => !a.startsWith('--')) ?? (preview ? join(root, 'working/site') : null)
-  if (!dir) { console.error('usage: build-site.mjs --preview [dir] | build-site.mjs <dir>'); process.exit(1) }
+  const args = process.argv.slice(2), preview = args.includes('--preview'), only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null
+  const dir = args.find((a) => !a.startsWith('--') && a !== only) ?? (preview ? join(root, 'working/site') : null)
+  if (!dir) { console.error('usage: build-site.mjs --preview [dir] | build-site.mjs [--slides] [--only <page>] <dir>'); process.exit(1) }
   try {
-    const out = join(dir), built = await buildSite({ out, preview, log: (m) => console.log(m) })
+    const out = join(dir), built = await buildSite({ out, preview, only, slides: preview || args.includes('--slides'), log: (m) => console.log(m) })
     for (const [f, h] of Object.entries(built)) console.log(`${String(Math.round(Buffer.byteLength(h) / 1000)).padStart(5)} KB  ${join(dir, f)}`)
     if (preview) console.log(`\nOpen ${join(out, 'index.html')} in a browser.`)
   } catch (e) { console.error(`✗ ${e.message}`); process.exit(1) }

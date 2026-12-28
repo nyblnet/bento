@@ -22,7 +22,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { KINDS, PAGES, SHOWN, SRC, STATES, buildSite, readSuite, sitemap } from './build-site.mjs'
+import { KINDS, PAGES, SHOWN, SLIDES_PAGES, SRC, STATES, buildSite, readSuite, sitemap } from './build-site.mjs'
 import { STAND_INS, builtSite } from './lib/site-served.mjs'
 import { workersHeaders } from './site-routing.mjs'
 
@@ -32,10 +32,10 @@ const ok = (c, m, more = []) => { checks++; if (!c) failures++; console.log(`  $
 
 // ---- addresses ----------------------------------------------------------------
 /** Published by other steps of a release, never by build-site.mjs. They must go on answering. */
-const PUBLISHED = new Set(['/id/privacy/', '/id/delete/', '/slides/', '/spaces/', '/dash/', '/help/', '/convert/', '/import/', '/guestbook/', '/q', '/agents.md', '/spaces/agents.md', '/schema/slides.json', '/skills/bento-slides.zip', '/skills/bento-slides/SKILL.md', '/404.bento.html',
+const PUBLISHED = new Set(['/id/privacy/', '/id/delete/', '/slides/', '/spaces/', '/dash/', '/help/', '/help', '/convert/', '/import/', '/guestbook/', '/guestbook.bento.html', '/q', '/agents.md', '/spaces/agents.md', '/schema/slides.json', '/skills/bento-slides.zip', '/skills/bento-slides/SKILL.md', '/404.bento.html',
   ...['signal-editorial-type', 'terra-premium-product', 'orbital-dark-immersive', 'picnic-playful'].map((f) => `/gallery/${f}.bento.html`), ...['slides/Bento_Slides', 'spaces/Bento_Spaces', 'dash/Bento_Dash'].map((f) => `/releases/${f}.bento.html`)])
 /** The pages those steps copy from site-src/, whose anchors can be read here. */
-const COPIED = { '/help/': 'help.html', '/guestbook/': 'guestbook.html', '/convert/': 'convert.html' }
+const COPIED = { '/convert/': 'convert.html' }
 const ELSEWHERE = /^https:\/\/(?:github\.com\/nyblnet\/bento(?:\/|$)|signin\.id\.bento\.page\/|home\.bento\.page\/|id\.bento\.page\/)/
 /** Anchors on the start page that have been linked to since its first version. */
 const OLD_ANCHORS = ['get-skill', 'gallery']
@@ -85,17 +85,18 @@ const text = (html) => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, ' ')
 const words = (html, name) => NEVER.filter((r) => r.test(text(html))).map((r) => `${name}: says ${r}: …${text(html).match(new RegExp(`.{0,40}${r.source}.{0,20}`, r.flags))?.[0]}…`)
 
 console.log('\n── the pages of the suite as it stands in suite.json')
-const suite = readSuite(), site = await builtSite({ suite })
+const suite = readSuite(), site = await builtSite({ suite, slides: true }), ALL = { ...PAGES, ...SLIDES_PAGES }
 {
   const n = Object.keys(site.pages).length
-  ok(n === Object.keys(PAGES).length, `${n} pages are built`)
+  ok(n === Object.keys(ALL).length, `${n} pages are built, the help and the guestbook with a release of slides`)
   const b = links(site.pages, site.out); ok(!b.length, 'every link leads somewhere, every anchor exists', b)
   ok(OLD_ANCHORS.every((a) => ids(site.pages['index.html']).includes(a)), `the start page still has ${OLD_ANCHORS.map((a) => `#${a}`).join(' and ')}`)
   const f = [...Object.entries(site.pages).flatMap(([k, h]) => foreign(h, k)), ...['css', 'js'].flatMap((d) => readdirSync(join(SRC, 'assets', d)).flatMap((x) => foreign(readFileSync(join(SRC, 'assets', d, x), 'utf8'), x)))]
   ok(!f.length, 'no page, style or script asks anything of another site or keeps anything', f)
   const d = Object.entries(site.pages).flatMap(([k, h]) => document(h, k)); ok(!d.length, 'title, description, language, one h1, headings in steps, pictures described and sized', d)
-  const w = Object.entries(site.pages).flatMap(([k, h]) => words(h, k)); ok(!w.length, 'none of the words the site must not use', w)
-  const map = readFileSync(join(site.out, 'sitemap.xml'), 'utf8'), miss = Object.keys(site.pages).filter((p) => p.endsWith('index.html') && !map.includes(`<loc>https://bento.page${addressOf(p)}</loc>`)); ok(!miss.length && map === sitemap(), 'the sitemap names every page', miss)
+  // (the help and the guestbook are older texts, with the dash that new pages do without)
+  const w = Object.entries(site.pages).flatMap(([k, h]) => words(/^(?:help|guestbook)\//.test(k) ? h.replaceAll('—', ',') : h, k)); ok(!w.length, 'none of the words the site must not use', w)
+  const map = readFileSync(join(site.out, 'sitemap.xml'), 'utf8'), miss = Object.values(PAGES).filter((p) => p.endsWith('index.html') && !map.includes(`<loc>https://bento.page${addressOf(p)}</loc>`)); ok(!miss.length && map === sitemap(), 'the sitemap names every page', miss)
   const files = readdirSync(site.out, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => posix.join(e.parentPath.slice(site.out.length + 1).split('\\').join('/'), e.name)), rules = workersHeaders(files).split('\n').filter((l) => l.startsWith('/')).length
   ok(rules <= 30, `every file has a type the host knows, in ${rules} rules (the host allows 100 for the whole site)`)
 }
@@ -104,8 +105,10 @@ console.log('\n── sizes')
 {
   const gz = (f) => gzipSync(readFileSync(join(site.out, f)), { level: 9 }).length, raw = (f) => statSync(join(site.out, f)).size, kb = (n) => `${(n / 1000).toFixed(1)} KB`
   for (const p of Object.keys(site.pages)) ok(gz(p) < 14_000, `${p}: ${kb(gz(p))} on the wire (14)`)
-  for (const [f, max] of [['assets/css/site.css', 7_000], ['assets/css/film.css', 7_000], ['assets/js/site.js', 5_000], ['assets/js/film.js', 6_000]]) ok(gz(f) < max, `${f}: ${kb(gz(f))} (${max / 1000})`)
+  for (const [f, max] of [['assets/css/site.css', 7_000], ['assets/css/film.css', 7_000], ['assets/js/site.js', 5_000], ['assets/js/film.js', 6_000], ['assets/css/page.css', 5_000], ['assets/css/text.css', 3_000]]) ok(gz(f) < max, `${f}: ${kb(gz(f))} (${max / 1000})`)
   const fonts = ['Fraunces-560', 'InstrumentSans'].reduce((a, f) => a + raw(`assets/fonts/${f}.woff2`), 0); ok(fonts < 60_000, `the two fonts of the first view: ${kb(fonts)} (60)`)
+  const films = readdirSync(join(site.out, 'assets/films')), heavy = films.filter((f) => raw(`assets/films/${f}`) > 320_000); ok(films.length > 0 && !heavy.length, `no film over 320 KB (${films.length} films, ${kb(films.reduce((a, f) => a + raw(`assets/films/${f}`), 0))})`, heavy)
+  const cards = [['og.png', 200_000], ...readdirSync(join(site.out, 'assets/og')).map((f) => [`assets/og/${f}`, 130_000])].filter(([f, max]) => raw(f) > max).map(([f]) => f); ok(!cards.length, 'no share card too heavy for a preview', cards)
   const big = readdirSync(join(site.out, 'assets/img')).filter((f) => raw(`assets/img/${f}`) > 130_000); ok(!big.length, 'no picture over 130 KB', big)
   const licence = readFileSync(join(SRC, 'assets/OFL.txt'), 'utf8'); ok(/Fraunces/.test(licence) && /instrument-?sans/i.test(licence) && /Fragment[- ]Mono/.test(licence) && /SIL OPEN FONT LICENSE/i.test(licence), 'the licence of the fonts lies beside them')
 }
@@ -138,7 +141,7 @@ console.log('\n── every app in every state')
   ok(!tree['index.html'].includes('/releases/dash/') && said.some((m) => /dash/.test(m)), 'an app whose line says out, but whose release is not in the tree, is shown as coming')
   ok(tree['index.html'].includes('7.8.9'), 'the version is read from the release')
   rmSync(dir, { recursive: true, force: true })
-  const typed = Object.keys(PAGES).flatMap((p) => { const t = text(readFileSync(join(SRC, p), 'utf8').replace(/<!--#if[^>]*-->|<!--#e\w+-->/g, '')); return Object.values(STATES).slice(0, 2).filter((s) => new RegExp(`\\b${s}\\b`, 'i').test(t)).map((s) => `${p}: “${s}” is typed`) })
+  const typed = Object.keys(ALL).flatMap((p) => { const t = text(readFileSync(join(SRC, p), 'utf8').replace(/<!--#if[^>]*-->|<!--#e\w+-->/g, '')); return Object.values(STATES).slice(0, 2).filter((s) => new RegExp(`\\b${s}\\b`, 'i').test(t)).map((s) => `${p}: “${s}” is typed`) })
   ok(!typed.length, 'no page types a state itself', typed)
 }
 

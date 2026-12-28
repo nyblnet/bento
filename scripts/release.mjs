@@ -518,7 +518,13 @@ writeFileSync(join(site, '.nojekyll'), '')
 // and what they share. They embed no shell. They say which apps are out and how
 // large each app's file is, read from site-src/suite.json and from the releases/
 // this tree now holds, so every app's release builds them again.
-execFileSync('node', [join(root, 'scripts/build-site.mjs'), site], { stdio: 'inherit' })
+// (--slides: the help and the guestbook speak about slides as this release has it)
+// Every page offers the file of slides, so a tree that holds no release of slides
+// gets no pages: only a rehearsal without the published tree is like that, and
+// publish-site.mjs refuses to delete the pages that are out there.
+if (existsSync(join(site, `releases/${APPS.slides.dir}/${APPS.slides.shell}`))) {
+  execFileSync('node', [join(root, 'scripts/build-site.mjs'), ...(app.ownsSiteContent ? ['--slides'] : []), site], { stdio: 'inherit' })
+} else console.log('pages: not built, this tree holds no release of slides')
 
 if (app.ownsSiteContent) {
   // The gallery — four template decks spliced from the same staged shell
@@ -555,10 +561,6 @@ if (app.ownsSiteContent) {
   // MIT license — travels to the public site repo so the published tree carries it.
   cpSync(join(root, 'LICENSE'), join(site, 'LICENSE'))
 
-  // /help — the user-facing guide (linked from the editor's ? overlay).
-  mkdirSync(join(site, 'help'), { recursive: true })
-  cpSync(join(root, 'site-src/help.html'), join(site, 'help/index.html'))
-
   // /schema/slides.json (+ the version-pinned twin) — the document schema, at
   // the URL every saved deck's `$schema` key, the Tooling comment and AGENTS.md
   // advertise (/llms.txt, the agent index beside it, comes from build-site.mjs). The schema
@@ -570,9 +572,9 @@ if (app.ownsSiteContent) {
     cpSync(join(root, 'schema', f), join(site, 'schema', f))
   }
 
-  // 404 — of course it's a deck (see build-404-deck.mjs + site-src/404.html).
+  // 404 — of course it's a deck (see build-404-deck.mjs; the page itself, which
+  // offers it, comes from build-site.mjs).
   execFileSync('node', [join(root, 'scripts/build-404-deck.mjs'), join(site, '404.bento.html')], { stdio: 'inherit' })
-  cpSync(join(root, 'site-src/404.html'), join(site, '404.html'))
 
   // /convert — one page for every conversion (convert/page + convert/src;
   // nothing uploaded), built into a single page with a hash-based CSP
@@ -591,16 +593,9 @@ if (app.ownsSiteContent) {
   // loaded as a live, editable template deck.
   execFileSync('node', [join(root, 'scripts/build-announcement-deck.mjs'), join(site, 'hello.bento.html')], { stdio: 'inherit' })
 
-  // The guestbook LANDING page is an authored source (site-src/guestbook.html),
-  // tracked in this repo, so it ships on every release. It used to be written
-  // only inside the `existsSync(guestbook)` branch below, which depends on a
-  // GITIGNORED epoch file — so a release built from a clean checkout of the tag
-  // (which is what RELEASING.md now tells you to do) produced a site/ with no
-  // guestbook/index.html, and publish-site.mjs mirrors with `rsync --delete`.
-  // That deleted the live landing page during the v1.0.12 publish. The deck below
-  // genuinely needs the epoch; this page never did.
-  mkdirSync(join(site, 'guestbook'), { recursive: true })
-  cpSync(join(root, 'site-src/guestbook.html'), join(site, 'guestbook/index.html'))
+  // The guestbook LANDING page is an authored source (site-src/guestbook.html), so
+  // build-site.mjs writes it on every slides release (--slides above), whether or not
+  // an epoch file is here: a release without one once deleted the live page (v1.0.12).
 
   // The Guestbook DECK (U2) — ships only once an epoch has been minted into
   // working/guestbook-live/ (scripts/build-guestbook.mjs). Kill switch:

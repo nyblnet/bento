@@ -30,7 +30,7 @@ let checks = 0, failures = 0
 const ok = (c, m, more = []) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`); if (!c) for (const l of more.slice(0, 14)) console.log(`          ${l}`) }
 const run = async (name, fn) => { if (rows && !name.includes(rows)) return; console.log(`\n── ${name}`); await fn() }
 
-const site = await builtSite(), web = await serveSite(site.out), browser = await chromium.launch()
+const site = await builtSite({ slides: true }), web = await serveSite(site.out), browser = await chromium.launch()
 const PAGES = Object.keys(site.pages).filter((p) => !only || p === only), url = (p) => `${web.origin}/${p.replace(/index\.html$/, '')}`
 const open = async (p, size, more = {}) => { const { js = true, ...rest } = more, c = await browser.newContext({ viewport: { width: size[0], height: size[1] }, javaScriptEnabled: js, ...rest }), page = await c.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(url(p), { waitUntil: 'load' }); await page.waitForTimeout(500); if (js) await page.evaluate(() => Promise.race([Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))])); return page }
 /** The film's resting places, or [null] on a page without one. */

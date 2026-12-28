@@ -87,7 +87,7 @@ run('node', [join(root, 'scripts/build-guestbook.mjs')])
 
 // 3 · publish the static fallback: bento-site (Pages) + site/ staging
 copyFileSync(live, join(siteRepo, 'guestbook.bento.html'))
-copyFileSync(join(root, 'site-src/guestbook.html'), join(siteRepo, 'guestbook/index.html'))
+run('node', [join(root, 'scripts/build-site.mjs'), '--only', 'guestbook.html', siteRepo])
 if (existsSync(join(root, 'site/guestbook.bento.html'))) copyFileSync(live, join(root, 'site/guestbook.bento.html'))
 run('git', ['add', 'guestbook.bento.html', 'guestbook/index.html'], siteRepo)
 run('git', ['commit', '-m', 'Guestbook: roll epoch'], siteRepo)
