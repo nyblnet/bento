@@ -124,6 +124,12 @@ export class Editor {
     if (this.#visit?.id === id) return;
     this.#visit = { id, since: this.clock(), text: this.store.block(id)?.text ?? '' };
   }
+  /** I write at `p`, in the document, now. `selectionchange` says where I am too, but on a busy
+   *  machine only after several letters, and until then nobody would look after them (#keep). */
+  #writing(p: Pos): void {
+    this.#place = this.#hold({ id: p.id, at: p.at });
+    this.#arrive(p.id);
+  }
 
   /** The engine's clock before each of the last few seconds' letters. */
   #typed: { t: number; clock: number }[] = [];
@@ -631,15 +637,12 @@ export class Editor {
     if (this.#typed.length > 500) this.#justNow();
     const c = this.#shownCaret();
     if (!c) return;
-    // `selectionchange` says where I am too, but on a busy machine only after several
-    // letters, and until then nobody looks after them (#keep).
-    const here = this.#real(c);
-    if (this.#visit?.id !== here.id) { this.#place = this.#hold(here); this.#arrive(here.id); }
     const el = this.#el(c.id);
     if (!el) return;
     // Tracked text is redrawn as it is typed, which would end a composition: hold it too.
     if (this.#composing && tracking(this.store.doc)) this.#stop(null);
     if (this.#behind) { this.#inputBehind(c, el); return; }
+    this.#writing(c);
     const prev = this.store.block(c.id);
     if (!prev) return;
     const next = readBlock(el, prev);
@@ -710,6 +713,7 @@ export class Editor {
     if (next.text === prev.text) return;
     const s = editSpan(prev, next, c.at), was = s.head + s.removed.length;
     const start = list[s.head];
+    this.#writing(start);
     if (!this.#runId?.startsWith(`type:${c.id}:`)) this.#runId = `type:${c.id}:${Date.now()}`;
     let grown = 0;
     this.store.commit(d => {
@@ -1074,6 +1078,7 @@ export class Editor {
     // pasted or dropped text arrives here as one line; a line break would need a split
     const line = text.replace(/\r?\n/g, ' ');
     let caret: Caret | null = null;
+    if (line || frags?.length) this.#writing(a);
     this.store.breakRun();
     this.#runId = null;
     this.store.commit(d => {

@@ -113,17 +113,19 @@ class Copy {
  * have arrived when the other one writes. Counted are the runs in which, at the end,
  *   apart    the copies differ
  *   whole    a line went as one value: the later one would win
- *   missing  a letter is gone that nobody deleted
+ *   missing  a letter is gone, of the line or typed, that nobody deleted
  *   returned a letter that was deleted is there
  *   twice    a letter is there more than once
- *   lost     a letter lacks a mark it had or was given, and that nobody took away
+ *   lost     a letter lacks a mark it had or was given, and that nobody took away (of two links given: both)
  *   spread   a letter has a mark that nobody gave it
  *   back     a letter has a mark that was taken away
+ * `idle` are the edits that changed nothing: if the browser's editing does not work, nothing is tested.
  */
-export function count(app: App, line: string, parts: boolean, few: boolean): { runs: number; faults: Record<string, number>; first: Record<string, string> } {
+export function count(app: App, line: string, parts: boolean, few: boolean): { runs: number; idle: number; faults: Record<string, number>; first: Record<string, string> } {
   const start = app === 'spaces' ? canonicalMarks(START[line]) : START[line]
   const faults: Record<string, number> = { apart: 0, whole: 0, missing: 0, returned: 0, twice: 0, lost: 0, spread: 0, back: 0 }, first: Record<string, string> = {}
   let runs = 0
+  const idle = [...editsOf(false, few), ...editsOf(true, few)].filter((e) => edit(app, start, e) === start).length
   for (const ea of editsOf(false, few)) for (const eb of editsOf(true, few)) {
     const a1 = edit(app, start, ea)
     if (a1 === null) continue
@@ -159,15 +161,24 @@ export function count(app: App, line: string, parts: boolean, few: boolean): { r
           const took = (k: string): boolean => changes.some(([p, q]) => q.has(ch) && any(p, ch, k) && !any(q, ch, k))
           for (const k of ['bold', 'italic', ...Object.values(LINK)]) {
             const had = any(marks(start), ch, k)
-            if (k.startsWith('http') && gave(LINK.x) && gave(LINK.y)) continue   // one link only: either will do
+            if (k.startsWith('http') && gave(LINK.x) && gave(LINK.y)) {          // one link only: either will do
+              if (!any(end, ch, LINK.x) && !any(end, ch, LINK.y)) bad.add('lost')
+              continue
+            }
             if ((had || gave(k)) && !took(k) && !all(end, ch, k)) bad.add('lost')
             if (!had && !gave(k) && any(end, ch, k)) bad.add('spread')
             if (took(k) && !gave(k) && any(end, ch, k)) bad.add('back')
           }
         }
+        // what they typed and pasted, once each (nothing here deletes that)
+        for (const [, q] of changes) for (const ch of 'XPYQZ') if (q.has(ch)) {
+          const there = end.get(ch)?.length ?? 0
+          if (!there) bad.add('missing')
+          if (there > 1) bad.add('twice')
+        }
         for (const f of bad) { faults[f]++; first[f] ??= `${JSON.stringify(ea)} / ${JSON.stringify(eb)}, ${k} of ${n} and ${j} of ${m} heard: ${a1} / ${b1} → ${A.html}` }
       }
     }
   }
-  return { runs, faults, first }
+  return { runs, idle, faults, first }
 }

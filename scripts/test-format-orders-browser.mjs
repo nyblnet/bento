@@ -12,8 +12,10 @@
 // both meant it: a mark is two tags in the text, and where both format the same or touching words
 // they cross; `parts`, where only some ops of a change have arrived when the other writes, is worse,
 // and rare. LIMITS holds how often that was so on 28 December 2026, and no change may make it
-// more. (While a line's changes still went as one, it was about ten times as often.) Fewer is good:
-// then lower the limit.
+// more. Fewer is good: then lower the limit.
+//
+// Nothing here is timed or random. But in slides the browser itself makes the edits, so another
+// version of it can give other numbers with no change of ours (Chromium 149 and 158 give these).
 //
 // The engine and the browser's own editing, without the apps (scripts/lib/format-orders.ts).
 import { execFileSync } from 'node:child_process'
@@ -45,6 +47,8 @@ const LIMITS = {
   'spaces bold parts': { returned: 83, twice: 76, lost: 580, spread: 3150, back: 105 },
   'spaces link parts': { returned: 59, twice: 20, lost: 531, spread: 5326, back: 36 },
 }
+/** At least so many orders in each row. */
+const RUNS = { few: 3700, all: 13500, parts: 25000 }
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
@@ -54,7 +58,7 @@ execFileSync(join(root, 'slides/node_modules/.bin/esbuild'), [join(root, 'script
 const page = readFileSync(join(dir, 'page.js'), 'utf8')
 rmSync(dir, { recursive: true, force: true })
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true }), version = browser.version()
 const jobs = []
 for (const parts of FEW ? [false] : [false, true]) for (const app of ['slides', 'spaces']) for (const line of ['plain', 'bold', 'link']) jobs.push({ app, line, parts })
 const results = await Promise.all(jobs.map(async ({ app, line, parts }) => {
@@ -65,11 +69,12 @@ const results = await Promise.all(jobs.map(async ({ app, line, parts }) => {
 await browser.close()
 
 for (const [i, { app, line, parts }] of jobs.entries()) {
-  const { runs, faults: { apart, whole, ...rest }, first } = results[i], name = `${app} ${line}${parts ? ' parts' : ''}${FEW ? ' few' : ''}`
+  const { runs, idle, faults: { apart, whole, ...rest }, first } = results[i], name = `${app} ${line}${parts ? ' parts' : ''}${FEW ? ' few' : ''}`
   if (process.env.SHOW) console.log(JSON.stringify(name), runs, JSON.stringify(rest), first)
   const limit = LIMITS[name] ?? {}, over = Object.keys(rest).filter((k) => !(rest[k] <= (limit[k] ?? 0)))
+  ok(!idle && runs >= RUNS[parts ? 'parts' : FEW ? 'few' : 'all'], `${name}: every edit changes the line, and none is left out (${idle} idle, ${runs} runs)`)
   ok(!apart && !whole, `${name}: ${runs} runs, the copies agree and no line went as one value${first.apart ?? first.whole ?? ''}`)
   ok(!over.length, `${name}: no more faults than there were (${Object.entries(rest).map(([k, v]) => `${k} ${v}/${limit[k] ?? 0}`).join(', ')})${over.map((k) => `\n          ${k}: ${first[k]}`).join('')}`)
 }
-console.log(`\n${checks - failures}/${checks} checks passed`)
+console.log(`\nChromium ${version}\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
