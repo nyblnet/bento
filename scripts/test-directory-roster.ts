@@ -120,7 +120,7 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
   const objs = new Map<string, { obj: Obj; store: Map<string, unknown>; alarm: number | null; gate: Gate }>()
   const ns = {
     objs,
-    jurisdiction() { return this }, idFromName: (n: string) => n,
+    idFromName: (n: string) => n,
     get(id: string) {
       if (!objs.has(id)) {
         const store = new Map<string, unknown>()
@@ -1032,7 +1032,7 @@ let addAt = 0
   const noKey = await call({ ...env, CHALLENGE_KEY: undefined }, 'POST', '/v1/roster/challenge', { email: 'x@example.com' })
   ok(noKey.status === 500 && JSON.parse(noKey.text || '{}').error === 'internal', `CHALLENGE_KEY unset: 500 JSON, not an escaped exception (got ${noKey.status} ${noKey.text.slice(0, 60)})`)
   ok(!noKey.text.includes('CHALLENGE_KEY'), 'the error answer names no internals')
-  const broken = { jurisdiction() { return this }, idFromName: (n: string) => n, get: () => ({ fetch: async () => { throw new Error('storage unavailable') } }) }
+  const broken = { idFromName: (n: string) => n, get: () => ({ fetch: async () => { throw new Error('storage unavailable') } }) }
   const st = await call({ ...env, ROSTER: broken }, 'GET', '/v1/roster?e=x@example.com')
   ok(st.status === 500, `a storage failure: 500 JSON (got ${st.status})`)
   const ctl = await call(env, 'POST', '/v1/roster/challenge', { email: 'x@example.com' })

@@ -49,7 +49,6 @@
 import { b64uEnc, b64uDec } from '../../../kernel/src/statements.ts'
 import { publicKey as vrfPublicKey, accountIndex } from './vrf.js'
 import { devClock } from './devclock.js'
-import { objectIn } from './stores.js'
 
 const MIN = 60_000, HOUR = 60 * MIN
 export const LOG_LIMITS = {
@@ -266,7 +265,7 @@ export class RosterLog {
     if (b && b.op === 'append') return this.append(cfg, b.leaf)
     if (b && b.op === 'checkpoint') return json(200, { note: (await this.state.storage.get('cp:latest')) ?? null })
     if (b && b.op === 'archived' && Number.isSafeInteger(b.size) && b.size > 0) return json(200, { note: (await this.state.storage.get(`cp:${pad12(b.size)}`)) ?? null })
-    if (b && b.op === 'info') return json(200, { origin: cfg.origin, logKey: cfg.vkey, vrfPub: b64uEnc(cfg.vrfPub), minCountersignAt: cfg.floor, witnesses: cfg.witnesses.map((w) => w.vkey), genesis: await this.state.storage.get('genesis'), storedIn: this.state.id?.jurisdiction ?? null })
+    if (b && b.op === 'info') return json(200, { origin: cfg.origin, logKey: cfg.vkey, vrfPub: b64uEnc(cfg.vrfPub), minCountersignAt: cfg.floor, witnesses: cfg.witnesses.map((w) => w.vkey), genesis: await this.state.storage.get('genesis') })
     return json(400, { error: 'op' })
   }
 
@@ -409,10 +408,10 @@ export class LogError extends Error {
 
 /** Append one leaf to the log; its index, or a thrown LogError (never a quiet failure). */
 export async function appendLeaf(env, leaf) {
-  let log
-  try { log = objectIn(env, 'ROSTER_LOG', 'log') } catch (e) { throw new LogError(e.message) }
+  const ns = env && env.ROSTER_LOG
+  if (!ns || typeof ns.get !== 'function') throw new LogError('ROSTER_LOG is not bound')
   let r
-  try { r = await log.fetch('https://log/op', { method: 'POST', body: JSON.stringify({ op: 'append', leaf }) }) } catch (e) { throw new LogError(`the log is unreachable: ${e && e.message}`, null, true) }
+  try { r = await ns.get(ns.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify({ op: 'append', leaf }) }) } catch (e) { throw new LogError(`the log is unreachable: ${e && e.message}`, null, true) }
   let j = null
   try { j = await r.json() } catch { /* below */ }
   if (r.status !== 200 || !j || !Number.isSafeInteger(j.index)) throw new LogError(`the log refused a leaf (${r.status})`, j && typeof j.error === 'string' ? j.error : null)

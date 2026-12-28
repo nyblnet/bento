@@ -23,41 +23,6 @@ address**, and nothing lists or iterates them. Per-IP limits key on a
 daily-salted HMAC, so no raw IP is stored and one day's hashes can't be
 linked to the next.
 
-## Where it is kept
-
-**In the EU.** Every Durable Object (accounts, the roster log, the incident
-index, the per-IP ledger) is made in Cloudflare's jurisdiction `eu`, in one
-place, `src/stores.js`; nothing else may make or find one
-(`scripts/test-directory-stores.ts`). There is no other storage: no KV, R2, D1
-or cache. It is **permanent from the first request on**: an object does not
-move, and the same name without the jurisdiction is another, empty object.
-`GET /v1/log/info` says where the log's object really is (`storedIn`).
-
-What Cloudflare promises for it
-([Data location](https://developers.cloudflare.com/durable-objects/reference/data-location/),
-read 2026-12-28), and what not:
-
-- Promised: such an object **runs and stores its data only in the EU**.
-- Not covered: **the Worker in front of it**. It may run near the person who
-  asks, so a request, the address in it included, may be handled outside the EU
-  before it reaches the object. Keeping that in the EU too is Regional
-  Services, an Enterprise add-on.
-- Not covered: **the object's id**, which Cloudflare logs outside the
-  jurisdiction for billing and debugging. The id is made from the address's
-  hash: it does not give the address back, but whoever has an address in mind
-  can compute the hash.
-- Not said there: where Cloudflare's own 30-day recovery data is kept.
-- **Workers Logs** are not bound to the EU and are on by default for a new
-  Worker, so `wrangler.toml` turns them off. `wrangler tail` streams live lines
-  to whoever runs it, from anywhere.
-- Mail goes through Amazon SES in the region `SES_REGION` names; from there it
-  goes wherever the mailbox is. The sign-in host and bento/home store nothing.
-- Whoever holds the Cloudflare account can list the objects' ids (never the
-  names) and export one object's storage.
-
-A local directory (`DEV=1`, `MAILER=log`) keeps its objects on the computer it
-runs on: `wrangler dev` has no jurisdictions and refuses them.
-
 **What it keeps only for a while** (the privacy notice states each; the
 rigs pin the code to it). Each is deleted by the object's own alarm, so an
 address nobody asks about again still ends up holding none of it:
@@ -82,7 +47,7 @@ Every write of one of these brings the alarm forward to its time
 | `GET /v1/keys` | the directory's public keys, for diagnosis (clients trust the list in the signed release) |
 | `GET /v1/log/checkpoint` | the roster transparency log's latest checkpoint (a C2SP signed note) with every witness cosignature, `text/plain; charset=utf-8`, `cache-control: max-age=60` |
 | `GET /v1/log/checkpoint/<size>` | an archived hourly checkpoint, else 404 |
-| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis, storedIn}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) and the jurisdiction its object is in |
+| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) |
 
 The roster's routes and the sign-in host's are below.
 
@@ -166,7 +131,7 @@ wrangler refuses a deploy while a secret is missing (`[secrets]` in
 
 Some of it can never be changed afterwards: the log's name and its two keys,
 `MIN_COUNTERSIGN_AT`, the Worker's name and account (its storage belongs to
-them), the EU jurisdiction of its Durable Objects, and every host name a passkey or a leaf
+them), where its Durable Objects live, and every host name a passkey or a leaf
 carries. Settle those first.
 
 **1. Outside, all first.** The `bento.page` zone on the Cloudflare account that
@@ -241,7 +206,7 @@ is not the way: the Worker does not exist yet.) A later deploy is
 any request to the log does, from anyone, once the directory is up):
 
 ```sh
-curl https://id.bento.page/v1/log/info         # 200: "storedIn":"eu"; origin, logKey, vrfPub, minCountersignAt, witnesses: compare each with steps 2 and 3
+curl https://id.bento.page/v1/log/info         # 200: origin, logKey, vrfPub, minCountersignAt, witnesses: compare each with steps 2 and 3
 curl https://id.bento.page/v1/log/checkpoint   # 200 within a minute or two: a signed note of size 1, and a line per witness
 curl https://id.bento.page/v1/keys             # 200: DIR_PUBKEYS
 curl -X POST -d '{"email":"nobody@example.com"}' https://id.bento.page/v1/roster/challenge   # 200 {"challenge": …}
@@ -344,7 +309,6 @@ does not pin anything. The order:
 
 ```sh
 node scripts/test-directory-preflight.ts # the first deploy's tools: preflight.mjs, dirkey.mjs, testnames.mjs, where.mjs, wrangler.toml's list of secrets
-node scripts/test-directory-stores.ts   # every Durable Object is made in the EU jurisdiction, in one place, and there is no other storage
 node scripts/test-directory.ts          # the retired routes, the address normal form, limits
 node scripts/test-directory-roster.ts   # the passkey roster, setup links, the void, the reset, mail, headers
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation
@@ -406,8 +370,8 @@ Transient bounce, Delivery, Send and other events change nothing. A
 SubscriptionConfirmation is confirmed by fetching its SubscribeURL only once
 that URL is pinned to the same host, action and topic.
 
-Which kinds a stop refuses is `MAIL_STOP_APPLIES` in `src/mail.js`:
-`'budget'` (setup links only; the maintainer's ruling), because a
+Which kinds a stop refuses is `MAIL_STOP_APPLIES` in `src/mail.js`, an open
+ruling for security: today `'budget'` (setup links only), because a
 stranger's setup requests could provoke a bounce marked Permanent on a real
 mailbox and no stranger-fillable thing may hold back a roster, reset or void
 mail; `'all'` refuses every kind. Either way a refusal is an error, never a
@@ -816,11 +780,12 @@ host reported it), it:
    served the same way. A store that does not read answers 500.
 
 While any record is open, a new browser enrolment and its challenge answer
-**503** `{error: "incident"}` (`INCIDENT_ENROL` in `src/browsers.js`: the
-maintainer's ruling; `'allow'` would restore the earlier behaviour). A revoked certificate's status says why: `by: 'incident'` (with
+**503** `{error: "incident"}` (`INCIDENT_ENROL` in `src/browsers.js`; the
+maintainer's ruling on D1 is still to come, and `'allow'` restores the earlier
+behaviour). A revoked certificate's status says why: `by: 'incident'` (with
 the incident's id), `'signout'` or `'member'`.
 
-How it finds the accounts: a Worker cannot list its per-address objects, so the
+How it finds the accounts: per-address objects cannot be listed, so the
 `ObIndex` object keeps, per UTC day, the storage name (a hash, never the
 address) of every account with an `ob` = 1 event that day: an enrolment under
 its ceremony's day (the challenge's issue time, the `ceremonyAt` the lever
@@ -904,7 +869,8 @@ unfinished (a hold, or a failed mail) says so and exits 3: run the same
 command again later.
 
 `close` runs nothing. While an incident is open, a member change asked for
-through bento/home is still accepted (the ruling refuses new browsers only). A change asked for after
+through bento/home is still accepted (whether it should be refused, like a
+browser enrolment, waits on the maintainer with D1). A change asked for after
 the last run and before `close` is voided only by another run, and only while
 it is still waiting (72 hours). So after `close`, run once more over the
 closed window, with the same `--t0` and `--t1`.

@@ -39,7 +39,7 @@ const stores: Map<string, Map<string, unknown>>[] = []
 function namespace(Klass: new (state: unknown, env: unknown) => { fetch(r: Request): Promise<Response> }) {
   const objs = new Map<string, { fetch(r: Request): Promise<Response> }>()
   const ns = {
-    jurisdiction() { return this }, idFromName: (n: string) => n,
+    idFromName: (n: string) => n,
     get(id: string) {
       if (!objs.has(id)) {
         const store = new Map<string, unknown>()

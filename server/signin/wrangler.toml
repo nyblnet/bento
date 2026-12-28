@@ -16,11 +16,6 @@ preview_urls = false
 
 routes = [{ pattern = "signin.id.bento.page", custom_domain = true }]
 
-# No Workers Logs: they are on by default for a new Worker, would keep every
-# visit for days, and are not bound to the EU. `wrangler tail` shows live lines and keeps none.
-[observability]
-enabled = false
-
 [assets]
 directory = "./public"
 binding = "ASSETS"

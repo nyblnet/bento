@@ -24,7 +24,6 @@
 // Nothing iterates this object but the lever route (lever.js), which only a
 // command signed by the maintainer's offline lever key reaches.
 
-import { objectIn } from './stores.js'
 import { buildInc } from '../../../kernel/src/devices.ts'
 import { signStatement } from '../../../kernel/src/statements.ts'
 import { MAIL_TIMEOUT_MS } from './mail.js'
@@ -45,7 +44,8 @@ const NONCE = /^[A-Za-z0-9_-]{16,64}$/
 const B64U = /^[A-Za-z0-9_-]{40,200}$/
 
 const stub = (env, name) => {
-  return objectIn(env, 'OBINDEX', name)
+  if (!env.OBINDEX || typeof env.OBINDEX.idFromName !== 'function') throw new Error('OBINDEX is not bound')
+  return env.OBINDEX.get(env.OBINDEX.idFromName(name))
 }
 /**
  * How long one call to the index may take before it counts as failed: under the roster's hold (holdMs, 35 s), so a

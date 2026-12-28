@@ -194,8 +194,6 @@ jobs:
         run: node scripts/test-directory-ses.ts
       - name: bento/id directory, the first deploy's preflight and key tools
         run: node scripts/test-directory-preflight.ts
-      - name: bento/id directory, every object is made in the EU jurisdiction
-        run: node scripts/test-directory-stores.ts
 
   share-home-web-live:
     needs: share-gate

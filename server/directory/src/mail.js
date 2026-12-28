@@ -80,10 +80,10 @@ async function send(env, msg) {
 
 /**
  * Which kinds a stopped address refuses: 'budget' (setup links only) or 'all'.
- * The maintainer's ruling, confirmed 2026-12-28: 'budget' (G10/S2). A
- * stranger's setup requests could provoke a policy bounce marked Permanent on
- * a real mailbox, and no stranger-fillable thing may hold back a 'never' kind.
- * So only 'budget' kinds refuse; the 'never' kinds still go to SES. Either value fails closed:
+ * OPEN for security (G10/S2): a stranger's setup requests could provoke a
+ * policy bounce marked Permanent on a real mailbox, and no stranger-fillable
+ * thing may hold back a 'never' kind. So until that is ruled, only 'budget'
+ * kinds refuse; the 'never' kinds still go to SES. Either value fails closed:
  * a refused kind throws, it never reports a send that did not happen.
  */
 export const MAIL_STOP_APPLIES = 'budget'

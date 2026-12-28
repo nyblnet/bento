@@ -36,7 +36,6 @@ import { LEVER_ROUTE, leverRoute } from './lever.js'
 import { DEV_ROUTE, devRoute } from './devdrill.js'
 import { devClock } from './devclock.js'
 import { RosterLog } from './rosterlog.js'
-import { objectIn } from './stores.js'
 
 /**
  * The roster transparency log's public routes (rosterlog.js), GET only. The log
@@ -103,13 +102,13 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/
 // --- routes ----------------------------------------------------------------------
 
 async function ledger(env, ip, kind) {
-  const stub = objectIn(env, 'LEDGER', 'ledger')
+  const stub = env.LEDGER.get(env.LEDGER.idFromName('ledger'))
   const r = await (await stub.fetch('https://ledger/check', { method: 'POST', body: JSON.stringify({ ip, kind }) })).json()
   return r.ok
 }
 
 async function rosterStub(env, email) {
-  return objectIn(env, 'ROSTER', await addressKey(email))
+  return env.ROSTER.get(env.ROSTER.idFromName(await addressKey(email)))
 }
 const call = async (stub, op, args) => {
   const r = await stub.fetch('https://address/op', { method: 'POST', body: JSON.stringify({ op, ...args }) })
@@ -178,7 +177,7 @@ async function route(req, env) {
     json: (status, b) => json(status, b, headersFor(p)),
     ledger: (key, kind) => ledger(env, key, kind),
     // by address, or (the passkey sign-in) by the storage name a user handle carries
-    roster: async (email, op, args, key) => call(key ? objectIn(env, 'ROSTER', key) : await rosterStub(env, email), op, args),
+    roster: async (email, op, args, key) => call(key ? env.ROSTER.get(env.ROSTER.idFromName(key)) : await rosterStub(env, email), op, args),
     body,
   }
 
@@ -377,7 +376,7 @@ async function logRoute(req, env, p, ip) {
   let hit = reads.get(key)
   if (!hit || hit.until <= now) {
     if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })
-    const r = await objectIn(env, 'ROSTER_LOG', 'log').fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })
+    const r = await env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })
     if (r.status !== 200) return json(500, { error: 'log' }) // a failure is never kept
     hit = { until: now + LOG_READS.ttlMs, b: await r.json() }
     if (reads.size >= LOG_READS.max) reads.clear()

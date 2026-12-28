@@ -51,8 +51,8 @@ on another domain, static files).
 
 - [ ] **A1 · OWNER · The permanent choices.** The host names; `LOG_ORIGIN`; the
   Cloudflare account that holds the directory (its storage cannot move to
-  another); that the storage is in the EU (`src/stores.js`; README, "Where it is
-  kept"); `MIN_COUNTERSIGN_AT`; the mail sender's
+  another); where the storage lives (the code sets no jurisdiction, and an
+  object stays where it was made); `MIN_COUNTERSIGN_AT`; the mail sender's
   domain. *Shows:* a written yes to each. *Undo:* free until step C4.
 - [ ] **A2 · OWNER · Domains.** One for the rehearsal (never under
   `bento.page`), one for the frame site (never under `bento.page`). *Undo:*
@@ -202,9 +202,8 @@ mail. The code itself has no list of testers.
   after C5. *Undo:* only
   **before the first tester and before a witness signed**: delete the Worker
   and its storage and begin again at C1. After that, never.
-- [ ] **C5 · LOCAL · Look at it.** README, step 6, and `where.mjs --log`; the
-  log must say it is stored in the jurisdiction `eu`; `npx wrangler secret list`
-  names the seven secrets. *Undo:* nothing changed.
+- [ ] **C5 · LOCAL · Look at it.** README, step 6, and `where.mjs --log`; `npx
+  wrangler secret list` names the seven secrets. *Undo:* nothing changed.
 - [ ] **C5b · LOCAL, on the owner's word · Bounces.**
 
   ```sh
@@ -273,8 +272,7 @@ mail. The code itself has no list of testers.
 
 - [ ] **D1 · OWNER · Ready?** The review's findings are closed; the privacy
   notice is published; B8's moves are known; someone reads the mail at the
-  contact address. A backup of accounts and log exists and was restored once in
-  a drill (part E).
+  contact address.
 - [ ] **D2 · CLOUD · The open mail region.** *Needs:* A4 granted, A5 and A6 done
   there. `SES_REGION`, `MAIL_FROM`, `SES_CONFIGURATION_SET` and
   `SES_EVENTS_TOPIC_ARN` in `[vars]`, as a pull request.
@@ -327,10 +325,9 @@ come from that commit, the secrets stay. Not past a commit that added a
   the log then ends; without `dir-1` and `dir-2` no sign-in counts until people
   have a newer build; without the lever's key there is no lever.
 - **The accounts and the log are not backed up.** The directory lists no
-  accounts and exports nothing, and no tool here restores them. If its storage
-  were lost, everybody would set up again, and the log would be a new one. That
-  is accepted for the testers, **not for D3**: the maintainer decided on a
-  backup before the public launch (its design is not in the repository yet).
+  accounts and exports nothing, by design, and no tool here restores them. If
+  its storage were lost, everybody would set up again, and the log would be a
+  new one. Decide before D3 whether that is acceptable.
 - The zone's records: export them after C12, outside the repository.
 
 ### Costs
