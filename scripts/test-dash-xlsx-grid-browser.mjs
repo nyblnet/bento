@@ -11,6 +11,7 @@
 // rig proves the toolbar's Import Excel button, the grid's paint and the
 // editor reach it. Before the change the same file arrived as a DATASET: the
 // title became a column name, B6's =SUM a data row, and nothing was bold.
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -57,7 +58,7 @@ const dir = mkdtempSync(join(tmpdir(), 'dash-xlsx-grid-'))
 const file = join(dir, 'model.xlsx')
 writeFileSync(file, await writeZip(parts.map(([name, x]) => ({ name, data: enc.encode(x) }))))
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', acceptDownloads: true })
   const page = await ctx.newPage()

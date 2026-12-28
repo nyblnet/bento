@@ -20,6 +20,10 @@ will say so here.
 
 ## Unreleased
 
+- **Two people can change the same text at the same moment.** When somebody
+  changed one text in two places at once, and somebody else typed between
+  them, words could be there twice or letters end up in the wrong place. Now
+  each change is sent by itself.
 - **A picture you delete leaves the file at the next save,** also while undo could
   still bring it back; undo does, and the save after that has it again. Saving no
   longer takes a picture away from somebody else who is in the drawing.

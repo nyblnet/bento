@@ -85,6 +85,8 @@ export function dayFirst(): boolean {
   try { const l = new Intl.DateTimeFormat(forReading(), { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(0).map((p) => p.type); return l.indexOf('day') < l.indexOf('month') } catch { return false }
 }
 
+/** (made once: Find asks this of every number of a sheet) */
+const typing = new Map<string, Intl.NumberFormat>()
 /**
  * A number written the way a person would TYPE it, in the viewer's own
  * separators: no grouping, as many digits as the value needs (15 significant,
@@ -94,10 +96,12 @@ export function dayFirst(): boolean {
 export function typedNumber(n: number, minDp = 0): string {
   let digits = 15
   if (Number(n.toPrecision(15)) !== n) digits = 17
-  const fmt = (sig: number) => new Intl.NumberFormat(forNumbers(), {
-    useGrouping: false,
-    maximumSignificantDigits: sig,
-  }).format(n)
+  const fmt = (sig: number) => {
+    const key = `${forNumbers() ?? ''}|${sig}`
+    let f = typing.get(key)
+    if (!f) typing.set(key, f = new Intl.NumberFormat(forNumbers(), { useGrouping: false, maximumSignificantDigits: sig }))
+    return f.format(n)
+  }
   let out = fmt(digits)
   if (minDp > 0) {
     // pad to the format's decimals: `$300.5` under `$#,##0.00` reads `$300.50`

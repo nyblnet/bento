@@ -46,7 +46,9 @@
 // steps.ts, and reduced to derives on the one arm where derives are honest.
 
 import { columnId } from './sync/safekey.ts'
-import { coerce, cutField, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
+import { TYPE_LABEL } from './format.ts'
+import { t } from './i18n.ts'
+import { coerce, cutField, datesUnclear, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
 import type { CanvasCell, CanvasSheet, Column, ColumnType, Step, TableSheet } from './model.ts'
 import { withoutContent } from './canvascell.ts'
 import { readCell, type Patch } from './store.ts'
@@ -185,35 +187,35 @@ export function planSplit(
   if (over) {
     findings.push({
       code: 'split-ragged',
-      message: `${over} value${over === 1 ? '' : 's'} split into more than ${width} field${width === 1 ? '' : 's'}; the extra fields are NOT in the result. Add columns, or the tail is dropped.`,
+      message: t('Values that split into more than {width} parts: {n}. The extra parts are NOT in the result: add columns, or the rest is dropped.', { width, n: over }),
     })
   }
 
   const columns: Column[] = []
   const out: unknown[][] = []
-  into.forEach((t, i) => {
+  into.forEach((c, i) => {
     const raw = fields.map((r) => r[i])
     const inf: Inference = inferColumn(raw)
     if (inf.ambiguous) {
       findings.push({
-        code: 'split-ambiguous', column: t.name,
-        message: `"${t.name}" looks like dates, but ${inf.ambiguous.detail}. Kept as text — set the column type to choose.`,
+        code: 'split-ambiguous', column: c.name,
+        message: datesUnclear(inf.ambiguous, c.name),
       })
     }
     if (inf.failed) {
       findings.push({
-        code: 'split-coerce-failed', column: t.name,
-        message: `${inf.failed} value${inf.failed === 1 ? '' : 's'} in "${t.name}" could not be read as ${inf.type} and are blank.`,
+        code: 'split-coerce-failed', column: c.name,
+        message: t('Values in “{name}” that could not be read as {type}: {n}. They are blank.', { name: c.name, type: t(TYPE_LABEL[inf.type]), n: inf.failed }),
       })
     }
     if (raw.every((s) => s.trim() === '')) {
       findings.push({
-        code: 'split-empty', column: t.name,
-        message: `"${t.name}" is empty on every row — the split produced fewer fields than columns.`,
+        code: 'split-empty', column: c.name,
+        message: t('“{name}” is empty on every row: the split gave fewer parts than columns.', { name: c.name }),
       })
     }
     columns.push({
-      id: t.id, name: t.name, type: inf.type as ColumnType,
+      id: c.id, name: c.name, type: inf.type as ColumnType,
       ...(inf.parsed ? { parsed: inf.parsed } : {}),
       ...(inf.failed ? { failed: inf.failed } : {}),
     } as Column)
@@ -451,7 +453,7 @@ export function planCanvasSplit(
   if (skipped) {
     findings.push({
       code: 'split-empty',
-      message: `${skipped} cell${skipped === 1 ? '' : 's'} in the selection hold a formula and were left alone — splitting what a formula printed would replace the formula with pieces of its own output.`,
+      message: t('Cells in the selection that hold a formula: {n}. They were left alone, because splitting a result would replace the formula with pieces of it.', { n: skipped }),
     })
   }
   const width = splitWidth(raw, spec)

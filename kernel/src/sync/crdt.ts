@@ -383,7 +383,8 @@ export const elKey = (sl: string, el: string): string => sl + SEP + el
  *  node's children. */
 export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
 /** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
-interface DiffOpts { text?: boolean; lost?: Map<string, Lost> }
+/** `places`: see diffText. */
+interface DiffOpts { text?: boolean; places?: boolean; lost?: Map<string, Lost> }
 
 /** The most characters the relay takes in one frame (its MAX_FRAME). */
 export const RELAY_FRAME = 1_900_000
@@ -1138,7 +1139,7 @@ export class SyncEngine {
         // would otherwise get a last-writer-wins register here, and two people
         // typing in one paragraph would silently destroy each other's work.
         if (k === this.S.text && opts.text && typeof bp[k] === 'string' && typeof ap[k] === 'string') {
-          const t = this.diffText(id, bp[k] as string, ap[k] as string)
+          const t = this.diffText(id, bp[k] as string, ap[k] as string, opts.places)
           if (t) {
             t.forEach(push)
             continue
@@ -1187,7 +1188,7 @@ export class SyncEngine {
           if (k === 'id') continue
           if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
           if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
-            const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string)
+            const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string, opts.places)
             if (t) {
               t.forEach(push)
               continue
@@ -1323,7 +1324,7 @@ export class SyncEngine {
   // --- text RGA (M3) -------------------------------------------------------
 
   /** local html edit → txt op, several for a very large one (or null → caller falls back to set-html) */
-  private diffText(el: string, oldHtml: string, newHtml: string): TxtOp[] | null {
+  private diffText(el: string, oldHtml: string, newHtml: string, places = false): TxtOp[] | null {
     const had = !!this.txt[el]
     let st = this.txt[el]
     if (!st) {
@@ -1353,21 +1354,38 @@ export class SyncEngine {
       sOld--
       sNew--
     }
-    const del = vis.slice(p, sOld).map((t) => t.id)
-    const insToks = newT.slice(p, sNew)
-    const op: TxtOp = {
-      a: this.actor, s: this.seq + 1, l: ++this.lamport, // its tokens use the clock, so it moves now
-      op: 'txt',
-      el,
-      sd: st.sd,
-      ...(had ? {} : { base: oldHtml }),
-      ...(del.length ? { del } : {}),
-      ...(insToks.length ? { ins: [{ at: p > 0 ? vis[p - 1].id : '^', toks: insToks }] } : {}),
+    if (places && (inside(oldT, p) || inside(newT, p))) p--
+    if (places && (inside(oldT, sOld) || inside(newT, sNew))) sOld++, sNew++
+    // `places`: what stays between two changes stays. Deleted and written anew, it would be there
+    // twice as soon as somebody else does the same (two people format the same words), and what
+    // is typed into it meanwhile would land behind it. Without: one change from the first to the
+    // last, as every file up to slides 1.4.0 sends it (scripts/test-sync-equiv.ts).
+    const del: string[] = []
+    const ins: NonNullable<TxtOp['ins']> = [] // each goes as an op of its own: token ids count from the op
+    let o = p
+    let n = p
+    for (const [ko, kn, len] of [...(places ? keptRuns(oldT.slice(p, sOld), newT.slice(p, sNew)) : []), [sOld - p, sNew - p, 0]]) {
+      for (const t of vis.slice(o, p + ko)) del.push(t.id)
+      if (p + kn > n) ins.push({ at: o > 0 ? vis[o - 1].id : '^', toks: newT.slice(n, p + kn) })
+      o = p + ko + len
+      n = p + kn + len
     }
-    const ops = this.splitText(op)
-    if (!ops) {
-      delete this.txt[el]
-      return null // one piece no frame can carry: never send only the others
+    const ops: TxtOp[] = []
+    for (let i = 0; i < Math.max(1, ins.length); i++) {
+      const part = this.splitText({
+        a: this.actor, s: this.seq + ops.length + 1, l: ++this.lamport, // its tokens use the clock, so it moves now
+        op: 'txt',
+        el,
+        sd: st.sd,
+        ...(had || i ? {} : { base: oldHtml }),
+        ...(del.length && !i ? { del } : {}),
+        ...(ins[i] ? { ins: [ins[i]] } : {}),
+      })
+      if (!part) {
+        delete this.txt[el]
+        return null // one piece no frame can carry: never send only the others
+      }
+      ops.push(...part)
     }
     for (const o of ops) applyTxtToState(st, o)
     if (materialize(st) !== newHtml) {
@@ -2504,6 +2522,59 @@ function tokCmp(x: string, y: string): number {
   if (lx !== ly) return lx - ly
   if (px[1] !== py[1]) return px[1] < py[1] ? -1 : 1
   return parseInt(px[2], 10) - parseInt(py[2], 10)
+}
+
+/** Is the place `at` inside a character that is two tokens (an emoji)? */
+const inside = (t: string[], at: number): boolean => at > 0 && at < t.length && /^[\ud800-\udbff]$/.test(t[at - 1]) && /^[\udc00-\udfff]$/.test(t[at])
+
+/** What is in both, in order: runs of [from in a, from in b, length]. Myers' greedy diff: its cost grows with
+ *  the number of changes, not with the length of what stays. Nothing for a change of more than MOST tokens:
+ *  that one goes as a whole, as every change did. */
+const MOST = 1000
+function keptRuns(a: string[], b: string[]): Array<[number, number, number]> {
+  const n = a.length, m = b.length
+  if (!n || !m || Math.abs(n - m) > MOST) return []
+  const mid = MOST + 1, far = new Int32Array(2 * MOST + 3) // by diagonal x - y: how far in `a` one gets with d changes
+  const was: Int32Array[] = [] // the same before each round, from diagonal -d - 1 on
+  const down = (v: Int32Array, at: number, k: number, d: number) => k === -d || (k !== d && v[at + k - 1] < v[at + k + 1])
+  let done = false
+  for (let d = 0; !done && d <= MOST; d++) {
+    was.push(far.slice(mid - d - 1, mid + d + 2))
+    for (let k = -d; k <= d; k += 2) {
+      let x = down(far, mid, k, d) ? far[mid + k + 1] : far[mid + k - 1] + 1
+      while (x < n && x - k < m && a[x] === b[x - k]) x++
+      far[mid + k] = x
+      if (x >= n && x - k >= m) { done = true; break }
+    }
+  }
+  if (!done) return []
+  const out: Array<[number, number, number]> = []
+  for (let d = was.length - 1, x = n, y = m; d >= 0; d--) {
+    const k = x - y, v = was[d], from = down(v, d + 1, k, d) ? k + 1 : k - 1
+    const px = d ? v[d + 1 + from] : 0, start = d ? (from > k ? px : px + 1) : 0 // where the run that ends at x began
+    if (x > start) out.unshift([start, start - k, x - start])
+    x = px
+    y = px - from
+  }
+  // Two different words, or sentences, share letters by chance. Kept, they would mix what one person wrote with
+  // what another does there at the same time. So a stretch counts as kept only if it is long enough beside the
+  // changes on both sides of it, what fell away between them included: two thirds of the larger one.
+  const runs = out.map(([x, y, len]): [number, number, number] => {
+    const cut = +inside(a, x) // (never half a character)
+    return [x + cut, y + cut, len - cut - +inside(a, x + len)]
+  }).filter((r) => r[2] > 0)
+  const change = (r: number) => { // what changed before run r
+    const [x, y, len] = r ? runs[r - 1] : [0, 0, 0], [x2, y2] = runs[r] ?? [n, m]
+    return Math.max(x2 - x, y2 - y) - len
+  }
+  for (let r = 0; r < runs.length;) {
+    if (runs[r][2] * 1.5 >= Math.max(change(r), change(r + 1))) { r++; continue }
+    runs.splice(r, 1)
+    if (r) r-- // the one before has a larger change after it now
+  }
+  // Each run is one more op, and every copy goes through the whole text for each.
+  const kept = runs.reduce((sum, r) => sum + r[2], 0)
+  return runs.length <= 16 || (runs.length <= 100 && kept > runs.length * 40) ? runs : []
 }
 
 function applyTxtToState(st: TxtState, op: TxtOp): boolean {

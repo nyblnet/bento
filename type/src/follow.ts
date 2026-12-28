@@ -258,9 +258,10 @@ export class RemoteChange {
 
   /**
    * The same place inside the same block. Letters that are still there say it exactly.
-   * But two edits made in one paragraph within a moment are sent as one, with all
-   * that lies between deleted and written again (crdt.ts diffText): the same words,
-   * new ids. So a stretch without its ids is compared with what stands there now.
+   * But an older copy sends two edits made in one paragraph within a moment as one,
+   * with all that lies between deleted and written again, and so does this one when
+   * they are a great many (crdt.ts diffText): the same words, new ids. So a stretch
+   * without its ids is compared with what stands there now.
    */
   #within(id: string, at: number, start = false): number {
     const was = this.was(id)!.text, now = this.#blocks.get(id)!.text;
@@ -328,13 +329,17 @@ export class RemoteChange {
       const out = { parts, text, cut: 0, deadAt: [] as number[], strayAt: [] as number[], strays: [] as Stray[] };
       let dead = '', whole = parts.length > 0;
       if (l && m) {
-        const cut = l.ids.findIndex(x => !m.has(x));
-        whole &&= cut >= 0;
+        // from the first letter that is gone after all that stayed: they may have mended something further up
+        const born = this.#engine?.births[parts[0]?.id]?.[0], still = (i: number) => m.has(l.ids[i]);
+        let cut = l.ids.length;
+        while (cut > 0 && (!still(cut - 1) || this.#unseen(l.ids[cut - 1], born))) cut--;
+        while (cut < l.ids.length && still(cut)) cut++;
+        whole &&= cut < l.ids.length;
         out.cut = cut > 0 ? l.end[cut - 1] : 0;
         for (let i = cut, mine = 0; whole && i < l.ids.length; i++) {
           const e = m.get(l.ids[i]), len = l.text[i].length;
           if (e === undefined) dead += l.text[i];
-          else if (this.#unseen(l.ids[i], this.#engine?.births[parts[0].id]?.[0])) {
+          else if (this.#unseen(l.ids[i], born)) {
             const last = out.strays[out.strays.length - 1];
             if (last && last.into === dead.length && last.from + last.text.length === e - len) last.text += l.text[i];
             else out.strays.push({ from: e - len, into: dead.length, text: l.text[i] });

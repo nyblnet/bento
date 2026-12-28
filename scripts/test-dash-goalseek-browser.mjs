@@ -11,6 +11,7 @@
 //
 // node scripts/test-dash-goalseek.ts holds the solver and the workbook cases;
 // this proves the real menu, dialog, keyboard, commit and paint reach them.
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -20,7 +21,7 @@ const SHOTS = process.env.SHOT_DIR
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
   const page = await ctx.newPage()

@@ -30,6 +30,7 @@ import {
 import { disconnectOnline, joinFromDoc } from './sync/online.ts'
 import type { SyncSession } from './sync/session.ts'
 import { openDialog } from './dialog.ts'
+import { releasePage } from './releasepage.ts'
 import { themeChoice, setTheme, type ThemeChoice } from '../../kernel/src/theme.ts'
 import { t, locale, localeChoices, setLocale } from './i18n.ts'
 import type { Store } from './store.ts'
@@ -282,7 +283,13 @@ export function openSettings(hooks: SettingsHooks): void {
         })
     })
     take.classList.add('dx-about-take')
-    upActions.append(take)
+    const news = document.createElement('a')
+    news.className = 'dx-about-news'
+    news.href = releasePage(rel.version)
+    news.target = '_blank'
+    news.rel = 'noopener'
+    news.textContent = t('What’s new →')
+    upActions.append(take, news)
   }
 
   // What the LAUNCH check found, if it ran. Without this the dialog is silent

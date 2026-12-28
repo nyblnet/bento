@@ -238,7 +238,7 @@ console.log('\ndate grouping, chronological across year boundaries')
   ok(v(cellAt(ym, ['2024', 'Dec'])) === -50 && v(cellAt(ym, ['2024'], 'subtotal')) === 50 && v(cellAt(ym, [], 'grand')) === 665,
     'and they sum: Dec 2024 -50, 2024 total 50, grand total 665 — nothing lost to the grouping')
   ok(ym.rowCaptions.join('|') === 'Years|Date', `the levels are captioned Excel's way: "Years" and "Date" (${ym.rowCaptions})`)
-  ok(ym.findings.some((f) => f.kind === 'not-dates' && /1 value/.test(f.detail)),
+  ok(ym.findings.some((f) => f.kind === 'not-dates' && /not dates.*: 1\./.test(f.detail)),
     'the one date that is text ("n/a") is REPORTED, not parsed into a guess')
 
   const yq = runPivot(source(), spec({ rows: ['date'], fieldOpts: { date: { group: ['quarters', 'years'] } } }))

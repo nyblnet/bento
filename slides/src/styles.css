@@ -1212,7 +1212,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   padding: 9px 16px;
   border-radius: 999px;
   opacity: 0;
-  transition: all 0.25s ease;
+  transition: opacity 0.25s ease, transform 0.25s ease; /* not its place: it would slide out from under a notice */
   z-index: 2000;
   pointer-events: none;
 }

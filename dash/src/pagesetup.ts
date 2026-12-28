@@ -310,7 +310,7 @@ export function hfPreview(s: unknown, ctx: HfContext & { page: number | string; 
 // scanner and this module stays importable by the printout without dragging
 // the zip reader in. Margins are classified into dash's three presets by the
 // left margin, which is the one Excel's presets differ in; the exact inches
-// are not carried (see dash/CHANGELOG.md, deferred).
+// are not carried (see dash/HISTORY.md, deferred).
 
 /** Excel's preset margins, inches: [left/right, top/bottom, header/footer]. */
 export const XL_MARGINS: Readonly<Record<PageMargins, [number, number, number]>> = {

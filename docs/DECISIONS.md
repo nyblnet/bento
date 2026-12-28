@@ -25089,6 +25089,32 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **What does not fit into a sheet of Excel is left out at the end and counted.** A pivot whose source is gone, or without a value, is not in the file, and that is said.
 - **A formula that names a pivot's tab** is an error here, since a pivot's cells have no address. In the file there are cells, and it reads them.
 
+## 2026-12-28 — dash: what the first release says about itself
+
+- **`dash/CHANGELOG.md` holds what a reader gets, one section per release**, as in spaces. The notes of the time before moved whole
+  to `dash/HISTORY.md`. The first lead-ins of a section are signed into the manifest and are all the update dialog shows.
+- **0.3.0 is the first version that is published.** The tags `dash-v0.1.0` and `dash-v0.2.0` have no release and no channel.
+- **"What's new" opens `dash-vX.Y.Z`**; `scripts/test-dash-release.ts` holds the address to `scripts/apps.mjs`.
+- **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
+- **What the engines say about their work is a sentence of the catalogues** (pivot, "Make this a dataset", "Format as table",
+  "Text to columns"), so it is made where it is said, in the reader's language. The reasons of errors in formulas and SQL are still English.
+
+## 2026-12-28 — dash: find and replace on spreadsheets
+
+- **One search for spreadsheets, the tables on them and datasets** (`dash/src/findcells.ts`, `find.ts`). "Values" is what a cell shows, or what
+  stands in the formula bar for it; "Formulas" is the formula, or what stands in the bar.
+- **It begins at the cursor**, as in Excel, and an edit made while the bar is open moves nobody.
+- **What nobody can see is no match**: hidden and filtered rows, hidden columns, cells under a merge or a table. It is counted, said, and not replaced.
+- **A replaced text is read as if it were typed**, from what stands in the bar. A text that only looks like a number or a day stays a text, as its apostrophe
+  says. In "Formulas" a formula is changed too, unless it could not be read then.
+- **Left alone and counted:** answers, protected cells (with "warn" as well: nobody is asked there), what a rule of the cell refuses, and digits that are only shown.
+- **Only what stands in the bar is changed**, in the reader's own way of writing it (`1:30:00`, `12,50`): the number underneath, which nobody sees, is
+  neither found nor changed. A link stays, since its name is the other record's.
+- **"Replace all" is for the search it was pressed for.** Another word, option or tab before a long search has ended, and it is not done; an edit meanwhile,
+  and the search is done again first.
+- **A large sheet is searched in pieces**, so that the page goes on; writing many cells is one step, and that one does stop it (100,000 cells: about 3 s).
+- **Left:** `*` and `?` stand for themselves; a selection is not searched by itself; pivots are not searched, and that is said.
+
 ## 2026-12-26 — kernel: a recovery store that fails is tried again, and a copy that cannot be kept is said
 
 What the entry of 2026-12-22 left open.
@@ -25173,6 +25199,33 @@ slides has had the rule since #442.
 - **Open:** in slides, updating the app inside a file writes the unused pictures too.
 
 Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.
+
+## 2026-12-28 — kernel: two changes in one text are two changes
+
+The differ sent one span for a text, from the first change to the last. What stood between them was deleted and written anew, so two
+people who formatted the same words at once had them twice, and what somebody typed into them landed behind. Found and first mended
+in a trial of the spaces work, together with the rig that lets several people write at random (`scripts/test-spaces-live-random.ts`).
+
+- **What stays, stays** (`diffText`, `keptRuns`): each change goes as a text op of its own, numbered in a row, as a very large edit was
+  already sent. No new op, no new field: files up to slides 1.4.0 take them, tried with 1.3.2 and 1.4.0 as shipped.
+- **Behind an option of `diff`, `places`,** which only the session passes. Without it the engine mints the same bytes as ever, and the
+  frozen baseline of `scripts/test-sync-equiv.ts` stays as it is.
+- **The cost grows with the number of changes** (Myers), so a paragraph of any length is covered. A change of more than 1,000 tokens goes
+  as a whole, as before. So does one in more than 16 places, unless much text stays between them (40 characters for each), and one in
+  more than 100: every copy, older ones too, goes through the whole text for each.
+- **Other words in the place of the old ones are one change.** They share letters by chance, and kept, those would mix what two people
+  write there. So a stretch counts as kept only if it has at least two thirds the length of the larger change beside it.
+- **With an older copy** the words can still be there twice, by the older one's edits. The two never come apart.
+- **Tags can cross now** (`<b>c<i>def</b>g</i>`), where two people format words that overlap. The browser shows it, and what reads the text
+  without a browser has the words once. A colour or a highlight may end on the screen where the other one's mark ends, the same for both.
+  Nothing tidies it up when it arrives: each copy would send its own repair. Formatting the text again does.
+- **In spaces, of two colours or links for one word** an export and Markdown have the inner one, as the screen does.
+- **Who is touched:** slides and spaces (html), type, draw and talk (plain text). dash has an engine of its own; form and mail do not sync.
+- **Typing** costs the same: 21 to 23 ms to the next frame in a live paragraph of 20,000 characters (spaces, type), before and after.
+
+Guarded by `scripts/test-sync-two-places.ts` and, in the built app, `scripts/test-two-places-browser.mjs` (`--with <file>` puts one
+person into a shipped version). The other sync rigs diff as the apps do now; `scripts/test-spaces-live-random.ts --batched` looks for
+letters that are lost.
 
 ## 2026-12-28 — bento/id: accounts and log are stored in the EU
 

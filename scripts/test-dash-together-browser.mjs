@@ -5,6 +5,7 @@
 // are in scripts/test-dash-together.ts.
 //
 //   npm run build:single --prefix dash && node scripts/test-dash-together-browser.mjs
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -17,7 +18,7 @@ function ok(cond, msg) {
 const SHELL = process.env.DASH_SHELL
   ? new URL(`file://${process.env.DASH_SHELL}`).href
   : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
-const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: NO_NET })
 await watchScreen(browser)
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } })
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write']) // the headless shell grants neither by itself
