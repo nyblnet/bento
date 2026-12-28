@@ -1,29 +1,71 @@
 # Three directions for the new bento.page
 
-Working opening screens, to choose from. Open a file from the disk in a browser;
-nothing has to be built. This folder is deleted when one of them has become the
-site. The states of the apps in them are examples.
+Drafts to choose from, not the site. Each one is the opening screen and the
+first long scroll scene, for a laptop and for a phone. Nothing here is
+published and nothing else in the repository uses it.
 
-## A. Paper (`a-paper.html`), recommended
+## Look at them
 
-1. **Office documents used to be things you had.** The site is printed matter: jobbing type, one ink, coloured stock, form boxes.
-2. The opening line is the whole argument: *Paper never asked you to log in.*
-3. The slide on the page is a sheet on a pad. Write on it, move its pieces, pull the corner: it tears off along the perforation and lands in your downloads as a **real bento/slides file**, your words in it, the editor inside.
-4. Every app gets its own stationery (slides a pad, dash a ledger, spaces a notebook, id a card, home a desk), so the suite can grow without icons or a new design. What you may change is always in the typewriter's face, what is printed is in ours.
-5. The strongest of the three: it says why Bento exists, it is felt with the hand, and colour, ruling and type carry over to pages with strict rules because they need no pictures.
+Open one of these files in a browser, straight from the disk:
 
-## B. The slash (`b-slash.html`)
+- `1-one-file.html`
+- `2-the-box.html`
+- `3-the-slash.html`
 
-1. The slash of `bento/slides` is a line across the whole page. Right of it the document, left of it **the same document as the file holds it**.
-2. Opening line: *What you see is what you keep.*
-3. Drag the slash and look through; edit the headline and the plain text on the other side changes with it.
-4. Keeps today's midnight, peach and Fraunces, so it is the smallest step from the present site.
-5. Weaker: it explains the format to people who like formats. The idea is worth having as one moment in A.
+Scroll slowly. "Try bento/slides" loads the released app from bento.page and
+opens the deck from the pictures in it; that is the only request any of the
+pages makes to another place, and it needs a connection. Links in the bar are
+placeholders. Still pictures are in `shots/`.
 
-## C. One letter, one byte (`c-bytes.html`)
+## What they share
 
-1. The page is nothing but a file you can type in. Every letter fills one cell and adds one byte to the count below.
-2. Opening line: *This page is a file. Type, and it grows.*
-3. Save gives you the page itself, with your words.
-4. Black, white and the blue of an unvisited link; a single monospaced face; about 20 KB.
-5. Weaker: bold, but cold, and it shows a trick of the web page instead of the product. An office suite of eight apps has little room to live in it.
+Everything inside a window is the real app of this repository, with real
+documents in it: a deck, a notebook and a workbook of an invented night train
+company, Vesper, with one set of numbers for all three. The deck is in
+`deck.js`; it opens in the app without a warning. The landscape is painted by
+`source/dawn.html`, so there is no licence to clear.
+
+bento/slides is called "out now", bento/spaces and bento/dash are called
+"coming next".
+
+| | idea | first line |
+|---|---|---|
+| 1 | The film follows one file: it presents, you stop, and you are back in the editor. A notebook and a workbook work the same way. The page stands in the same landscape as the slide, and the lights come on after the show. | An office suite, one file at a time. |
+| 2 | The logo is a box with three compartments. Here it is full size and holds the three apps. Only its two dividing lines move; at the end it closes into the logo again. | Presentations, notes and numbers. One file each. |
+| 3 | One edge of light. Left of it the app, right of it the same thing as the file stores it. It can be dragged. | An office suite in plain files. |
+
+## Where ours is weaker than the best product sites
+
+- **Linear, Apple:** they redraw their interface for the page, so that every
+  word in a picture can be read. Ours shows whole windows at reduced size, and
+  the small words in the side panels cannot be read.
+- **Apple, Things:** their product is the only thing on stage. In 1 the slide
+  of the invented company fills the screen for one scene.
+- **Notion, Stripe:** they say who else uses it. We have nobody to name, and no
+  name of a maker either: the repository says "The Bento authors".
+- **Craft, Framer:** their pages were tuned on real devices. Ours were looked at
+  in one browser engine only.
+- 1 uses a picture that is well made but of a familiar kind; 2 has the idea
+  that belongs to bento alone, but its closed compartments are quieter than a
+  tile that was designed for its size; 3 shows code to people who came for an
+  office suite.
+
+## What was checked
+
+At 360, 390, 768, 1024, 1280, 1440 and 1920 pixels in Chromium. Text contrast
+of the pages' own words is at least 4.5 to 1. With reduced motion the scenes are
+stills; without JavaScript each page is its first screen and one picture.
+Nothing shifts while loading.
+
+Not checked: Safari, Firefox, a real phone, a screen reader, the frame rate on
+real hardware.
+
+## Rebuild
+
+`sh source/build.sh`, about a minute and a half. It needs the built apps
+(`npm run build:single` in `slides`, `dash` and `spaces`), Playwright's
+Chromium, and Python with Pillow. Change the pages in `source/page-*.py`; the
+three HTML files are written by them.
+
+Fonts: Fraunces, Instrument Sans and Fragment Mono, all under the SIL Open Font
+License (`fonts/OFL.txt`).
