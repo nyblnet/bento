@@ -185,6 +185,18 @@ console.log('\nthe built shell — lzma\n')
   ok(pack(['--codec', 'lzma', '--encoding', 'b91']) === 'ok' && readFileSync(f, 'utf8') === a, 'packing the same page again gives a byte-identical shell')
   ok(/go together/.test(pack(['--codec', 'lzma'])) && /go together/.test(pack(['--encoding', 'b91'])), 'lzma without b91, and b91 without lzma, are refused: one new block type, not three')
   ok(/needs --inflate js/.test(pack(['--codec', 'lzma', '--encoding', 'b91', '--inflate', 'native'])), '--inflate native is refused with lzma: no browser decodes it')
+  // What the packer takes over from the page, with an app whose own code holds a page, as an exporter's template does.
+  ok(/<meta name="viewport" content="width=device-width, initial-scale=1.0" \/>/.test(a), 'a page without a viewport line gets the plain one')
+  const own = '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />'
+  const packed = (src: string, ...args: string[]) => { writeFileSync(f, src); try { execFileSync(process.execPath, [join(root, 'scripts/postbuild-compress.mjs'), f, ...args], { cwd: join(root, 'slides'), encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ZOPFLI: '0' } }); return readFileSync(f, 'utf8') } catch (e) { return String((e as { stderr?: string }).stderr ?? e) } }
+  const trap = pageSrc.replace('<title>', own + '<title>').replace("const T =", "const X = I => `<body><style>${I}</style>`; const T =")
+  const b = packed(trap)
+  ok(b.includes(own) && (b.match(/<meta name="viewport"/g) ?? []).length === 1, "the page's own viewport line is kept (viewport-fit=cover)")
+  ok(b.includes('<style>#bento-splash{opacity:.5}</style>') && !b.includes('<style>${I}'), "the opening screen's rules are found by what they style, not by the first <body> in the file")
+  ok(/no <style> of its own/.test(packed(trap.replace('<style>#bento-splash{opacity:.5}</style>', ''))), 'an opening screen that has lost its rules is refused')
+  ok(!/no <style> of its own/.test(packed(trap.replace('<style>#bento-splash{opacity:.5}</style>', '').replace('<div id="bento-splash">', '<div id="bento-splash" hidden>'))), 'a hidden one needs none')
+  const as = (gen: string) => packed(pageSrc, '--generator', gen)
+  ok(/Full guide: https:\/\/bento\.page\/spaces\/agents\.md/.test(as('bento-spaces')), 'an app with a guide of its own points agents at it')
   rmSync(d, { recursive: true, force: true })
 }
 

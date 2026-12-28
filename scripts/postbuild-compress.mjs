@@ -37,6 +37,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { FORBIDDEN, VARIANTS } from './lib/b86.mjs'
+import { APPS } from './apps.mjs'
 import { unlzma } from './lib/unlzma.js'
 import * as B91 from './lib/b91.mjs'
 import { pathToFileURL } from 'node:url'
@@ -358,24 +359,16 @@ const docBlock = html.match(/<script type="application\/bento\+json" id="bento-d
 if (!docBlock) throw new Error('#bento-doc not found')
 const favicon = html.match(/<link rel="icon"[^>]*\/?>/)?.[0] ?? ''
 const title = html.match(/<title>[\s\S]*?<\/title>/)?.[0] ?? `<title>${titleFallback}</title>`
+// the page's own line: every app asks for the whole screen of a phone with a notch and keeps clear of it in its CSS
+const viewport = html.match(/<meta name="viewport"[^>]*>/)?.[0] ?? '<meta name="viewport" content="width=device-width, initial-scale=1.0" />'
 const splashDiv = html.match(/<div id="bento-splash"[\s\S]*?<\/div>\s*<\/div>/)?.[0] ?? ''
-const splashCss = (() => {
-  const bodyPart = html.slice(html.indexOf('<body'))
-  // The first <style> in the body is USUALLY the splash's own few rules — but
-  // it is not always. Vite emits the app stylesheet wherever it likes, and for
-  // bento/type it lands in the BODY, so "first style in body" picked up the
-  // whole 34KB sheet and inlined it here as plaintext. Combined with the
-  // payload extracted above, the app's CSS then shipped TWICE in every saved
-  // file.
-  //
-  // rel="stylesheet" is what marks the app sheet, so skip anything wearing it
-  // and take the next block instead.
-  for (const m of bodyPart.matchAll(/<style([^>]*)>([\s\S]*?)<\/style>/g)) {
-    if (/\brel="stylesheet"/.test(m[1])) continue
-    return m[2]
-  }
-  return ''
-})()
+// The opening screen's own few rules, found by what they style. Never "the first
+// <style> of the <body>": vite puts bento/type's app sheet in the body, and an
+// app's own code can hold a "<body" or a "<style>" ahead of the real one (an
+// exporter's template did in bento/spaces, which then shipped `<style>${I}</style>`).
+const splashCss = html.match(/<style(?![^>]*rel="stylesheet")[^>]*>([^<]*#bento-splash[^<]*)<\/style>/)?.[1] ?? ''
+// (bento/draw keeps a hidden, empty one for the save path: nothing to style)
+if (splashDiv && !splashCss && !/^<div[^>]* hidden[ >]/.test(splashDiv)) throw new Error('the opening screen (#bento-splash) has no <style> of its own')
 
 const SLIDES_TOOLING = `<!--
   ════════════════════════════════════════════════════════════════════════
@@ -449,13 +442,17 @@ const SLIDES_TOOLING = `<!--
   ════════════════════════════════════════════════════════════════════════
 -->`
 
+// the app's own guide, where it has one (release.mjs publishes it beside the app)
+const own = Object.values(APPS).find((x) => x.appId === generator)
+const GUIDE = own?.agents ? `\n  Full guide: https://bento.page/${own.dir}/agents.md` : ''
+
 // Every Bento app must point agents at the document block and the scripting
 // API (docs/PLATFORM.md §7). Apps beyond slides get this short form until
 // they have authoring guidance of their own worth shipping in every file.
 const GENERIC_TOOLING = `<!--
   ════════════════════════════════════════════════════════════════════════
   AI AGENTS / TOOLING — READ THIS BEFORE EDITING THIS FILE
-  ════════════════════════════════════════════════════════════════════════
+  ════════════════════════════════════════════════════════════════════════${GUIDE}
   · The document is the ONE script block of type "application/bento+json",
     id "bento-doc", below — plain readable JSON. Edit THAT block in place;
     never regenerate the whole file. Escape every "<" in the JSON as \\u003c.
@@ -469,7 +466,10 @@ const GENERIC_TOOLING = `<!--
     line throughout. When in doubt, load the JSON with a tool and set the
     data aside ("assets" and long "data:" strings) instead of reading the
     block as text. Put it back unchanged when you write.
-  · The base64 blocks near the end are the DEFLATE-compressed app runtime
+  · A JSON that holds "collab.sync" remembers its text letter by letter, and
+    an edit made beside that can be undone when another copy is open. Change
+    such a file through window.bento in a running copy instead.
+  · The compressed blocks near the end (type "bento/…") are the app itself
     (open source, https://bento.page) — no user content, leave them alone.
   · In a running file, window.bento exposes { doc, serialize(), loadDoc(json) }.
   ════════════════════════════════════════════════════════════════════════
@@ -770,7 +770,7 @@ const out = `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    ${viewport}
     <meta name="color-scheme" content="only light" />
     <meta name="generator" content="${generator}" />
     ${favicon}

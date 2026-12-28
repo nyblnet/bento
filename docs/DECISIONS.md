@@ -25273,3 +25273,14 @@ letters that are lost.
 
 Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-browser.mjs`, `test-spaces-values-browser.mjs`,
 `test-spaces-values-from-browser.mjs`, `test-spaces-sound.ts`, `test-spaces-lost-words-browser.mjs`, `test-spaces-live-random.ts` and its browser half.
+
+## 2026-12-28 — the packer takes over from the page what is the page's
+
+- **`scripts/postbuild-compress.mjs` finds the opening screen's rules by what they style** (`#bento-splash`), never as the first `<style>`
+  of the first `<body`: an app's own code can hold a page. A visible opening screen without rules fails the build.
+- **The page's own viewport line is kept.** Every app asks for `viewport-fit=cover` and keeps clear of the notch in its CSS
+  (`env(safe-area-inset-*)`, which is 0 without it); the packer wrote a plain line over it, so an iPhone held sideways left a margin.
+- **The note for agents** names the app's own guide where it has one (`apps.mjs agents`), and says that a file with `collab.sync` is
+  changed through `window.bento`, not in the JSON. The app's own code in the file is as before in every app.
+
+Guarded by `scripts/test-shell-loader.ts`.
