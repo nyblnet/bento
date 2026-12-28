@@ -292,6 +292,21 @@ jobs:
         # The real relay in this process, somebody else in the session: text
         # and opacity sampled every 25 ms.
         run: node scripts/test-spaces-notice-browser.mjs
+      - name: Several people in one space at random (spaces, node)
+        # Spaces' own Store and session over the real relay code, in one
+        # process: typing, blocks and pages, undo, lines dropped, somebody
+        # away and working on, a file closed and opened. Every letter is a
+        # character of its own, so a row says whose is gone.
+        run: node --no-warnings scripts/test-spaces-live-random.ts
+      - name: Values of a space are shown as text, in Chromium
+        # A space with every field of the format, other values in all places,
+        # every view gone through: no element or handler of the document's,
+        # nothing runs, nothing is asked for, the files it writes the same.
+        run: node scripts/test-spaces-values-browser.mjs
+      - name: Values from a colleague and from imports are shown as text (spaces, Chromium)
+        # The same look after a colleague's edit and after Markdown, .csv, a
+        # Notion export, .docx, a web page and another space are dropped in.
+        run: node --no-warnings scripts/test-spaces-values-from-browser.mjs
       - name: Spaces right-click menus in Chromium
         # Trusted input on the built shell: a block's menu opens at the
         # pointer (getBoundingClientRect), Duplicate and Colour are one ⌘Z,

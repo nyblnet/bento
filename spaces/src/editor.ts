@@ -2418,7 +2418,7 @@ export class Editor {
           // markup handed to the row's icon slot
           const ico = el('span', 'bkm-ico')
           const dot = el('span', 'sp-prop-dot')
-          if (o.color) dot.style.background = o.color
+          if (o.color) dot.style.backgroundColor = o.color
           ico.append(dot)
           b.prepend(ico)
         }
@@ -3036,7 +3036,7 @@ export class Editor {
           item.classList.toggle('bkm-selected', on)
           const ico = el('span', 'bkm-ico')
           const dot = el('span', 'sp-prop-dot')
-          if (o.color) dot.style.background = o.color
+          if (o.color) dot.style.backgroundColor = o.color
           ico.append(dot)
           item.prepend(ico)
         }

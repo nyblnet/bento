@@ -125,7 +125,7 @@ export class CollabUi {
     // page title out of a 220px sidebar.
     for (const p of here.slice(0, 3)) {
       const d = el('span', 'sp-dot', initial(p.name))
-      d.style.background = p.color
+      d.style.backgroundColor = p.color
       d.title = p.name
       wrap.append(d)
     }
@@ -337,7 +337,7 @@ export class CollabUi {
           item.type = 'button'
           item.className = 'sp-pitem'
           const d = el('span', 'sp-dot', initial(p.name))
-          d.style.background = p.color
+          d.style.backgroundColor = p.color
           item.append(d, el('span', 'sp-pname', p.name))
           const page = store.index.page.get(p.slide)
           const where = [this.roleLabel(p.role), page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')

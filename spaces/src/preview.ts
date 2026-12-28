@@ -55,6 +55,7 @@
 // still IS the home page, so it wears what that page wears on screen, its own
 // design or its section's before the space's.
 
+import { safeColor } from './atmention.ts'
 import type { SpacesDoc, Page } from './model'
 import { renderPage } from './render'
 import { homePage } from './model'
@@ -163,7 +164,7 @@ const SHEET = (doc: SpacesDoc): string => {
 /** A colour a conservative renderer will certainly accept, or nothing. */
 function flat(v: unknown): string | null {
   const s = typeof v === 'string' ? v.trim() : ''
-  return /^#[0-9a-f]{3,8}$/i.test(s) || /^rgb/i.test(s) ? s : null
+  return safeColor(s) || null
 }
 
 const byteLength = (el: HTMLElement): number => new TextEncoder().encode(el.outerHTML).length

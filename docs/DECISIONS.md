@@ -23989,3 +23989,23 @@ Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
 - **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
 - **A first release has no tag to be compared with**, so its release check takes the commit before the app existed:
   `node scripts/sweep.mjs --release spaces <commit> --since e0a495b24`.
+
+## 2026-12-28 — bento/spaces: a space is only written to its own file, and ⌘S takes the field with it
+
+- **A template opened is a new space** (`model.ts fromTemplate`: its own docId, no room, no mark; never for a file of a later version,
+  which is left as it is). It has no file of its own until its first save (`main.ts fileless`, the rule bento/slides has): a handle
+  that turns up is the template's and is let go, ⌘S asks with the `bento-copy` picker id, “Update this file” is not offered until then.
+- **A dropped space was always imported as pages** and never takes the window's file. Rows now hold that, and the same for a dropped
+  template, a duplicate, a copy and a restored version.
+- **⌘S works in a dialog too.** Left to the browser it is “Save page as”, which writes the page without the document's changes. All other
+  shortcuts still stand down while a dialog is open.
+- **A field that is one edit is written before the save** (`settle.ts`): it is left and entered again, so what runs is what leaving it runs.
+  What a menu or a comment is still being given stays there and is not in the file: it is not an edit yet.
+- **A sentence that says what to do now stands 8 s** (`editor.notice hold`); an answer to the reader cuts in and it comes back after.
+- **A colour from a document is taken only as a plain colour** (`atmention.ts safeColor`, or the property `background-color`), never as a
+  whole `background`.
+- **Known, in the kernel:** two changes in one line that travel in one batch (bold puts a mark at each end) send what is between them as
+  deleted and written anew. Two people who do that to the same words at once get them twice.
+
+Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-browser.mjs`, `test-spaces-values-browser.mjs`,
+`test-spaces-values-from-browser.mjs` and `test-spaces-live-random.ts`.
