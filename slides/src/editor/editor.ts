@@ -1776,7 +1776,8 @@ export class Editor {
     await this.takeOver(() => {
       // The original's file stays as last saved. An edit its auto-save has not
       // reached yet is offered back when the original is opened again.
-      if (this.store.dirty) void putRecovery(this.store.doc)
+      const doc = this.store.doc
+      if (this.store.dirty && !isBodySealed()) void this.opening.then((seen) => seen && putRecovery(doc))
       const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
       clone.docId = newDocId()
       clone.collab = collab
@@ -3654,7 +3655,7 @@ export class Editor {
     if (this.store.doc.readonly) return // player file — nothing to autosave
     stackBars('.ed-recover')
     void pruneOld()
-    void this.checkRecovery()
+    this.opening = this.checkRecovery().catch(() => true)
     this.noticeIfCannotWriteInPlace()
     this.noticeIfJustUpdated()
     this.store.on('doc', () => this.scheduleAutosave())
@@ -3677,11 +3678,16 @@ export class Editor {
   private noticeRecoveryOff(docId: string) {
     if (docId !== this.store.doc.docId || isBodySealed() || this.recoveryOffSaid.has(docId)) return
     this.recoveryOffSaid.add(docId)
+    this.forgetBackup()
+    this.flashSaved(t('Crash recovery is off for this deck — it’s too large to keep a backup copy. Save often.'), 8000)
+  }
+
+  /** The dot's tooltip no longer says that the work is kept in this browser. */
+  private forgetBackup() {
     this.lastBackupAt = 0
     this.dirtyDot.title = canWriteInPlace()
       ? t('Unsaved changes — ⌘S saves this file in place')
       : t('Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)')
-    this.flashSaved(t('Crash recovery is off for this deck — it’s too large to keep a backup copy. Save often.'), 8000)
   }
 
   private scheduleAutosave() {
@@ -3702,10 +3708,7 @@ export class Editor {
     const kind = this.noCopy, saved = this.ownHandle() && !this.store.dirty
     if (!kind || isBodySealed()) { this.noCopyBar?.bar.remove(); return }
     if (!this.noCopyBar) {
-      this.lastBackupAt = 0 // the dot's tooltip no longer says that the work is kept in this browser
-      this.dirtyDot.title = canWriteInPlace()
-        ? t('Unsaved changes — ⌘S saves this file in place')
-        : t('Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)')
+      this.forgetBackup()
       const bar = div('ed-recover ed-no-copy'), msg = document.createElement('span'), ok = document.createElement('button')
       bar.setAttribute('role', 'status')
       ok.className = 'ed-btn'
@@ -3730,6 +3733,7 @@ export class Editor {
     // serializeAuto.
     let snapshotted = false
     if (!isBodySealed()) {
+      if (!await this.opening) return
       // only true if it REALLY stored — see putRecovery; no IndexedDB (Safari
       // private browsing, some file:// contexts) must not read as "backed up"
       snapshotted = await putRecovery(doc)
@@ -3788,8 +3792,12 @@ export class Editor {
     this.dirtyDot.title = t('Unsaved changes — kept in this browser at {when} and offered back if you reopen. ⌘S downloads an updated copy.', { when })
   }
 
+  /** The copy from an earlier visit is being read. No new one of this deck is written before it is
+   *  offered; false if it never was, as another deck was opened meanwhile: then it stays. */
+  private opening: Promise<boolean> = Promise.resolve(true)
+
   /** `late`: a copy that could not be read when the deck was opened, as `opened` */
-  private async checkRecovery(late?: Snapshot, opened?: BentoDoc) {
+  private async checkRecovery(late?: Snapshot, opened?: BentoDoc): Promise<boolean> {
     const doc = this.store.doc, deck = this.takeOvers
     // A sealed document never offers or keeps an unsealed snapshot: anything
     // stored for this docId came from an earlier session that was not sealed,
@@ -3798,17 +3806,19 @@ export class Editor {
     if (isBodySealed()) {
       await clearRecovery(doc.docId)
       await clearVersions(doc.docId)
-      return
+      return true
     }
     const snap = late ?? await getRecovery(doc.docId, doc)
-    if (!snap || deck !== this.takeOvers) return // (reading it may take a while: another deck may be open by now)
+    if (!snap) return true
+    if (deck !== this.takeOvers) return false // (reading it may take a while)
     // A snapshot is foreign input (restoregate.ts): offered only if it is a
     // document after the untrusted gate, compared as it WOULD be restored
     const file = opened ?? doc
     const gated = gateRestored(snap.json, file)
-    if (!gated) return
-    if (docContentKey(gated.doc) === docContentKey(file)) return // the file already has these edits
+    if (!gated) return true
+    if (docContentKey(gated.doc) === docContentKey(file)) return true // the file already has these edits
     this.showRecoveryBanner(snap, file, !!late)
+    return true
   }
 
   /**
@@ -3928,23 +3938,28 @@ export class Editor {
   private async takeOver(next: () => import('../model').BentoDoc, to: {
     named?: string; handle?: Parameters<typeof adoptFileHandle>[0]; fileless?: Editor['fileless']
   }) {
+    let same = false
     await afterPendingWrites(this.saveQueue, () => {
+      const { docId } = this.store.doc
       this.takeOvers++
       this.canvas.commitTextEdit() // what is being typed belongs to the deck that goes
       adoptFileHandle(to.handle ?? null)
       this.openedAs = to.named
       this.fileless = to.fileless
       this.store.openDoc(next())
+      same = this.store.doc.docId === docId
+      this.opening = Promise.resolve(true)
     })
     // offers made for the deck that went (Restore, Version history, the file
     // changed on disk) would put its content into this one
     this.closeDiskBanner()
     this.recoveryBar?.remove()
-    // nor is what was said about its recovery copy true of this one
-    this.noCopy = null
+    // nor is what was said about its recovery copy true of this one (another file of the SAME
+    // document has none either, which the kernel says once: the next auto-save finds the words)
+    if (!same) this.noCopy = null
     this.noCopyBar?.bar.remove()
     this.noCopyBar = null
-    this.lastBackupAt = 0
+    this.forgetBackup()
     document.querySelectorAll('.ed-about-overlay, .ed-disk-pw').forEach((el) => el.remove())
   }
 
@@ -4292,7 +4307,9 @@ export class Editor {
   /** Browse and restore the locally-kept auto-save timeline for this deck. */
   private async openVersionHistory() {
     // a sealed document has no timeline here (checkRecovery deleted any)
+    const deck = this.takeOvers
     const versions = isBodySealed() ? [] : await listVersions(this.store.doc.docId)
+    if (deck !== this.takeOvers) return // another deck was opened meanwhile
     document.querySelector('.ed-about-overlay')?.remove()
     const overlay = div('ed-about-overlay')
     const box = div('ed-about ed-version-box')

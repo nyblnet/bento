@@ -445,6 +445,43 @@ try {
     ok(await copyOf(w, 'rig-A.bento.html') === 'Recovered work' && await w.title('B.bento.html') === 'Deck B', 'and stays for the first')
   })
 
+  for (const way of ['Duplicate', 'drop']) {
+    await row(`${way}, after an edit, while the first deck’s recovery copy is still being read`, { holdA: false, init: copies }, async (w) => {
+      await openA(w, 'late')
+      await w.edit('Deck A, just now')
+      if (way === 'drop') { await w.auto(); await w.drop('B.bento.html', 'Deck B', 'refused') } else await w.menu('Duplicate as new deck')
+      await w.p.evaluate(() => window.__store.release()); await w.p.waitForTimeout(1200)
+      ok(await copyOf(w, 'rig-A.bento.html') === 'Recovered work' && await offers(w) === 0, `nobody has seen it, so it stays (${await copyOf(w, 'rig-A.bento.html')})`)
+    })
+  }
+
+  await row('the first deck’s copy is written, and its versions are read, when the second is open', { holdA: false, init: copies }, async (w) => {
+    await openA(w, 'late')
+    await w.p.evaluate(() => new Promise((res) => { window.__store.looking = true; const r = indexedDB.open('bento-slides-autosave'); window.__store.looking = false; r.onsuccess = () => { const t = r.result.transaction('recovery', 'readwrite'); t.objectStore('recovery').clear(); t.oncomplete = () => { r.result.close(); res() } } }))
+    await w.edit('Deck A, just now'); await w.auto()
+    await w.p.keyboard.press('ControlOrMeta+k'); await w.p.keyboard.type('Version history'); await w.p.waitForTimeout(200); await w.p.keyboard.press('Enter')
+    await w.drop('B.bento.html', 'Deck B', 'refused')
+    await w.p.evaluate(() => window.__store.release()); await w.p.waitForTimeout(900)
+    ok(await copyOf(w, 'rig-A.bento.html') === 'Deck A, just now', 'the first has its copy')
+    ok(!/Backed up/.test(await w.said()), `the second does not say that it has one ("${await w.said()}")`)
+    ok(await w.p.locator('.ed-about-overlay').count() === 0, 'nor does the first deck’s Version history open over it')
+  })
+
+  await row('another file of the same document, with no room for a copy', { init: copies }, async (w) => {
+    await w.file('A2.bento.html', 'Deck A, elsewhere', { docId: 'rig-A.bento.html' })
+    await w.p.evaluate(() => { window.__tooLarge = true })
+    await w.edit('Deck A, large'); await w.auto()
+    await w.drop('A2.bento.html', 'Deck A, elsewhere', 'refused'); await w.edit('Deck A2'); await w.auto()
+    ok(NO_COPY.test(await notice(w)) && !IN_FILE.test(await notice(w)), `it is told to save the file (${JSON.stringify(await notice(w))})`)
+  })
+
+  await row('a browser that cannot rewrite files', { holdA: false, init: `(${copies})(); Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, writable: false })` }, async (w) => {
+    const dot = () => w.p.evaluate(() => [...document.querySelectorAll('.ed-topbar [title]')].map((e) => e.title).find((x) => /^Unsaved changes/.test(x)) ?? '')
+    await w.edit('Deck A, just now'); await w.auto(); const first = await dot()
+    await w.p.evaluate(() => { window.__tooLarge = true }); await w.drop('B.bento.html', 'Deck B', 'no handle')
+    ok(/kept in this browser/.test(first) && /^Unsaved changes/.test(await dot()) && !/kept in this browser/.test(await dot()), `the dot does not say of the second deck what was true of the first ("${await dot()}")`)
+  })
+
   await row('Duplicate, and the recovery copy of the original', { holdA: false, init: copies }, async (w) => {
     await openA(w, 'down'); await w.p.waitForTimeout(2700)
     await w.p.evaluate(() => window.__store.release()); await w.p.waitForTimeout(1500)
