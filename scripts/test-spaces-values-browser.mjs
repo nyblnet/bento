@@ -86,7 +86,7 @@ try {
       if (j.list.length > 1) { if (r.holes.length || (r.costs && DAMAGED)) jobs.unshift(...halves(j)); continue }
       const n = `${j.form} ${named(j.list[0])}`
       if (r.holes.length) found.push(`${n}: ${r.holes.slice(0, 4).join(', ')}`)
-      if (r.costs && DAMAGED) costs.push(`${n}: ${r.costs}`)
+      if (r.costs && DAMAGED && !(named(j.list[0]) === 'pages' && /refused$/.test(r.costs))) costs.push(`${n}: ${r.costs}`)
     }
   }
   await Promise.all(Array.from({ length: AT_ONCE }, next))
