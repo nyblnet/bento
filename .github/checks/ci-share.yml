@@ -192,6 +192,8 @@ jobs:
           node-version: 24
       - name: bento/id directory mail through SES, and SNS bounce events
         run: node scripts/test-directory-ses.ts
+      - name: bento/id directory, every object is made in the EU jurisdiction
+        run: node scripts/test-directory-stores.ts
 
   share-home-web-live:
     needs: share-gate

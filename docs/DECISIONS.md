@@ -25173,3 +25173,15 @@ slides has had the rule since #442.
 - **Open:** in slides, updating the app inside a file writes the unused pictures too.
 
 Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.
+
+## 2026-12-28 — bento/id: accounts and log are stored in the EU
+
+- **Every Durable Object of the directory is made in Cloudflare's jurisdiction `eu`** (maintainer, 2026-12-28), in one place
+  (`server/directory/src/stores.js`). Permanent from the first request on. The log's object says where it is (`storedIn` in
+  `/v1/log/info`). A platform that cannot name the jurisdiction gets no object; the one exception is a local directory (`DEV=1` and
+  `MAILER=log`) whose workerd answers that it has none. Its limits are in `server/directory/README.md`, "Where it is kept": the Worker
+  in front may run anywhere, and object ids are logged outside.
+- **Workers Logs are off** for the directory and the sign-in host. They are on by default for a new Worker and not bound to the EU.
+- **The privacy notice says** where the records are kept, and what is not covered.
+
+Guarded by `scripts/test-directory-stores.ts`.
