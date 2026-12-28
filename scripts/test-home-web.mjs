@@ -69,6 +69,7 @@ const ran = new Set()
 const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { scanBlocks, executableScripts } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
+const { HOME_WEB_BUDGET } = await import(path.join(ROOT, 'scripts/lib/home-web-budget.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const { guardBrowser, apiLogger } = await import(path.join(ROOT, 'scripts/lib/browser-guard.mjs'))
@@ -176,11 +177,9 @@ const B = await build('b', ['--key', path.join(work, 'test-key.json'), '--histor
 ok(!A.info.testKey && B.info.testKey, 'build A carries the release key, build B the throwaway test key')
 
 // [T7] budgets: the library page without the histories it bundles, and the frame page
-// the library's budget: 32 KB for stage 1, 40 KB from stage 2 (the write-back; set in the PR that added it),
-// 44 KB from the security floor (B5: the boot refresh, the marked-release paths; it measured 40.9 KB before them)
-const BUDGET = { library: 44 * 1024, frame: 4 * 1024 }
-ok(A.info.bytes.libraryWithoutHistories <= BUDGET.library, `library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${BUDGET.library} B`)
-ok(A.info.bytes.frame <= BUDGET.frame, `frame page ${A.info.bytes.frame} B is within ${BUDGET.frame} B`)
+// (the numbers and their history: scripts/lib/home-web-budget.mjs)
+ok(A.info.bytes.libraryWithoutHistories <= HOME_WEB_BUDGET.library, `library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${HOME_WEB_BUDGET.library} B`)
+ok(A.info.bytes.frame <= HOME_WEB_BUDGET.frame, `frame page ${A.info.bytes.frame} B is within ${HOME_WEB_BUDGET.frame} B`)
 const refused = (args) => { try { execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', path.join(work, 'x'), ...args], { stdio: 'pipe' }); return false } catch { return true } }
 ok(refused(['--library-origin', 'http://127.0.0.1:1']), 'the build refuses to run without a frame origin')
 ok(refused(['--library-origin', 'https://home.bento.page', '--frame-origin', 'https://run.bento.page']), 'the build refuses a frame origin on the library\'s site')

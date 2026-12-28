@@ -25301,6 +25301,82 @@ Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-brows
 
 Guarded by `scripts/test-shell-loader.ts`.
 
+## 2026-12-12 — bento/id Phase 1 launch rulings, production identity port, and live-open security floor
+
+**Decisions (maintainer, 2026-12-12).**
+
+- **Production identity port.** With the security floor (B5/M1) in place, every `home/web/build.mjs --identity` build — production (`kernel/src/directory-keys.ts`) and development (`--dev --directory-keys`) alike — now bundles the identity port (`main-identity-port.ts`, `idport.ts`, `__bentoIdentity` in the frame) and verifies the pinned `@noble/post-quantum` verifier. Plain builds without `--identity` still carry none of it. `idport.ts` imports `DIR_KEYS` from `identity.ts` so pinned keys appear once in the bundle.
+- **Production `--live` with live-open security floor.** `home/web/build.mjs --live` is allowed in production builds (always pinning `wss://sync.bento.page`; `--sync-origin` stays `--dev` only), and `release.mjs` gains `--home-web-live` alongside `--home-web-identity`. Two security-floor guards close the live-relay gap in `home/web/src/library.ts` and `verify.ts`:
+  1. **Wait for a fresh history (fail closed).** In a `--live` frame, a writable open carrying an active live session (`collab.on !== false`) or an encrypted envelope (`bento/enc`, which may hide one) waits for a fresh release history from the channel before starting; if the channel marks its release, it takes the M1 marked path without starting the marked release, and if the channel cannot be reached, it refuses to open (0 frames, 0 sockets). Plaintext non-live documents still open offline.
+  2. **Close live opens if marked mid-session.** Any writable open in a `--live` frame rechecks its app's release history periodically (15 minutes, and on tab return after 1 minute); if the release becomes marked `unsafe`, the open closes immediately (removing the frame and its relay socket, while keeping any plaintext recovery copy in memory).
+- **`[N3]` pre-launch audit fix.** `idport.ts` now checks `if (withdrawn) return null` at the entry of `whoami()` before calling `current()` (avoiding a lapsed-countersign directory check-in after "Stop using it"), and `scripts/test-home-web-identity.mjs` adds a row covering both a post-withdrawal lapsed `whoami` (0 directory calls) and a `whoami` in flight when "Stop using it" is pressed.
+- **Phase 1 directory & hosting rulings confirmed.**
+  - Roster transparency log VRF account-index input (`address` + generation hash) is confirmed (permanent from first deploy).
+  - `INCIDENT_ENROL = 'refuse'`, `MAIL_STOP_APPLIES = 'budget'`, ASCII-only email addresses in Phase 1, and one-visit held histories in `home/web` are confirmed.
+  - `PQ_SEALS = "on"` ships enabled from day 1 in `server/directory/wrangler.toml` (no legacy clients exist at initial launch; `DIR_PQ_KEY` is required alongside `DIR_KEY_JWK`).
+  - `site-src/id-privacy.html` drops stale `Planned` badges on browser sign-in, sign-out-everywhere, and sign-in host pages (keeping the 5 post-launch planned items: annual confirmation and deletion without a passkey).
+
+## 2026-12-28 — bento/id directory: the first deploy is checked before it, and sealing is not requiring
+
+- **A missing value stops the deploy, not the sign-in.** Almost every setting of the directory fails closed, so a deploy that
+  lacked one looked fine and nobody could sign in. `wrangler.toml` now lists every secret under `[secrets] required`, so wrangler
+  itself refuses; `server/directory/preflight.mjs` runs the worker's own readers over the `[vars]` and the secrets file and names what
+  is missing. The first deploy takes code and secrets in one step (`--secrets-file`). `scripts/test-directory-preflight.ts` holds the
+  three lists of secrets to each other.
+- **`DEV` is not a name `wrangler.toml` knows,** so a local directory is started with `--var DEV:1` even with a `.dev.vars`.
+- **The countersign key has a tool** (`dirkey.mjs`), and its successor is minted and pinned with it (`--next`), and stays offline.
+- **Making seals and requiring them are two steps.** `PQ_SEALS` is on from day one. An agent that REQUIRES seals (it pins
+  `DIRECTORY_PQ_KEYS`) is deployed only once every host that resolves proofs, the native apps included, makes seals for its own proofs
+  and accepts them in others', and 24 hours after the last of them does. A native app's certificate carries no seal today, so nothing
+  pins that key yet. This replaces the deploy order of the 2026-12-06 entries ("deploy, wait 24 hours").
+- **The host names are constants, so a rehearsal runs from a renamed copy** (`testnames.mjs`), on a domain that is never under
+  `bento.page`. `RUNBOOK.md` is the launch step by step, and `where.mjs` says how far it is; it never asks the roster log by itself,
+  whose first answer is permanent.
+
+## 2026-12-28 — bento/id: the rulings of 2026-12-12 are confirmed
+
+- **Confirmed by the maintainer (2026-12-28):** the log's account-index input; `PQ_SEALS` on from day one; ASCII mail addresses only for
+  now; no new browser sign-in while an incident is open, and the mail stop list holds back only setup links; production bento/home with
+  identity and live sessions, release histories kept for one visit, the "Planned" labels off. The three host names stay.
+- **The privacy notice describes the log,** its lines after a deletion included.
+- **A backup of accounts and log comes before the public launch,** not before the testers.
+
+## 2026-12-28 — bento/id: "Your passkeys" on the sign-in host's account page
+
+- **The page adds and removes a passkey over the routes the directory had.** No endpoint is new. The new passkey is made
+  first, then one that is on the account approves; the directory hears of it only then, so a closed prompt leaves nothing there.
+- **A change starts with a passkey used on this visit,** and that one approves.
+- **A person is told about their own passkeys** (maintainer, 2026-12-28). The answer to a proved sign-in on this host
+  (`POST /v1/web/signin`) names each passkey on the account with its credential id, when it was added and from where, in the three words
+  the mails use; what the record lacks is null and shown as "not known". The public answer is unchanged: no
+  credential ids, no date per passkey (the account's own times it always had). The page keeps the list in memory only, and asks for a
+  passkey again when one has joined since. With the credential ids, no device that has a passkey of the account is offered a second one.
+- **What waits is shown as waiting,** and offers no second change. The last passkey that can sign is never offered for removal; the
+  directory refuses an account with none, and a second change under a waiting one.
+- **Once a request signed by a passkey is sent, only the directory's own refusal means that nothing changed.** That holds for all four:
+  a passkey change, a deletion, a stopped reset, signing out everywhere. Without an answer the page says that it does not know.
+- **The page acts only on the account it names,** whatever another tab did meanwhile.
+
+Guarded by section 7 of `scripts/test-signin-host-pages.mjs` and by `scripts/test-signin-host.mjs`.
+
+## 2026-12-28 — kernel: opening a browser store has a time limit
+
+Chromium (149) can leave `indexedDB.open` without any answer when the site data are cleared in that moment: 15 times in some 3,600 tries
+made to hit it, for as long as was looked (20 s). Whoever waits for it would wait until the page is loaded again: no recovery
+copies, in slides no automatic saving into the file either, and ⌘S where it asks for a remembered file.
+
+- **After 5 s an open counts as failed** (`kernel/src/openlimit.ts`; recovery copies and versions in `autosave.ts`, also in the older shared
+  database, and the picture cache in `blobs.ts`). One that opens later is closed; the picture cache uses it from then on.
+- **A page that was busy for that long is not a store that does not answer:** the answer has one more moment to come in.
+- **This does not bring the recovery copies back in the same page.** The next copy tries again, which helps where the store was only slow.
+  After the fault itself no open was answered in that page any more, for as long as was looked (25 s); loaded again, it works. What goes
+  on at once is what waited: saving, and in slides the writing into the file.
+- **While the older shared database does not answer, no copy is written.** The first one would end the carrying over of what is in there.
+- **2 s for reading the remembered file** (`save.ts`): ⌘S then asks with a dialog, which the browser allows only for some 5 s after the key.
+  Nothing is given up for the session: the next ⌘S without a file looks again. Remembering a file has the 5 s, nobody waits for it.
+
+Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `scripts/test-file-handle.ts`.
+
 ## 2026-12-28 — dash: sync version 7, and what a window takes along when it rebuilds itself
 
 - **A window that takes over the room's state keeps, of a sheet that is deleted there, all it knew of it.** What is deleted is in no state

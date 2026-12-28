@@ -1,6 +1,7 @@
 // Every request in the app goes through the one chokepoint (kernel/src/net.ts)
 // so the offline switch cannot be forgotten — see GHSA-5c3x-xqp6-g94r.
 import { netFetch } from '../net.ts'
+import { openLimit } from '../openlimit.ts'
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 // Encrypted asset blobs — the client half of docs/blob-offload.md.
@@ -204,8 +205,14 @@ function db(): Promise<IDBDatabase | null> {
     // upgrade then waits until that tab closes, and older code never closes on
     // versionchange. Don't wait with it — run uncached now. The request stays
     // pending, so the purge above still happens once that tab goes away.
-    let settled = false
-    const done = (d: IDBDatabase | null) => { if (!settled) { settled = true; resolve(d) } else d?.close() }
+    let settled = false, late = false
+    const done = (d: IDBDatabase | null) => {
+      inTime()
+      if (!settled) { settled = true; resolve(d) }
+      else if (d && late) dbP = Promise.resolve(d) // slow, not blocked: used from now on
+      else d?.close()
+    }
+    const inTime = openLimit(() => { late = true; done(null) })
     req.onblocked = () => done(null)
     req.onsuccess = () => {
       const d = req.result
