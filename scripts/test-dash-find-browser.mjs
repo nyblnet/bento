@@ -138,6 +138,7 @@ await page.locator('.dx-tab').first().click(); await wait(500); await press('Con
 // somebody else, who does not stop, and a step asked for meanwhile
 await now(() => { let n = 0; window.__busy = setInterval(() => window.__sync.store.commit({ op: 'setCanvasCells', sheet: 'one', cells: { [`D${++n}`]: { v: n } } }), 60) })
 await now(() => { const q = document.querySelector('.dx-find-q'), r = document.querySelector('.dx-find-r'); r.value = 'Thing'; q.value = 'ware'; q.dispatchEvent(new Event('input')); document.querySelector('.dx-find-ra').click(); document.querySelector('.dx-find-next').click() })
+await wait(200); await press('Control+f')
 const came = await page.waitForFunction(() => window.bento.doc.sheets[0].cells.A60000.v === 'Thing 60000', null, { timeout: 15000 }).then(() => true, () => false); await now(() => clearInterval(window.__busy)); await wait(900)
 eq([came, await cell('A1', 0), await cell('D3', 0)], [true, 'Thing 1', 3], 'while somebody else goes on writing it comes all the same, and their cells stay')
 await type('nothing at all'); await page.locator('.dx-find-ra').click(); await wait(500)

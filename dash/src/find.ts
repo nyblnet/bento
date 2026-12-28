@@ -508,9 +508,9 @@ export function planReplace(
     const put = (x: string): string => replaceIn(x, q.query, repl, q.caseSensitive === true, q.wholeCell === true)
     let value: unknown
     if (Array.isArray(before)) {
-      // (choices: each by itself, and one that is emptied goes)
+      // (choices: each by itself, and one that is emptied goes. A comma that is put in makes two of it, one that it had does not.)
       if (before.some((x) => typeof x !== 'string')) { skipped.refused++; continue }
-      value = q.wholeCell && before.length > 1 ? null : before.flatMap((x) => { const y = put(x); return y === x ? [x] : y.split(',').map((z) => z.trim()) }).filter((x, i, l) => x.trim() !== '' && l.indexOf(x) === i)
+      value = q.wholeCell && before.length > 1 ? null : before.flatMap((x) => { const y = put(x); return y === x || !repl.includes(',') ? [y] : y.split(',').map((z) => z.trim()) }).filter((x, i, l) => x.trim() !== '' && l.indexOf(x) === i)
       if (value === null) { skipped.refused++; continue }
       // (`red, blue`, asked of the two together, is in neither)
       if (JSON.stringify(value) === JSON.stringify(before)) { if (repl !== q.query) skipped['display-only']++; continue }
@@ -817,7 +817,7 @@ class FindBar implements FindUI {
     this.q.focus()
     if (select) this.q.select()
     // (it was open, and what is under way goes on)
-    if (was && this.job) return
+    if (was && (this.job || this.then)) return
     this.run(leads)
   }
 
@@ -825,7 +825,7 @@ class FindBar implements FindUI {
     this.open_ = false
     this.root.hidden = true
     clearTimeout(this.timer); clearTimeout(this.going)
-    this.job = null; this.then = null
+    this.job = null; this.then = null; this.cutAt = 0
     this.hits = []; this.hidden = 0
     this.at = -1
     this.marked = this.from = this.landed = null
