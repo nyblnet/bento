@@ -5,7 +5,8 @@ list of August is done but for the points below; it is in this file's history.
 
 ## Before cutting
 
-1. **Merge the work.** #1391 first, then the preparation (`claude/dash-release-prep`).
+1. **Merge the preparation** (`claude/dash-release-prep`: Find on spreadsheets, and this). #1391
+   is in `main` since 28 December.
 2. **A person tries the list below.** Nothing here has been opened in Excel, Safari,
    Firefox or on a phone, and no live session has run over the real relay.
 3. **Fill in the date** of `## [0.3.0]` in `dash/CHANGELOG.md`. The notes ride in the
@@ -15,6 +16,9 @@ list of August is done but for the points below; it is in this file's history.
    `docs/RELEASING.md`. They say that dash is out, so they are merged with the release.
 5. **The release check** (`node scripts/sweep.mjs --release dash <commit>`). The
    previous release tag it compares with is `dash-v0.2.0`, which was never published.
+   Rehearsed on 28 December: red in `test-dash-sync-apart.ts`, which runs 4,000 random lives
+   there and 200 elsewhere. Lives 1465 and 3902 end apart (`SEED_ONLY=1465`, `--lives`): the
+   order of a dataset's columns, and an entry of the bookkeeping. To be mended or decided first.
 
 ## Known, and not in the way
 
