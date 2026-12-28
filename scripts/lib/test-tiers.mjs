@@ -342,6 +342,8 @@ export const ENTRIES = [
   { rig: 'test-id-local-e2e.mjs', tier: 'full', why: '351 s here: builds slides and bento/home, runs the directory under wrangler dev (restarted for each clock jump) and three browsers through setup, sign-in, a live deck and a deletion' },
   { rig: 'test-home-web-live.mjs', tier: 'full', why: '13 s here (Chromium; WebKit 15 s): bento/home\'s --live build, real and routed sockets in a browser' },
   { rig: 'test-home-web-writeback.mjs', tier: 'full', why: '76 s here (Chromium; WebKit and Firefox in home-web-writeback-engines): bento/home stage 2 saving through a real handle in a browser' },
+  { rig: 'test-site.mjs', tier: 'fast', why: 'the pages of bento.page as text: links, anchors, app states, foreign requests, sizes; node only (about 2 s)' },
+  { rig: 'test-site-browser.mjs', tier: 'full', alone: true, why: 'drives a browser (about a minute here): every page at thirteen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, and it times the first view, which a busy machine slows. Links, states and sizes are fast rows in test-site.mjs' },
   { rig: 'test-home-web-apex-crawl.mjs', tier: 'fast', why: 'a static crawl of site-src for anything that moves a person into home.bento.page without a click (under 1 s, no browser), with a planted bad input per rule' },
   { rig: 'test-sync-session.ts', tier: 'full', why: '20 s: the sync session over many seeded schedules' },
   { rig: 'test-bento-check.ts', tier: 'full', why: '18 s: the bento-check CLI against built shells' },

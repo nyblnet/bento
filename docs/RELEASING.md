@@ -250,15 +250,18 @@ matters. Neither needs the signing key.
    `$BENTO_SITE_DIR`) and pushes it. **`site/` is fully generated — never edit
    it by hand.** The authored sources are tracked in *this* repo and assembled
    into `site/` by `release.mjs`:
-   - `site-src/` — the landing (`landing.html`), guestbook, 404 and QR pages.
+   - `site-src/` — the landing (`landing.html`), the page of each app, guestbook,
+     404 and QR pages. `site-src/suite.json` says which apps are out, one line per
+     app; `node scripts/build-site.mjs --preview` builds the pages into
+     `working/site/`, which opens from the disk.
    - `scripts/build-example-decks.mjs` + `scripts/gallery-photos/` — the gallery.
 
    So a content-only change is: edit `site-src/` (or the deck scripts) → rebuild
    → publish. For a copy tweak without cutting a new app version you can rebuild
-   just the landing and publish in one go:
+   just the pages and publish in one go:
 
    ```sh
-   node scripts/build-landing.mjs site/index.html
+   node scripts/build-site.mjs site
    node scripts/publish-site.mjs "landing: copy tweak"        # add --gallery to regen decks
    ```
 

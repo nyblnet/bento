@@ -514,11 +514,13 @@ writeFileSync(join(site, '.nojekyll'), '')
 // embed the slides shell. A spaces release must not regenerate them from a
 // shell it did not build, so it leaves the seeded copies in place untouched.
 // When spaces gets its own landing slot, it gets its own entry here.
-if (app.ownsSiteContent) {
-  // The real landing page — assembled from site-src/landing.html with the
-  // deck's embedded typefaces injected (scripts/build-landing.mjs).
-  execFileSync('node', [join(root, 'scripts/build-landing.mjs'), join(site, 'index.html')], { stdio: 'inherit' })
+// The pages of the suite are the exception: the landing page, one page per app
+// and what they share. They embed no shell. They say which apps are out and how
+// large each app's file is, read from site-src/suite.json and from the releases/
+// this tree now holds, so every app's release builds them again.
+execFileSync('node', [join(root, 'scripts/build-site.mjs'), site], { stdio: 'inherit' })
 
+if (app.ownsSiteContent) {
   // The gallery — four template decks spliced from the same staged shell
   // (each carries template:true; opening one mints a fresh, independent deck).
   execFileSync('node', [join(root, 'scripts/build-example-decks.mjs'), join(site, 'gallery')], { stdio: 'inherit' })
@@ -557,9 +559,9 @@ if (app.ownsSiteContent) {
   mkdirSync(join(site, 'help'), { recursive: true })
   cpSync(join(root, 'site-src/help.html'), join(site, 'help/index.html'))
 
-  // /schema/slides.json (+ the version-pinned twin) and /llms.txt — the
-  // document schema and the agent index, at the URLs every saved deck's
-  // `$schema` key, the Tooling comment and AGENTS.md advertise. The schema
+  // /schema/slides.json (+ the version-pinned twin) — the document schema, at
+  // the URL every saved deck's `$schema` key, the Tooling comment and AGENTS.md
+  // advertise (/llms.txt, the agent index beside it, comes from build-site.mjs). The schema
   // is generated from the gate's tables (scripts/build-schema.mjs, pinned by
   // CI); pinned twins of earlier versions stay published because the seed
   // above restores them.
@@ -567,7 +569,6 @@ if (app.ownsSiteContent) {
   for (const f of readdirSync(join(root, 'schema')).filter((f) => f.endsWith('.json'))) {
     cpSync(join(root, 'schema', f), join(site, 'schema', f))
   }
-  cpSync(join(root, 'site-src/llms.txt'), join(site, 'llms.txt'))
 
   // 404 — of course it's a deck (see build-404-deck.mjs + site-src/404.html).
   execFileSync('node', [join(root, 'scripts/build-404-deck.mjs'), join(site, '404.bento.html')], { stdio: 'inherit' })

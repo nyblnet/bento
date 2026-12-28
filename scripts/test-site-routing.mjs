@@ -108,11 +108,12 @@ const HTML = 'text/html; charset=utf-8'
 const EXPECT = {
   html: HTML, md: 'text/markdown; charset=utf-8', txt: 'text/plain; charset=utf-8',
   json: 'application/json; charset=utf-8', png: 'image/png', xml: 'application/xml',
+  css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', avif: 'image/avif', woff2: 'font/woff2',
   zip: 'application/x-zip-compressed', none: 'application/octet-stream',
 }
 function expectedFor(f) {
   const base = f.split('/').pop()
-  const m = /.\.([a-z]+)$/.exec(base)
+  const m = /.\.([a-z0-9]+)$/.exec(base)
   return EXPECT[m ? m[1] : 'none']
 }
 // Platform defaults to try for each URL: production's bare type, the
@@ -152,8 +153,12 @@ ok(!/\.html$/m.test(tail), 'no rule for an HTML file (the /* rule is right for i
 ok(tail.split('\n').filter((l) => /^\s+Content-Type:/.test(l)).length === tail.split('\n').filter((l) => /^\s+! Content-Type$/.test(l)).length - indexCount,
   'every rule that sets Content-Type deletes it first (two sets would join)')
 let threwType = false
-try { workersHeaders(['font.woff2']) } catch { threwType = true }
+try { workersHeaders(['font.ttf']) } catch { threwType = true }
 ok(threwType, 'refuses a file kind with no known Content-Type (it would be served as text/html)')
+// what the pages of the suite share (scripts/build-site.mjs)
+const shared = workersHeaders(['index.html', 'assets/css/a.css', 'assets/css/b.css', 'assets/js/a.js', 'assets/js/b.js', 'assets/img/a.avif', 'assets/img/b.avif', 'assets/fonts/a.woff2', 'assets/fonts/b.woff2'])
+ok([['css', 'text/css; charset=utf-8'], ['js', 'text/javascript; charset=utf-8'], ['img', 'image/avif'], ['fonts', 'font/woff2']].every(([d, t]) => shared.includes(`/assets/${d}/:file\n  ! Content-Type\n  Content-Type: ${t}\n`)),
+  'styles, scripts, pictures and fonts of the pages get their type, one rule per directory')
 // tools/: Node scripts served as plain text with nosniff, never as script
 const tools = (files) => { try { return workersHeaders(files) } catch (e) { return `threw: ${e.message}` } }
 const oneTool = tools(['index.html', 'tools/x.mjs', 'agents.md'])
@@ -177,6 +182,8 @@ const REAL = [
   'releases/slides/manifest.json', 'releases/slides/packs.json',
   ...['ar', 'ko', 'vi'].map((l) => `releases/slides/packs/bento-slides-1.2.12-${l}.pack.json`),
   'releases/tray/manifest.json', 'robots.txt', 'schema/slides-1.2.12.json', 'schema/slides.json',
+  'apps/slides/index.html', 'assets/OFL.txt', 'assets/grain.png', 'assets/css/site.css', 'assets/css/film.css',
+  'assets/js/site.js', 'assets/js/film.js', 'assets/img/night.avif', 'assets/img/day.avif', 'assets/fonts/a.woff2', 'assets/fonts/b.woff2',
   'sitemap.xml', 'skills/bento-deck/SKILL.md', 'skills/bento-slides.zip',
   'skills/bento-slides/SKILL.md', 'slides/agents.md', 'slides/index.html',
 ]

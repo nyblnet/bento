@@ -25376,3 +25376,19 @@ copies, in slides no automatic saving into the file either, and ⌘S where it as
   Nothing is given up for the session: the next ⌘S without a file looks again. Remembering a file has the 5 s, nobody waits for it.
 
 Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `scripts/test-file-handle.ts`.
+
+## 2026-12-28 — bento.page: the pages come from site-src/ by one builder, and one file says what is out
+
+The start page and the page of each app are built by `scripts/build-site.mjs` from `site-src/` (`landing.html`, `parts/`, `assets/`).
+`scripts/build-landing.mjs` is gone. `node scripts/build-site.mjs --preview` builds a folder that opens from the disk.
+
+- **`site-src/suite.json` holds the state of each app** (out, next, later), one line per app, and every page reads it. In the real tree an
+  app is shown as out only when `releases/` holds its release as well, so no page can offer a file that is not there.
+- **Every app's release builds these pages again**, not only a slides release: they embed no shell, and they say how large each app's file is.
+- **The pages share their styles, scripts, fonts and pictures** (`/assets/…`, addressed with a hash of the bytes), where the start page used to
+  be one self-contained file. They ask nothing of another site and keep nothing in the browser.
+- **The pictures are the real apps**, captured from three example documents of an invented company (`scripts/site-pictures/`), and those
+  documents open in the released apps on the page itself.
+
+Guarded by `scripts/test-site.mjs` (links, the anchors that people linked, app states, foreign requests, sizes, words) and
+`scripts/test-site-browser.mjs` (thirteen screen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, weight and speed).
