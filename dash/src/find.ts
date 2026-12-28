@@ -510,16 +510,18 @@ export function planReplace(
     if (Array.isArray(before)) {
       // (choices: each by itself, and one that is emptied goes)
       if (before.some((x) => typeof x !== 'string')) { skipped.refused++; continue }
-      value = q.wholeCell && before.length > 1 ? null : before.map(put).filter((x, i, l) => x.trim() !== '' && l.indexOf(x) === i)
+      value = q.wholeCell && before.length > 1 ? null : before.flatMap((x) => { const y = put(x); return y === x ? [x] : y.split(',').map((z) => z.trim()) }).filter((x, i, l) => x.trim() !== '' && l.indexOf(x) === i)
       if (value === null) { skipped.refused++; continue }
-      if (JSON.stringify(value) === JSON.stringify(before)) continue
+      // (`red, blue`, asked of the two together, is in neither)
+      if (JSON.stringify(value) === JSON.stringify(before)) { if (repl !== q.query) skipped['display-only']++; continue }
     } else {
       const text = barText(before, col), next = put(text)
       if (next === text) continue
       value = how ? how.value(next, col) : coerce(next, col.type)
       if (how && value === before) { skipped['display-only']++; continue }
-      // (`faalse` is no yes and no no)
-      if (how && col.type === 'bool' && typeof value !== 'boolean' && value !== null) { skipped.refused++; continue }
+      // (`faalse` is no yes and no no, and a rating is one of so many stars)
+      const odd = col.type === 'bool' ? typeof value !== 'boolean' : col.kind === 'rating' ? !(Number.isInteger(value) && Number(value) >= 0 && Number(value) <= (col.max ?? 5)) : false
+      if (how && odd && value !== null) { skipped.refused++; continue }
     }
     const rule = how ? columnRule(col) : null
     if (rule?.on === 'reject' && violationOf(rule, value ?? '') !== null) { skipped.refused++; continue }
@@ -665,8 +667,11 @@ class FindBar implements FindUI {
       clearTimeout(this.timer); clearTimeout(this.going)
       // (the grid has not been told yet that its sheet is gone; and a search that takes its time
       // waits until whoever types has stopped)
-      const gone = !this.store.doc.sheets.some((s) => s.id === this.grid.showingId())
-      if (gone || cut || this.lastMs > 60) this.timer = setTimeout(() => this.run(leads, true), gone ? 0 : DEBOUNCE_MS)
+      const gone = !this.store.doc.sheets.some((s) => s.id === this.grid.showingId()), now = performance.now()
+      if (cut && !this.cutAt) this.cutAt = now
+      // (somebody who does not stop: after a second it is done in one go, or it would never end)
+      const enough = this.cutAt > 0 && now - this.cutAt > 1000
+      if (gone || cut || enough || this.lastMs > 60) this.timer = setTimeout(() => this.run(leads, true, enough ? Infinity : AT_ONCE), gone || enough ? 0 : DEBOUNCE_MS)
       else this.run(false, true)
     }
     this.offDoc = this.store.on('doc', refresh)
@@ -804,12 +809,15 @@ class FindBar implements FindUI {
   }
 
   open(select = true, leads = true): void {
+    const was = this.open_
     this.open_ = true
     this.root.hidden = false
     // Seed from the selection the way every editor does: whatever is in the
     // active cell is overwhelmingly what you were about to type.
     this.q.focus()
     if (select) this.q.select()
+    // (it was open, and what is under way goes on)
+    if (was && this.job) return
     this.run(leads)
   }
 
@@ -909,6 +917,11 @@ class FindBar implements FindUI {
   private going: ReturnType<typeof setTimeout> | undefined
   /** what waits for its end */
   private then: (() => void) | null = null
+  /** …and that is "Replace all": a step or a single one asked for meanwhile does not take its place */
+  private all = false
+  private didAll = { at: -1e9, what: '' }
+  /** since when edits have been cutting it short */
+  private cutAt = 0
   /** the document has changed since */
   private stale = false
   private began = 0
@@ -918,7 +931,7 @@ class FindBar implements FindUI {
   private start: Spot | null = null
 
   /** `same`: the search that was, done again; what waits for it still does */
-  private run(leads = true, same = false): void {
+  private run(leads = true, same = false, ms = AT_ONCE): void {
     if (!this.open_) return
     clearTimeout(this.timer); clearTimeout(this.going)
     this.job = null
@@ -936,7 +949,7 @@ class FindBar implements FindUI {
     if (!same) this.start = this.spot()
     this.began = performance.now()
     this.job = this.search(q, this.walk = { hits: [], hidden: 0 })
-    this.pump(AT_ONCE)
+    this.pump(ms)
   }
 
   /** On with the search for so long; then the page has its turn. */
@@ -951,9 +964,11 @@ class FindBar implements FindUI {
   }
 
   /** `do` once the results are there and are those of the document as it is */
-  private when(act: () => void): void {
+  private when(act: () => void, all = false): void {
+    if (this.then && this.all && !all) return
     clearTimeout(this.timer)
     this.then = act
+    this.all = all
     if (this.stale || this.ranSig !== this.sig()) { this.run(false, true); return }
     if (!this.job) { this.then = null; act() }
   }
@@ -962,6 +977,7 @@ class FindBar implements FindUI {
     const keep = this.at >= 0 ? this.hits[this.at] : null
     this.hits = this.walk.hits
     this.hidden = this.walk.hidden
+    this.cutAt = 0
     this.lastMs = performance.now() - this.began
     // Hold the reader's place across a re-search where we can: an edit
     // elsewhere in the sheet should not throw them back to match 1.
@@ -1112,7 +1128,10 @@ class FindBar implements FindUI {
     if (this.opts.query !== this.q.value) this.opts = { ...this.opts, query: this.q.value }
     // (what stands there when it is asked for, and not when a long search has ended)
     const repl = this.r?.value ?? ''
-    this.when(() => this.apply(this.hits, false, repl))
+    // (the second click of a double one would say that nothing was replaced)
+    const what = this.sig() + repl
+    if (what === this.didAll.what && performance.now() - this.didAll.at < 500) return
+    this.when(() => { this.apply(this.hits, false, repl); this.didAll = { at: performance.now(), what } }, true)
   }
 
   private apply(hits: Hit[], single: boolean, repl: string): void {
