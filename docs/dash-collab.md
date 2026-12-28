@@ -561,6 +561,11 @@ A value is read by the type that its column has, as the change of type reads its
 keeps that by cell, with the stamp of the edit, and counts as long as the cell is of that edit. What a column of its own type would
 not have so (`001` among numbers) says so (`in`: the type), and stays as it is there.
 
+The three are one record, `Val` (`value.ts`), wherever a value waits or comes from: `inOp` in an edit, `standing` in the document,
+`theirs_` in somebody else's, `mine_` just written here, `parkVal` with a deleted row. `readsAs` alone reads one, `putVals` and
+`valShown` alone write one into the document. While a column has just got another type from elsewhere (`restored`), what stands in it
+is still of the one before, and no note is made from its type.
+
 ### 6.9b What is deleted keeps its text: the rules
 
 Three rounds of repairs in a row each lost text in a new way, because five places wrote cells back

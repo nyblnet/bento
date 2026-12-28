@@ -1285,6 +1285,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-lines.ts
 
+    - name: a value of a dataset is read, written and parked in one way, with its edit and its column's type
+      shell: bento-step {0}
+      run: node scripts/test-dash-one-value.ts
+
     - name: what is deleted keeps its text (every cell against a plain map of the last write to it)
       shell: bento-step {0}
       run: node scripts/test-dash-parked.ts

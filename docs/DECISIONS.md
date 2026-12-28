@@ -25332,9 +25332,14 @@ Guarded by `scripts/test-shell-loader.ts`.
   window wrote its values down again, they stood as text in a column of numbers, a whole column of them, and every sum was
   without them. The same went for every type with a stored form of its own: `'true'` among checkboxes, `'0.12'` among percents, `'9.99'`
   among prices; and the other way round for a number in a column that is text by now. (A date is kept as its text.) So every
-  value is read by the type that its column has when it arrives (`asRead`). One that a column of its own type would itself read as something else, as
+  value is read by the type that its column has when it arrives (`readVal`). One that a column of its own type would itself read as something else, as
   `001` that somebody typed among numbers, says of what type its column was (`in`) and stays as it is in one of that type. (By the
   insert of the column it does not work: one that is deleted and brought back is another insert and the same type.)
+  **A value travels as one record** (`Val`, `dash/src/sync/value.ts`): what was typed, the edit that wrote it, and the note of its column's
+  type or of its records' names. Parked, in an edit that is early, in an answer, undone, from a file, merged: five places read values
+  each by a rule of its own, and three of them had left the note behind. Sync has one place that reads (`readsAs`), one that
+  writes into the document (`putVals`, `valShown`), and a record is made only where its note is known;
+  `scripts/test-dash-one-value.ts` reads the source for that.
   **One function reads,** `readValue` in `import.ts`: the change of a column's type and sync both go through it, and what a type keeps
   comes back from its own text as it was. Sync has one value and not the column to go by (`readBack`), so what could be two things
   (1/2/2024, `1,234`) stays the text it is, as does what cannot be read.

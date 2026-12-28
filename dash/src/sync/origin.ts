@@ -122,7 +122,7 @@ export function readState(given: unknown): SavedSync | null {
   const before = leftOut.count, j: Bag = { ...given }
   for (const [k, y] of Object.entries({
     pending: obj(j.pending) ? Object.fromEntries(Object.entries(j.pending).map(([n, l]): [string, unknown] => [n, goodOps(l)]).filter(([, l]) => !Array.isArray(l) || l.length)) : j.pending, log: goodOps(j.log),
-    stash: goodIn(j.stash, (e) => obj(e) && reg(e.r) && !hasUnsafeKeys(e)), gaps: goodIn(j.gaps, reg), asTyped: goodIn(j.asTyped, typed),
+    stash: goodIn(j.stash, (e) => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (e.in === undefined || typeof e.in === 'string') && (e.as === undefined || isNaming(e.as))), gaps: goodIn(j.gaps, reg), asTyped: goodIn(j.asTyped, typed),
   })) if (y !== undefined) j[k] = y
   if (leftOut.count > before) console.warn(`[bento-sync] ${leftOut.count - before} edits or values of a state were not valid, and were left out`)
   if (!READS_V.includes(j.v) || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
