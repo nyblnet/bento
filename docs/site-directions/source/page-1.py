@@ -70,7 +70,7 @@ picture { display: contents }
 
 .name { position: absolute; z-index: 9; left: 50%; top: 0; width: var(--fw, 340px); margin-left: calc(var(--fw, 340px) / -2); opacity: 0; will-change: transform, opacity; font-size: 15px; line-height: 1.4 }
 .name img { opacity: var(--pic, 1); width: 100%; height: auto; border-radius: 11px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .13), 0 24px 50px rgba(2, 6, 14, .45); margin-bottom: 14px }
-.name b, .name div { opacity: var(--say, 1) } .name b { font-size: clamp(12.4px, 1.36vw, 15px); display: block; font-weight: 600; white-space: nowrap; letter-spacing: -.005em } .name div { display: flex; justify-content: space-between; color: #B9C6D8; font-size: 14.5px } .name em, .name i { font-style: normal } .name .t { display: none }
+.name b, .name div { opacity: var(--say, 1) } .name b { font-size: clamp(11.5px, calc(var(--fw, 340px) / 18.4), 15px); display: block; font-weight: 600; white-space: nowrap; letter-spacing: -.005em } .name div { display: flex; justify-content: space-between; color: #B9C6D8; font-size: 14.5px } .name em, .name i { font-style: normal } .name .t { display: none }
 .file .fine { font-size: 15px; margin-top: 18px; color: #C3CEDD }
 .file { position: absolute; z-index: 9; left: 0; right: 0; top: calc(50% + 26px); text-align: center; opacity: 0; padding: 0 24px; will-change: opacity, transform }
 .file h2 { font-size: clamp(34px, 4.6vw, 78px) } .file p { color: #E1E8F1; font-size: clamp(16.5px, 1.3vw, 20px); margin: 16px auto 0; max-width: 31em; text-wrap: balance }
@@ -159,7 +159,7 @@ picture { display: contents }
     for (const n of [0, 1, 2]) show($('g' + n), 1 - lin(p, .004, .03))
     show($('lead'), 1 - lin(p, .008, .046)); show($('get'), lin(p, .03, .07)); $('lead').style.transform = `translateY(${(-at(p, 0, .11) * 80).toFixed(1)}px)`
     // at the end it closes to a file and takes its place beside the other two
-    const end = at(p, .895, .97), th = Math.min(116, (vh * .5 - 108) / 3), sc = (M ? th * 390 / 560 : Math.min(372, vw * .252, vh * .44)) / W, gap = W * sc + (M ? 10 : Math.min(34, vw * .022)), yc = M ? 76 + 2 * (th + 12) : vh * .5 - H * sc - 100, s = mix(mix(s0, s1, a), sc, end)
+    const end = at(p, .895, .97), th = Math.min(116, (vh * .5 - 108) / 3), sc = (M ? th * 390 / 560 : Math.min(372, vw * .252, (vh * .5 - 184) * 1.8)) / W, gap = W * sc + (M ? 10 : Math.min(34, vw * .022)), yc = M ? 76 + 2 * (th + 12) : vh * .5 - H * sc - 100, s = mix(mix(s0, s1, a), sc, end)
     const y = mix(mix(y0, y1, a), yc, end), ex = (M ? 20 + W * sc / 2 - vw / 2 : gap) * end
     T($('w'), ex, y, s); $('w').style.borderRadius = $('fr').style.borderRadius = `${mix(M ? 26 : 16, M ? 44 : 48, end).toFixed(1)}px`
     // the other documents: a stack behind it at the start, a row beside it at the end
