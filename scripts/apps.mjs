@@ -62,14 +62,8 @@ export const APPS = {
     changelog: 'spaces/CHANGELOG.md',
     agents: 'docs/spaces-agents.md',
   },
-  /** REGISTERED BEFORE IT SHIPS, deliberately — dash has no release and nothing
-   *  published at /releases/dash/. Being here is not a claim that it shipped:
-   *  `release.mjs` defaults to `--app slides`, so cutting a dash release takes
-   *  an explicit `--app dash`. What the entry buys is that
-   *  `test-release-apps.mjs` proves the wiring — manifest URL, changelog shape,
-   *  unique appId — on every CI run instead of at release time, which is this
-   *  registry's entire reason for existing. Its status for readers is in
-   *  `dash/README.md`. */
+  /** Released since 0.3.0. The tags dash-v0.1.0 and dash-v0.2.0 mark stages of its development and have no release.
+   *  `test-release-apps.mjs` proves the wiring (manifest URL, changelog shape, unique appId) on every run. */
   dash: {
     appId: 'bento-dash',
     dir: 'dash',
