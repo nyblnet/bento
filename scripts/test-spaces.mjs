@@ -231,6 +231,7 @@ const RIGS = [
   // several people at random for long, over the real relay code: whose letter is gone
   { name: 'live-random', file: 'scripts/test-spaces-live-random.ts' },
   // words in a line somebody deleted unseen: shown to their writer, back with one click
+  { name: 'lostwords', file: 'scripts/test-spaces-lostwords.ts' },
   { name: 'lost-words-browser', file: 'scripts/test-spaces-lost-words-browser.mjs' },
   { name: 'live-random-browser', file: 'scripts/test-spaces-live-random-browser.mjs' },
   // a harmful value in every place of a full space, and the same from a colleague or an import

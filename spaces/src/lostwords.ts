@@ -41,7 +41,10 @@ export class Unseen {
   private left = new Map<string, number>()
   private here = new Map<string, { c: number; at: number; heard: number }>()
   private marks: Array<{ t: number; c: number }> = []
-  constructor(readonly actor: string, private readonly boot: number, private old: Since[] = []) { this.away = boot }
+  readonly actor: string
+  private readonly boot: number
+  private readonly old: Since[]
+  constructor(actor: string, boot: number, old: Since[] = []) { this.actor = actor; this.boot = boot; this.old = old; this.away = boot }
 
   /** The connection came or went. */
   link(open: boolean, clock: number, t: number): void {
@@ -84,17 +87,31 @@ export class Unseen {
   }
   /** What the next window of this file has to know: who wrote here, from which clock on. */
   keep(clock: number, t: number): Since[] {
-    return [...this.old.filter((x) => t - (x.t ?? t) < REMEMBER_MS), ...(clock > this.boot ? [{ a: this.actor, c: this.boot, t }] : [])].slice(-20)
+    return soundAway([...this.old, ...(clock > this.boot ? [{ a: this.actor, c: this.boot, t }] : [])], t)
   }
+}
+
+const MOST = 20
+/** What a file says, taken only as what this app writes: a short name, a clock, a day that is not to come; the last twenty, for
+ *  two weeks. What is anything else is dropped. */
+export function soundAway(v: unknown, now: number): Since[] {
+  if (!Array.isArray(v)) return []
+  const out: Since[] = []
+  for (const x of v.slice(-MOST) as Array<Partial<Since> | null>) {
+    if (typeof x?.a !== 'string' || !/^[\w-]{1,40}$/.test(x.a) || !Number.isSafeInteger(x.c) || x.c! < 0) continue
+    const t = typeof x.t === 'number' && x.t <= now ? x.t : now
+    if (now - t < REMEMBER_MS) out.push({ a: x.a, c: x.c!, t })
+  }
+  return out
 }
 
 /** The mark in the file, beside the sync state it belongs to: `collab.away`. A copy for somebody else never has it: the kernel's
  *  copy table takes over only what it knows of `collab`. */
-export function takeAway(doc: { collab?: unknown }): Since[] {
+export function takeAway(doc: { collab?: unknown }, now = Date.now()): Since[] {
   const c = doc.collab as { away?: unknown } | undefined
   const v = c?.away
   if (c) delete c.away
-  return Array.isArray(v) ? v.filter((x): x is Since => typeof x?.a === 'string' && typeof x.c === 'number').slice(-20).map((x) => ({ a: x.a, c: x.c, ...(typeof x.t === 'number' ? { t: x.t } : {}) })) : []
+  return soundAway(v, now)
 }
 export function putAway(doc: { collab?: unknown }, list: Since[]): void {
   const c = doc.collab as { away?: Since[] } | undefined

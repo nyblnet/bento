@@ -303,6 +303,10 @@ jobs:
         # away and working on, a file closed and opened. Every letter is a
         # character of its own, so a row says whose is gone.
         run: node --no-warnings scripts/test-spaces-live-random.ts
+      - name: Which words somebody may not have seen (spaces, node)
+        # What a file remembers of its writers: how much, for how long, and
+        # that anything else in its place is dropped.
+        run: node scripts/test-spaces-lostwords.ts
       - name: Words in a line somebody else deleted unseen (spaces, Chromium)
         # Two browsers over the real relay code, one offline: a line deleted or
         # joined to the one above after the writer went on, several lines and
