@@ -133,7 +133,7 @@ function replicas(n: number, seed = seedDoc()): Replica[] {
 /** a local change, as the session does it: diff against the shadow, send */
 function local(r: Replica, fn: (d: DrawDoc) => void): Op[] {
   fn(r.doc)
-  const ops = r.eng.diff(JSON.parse(r.shadow), r.doc as never, { text: true })
+  const ops = r.eng.diff(JSON.parse(r.shadow), r.doc as never, { text: true, places: true })
   r.shadow = J(r.doc)
   return ops
 }

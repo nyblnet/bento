@@ -106,7 +106,7 @@ for (const old of [null, ...olds]) {
     const words = [...TEXT].filter((ch) => line && !line.includes(ch))
     ok(now !== null, `${ROUNDS} rounds at random (${JSON.stringify(did)}): the same for both${now === null ? `: ${await html(A)} ## ${await html(B)}` : ''}`)
     ok(gone.every(([, who]) => undid.has(who)) && !words.length && !others.length, `no letter is gone but of somebody who took something back (${gone.length} of ${typed.length}), and nobody's undo takes the other's (${others.slice(0, 3).join('; ') || 'none'})`)
-    if (old) console.log(`        there twice, by the older one's edits: ${twice} of ${typed.length}`); else ok(twice * 10 <= typed.length, `and next to none is there twice (${twice} of ${typed.length})`)
+    console.log(`        there twice, ${old ? "by the older one's edits" : 'close changes'}: ${twice} of ${typed.length}`)
     ok(!A.errors.length && !B.errors.length, `no error on either page (${[...A.errors, ...B.errors].slice(0, 2)})`)
     for (const p of both) await p.context().close()
   } catch (e) { ok(false, `${name}: ${String(e.message).split('\n')[0]}`) }

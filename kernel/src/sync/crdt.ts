@@ -1354,6 +1354,8 @@ export class SyncEngine {
       sOld--
       sNew--
     }
+    if (places && (inside(oldT, p) || inside(newT, p))) p--
+    if (places && (inside(oldT, sOld) || inside(newT, sNew))) sOld++, sNew++
     // `places`: what stays between two changes stays. Deleted and written anew, it would be there
     // twice as soon as somebody else does the same (two people format the same words), and what
     // is typed into it meanwhile would land behind it. Without: one change from the first to the
@@ -2522,6 +2524,9 @@ function tokCmp(x: string, y: string): number {
   return parseInt(px[2], 10) - parseInt(py[2], 10)
 }
 
+/** Is the place `at` inside a character that is two tokens (an emoji)? */
+const inside = (t: string[], at: number): boolean => at > 0 && at < t.length && /^[\ud800-\udbff]$/.test(t[at - 1]) && /^[\udc00-\udfff]$/.test(t[at])
+
 /** What is in both, in order: runs of [from in a, from in b, length]. Myers' greedy diff: its cost grows with
  *  the number of changes, not with the length of what stays. Nothing for a change of more than MOST tokens:
  *  that one goes as a whole, as every change did. */
@@ -2551,12 +2556,25 @@ function keptRuns(a: string[], b: string[]): Array<[number, number, number]> {
     x = px
     y = px - from
   }
-  // A word written over another shares letters with it by chance: single ones count only where they are most of
-  // the shorter text. And each run is one more op: many are worth it only while much stays between them.
-  const kept = out.reduce((sum, r) => sum + r[2], 0)
-  const cheap = (runs: typeof out) => runs.length <= 16 || kept > runs.length * 40
-  const some = kept * 2 > Math.min(n, m) && cheap(out) ? out : out.filter((r) => r[2] > 3)
-  return cheap(some) ? some : []
+  // Two different words, or sentences, share letters by chance. Kept, they would mix what one person wrote with
+  // what another does there at the same time. So a stretch counts as kept only if it is long enough beside the
+  // changes on both sides of it, what fell away between them included: two thirds of the larger one.
+  const runs = out.map(([x, y, len]): [number, number, number] => {
+    const cut = +inside(a, x) // (never half a character)
+    return [x + cut, y + cut, len - cut - +inside(a, x + len)]
+  }).filter((r) => r[2] > 0)
+  const change = (r: number) => { // what changed before run r
+    const [x, y, len] = r ? runs[r - 1] : [0, 0, 0], [x2, y2] = runs[r] ?? [n, m]
+    return Math.max(x2 - x, y2 - y) - len
+  }
+  for (let r = 0; r < runs.length;) {
+    if (runs[r][2] * 1.5 >= Math.max(change(r), change(r + 1))) { r++; continue }
+    runs.splice(r, 1)
+    if (r) r-- // the one before has a larger change after it now
+  }
+  // Each run is one more op, and every copy goes through the whole text for each.
+  const kept = runs.reduce((sum, r) => sum + r[2], 0)
+  return runs.length <= 16 || (runs.length <= 100 && kept > runs.length * 40) ? runs : []
 }
 
 function applyTxtToState(st: TxtState, op: TxtOp): boolean {

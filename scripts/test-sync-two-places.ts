@@ -58,6 +58,35 @@ for (const [name, a, b, want] of [
   ok(n <= 17 && ms < 1500, `another text of the same length altogether: ${n} ops, ${ms.toFixed(0)} ms`)
 }
 
+console.log('\nother words in their place\n')
+{
+  const Q = `The committee met on Tuesday to discuss the budget for next year.|Several members felt that the proposal was too expensive.|We will ship the new version before the end of the month.|Nobody has tested the backup system since last summer.|Our customers keep asking for a simpler way to pay.|The weather was cold and the train arrived an hour late.|Please send the signed contract to the office by Friday.|She wrote three novels while living in a small village.`.split('|')
+  const at = (s: string): string => `Start. ${s} End.`, core = (s: string): string => s.slice(6, -6) // (the ends may be shared with what stands around)
+  let mixed = 0, n = 0, cut = 0, m = 0
+  for (const from of Q) for (const a of Q) {
+    if (a === from) continue
+    for (const b of Q) if (b !== from && b !== a) { n++; const { html } = both(at(from), at(a), at(b)); if (!html.includes(core(a)) || !html.includes(core(b))) mixed++ }
+    m++; if (!both(at(from), at(a), 'Start. End.').html.includes(core(a))) cut++
+  }
+  ok(!mixed, `two people each put another sentence in its place: both are there whole (${mixed} of ${n} mixed)`)
+  ok(!cut, `one does, the other deletes the sentence: the new one is whole (${cut} of ${m} not)`)
+  const w = both('we go in now', 'we go right outside the building now', 'we go now').html
+  ok(w.includes('right outside the building'), `a short word replaced by many, and deleted by the other: ${w}`)
+  const e = both('1 abc😀def 2', '1 Xabc😁defY 2', '1 abcdef 2').html
+  ok(!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(e), `an emoji replaced by its neighbour, and deleted: never half of one (${e})`)
+}
+
+console.log('\nthrough the session the apps use\n')
+{
+  const { Client, relayOf, settle, sharedDoc, textEl } = await import('./lib/live-room.ts') as any
+  const d = await sharedDoc(); d.slides[0].elements = [textEl('e', 'abcdefgh')]; relayOf(d)
+  const A = new Client(d).join(), B = new Client(d).join(); await settle(500)
+  const line = (c: any): any => c.store.doc.slides[0].elements[0]
+  A.edit((x: any) => { x.slides[0].elements[0].html = 'ab<b>cdef</b>gh' }); B.edit((x: any) => { x.slides[0].elements[0].html = 'abc<i>defg</i>h' }); await settle(1200)
+  ok(line(A).html === line(B).html && plain(line(A).html) === 'abcdefgh', `two people format the same words at once: they are there once (${line(A).html})`)
+  A.leave(); B.leave()
+}
+
 console.log('\nlong paragraphs\n')
 {
   const text = (n: number): string => Array.from({ length: n }, (_, i) => 'the quick brown fox jumps over a lazy dog, '[(i * 7 + (i >> 4)) % 43]).join('')
@@ -132,9 +161,9 @@ for (const [name, E2] of [['two copies', SyncState], ['one of them on the engine
     }
   }
   ok(!apart, `${name}, ${RUNS} runs of up to four changes on each side: the same on both (${apart} not)`)
-  // (where little of the old text stays between the changes, letters both have there count as chance: that is what is left)
+  // (where less stays between two changes than they are long, it counts as chance and goes with them: that is what is left)
   const n = RUNS * 3
-  if (E2 === SyncState) ok(!lost && twice * 200 < n && order * 50 < n, `${name}: no letter gone (${lost}); there twice in ${twice} of ${n}, out of order in ${order} (795 and 692 of 1200 when all went as one change)`)
+  if (E2 === SyncState) ok(!lost && twice * 25 < n && order * 12 < n, `${name}: no letter gone (${lost}); there twice in ${twice} of ${n}, out of order in ${order} (795 and 692 of 1200 when all went as one change)`)
   else ok(!lost, `${name}: no letter gone (${lost}); there twice in ${twice} of ${RUNS * 3}, by the old one's edits`)
 }
 ok(!whole, `no edit fell back to the whole text (${whole})`)

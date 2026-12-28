@@ -25185,8 +25185,10 @@ in a trial of the spaces work, together with the rig that lets several people wr
 - **Behind an option of `diff`, `places`,** which only the session passes. Without it the engine mints the same bytes as ever, and the
   frozen baseline of `scripts/test-sync-equiv.ts` stays as it is.
 - **The cost grows with the number of changes** (Myers), so a paragraph of any length is covered. A change of more than 1,000 tokens goes
-  as a whole, as before. So does one in more than 16 places, unless much text stays between them (40 characters for each), and single
-  letters that two different words share by chance do not count.
+  as a whole, as before. So does one in more than 16 places, unless much text stays between them (40 characters for each), and one in
+  more than 100: every copy, older ones too, goes through the whole text for each.
+- **Other words in the place of the old ones are one change.** They share letters by chance, and kept, those would mix what two people
+  write there. So a stretch counts as kept only if it has at least two thirds the length of the larger change beside it.
 - **With an older copy** the words can still be there twice, by the older one's edits. The two never come apart.
 - **Tags can cross now** (`<b>c<i>def</b>g</i>`), where two people format words that overlap. The browser shows it, and what reads the text
   without a browser has the words once. A colour or a highlight may end on the screen where the other one's mark ends, the same for both.
@@ -25195,5 +25197,6 @@ in a trial of the spaces work, together with the rig that lets several people wr
 - **Who is touched:** slides and spaces (html), type, draw and talk (plain text). dash has an engine of its own; form and mail do not sync.
 - **Typing** costs the same: 21 to 23 ms to the next frame in a live paragraph of 20,000 characters (spaces, type), before and after.
 
-Guarded by `scripts/test-sync-two-places.ts`, `scripts/test-spaces-live-random.ts --batched` and, in the built app,
-`scripts/test-two-places-browser.mjs` (`--with <file>` puts one person into a shipped version).
+Guarded by `scripts/test-sync-two-places.ts` and, in the built app, `scripts/test-two-places-browser.mjs` (`--with <file>` puts one
+person into a shipped version). The other sync rigs diff as the apps do now; `scripts/test-spaces-live-random.ts --batched` looks for
+letters that are lost.
