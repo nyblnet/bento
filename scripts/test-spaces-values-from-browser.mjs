@@ -51,7 +51,7 @@ try {
   console.log('\na colleague puts them in\n')
   const HANGS = /(^|\.)(id|type|key|vt|parent|home|blocks|pages|fields|options|types|layout|source|filter|trashed|archived|journal|page|body|put|order|revisions|sort|has|kind|fonts|assets|designs|footnotes)$|^pages\.\d+$|\.blocks\.\d+$|^(readonly|template|revisions|trail|modified)/
   const texts = places(fullDoc(), ['format', 'version', 'docId']).filter((p) => { let v = fullDoc(); for (const k of p) v = v[k]; return !HANGS.test(named(p)) && (typeof v === 'string' || typeof v === 'number') })
-  for (const [kind, value] of Object.entries({ 'markup in it': TEXT, 'an address': 'url(http://127.0.0.1:9/f)', 'an address behind a colour': 'rgb(0,0,0) url(http://127.0.0.1:9/f)' })) {
+  for (const [kind, value] of Object.entries({ 'markup in it': TEXT, 'an address': 'url(http://127.0.0.1:9/f)', 'an address behind a colour': 'rgb(0,0,0) url(http://127.0.0.1:9/f)', 'the address of a picture': 'http://127.0.0.1:9/g.png' })) {
     for (const j of jobsFor(texts, { x: value }, {}, 60)) {
       const w = await windows(fullDoc(), true), want = replaced(fullDoc(), j.list, value)
       // the second window's own document is changed, and sent by the next step it takes

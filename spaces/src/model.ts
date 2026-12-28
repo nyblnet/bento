@@ -1144,6 +1144,12 @@ export function assetValue(src: string, doc: SpacesDoc): string {
   return table && Object.hasOwn(table, key) ? String(table[key] ?? '') : ''
 }
 
+/** What a page's cover loads: the picture's bytes, or nothing. coverSrc judges what is written on the page, this what it leads to. */
+export function coverValue(page: Page, doc: SpacesDoc): string {
+  const v = assetValue(coverSrc(page), doc)
+  return isRemote(v) ? '' : v
+}
+
 /**
  * Does loading this src reach off the machine — after the asset table has had
  * its say?

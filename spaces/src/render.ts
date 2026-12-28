@@ -9,7 +9,7 @@
 // story, native ⌘F, print fidelity and lossless markdown export at once, from
 // one decision.
 
-import { type SpacesDoc, type Page, type Block, loadsRemotely, assetValue, tableOf, linkCard, coverSrc } from './model'
+import { type SpacesDoc, type Page, type Block, loadsRemotely, assetValue, tableOf, linkCard, coverValue } from './model'
 import { proceduralCoverSvg, proceduralCoverFor } from './procedural'
 import { sanitizeInline, inertBody, esc } from './sanitize'
 import { decorateTags } from './tags.ts'
@@ -1409,7 +1409,7 @@ export function renderPage(page: Page, doc: SpacesDoc, opts: RenderOpts = {}): H
   // `resolveSrc` is the same lookup an image block goes through, and `coverSrc`
   // is what refuses a remote one — so a cover can never make opening a document
   // a network request (PLATFORM §1).
-  const cover = resolveSrc(coverSrc(page), doc)
+  const cover = coverValue(page, doc)
   if (cover) {
     art.classList.add('sp-has-cover')
     const wrap = document.createElement('div')
@@ -1903,7 +1903,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
 
       const shot = document.createElement('div')
       shot.className = 'sp-gcard-shot'
-      const src = resolveSrc(coverSrc(r.page), doc)
+      const src = coverValue(r.page, doc)
       if (src) {
         const img = document.createElement('img')
         img.src = src

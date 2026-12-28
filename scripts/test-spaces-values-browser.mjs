@@ -9,7 +9,7 @@
 // About 40 fields are replaced at once, far apart, and a group in which something goes wrong is split until one field is left.
 //
 //   npm run build:single --prefix spaces && node scripts/test-spaces-values-browser.mjs [part of a path]
-//   --all      every kind of value, not only the three that carry text or an address (about 50 minutes)
+//   --all      every kind of value, not only the four that carry text or an address (about 40 minutes)
 //   --damaged  also fail when a value keeps the space from opening, a page from being drawn or the file from being saved
 //   LIST=1 prints each look, FORMS=text,null looks at these kinds only, SPACES_SHELL=<file> another build
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,7 +23,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const shell = readFileSync(process.env.SPACES_SHELL ?? new URL('../spaces/dist-single/Bento_Spaces.bento.html', import.meta.url), 'utf8')
 const OPEN = 'id="bento-doc">', at = shell.indexOf(OPEN) + OPEN.length, end = shell.indexOf('</' + 'script>', at)
 const all = formsOf(TEXT)
-const FORMS = Object.fromEntries(Object.entries({ ...all, far: 'http://127.0.0.1:9/g.png', colour: 'rgb(0,0,0) url(http://127.0.0.1:9/f)', runs: 'javascript:window.ran=1//', page: 'data:text/html,<script>top.ran=1</script>' }).filter(([k]) => process.env.FORMS ? process.env.FORMS.split(',').includes(k) : process.argv.includes('--all') || ['text', 'address', 'colour'].includes(k)))
+const FORMS = Object.fromEntries(Object.entries({ ...all, far: 'http://127.0.0.1:9/g.png', colour: 'rgb(0,0,0) url(http://127.0.0.1:9/f)', runs: 'javascript:window.ran=1//', page: 'data:text/html,<script>top.ran=1</script>' }).filter(([k]) => process.env.FORMS ? process.env.FORMS.split(',').includes(k) : process.argv.includes('--all') || ['text', 'address', 'colour', 'far'].includes(k)))
 const DECIDES = /(^|\.)(id|type|key|vt|parent|home|blocks|pages|fields|options|types|layout|source|filter|trashed|archived|journal|page|body|put|order|revisions|sort|has|kind)$|^pages\.\d+$|\.blocks\.\d+$/
 const only = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '', AT_ONCE = Number(process.env.AT_ONCE ?? 4), LIMIT = 60_000, DAMAGED = process.argv.includes('--damaged')
 let checks = 0, failures = 0, made = 0
