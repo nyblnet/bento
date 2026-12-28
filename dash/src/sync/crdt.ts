@@ -1311,7 +1311,9 @@ export class DashSync {
       const sh = nodeSheet(node), c = nodeTail(node), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c), d = t?.data[c]
       if (!t || !col || !d || d.enc === 'pack') continue
       const rids = rleExpand(t.rids), was = rids.map((_, i) => readCell(d, i) ?? null)
-      const now = rids.map((rid, i) => { const n = rowNode(sh, rid), k = vKey(c), r = this.cellAuth(sh, rid, k, this.rowNames(n, c)); return was[i] === null || (r && this.notHere(n, k, r)) || (mine && !this.typedOf(n, k, r)) ? was[i] : this.valShown(t, rid, c, this.stoodThere(t, c, i, rid, r)) ?? null })
+      const now = rids.map((rid, i) => { const n = rowNode(sh, rid), k = vKey(c), r = this.cellAuth(sh, rid, k, this.rowNames(n, c)); if (was[i] === null || (mine && !this.typedOf(n, k, r))) return was[i]
+        // (what stands for a value that is missing here is read like the others, but not kept as that value)
+        return (r && this.notHere(n, k, r) ? this.readsAs(this.typedOf(n, k, r) ?? valOf(was[i], [0, ''], {}), col) : this.valShown(t, rid, c, this.stoodThere(t, c, i, rid, r))) ?? null })
       // (a dictionary holds nothing but text)
       if (d.enc === 'dict' && !(isText(col.type) && col.kind !== 'link' && col.kind !== 'multi')) t.data[c] = { enc: 'raw', v: clone(now) as never }
       else { const on = now.flatMap((v, i) => (same(v, was[i]) ? [] : [i])); if (on.length) applyPatch(doc, { op: 'setCells', sheet: sh, col: c, rids: on.map((i) => rids[i]), v: on.map((i) => clone(now[i])) }) }

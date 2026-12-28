@@ -650,6 +650,18 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
       if (how.startsWith('the rows’ author by')) a.merge(b); else if (how.startsWith('the column’s author by')) b.merge(a); else if (how.startsWith('the column’s author has')) { say(b, a); say(a, b); b.sync.returned = () => [] } else if (how.startsWith('the rows’ author has')) { say(a, b); a.sync.returned = () => []; say(b, a) }
     }, (a) => JSON.stringify([val(a, 'm', 3), val(a, 'm', 4)]) === JSON.stringify(m45) && val(a, 'k', 4) === k5 && T(a).cells?.['m:5']?.v === 99 && T(a).cells['m:5'].bold === true)
   }
+  { // what stands for a value that is missing: it is read by the column's type like the others
+    const a = new Person('ann', book({})), b = new Person('bob', book({})), z = new Person('zed', book({})); let c = new Person('cat', book({}))
+    // (Bob has nothing but text in it: his change of type changes no value, and is sent as that word alone)
+    a.c({ op: 'deleteRows', sheet: 't', rids: [5] }); const gone = a.mail(); b.hear(gone); b.c(cells('m', [1, 2, 4], ['1', '2', '4'])); b.c(col('m', { type: 'text' })); const text = b.mail(); later(c, 6); c.c(cells('m', [5], [9])); c.hear(gone); c = c.reopen('cat2') // (its file says that there is one, and not which)
+    c.hear(text); a.store.undo(); const back = a.mail(); z.hear(gone); z.hear(back); z.merge(c); a.merge(c); c.hear(back)
+    for (let i = 0; i < 3; i++) { const l = [a, z, c], m = l.map((p) => p.mail()); l.forEach((p, i) => m.forEach((x, j) => { if (i !== j) p.hear(x) })); asked(l) }
+    ok(val(a, 'm', 4) === '5' && val(z, 'm', 4) === '5' && val(c, 'm', 4) === '5', 'a row undone over a value that no file kept, in a column that a colleague made text: everybody has the text', [a, z, c].map((p) => val(p, 'm', 4)))
+  }
+  { // what waited with a deleted row can still be given once it is written over: with the type its column had
+    const a = new Person('ann', book({})), b = new Person('bob', book({})), c = new Person('cat', book({})); a.c({ op: 'deleteRows', sheet: 't', rids: [5] }); c.hear(a.mail()); later(b, 3); b.c(cells('k', [5], [0.12])); const m = b.mail(), o = m[m.length - 1]; c.hear(m); a.store.undo(); c.hear(a.mail()); c.c(cells('k', [5], ['new'])); c.reopen('cat2') // (saved, which forgets the note of what is written over)
+    const l = c.sync.give([['r\u001ft\u001f5', 'v\u001fk', [o.l, o.a]]]); ok(l.length === 1 && l[0][3] === 0.12 && l[0][4] === 'text', 'a number typed among text, given to somebody by a window that had its row deleted: it says that the column was text', l)
+  }
   { // a value in a row that somebody else has deleted, the dataset a spreadsheet meanwhile, and both undone
     const a = new Person('p0', book({})), b = new Person('p1', book({})), c = new Person('p2', book({})); c.c({ op: 'deleteRows', sheet: 't', rids: [4, 5] }); const c1 = c.mail(); a.hear(c1); cv(a); const a1 = a.mail()
     c.c({ op: 'deleteRows', sheet: 't', rids: [1, 2] }); c.c({ op: 'addColumn', sheet: 't', column: { id: 'n', name: 'n', type: 'text' }, at: 0, data: { enc: 'raw', v: ['new'] } }); const c2 = c.mail(); b.c({ op: 'deleteRows', sheet: 't', rids: [2, 3] }); const b1 = b.mail(); a.hear(b1); a.hear(c2); b.store.undo(); const b2 = b.mail(); a.store.undo(); const a2 = a.mail()
