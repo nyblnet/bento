@@ -1352,3 +1352,10 @@ runs:
       # field of a sheet is missing from the list.
       shell: bento-step {0}
       run: node scripts/test-dash-addresses.ts
+
+    - name: dash — what a released workbook says about itself
+      # For good, since a file somebody has cannot be corrected: "What's new" opens a tag of
+      # dash and not of slides, the licence notices are in the shell, and the update dialog has
+      # lead-ins to show.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-dash-release.ts

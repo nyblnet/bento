@@ -1,0 +1,90 @@
+# Changelog
+
+All notable changes to **bento/dash**. The app version is baked into every
+shell as `APP_VERSION` (from `dash/package.json`) and shown in the About
+dialog; a shipped file updates itself through the signed release channel.
+
+This file is per-app on purpose. The notes ride inside the **signed** update
+manifest and are what someone reads while deciding whether to rewrite their
+file, so an app must never describe another app's changes.
+
+What was written down while it was being built is in [HISTORY.md](HISTORY.md).
+
+The format (`bento/dash`, version `1`) is additive and stable: every version
+below opens files from every earlier version, and unknown fields are preserved.
+Versions follow `0.MINOR.PATCH` while pre-1.0.
+
+## [0.3.0] — date of the release
+
+The first release of bento/dash: spreadsheets, tables and dashboards, in one file.
+
+- **A whole workbook is one HTML file you own.** The sheets, the reader and the
+  editor in a single file. Open it in a browser and work; mail it, and the other
+  person can read and edit it. No account, no server, nothing to install.
+- **Spreadsheets with the formulas and keys you know.** More than 230 functions, among them
+  XLOOKUP, FILTER, LET and LAMBDA, with help while you type. Fill, insert and
+  delete rows and columns, cut and paste, merge, freeze, group, protect, name
+  ranges: formulas follow, as they do in Excel.
+- **Datasets: tables where every column has a type.** Money, dates, choices, tags,
+  links to other tables, lookups, ratings, attachments. Look at the same rows as a
+  grid, a board, a calendar, a gallery or a form.
+- **Pivots, charts and conditional formats that stay live.** Make them from a
+  dataset or straight from cells; change a number and they change. Filters and
+  sorting work on both kinds of sheet.
+- **Dashboards and stories.** Put figures and charts on a page and filter all of them
+  with a click, or walk people through the numbers step by step.
+- **Work together, end-to-end encrypted.** Invite somebody and you both work in the
+  same sheets, live. The relay in between cannot read them. Undo takes back only
+  what you did. A workbook that nobody has shared joins no session.
+- **Excel files come in and go out.** Formulas, formats, tables, charts, checks on
+  input and conditional formats. Whatever does not come along is listed: before
+  you export, and after you import. CSV works too.
+- **SQL over your sheets.** Ask the workbook a question in SQL, and keep the answer as
+  a table that works itself out again when its source changes.
+- **What goes wrong is said.** A formula with an error tells you why when you point at
+  it. A damaged value costs that value, not the file, and you are told which.
+- **Comments, notes and version history.** Threads on cells, short notes, and earlier
+  versions kept in your browser.
+- **It prints.** With page setup, titles on every page and a print area.
+- **A password, if you want one.** The file is then encrypted, and no readable
+  copy stays in the browser.
+- **Nine languages, light and dark.** English, Deutsch, Español, Français, Italiano,
+  Português, 日本語, 中文 (简体 / 繁體). Numbers and dates follow the reader.
+- **Made for AI agents too.** The document is readable JSON at the top of the file,
+  and `window.bento` reads and edits it in an open page.
+- **Signed updates that you apply.** A saved workbook asks once, when it opens,
+  whether there is a newer version, and sends nothing about you or the document.
+  You can turn that off, or turn on Offline mode, both in Settings.
+
+Good to know before you rely on it:
+
+- **Not checked in Excel itself.** Formulas were checked against Microsoft's own
+  pages, and exported files with other programs. Look an important file over after
+  it went across, and keep the original.
+- **Left behind on the way from or to Excel:** macros, slicers, pictures, links to
+  other files, and pivots as pivots (they go out as the values they show). 3D and
+  some other charts come in as the nearest kind. The list names each of them.
+- **Find looks in datasets.** It does not search spreadsheets yet.
+- **To work with somebody, send a copy from the Share button.** Keep your own file for
+  yourself: once a workbook is shared, it is the owner's file. Save it after you
+  share, so that it goes on belonging to the shared workbook.
+- **A copy made before you first share a workbook is a workbook of its own.** It does
+  not join later; send its reader an invite.
+- **Two people in the same cell at once.** One version wins, and if a text you typed
+  was lost to somebody else's change, dash tells you in nearly every case. The
+  look of a cell and its note count as one thing: change both at the same moment
+  and one is lost.
+- **Everybody you invite to edit can edit everything.** Protecting a range guards
+  against slips, not against people. For somebody who should only read there is a
+  reading copy, or a view-only copy that follows live.
+- **A lost password cannot be recovered.** Nobody can open the file then. A workbook
+  with a password also keeps no crash-recovery copy, so save often.
+- **Large workbooks.** 100,000 rows open in about a second. With 100,000 formulas a
+  file takes a few seconds to open and an edit can take one or two; an export to
+  Excel takes longer still. A very large file has no crash-recovery copy, and you
+  are told.
+- **Saving into the same file needs Chrome or Edge.** Other browsers download a new
+  copy each time.
+- **Messages about errors in formulas and SQL are in English** in every language.
+- **Tested in Chromium.** Firefox, Safari, phones and screen readers have had much
+  less testing. An empty workbook is about 1.2 MB.

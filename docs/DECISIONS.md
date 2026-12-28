@@ -25088,3 +25088,13 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **Numbers, days, times and percentages are values with a format that shows them alike**; whatever a format cannot show the same way is the text of the page (hours before 0, which Excel has not). A text that begins with `=` stays one.
 - **What does not fit into a sheet of Excel is left out at the end and counted.** A pivot whose source is gone, or without a value, is not in the file, and that is said.
 - **A formula that names a pivot's tab** is an error here, since a pivot's cells have no address. In the file there are cells, and it reads them.
+
+## 2026-12-28 — dash: what the first release says about itself
+
+- **`dash/CHANGELOG.md` holds what a reader gets, one section per release**, as in spaces. The notes of the time before moved whole
+  to `dash/HISTORY.md`. The first lead-ins of a section are signed into the manifest and are all the update dialog shows.
+- **0.3.0 is the first version that is published.** The tags `dash-v0.1.0` and `dash-v0.2.0` have no release and no channel.
+- **"What's new" opens `dash-vX.Y.Z`**; `scripts/test-dash-release.ts` holds the address to `scripts/apps.mjs`.
+- **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
+- **What the engines say about their work is a sentence of the catalogues** (pivot, "Make this a dataset", "Format as table",
+  "Text to columns"), so it is made where it is said, in the reader's language. The reasons of errors in formulas and SQL are still English.

@@ -1,16 +1,10 @@
-# Changelog
+# How bento/dash came to its first release
 
-All notable changes to **bento/dash**. The app version is baked into every
-shell as `APP_VERSION` (from `dash/package.json`) and checked against the
-signed release manifest; a shipped file updates itself through that channel.
-
-The format (`bento/dash`, version `1`) is additive and stable — every version
-below opens files from every earlier version, and unknown fields are preserved.
-There is no server, so a break here would be permanent.
-
-**dash has not been released.** No version below has been published on
-bento.page; the versions are tagged development milestones, and the README's
-status is the authority. The first published version will say so here.
+The working notes of its development, July to December 2026, newest first, as
+they were written. Nothing here was ever published: "0.3.0" and "0.2.0" were
+names for stretches of the work, and the tags `dash-v0.1.0` and `dash-v0.2.0`
+have no release. "Fixed" means fixed before anybody had it. What a reader gets
+is in [CHANGELOG.md](CHANGELOG.md).
 
 ## [0.3.0] — unreleased
 
