@@ -25089,6 +25089,32 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **What does not fit into a sheet of Excel is left out at the end and counted.** A pivot whose source is gone, or without a value, is not in the file, and that is said.
 - **A formula that names a pivot's tab** is an error here, since a pivot's cells have no address. In the file there are cells, and it reads them.
 
+## 2026-12-28 — dash: what the first release says about itself
+
+- **`dash/CHANGELOG.md` holds what a reader gets, one section per release**, as in spaces. The notes of the time before moved whole
+  to `dash/HISTORY.md`. The first lead-ins of a section are signed into the manifest and are all the update dialog shows.
+- **0.3.0 is the first version that is published.** The tags `dash-v0.1.0` and `dash-v0.2.0` have no release and no channel.
+- **"What's new" opens `dash-vX.Y.Z`**; `scripts/test-dash-release.ts` holds the address to `scripts/apps.mjs`.
+- **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
+- **What the engines say about their work is a sentence of the catalogues** (pivot, "Make this a dataset", "Format as table",
+  "Text to columns"), so it is made where it is said, in the reader's language. The reasons of errors in formulas and SQL are still English.
+
+## 2026-12-28 — dash: find and replace on spreadsheets
+
+- **One search for spreadsheets, the tables on them and datasets** (`dash/src/findcells.ts`, `find.ts`). "Values" is what a cell shows, or what
+  stands in the formula bar for it; "Formulas" is the formula, or what stands in the bar.
+- **It begins at the cursor**, as in Excel, and an edit made while the bar is open moves nobody.
+- **What nobody can see is no match**: hidden and filtered rows, hidden columns, cells under a merge or a table. It is counted, said, and not replaced.
+- **A replaced text is read as if it were typed**, from what stands in the bar. A text that only looks like a number or a day stays a text, as its apostrophe
+  says. In "Formulas" a formula is changed too, unless it could not be read then.
+- **Left alone and counted:** answers, protected cells (with "warn" as well: nobody is asked there), what a rule of the cell refuses, and digits that are only shown.
+- **Only what stands in the bar is changed**, in the reader's own way of writing it (`1:30:00`, `12,50`): the number underneath, which nobody sees, is
+  neither found nor changed. A link stays, since its name is the other record's.
+- **"Replace all" is for the search it was pressed for.** Another word, option or tab before a long search has ended, and it is not done; an edit meanwhile,
+  and the search is done again first.
+- **A large sheet is searched in pieces**, so that the page goes on; writing many cells is one step, and that one does stop it (100,000 cells: about 3 s).
+- **Left:** `*` and `?` stand for themselves; a selection is not searched by itself; pivots are not searched, and that is said.
+
 ## 2026-12-26 — kernel: a recovery store that fails is tried again, and a copy that cannot be kept is said
 
 What the entry of 2026-12-22 left open.

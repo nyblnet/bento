@@ -401,6 +401,12 @@ export function inferColumn(values: string[]): Inference {
   return { type: 'text', failed: 0 }
 }
 
+/** Why a column that looks like dates stayed text: one sentence for the import,
+ *  for "Make this a dataset" and for Text to columns. */
+export const datesUnclear = (a: NonNullable<Inference['ambiguous']>, column: string): string => a.fits === 'none'
+  ? t('“{column}” looks like dates, but no single day/month order fits every value. It came in as text — set the column type to choose.', { column })
+  : t('“{column}” looks like dates, but every value reads as either DD/MM or MM/DD and the file doesn’t say which. It came in as text — set the column type to choose.', { column })
+
 // --- Encoding --------------------------------------------------------------
 
 /**
@@ -521,9 +527,7 @@ export function importDelimited(
       findings.push({
         code: 'date-ambiguous',
         column: rawName || id,
-        message: inf.ambiguous.fits === 'both'
-          ? t('“{column}” looks like dates, but every value reads as either DD/MM or MM/DD and the file doesn’t say which. It came in as text — set the column type to choose.', { column: rawName || id })
-          : t('“{column}” looks like dates, but no single day/month order fits every value. It came in as text — set the column type to choose.', { column: rawName || id }),
+        message: datesUnclear(inf.ambiguous, rawName || id),
       })
     }
     if (inf.failed) {

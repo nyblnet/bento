@@ -33,6 +33,7 @@ import { revertThread } from './commentparts.ts'
 import { cellsOnly, docChanged, linesMoved } from './edition.ts'
 import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
 import { t } from './i18n.ts'
+import { TYPE_LABEL } from './format.ts'
 import { applySheetProps } from './rowcol.ts'
 import { applyHide, type HideLines } from './outline.ts'
 import { moveRecords } from './sheetfilter.ts'
@@ -883,17 +884,16 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         let lost = 0
         let firstLost = ''
         for (let i = 0; i < n; i++) {
-          const t = rawText[i]
-          if (t.trim() === '') { out.push(null); continue }
+          const w = rawText[i]
+          if (w.trim() === '') { out.push(null); continue }
           // (`coerce` calls every word that is no yes a no: Kim, Bo and Al were FALSE, FALSE, FALSE)
-          const c = nextType === 'bool' && !/^(?:true|yes|y|t|1|false|no|n|f|0|✓|✗)$/i.test(t.trim()) ? null : coerce(t, inf)
-          if (c === null) { lost++; if (!firstLost) firstLost = t }
+          const c = nextType === 'bool' && !/^(?:true|yes|y|t|1|false|no|n|f|0|✓|✗)$/i.test(w.trim()) ? null : coerce(w, inf)
+          if (c === null) { lost++; if (!firstLost) firstLost = w }
           out.push(c)
         }
         if (lost) {
           throw new Error(
-            `${lost} value${lost === 1 ? '' : 's'} in “${col.name}” cannot be read as ${nextType}` +
-            `${firstLost ? ` (for example “${firstLost}”)` : ''}. The column was left as it was.`,
+            t('Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.', { column: col.name, type: t(TYPE_LABEL[nextType]), n: lost, value: firstLost }),
           )
         }
         dataWas = src

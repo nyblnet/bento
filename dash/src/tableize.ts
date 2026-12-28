@@ -20,6 +20,7 @@ import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, 
 import { columnWords, ownColumns } from './colnames.ts'
 import { answersByRow, isErr } from './formula.ts'
 import { placedReader, ridOf } from './placedgrid.ts'
+import { TYPE_LABEL } from './format.ts'
 import { optionsIn, safeHref } from './kinds.ts'
 import { dressOfColumn } from './looks.ts'
 import { seenColumns } from './seencolumns.ts'
@@ -73,14 +74,14 @@ export function formatAsTable(
   opts: { sheetId: string; name: string; header?: boolean | 'auto'; at?: string; freeze?: boolean },
 ): TableizeResult {
   const grid = doc.sheets.find((s) => s.id === gridId)
-  if (!grid || grid.kind !== 'canvas') return { ok: false, findings: [], code: 'not-grid', message: 'Only a range on a sheet can become a table.' }
+  if (!grid || grid.kind !== 'canvas') return { ok: false, findings: [], code: 'not-grid', message: t('Only a range on a sheet can become a table.') }
   const g = grid as CanvasSheet
   // The range AS SELECTED may not touch a table (Excel judges the selection,
   // before any trimming could shrink it clear of one).
   const asked = { r0: box.top, c0: box.left, r1: box.bottom, c1: box.right }
   const inside = placedOn(doc, gridId).find((p) => overlaps(p.rect, asked))
   if (inside) {
-    return { ok: false, findings: [], code: 'overlap', message: `That range overlaps the table "${inside.table.name}".` }
+    return { ok: false, findings: [], code: 'overlap', message: t('That range overlaps the table “{name}”.', { name: inside.table.name }) }
   }
   const computed = recalcWorkbook(workbookSources(doc, linkedColumns(doc))).get(gridId)?.values
   const promote = (cells: Record<string, CanvasCell>) => promoteRange({ cells, computed }, box, {
@@ -89,7 +90,7 @@ export function formatAsTable(
   let res = promote(g.cells)
   let source = g.cells
   if (!res.ok) {
-    return { ...res, code: /^Every cell/.test(res.message) ? 'empty' : 'header-only' }
+    return { ...res, code: res.empty ? 'empty' : 'header-only' }
   }
   // FORMULAS that cannot stay formulas: everything not lifted into a
   // calculated column — per-cell ones (a placed table would read them in its
@@ -111,7 +112,7 @@ export function formatAsTable(
     if (lost.length && !opts.freeze) {
       return {
         ok: false, code: 'formulas', cells: lost, findings: res.findings,
-        message: `${lost.length} formula${lost.length === 1 ? '' : 's'} in the range (${lost.slice(0, 4).join(', ')}${lost.length > 4 ? ', …' : ''}) cannot stay ${lost.length === 1 ? 'a formula' : 'formulas'} in a table: a table's formula belongs to its whole column and reads only its own row. Nothing was changed.`,
+        message: t('Formulas that cannot stay formulas in a table: {n} ({cells}). A table’s formula belongs to its whole column and reads only its own row. Nothing was changed.', { n: lost.length, cells: lost.slice(0, 4).join(', ') + (lost.length > 4 ? ', …' : '') }),
       }
     }
     if (lost.length) {
@@ -129,7 +130,7 @@ export function formatAsTable(
       const n = lost.length
       res.findings.push({
         severity: 'suspicious', code: 'formula-valued',
-        message: `${n} formula${n === 1 ? '' : 's'} (${lost.slice(0, 4).join(', ')}${n > 4 ? ', …' : ''}) ${n === 1 ? 'was' : 'were'} replaced by the value${n === 1 ? '' : 's'} computed now: a table's formula belongs to its whole column. Undo brings ${n === 1 ? 'it' : 'them'} back; Convert to range does not.`,
+        message: t('Formulas replaced by the values computed now: {n} ({cells}). A table’s formula belongs to its whole column. Undo brings them back; Convert to range does not.', { n, cells: lost.slice(0, 4).join(', ') + (n > 4 ? ', …' : '') }),
       })
     }
   }
@@ -143,7 +144,7 @@ export function formatAsTable(
     if (!free) {
       return {
         ok: false, findings: res.findings, code: 'no-room',
-        message: 'This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.',
+        message: t('This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.'),
       }
     }
   }
@@ -160,7 +161,7 @@ export function formatAsTable(
   const rect = tableRect(sheet, placed)
   const clash = placedOn(doc, gridId).find((p) => overlaps(p.rect, rect))
   if (clash) {
-    return { ok: false, findings: res.findings, code: 'overlap', message: `That range overlaps the table "${clash.table.name}".` }
+    return { ok: false, findings: res.findings, code: 'overlap', message: t('That range overlaps the table “{name}”.', { name: clash.table.name }) }
   }
   const cleared: Record<string, null> = {}
   for (let row = used.top; row <= used.bottom; row++) {
@@ -208,11 +209,11 @@ function keepValues(res: Extract<PromoteResult, { ok: true }>, source: Record<st
       return got === v || (v === null && got == null)
     })
     if (same) return
-    let sample = ''
+    let sample = '', became = ''
     orig.some((v, r) => {
       const got = readCell(sheet.data[col.id], r)
       if (got === v || (v === null && got == null)) return false
-      sample = `${JSON.stringify(v)} would have read ${got == null ? 'blank' : JSON.stringify(got)}`
+      sample = JSON.stringify(v); became = got == null ? '' : JSON.stringify(got)
       return true
     })
     const was = col.type
@@ -223,7 +224,8 @@ function keepValues(res: Extract<PromoteResult, { ok: true }>, source: Record<st
     res.findings = res.findings.filter((f) => !(f.column === col.name && (f.code === 'coerce-failed' || f.code === 'date-ambiguous')))
     res.findings.push({
       severity: 'note', code: 'values-kept', column: col.name,
-      message: `"${col.name}" is a text column holding every value exactly as it was: as ${was} it would have changed (${sample}).`,
+      message: became ? t('“{name}” is a text column holding every value exactly as it was: as {type}, {value} would have become {other}.', { name: col.name, type: t(TYPE_LABEL[was]), value: sample, other: became })
+        : t('“{name}” is a text column holding every value exactly as it was: as {type}, {value} would have become blank.', { name: col.name, type: t(TYPE_LABEL[was]), value: sample }),
     })
   })
   // Promote's "the error is still on the sheet": in place a calculated column
@@ -255,9 +257,9 @@ export type ConvertResult =
  * address of the same cell. Nothing is left pointing at a table that is gone.
  */
 export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
-  const t = doc.sheets.find((s) => s.id === tableId)
-  if (!t || t.kind !== 'table') return { ok: false, message: 'That is not a table.' }
-  const table = t as TableSheet
+  const found = doc.sheets.find((s) => s.id === tableId)
+  if (!found || found.kind !== 'table') return { ok: false, message: t('That is not a table.') }
+  const table = found as TableSheet
   const { honoured } = judgePlacements(doc)
   const placedJ = honoured.get(table.id)
   // Where the cells will land, and what the table looks like from there.
@@ -348,7 +350,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
         const v = placedSeen(pos.row - 1, table.columns[pos.col]?.id)
         delete out.f
         if (v !== undefined && v !== null) out.v = v as CanvasCell['v']
-        findings.push({ severity: 'suspicious', code: 'formula-valued', column: table.columns[pos.col]?.name, message: `A formula in one cell of "${table.columns[pos.col]?.name}" names columns of the dataset, and is now the value it had.` })
+        findings.push({ severity: 'suspicious', code: 'formula-valued', column: table.columns[pos.col]?.name, message: t('A formula in one cell of “{name}” names columns of the dataset, and is now the value it had.', { name: table.columns[pos.col]?.name ?? '' }) })
       }
     }
     cells[key(at.row, at.col)] = out
@@ -387,7 +389,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
     if (hidden.length) {
       findings.push({
         severity: 'suspicious', code: 'hidden-cells-replaced',
-        message: `${hidden.length} cell${hidden.length === 1 ? '' : 's'} hidden under the table ${hidden.length === 1 ? 'was' : 'were'} replaced by the table's own.`,
+        message: t('Cells hidden under the table, replaced by the table’s own: {n}.', { n: hidden.length }),
       })
     }
     // The rectangle becomes exactly what the table showed: a cell hidden where

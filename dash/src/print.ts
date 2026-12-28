@@ -102,7 +102,7 @@
 import './print.css'
 import { printedCharts, type PrintedChart } from './sheetchartprint.ts'
 import { t } from './i18n.ts'
-import { averaged, formatValue, alignFor, typeLabel } from './format.ts'
+import { averaged, formatValue, alignFor, typeLabel, AGG_SHORT } from './format.ts'
 import { readCell, type Store } from './store.ts'
 import { hiddenSet, readFrozen } from './rowcol.ts'
 import { outlineOf, runAt } from './outline.ts'
@@ -512,11 +512,6 @@ export function styleColor(v: unknown): string | null {
   return safeColor(v)
 }
 
-const AGG_LABEL: Record<string, string> = {
-  sum: 'SUM', avg: 'AVG', count: 'COUNT', min: 'MIN', max: 'MAX',
-}
-Object.setPrototypeOf(AGG_LABEL, null) // (a word of the document is looked up in it)
-
 const nf = (n: number): string => n.toLocaleString()
 
 /** One `<td>`'s inline style, from a conditional format. */
@@ -840,7 +835,7 @@ function tableMarkup(
         if (!spec) return `<td></td>`
         const comp = view.computed?.get(c.id)
         const value = aggregate(spec, (idx) => (comp ? comp[idx] : readCell(sheet.data[c.id], idx)), n, order)
-        const label = typeof spec === 'string' ? (AGG_LABEL[spec] ?? spec.toUpperCase()) : 'ƒ'
+        const label = typeof spec === 'string' ? (Object.hasOwn(AGG_SHORT, spec) ? t(AGG_SHORT[spec]).toLocaleUpperCase() : spec.toUpperCase()) : 'ƒ'
         // `null` = nothing in view to total. Paper has no tooltip to explain the
         // dash, but printing a fabricated 0 that the screen no longer shows
         // would break this row's one promise: the paper cannot say a number the

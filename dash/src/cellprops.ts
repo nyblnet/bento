@@ -595,6 +595,21 @@ export function enteredNumber(v: number, kind: 'percent' | 'currency' | 'plain',
   return typedNumber(v)
 }
 
+/**
+ * A dataset cell's value in the form somebody would TYPE it — what the
+ * formula bar and the cell editor show (finding 2.8: a Percent column's 1 read
+ * `1` in the bar while the cell read 100%). The column's type says percent or
+ * money; `coerceForColumn` reads the result back to the same value.
+ */
+export function datasetEntered(v: unknown, col: { type: ColumnType; format?: string }): string {
+  if (v == null) return ''
+  if (typeof v === 'number') {
+    const kind = col.type === 'percent' ? 'percent' : col.type === 'money' ? 'currency' : 'plain'
+    return enteredNumber(v, kind, col.format)
+  }
+  return String(v)
+}
+
 /** The values of a column that gets another type, where dash had only guessed the one it had (store.ts `setColumnType`): text is read by
  *  the viewer's rules, dates in the order that the column settles, and what does not read as that type stays exactly what it is.
  *  `said`: what somebody has to know about it. */

@@ -270,6 +270,13 @@ export function cellProtection(doc: DashDoc, sheet: CanvasSheet, key: string): H
   return null
 }
 
+/** Which cells of a spreadsheet are protected, asked of many: what is read of the sheet is read once.
+ *  `table`: the cells of a table that lies on it. */
+export function fenceOf(doc: DashDoc, sheet: CanvasSheet): (row: number, col: number, key: string, table?: Sheet) => boolean {
+  const all = !!sheetProtection(sheet), boxes = resolvedRanges(doc, sheet)
+  return (row, col, key, table) => (table ? all || !!sheetProtection(table) : all && !isUnlocked(sheet.cells[key])) || boxes.some(({ box }) => inBox(box, row, col))
+}
+
 /** The sheet's own protection or, for a table placed on a grid, its host's. */
 function wholeSheetProtection(doc: DashDoc, sheet: Sheet): Hit | null {
   const own = sheetProtection(sheet)
