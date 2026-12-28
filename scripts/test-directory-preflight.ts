@@ -112,7 +112,7 @@ try {
   const wrongSecret: [string, string | undefined][] = [
     ...SECRETS.flatMap((k: string): [string, string | undefined][] => [[k, undefined], [k, '']]),
     ['CHALLENGE_KEY', 'short'], ['DIR_KEY_JWK', '{'], ['DIR_KEY_JWK', JSON.stringify(swapped)], ['DIR_PQ_KEY', 'AAAA'], ['LOG_KEY_JWK', JSON.stringify(swapped)], ['VRF_KEY', 'AAAA'], ['VRF_KEY', 'A'.repeat(43)],
-    ['BACKUP_SIGN_KEY', JSON.stringify(swapped)], ['BACKUP_ACCESS_KEY_ID', 'a b'], ['BACKUP_SECRET_ACCESS_KEY', 'none'],
+    ['BACKUP_SIGN_KEY', JSON.stringify(swapped)], ['BACKUP_NAME_KEY', 'AAAA'], ['BACKUP_ACCESS_KEY_ID', 'a b'], ['BACKUP_SECRET_ACCESS_KEY', 'none'],
   ]
   for (const [k, v] of wrongSecret) {
     const s = { ...good }
@@ -222,7 +222,7 @@ try {
   await run(preflight, ['check', '--secrets', f('broken.json'), ...T])
   writeFileSync(f('odd.json'), JSON.stringify({ ...good, DIR_KEY_JWK: good.DIR_KEY_JWK.slice(1) }))
   await run(preflight, ['check', '--secrets', f('odd.json'), ...T])
-  const secret = [good.CHALLENGE_KEY, good.DIR_PQ_KEY, good.VRF_KEY, JSON.parse(good.DIR_KEY_JWK).d, JSON.parse(good.LOG_KEY_JWK).d, good.SES_SECRET_ACCESS_KEY, JSON.parse(readFileSync(f('lever.jwk'), 'utf8')).d, good.BACKUP_SECRET_ACCESS_KEY, JSON.parse(good.BACKUP_SIGN_KEY).d, JSON.parse(readFileSync(f('bk/backup-offline.json'), 'utf8')).restore.d, JSON.parse(readFileSync(f('dir-2.json'), 'utf8')).jwk.d]
+  const secret = [good.CHALLENGE_KEY, good.DIR_PQ_KEY, good.VRF_KEY, JSON.parse(good.DIR_KEY_JWK).d, JSON.parse(good.LOG_KEY_JWK).d, good.SES_SECRET_ACCESS_KEY, JSON.parse(readFileSync(f('lever.jwk'), 'utf8')).d, good.BACKUP_SECRET_ACCESS_KEY, JSON.parse(good.BACKUP_SIGN_KEY).d, good.BACKUP_NAME_KEY, JSON.parse(readFileSync(f('bk/backup-offline.json'), 'utf8')).restore.d, JSON.parse(readFileSync(f('dir-2.json'), 'utf8')).jwk.d]
   const text = said.join('\n')
   ok(text.length > 1000 && secret.every((s) => typeof s === 'string' && s.length > 15 && !text.includes(s) && !text.includes(s.slice(0, 12))), 'P5 nothing any tool said carries a secret, or the start of one')
 } finally { rmSync(dir, { recursive: true, force: true }) }

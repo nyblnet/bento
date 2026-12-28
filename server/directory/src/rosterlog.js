@@ -275,8 +275,9 @@ export class RosterLog {
       if (backupMode(this.env) !== 'on') return json(503, { error: 'backup', why: 'off' })
       try {
         await this.save(await this.state.storage.get('size'))
+        const more = b.all !== undefined ? await this.saveAgain(b.all) : undefined
         await this.saveNote()
-        return json(200, { wrote: [...(await this.state.storage.list({ prefix: 'bkw:' })).values()] })
+        return json(200, { more, wrote: [...(await this.state.storage.list({ prefix: 'bkw:' })).values()] })
       } catch (e) {
         if (!(e instanceof BackupError)) throw e
         return json(503, { error: 'backup', why: e.message })
@@ -309,18 +310,31 @@ export class RosterLog {
       if (from >= size) return
       const to = (await s.get('bkTo')) ?? Math.min(size, from + LOG_LIMITS.SAVE_RUN)
       await s.put('bkTo', to)
-      const n = ((await s.get('bkN')) ?? 0) + 1
-      await s.put('bkN', n)
-      const leaves = []
-      for (let i = from; i < to; i++) leaves.push(await s.get(`leaf:${pad12(i)}`))
-      const seen = (await s.get('bkNote')) ?? 0
-      const notes = [...await s.list({ prefix: 'cp:0', startAfter: `cp:${pad12(seen)}` })].map(([k, v]) => [Number(k.slice(3)), v]).filter(([z]) => z > seen && z <= to)
-      const w = await writeObject(this.env, 'log', String(from), n, { from, to, leaves, notes, genesis: await s.get('genesis'), vkey: await s.get('vkey') }, BACKUP_LIMITS.BACKGROUND_PUT_MS)
-      await s.put(`bkw:${w.name}`, w) // for the owed list's record of what there is, until it says it has it
-      if (notes.length) await s.put('bkNote', notes.at(-1)[0])
+      const seen = (await s.get('bkNote')) ?? 0, upTo = await this.saveRun(from, to, seen, to)
+      await s.put(`bkr:${pad12(from)}`, [to, seen, upTo])
+      await s.put('bkNote', upTo)
       await s.put('bkSize', to)
       await s.delete('bkTo')
     }
+  }
+  /** Write the run of lines [from, to), with the checkpoints of sizes in (seen, until]; answers the largest of those (or `seen`). */
+  async saveRun(from, to, seen, until) {
+    const s = this.state.storage, n = ((await s.get('bkN')) ?? 0) + 1, leaves = []
+    await s.put('bkN', n)
+    for (let i = from; i < to; i++) leaves.push(await s.get(`leaf:${pad12(i)}`))
+    const notes = [...await s.list({ prefix: 'cp:0', startAfter: `cp:${pad12(seen)}` })].map(([k, v]) => [Number(k.slice(3)), v]).filter(([z]) => z > seen && z <= until)
+    const w = await writeObject(this.env, 'log', String(from), n, { from, to, leaves, notes, genesis: await s.get('genesis'), vkey: await s.get('vkey') }, BACKUP_LIMITS.BACKGROUND_PUT_MS)
+    await s.put(`bkw:${w.name}`, w) // for the owed list's record of what there is, until it says it has it
+    return notes.length ? notes.at(-1)[0] : seen
+  }
+  /** Every run once more, under the bounds it had, for RUN_MS at a time: `after` is 1 or where the last time ended; answers where this one did, or null. */
+  async saveAgain(after) {
+    const start = Date.now()
+    for (const [k, [to, seen, upTo]] of await this.state.storage.list({ prefix: 'bkr:', ...(after === 1 ? {} : { startAfter: after }) })) {
+      await this.saveRun(Number(k.slice(4)), to, seen, upTo)
+      if (Date.now() - start > BACKUP_LIMITS.RUN_MS) return k
+    }
+    return null
   }
   /** The newest checkpoint with its witnesses' signatures: a restore is held against it. */
   async saveNote() {

@@ -38,7 +38,7 @@ import { b64uEnc } from '../../../kernel/src/statements.ts'
 import { sealObject, signOpen } from './backupseal.js'
 import { BackupError, backupConfig, backupMode, putObject } from './backupstore.js'
 import { devClock, platformTime } from './devclock.js'
-import { objectIn } from './stores.js'
+import { objectById, objectIn } from './stores.js'
 
 const MIN = 60_000, DAY = 86_400_000
 export const BACKUP_LIMITS = {
@@ -52,6 +52,8 @@ export const BACKUP_LIMITS = {
   OFF_LOOK_MS: 60 * MIN,
   /** written once more this long after a write that may still arrive */
   AGAIN_MS: DAY,
+  /** a deleted account's id is struck this long after its record stands: every version of the account has run out (30 days) */
+  STRIKE_MS: 31 * DAY,
   /** the signed list of every object and its number */
   LIST_MS: DAY,
   /** writes at once, and how long one run goes on */
@@ -114,7 +116,7 @@ async function gated(state, f) {
   return r.v
 }
 
-/** Note `key` (an account's storage name, or 'log' or 'incidents') as owed. Throws a BackupError. */
+/** Note `key` (the platform's id of an account's object, or 'log' or 'incidents') as owed. Throws a BackupError. */
 export async function owe(env, key) {
   let r
   try {
@@ -132,7 +134,9 @@ export async function writeObject(env, kind, id, n, value, timeoutMs) {
 
 // ---------- an account ----------
 
-/** This account's storage name: as noted, else from its head, else `hint`. */
+/** What the owed list calls this account: the platform's id of its object, from which nobody works out an address. */
+const idOf = (obj) => { const id = obj.state.id && String(obj.state.id); if (!KEY.test(id)) throw new BackupError('an object without an id'); return id }
+/** This account's storage name, which its name in the bucket is made from: as noted, else from its head, else `hint`. */
 async function keyOf(obj, hint = null) {
   const key = (await obj.state.storage.get('bk'))?.key ?? (await obj.addressKey()) ?? hint
   return typeof key === 'string' && KEY.test(key) ? key : null
@@ -169,7 +173,7 @@ export async function saveState(obj, entries, hint = null) {
   if (!key) throw new BackupError('no name for this account')
   const mode = backupMode(obj.env), s = obj.state.storage
   await gated(obj.state, async () => {
-    await owe(obj.env, key)
+    await owe(obj.env, idOf(obj))
     if (mode === 'off') return
     // `late` until the write is known to have arrived: the object may stop meanwhile
     const late = (await s.get('bk'))?.late === true
@@ -185,7 +189,7 @@ export async function saveState(obj, entries, hint = null) {
 /** Before something that never waits for the backup, best effort: noted first, so a stop right after it is stored is not forgotten. */
 export async function oweFirst(obj) {
   if (obj.dry) return
-  try { const key = await keyOf(obj); if (key) await gated(obj.state, () => owe(obj.env, key)) } catch (e) { console.log(`roster: ${e && e.message}`) }
+  try { const key = await keyOf(obj); if (key) await gated(obj.state, () => owe(obj.env, idOf(obj))) } catch (e) { console.log(`roster: ${e && e.message}`) }
 }
 
 /** The end of every op: what it stored is owed. Never throws; an owed list that does not answer is asked again by the alarm. */
@@ -197,7 +201,7 @@ export async function settle(obj, hint = null) {
     const key = await keyOf(obj, hint)
     if (!key) return // nothing is stored for good under an address nobody has set up
     if (!(await s.get('bk'))) await s.put('bk', { key, n: 0, late: false }) // the name outlives the head (a deletion)
-    await owe(obj.env, key)
+    await owe(obj.env, idOf(obj))
     if (await s.get('bkOwe')) await s.delete('bkOwe')
   } catch (e) {
     console.log(`roster: ${e && e.message}`)
@@ -218,7 +222,7 @@ export async function writeAccount(obj, { last = false } = {}) {
   const late = () => s.get('bk').then((b) => s.put('bk', { ...b, late: true }))
   try {
     const w = await writeObject(obj.env, 'account', key, n, { key, state: savedState(all) }, BACKUP_LIMITS.BACKGROUND_PUT_MS)
-    return { wrote: [w], again: !last && (gone || bk?.late === true) }
+    return { wrote: [w], again: !last && (gone || bk?.late === true), gone }
   } catch (e) {
     if (e instanceof BackupError && e.unknown) await late()
     throw e
@@ -235,13 +239,16 @@ const why = (e) => String((e && e.message) || 'unknown').replace(/[^\x20-\x7e]/g
  * What is owed, since when, and what was written: one object, "backup".
  *
  *   o:<key>    { since, t }          owed; `t` changes each time it is noted
- *   w:<name>   { n, at, key }        the newest write of each object
+ *   w:<name>   { n, at, key }        the newest write of each object; `gone` for a deleted account, and no `key` once it is struck
  *   again:<key> <time>               written once more then (LATE WRITES)
+ *   strike:<key> { at, name }        a deleted account's key goes from its w: then
  *   last, fail, listAt, epoch, after   when something was last written, the last failure, the list, the
  *                                    BACKUP_EPOCH everything was written under, where the next run goes on
  *
- * It holds every account's storage name (a hash of the address), for good: the
- * only list of accounts there is.
+ * It is the only list of accounts there is, by the platform's ids: they find an
+ * account's object, and hold nothing an address could be tried against outside
+ * this Cloudflare account. A deleted account's is struck once its last version
+ * has run out.
  */
 export class Backup {
   constructor(state, env) { devClock(env); this.state = state; this.env = env }
@@ -301,10 +308,18 @@ export class Backup {
     const s = this.state.storage
     if (!(await this.sameEpoch())) {
       // first time on, or BACKUP_EPOCH was changed: everything there is, the log and the incidents too
-      for (const k of ['log', 'incidents', ...new Set([...(await s.list({ prefix: 'w:' })).values()].map((w) => w.key))]) if (!(await s.get(`o:${k}`))) await this.note(k, start)
+      for (const k of ['log', 'incidents', ...new Set([...(await s.list({ prefix: 'w:' })).values()].map((w) => w.key).filter(Boolean))]) if (!(await s.get(`o:${k}`))) await this.note(k, start)
+      await s.put('logAll', 1)
+      await s.delete('listAt')
       await s.put('epoch', this.epoch())
     }
     for (const [k, at] of await s.list({ prefix: 'again:' })) if (at <= start) { await this.note(k.slice(6), start); await s.put(`last:${k.slice(6)}`, 1); await s.delete(k) }
+
+    for (const [k, x] of await s.list({ prefix: 'strike:' })) if (x.at <= start) {
+      const w = await s.get(`w:${x.name}`)
+      if (w?.gone) await s.put(`w:${x.name}`, { n: w.n, at: w.at, gone: true }) // set up again meanwhile: it is not gone, and stays
+      await s.delete(k)
+    }
 
     const after = await s.get('after')
     let page = [...await s.list({ prefix: 'o:', limit: BACKUP_LIMITS.PAGE, ...(after ? { startAfter: after } : {}) })]
@@ -319,13 +334,13 @@ export class Backup {
       if (stopped && done.some((d) => d)) return 1000 // only the time was up
     }
     if (stopped) return BACKUP_LIMITS.EVERY_MS
-    if (page.length === BACKUP_LIMITS.PAGE) return 1000
+    if (page.length === BACKUP_LIMITS.PAGE || (await s.get('logAll'))) { if (page.length < BACKUP_LIMITS.PAGE) await s.delete('after'); return 1000 }
     await s.delete('after')
 
     const listAt = (await s.get('listAt')) ?? 0
     if (start - listAt >= BACKUP_LIMITS.LIST_MS) { await this.list(start); await this.note('incidents', start) }
     const owed = (await s.list({ prefix: 'o:', limit: 1 })).size
-    const soon = [...(await s.list({ prefix: 'again:' })).values()].map((t) => t - Date.now())
+    const soon = [...(await s.list({ prefix: 'again:' })).values(), ...[...(await s.list({ prefix: 'strike:' })).values()].map((x) => x.at)].map((t) => t - Date.now())
     return Math.max(1000, Math.min(owed ? BACKUP_LIMITS.EVERY_MS : Infinity, BACKUP_LIMITS.LIST_MS, ...soon))
   }
 
@@ -333,16 +348,20 @@ export class Backup {
   async write(key, o) {
     const s = this.state.storage, last = (await s.get(`last:${key}`)) === 1
     try {
-      const [store, name] = key === 'log' ? ['ROSTER_LOG', 'log'] : key === 'incidents' ? ['OBINDEX', 'incidents'] : ['ROSTER', key]
-      const r = await objectIn(this.env, store, name).fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupWrite', last }) })
+      const obj = key === 'log' ? objectIn(this.env, 'ROSTER_LOG', 'log') : key === 'incidents' ? objectIn(this.env, 'OBINDEX', 'incidents') : objectById(this.env, 'ROSTER', key)
+      const r = await obj.fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupWrite', last, ...(key === 'log' && (await s.get('logAll')) ? { all: await s.get('logAll') } : {}) }) })
       const j = await r.json()
-      if (r.status !== 200) throw new BackupError(typeof j.why === 'string' ? j.why : `${store} answered ${r.status}`)
+      if (r.status !== 200) throw new BackupError(typeof j.why === 'string' ? j.why : `an object answered ${r.status}`)
       for (const w of j.wrote ?? []) {
         const had = await s.get(`w:${w.name}`)
-        if (!had || had.n < w.n) await s.put(`w:${w.name}`, { n: w.n, at: w.at, key })
+        // struck already, and written once more for some note of its own that ran out: it stays struck
+        const struck = j.gone && had?.gone && !had.key
+        if (!had || had.n < w.n) await s.put(`w:${w.name}`, { n: w.n, at: w.at, ...(struck ? {} : { key }), ...(j.gone ? { gone: true } : {}) })
+        if (j.gone && !struck && !(await s.get(`strike:${key}`))) await s.put(`strike:${key}`, { at: w.at + BACKUP_LIMITS.STRIKE_MS, name: w.name })
         await s.put('last', w.at)
       }
-      if (key === 'log' && j.wrote?.length) await objectIn(this.env, store, name).fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupSeen', names: j.wrote.map((w) => w.name) }) })
+      if (key === 'log' && j.wrote?.length) await obj.fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupSeen', names: j.wrote.map((w) => w.name) }) })
+      if (j.more !== undefined) { if (j.more) { await s.put('logAll', j.more); return true } await s.delete('logAll') } // the log's older runs, some at a time: still owed
       if (last) await s.delete(`last:${key}`)
       if (j.again && !(await s.get(`again:${key}`))) await s.put(`again:${key}`, Date.now() + BACKUP_LIMITS.AGAIN_MS)
       // struck off only if nothing was noted while it was written

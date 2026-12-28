@@ -118,6 +118,7 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null }
         const gate = new Gate()
         const state = {
+          id: { toString: () => id },
           blockConcurrencyWhile: <T>(f: () => Promise<T>) => f(),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },

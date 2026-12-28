@@ -55,8 +55,8 @@ let held = null
 /** Everything a write needs, read once per value: { store, key, signer }. Throws a BackupError. */
 export async function backupConfig(env) {
   const store = storeConfig(env)
-  if (!held || held.k !== env.BACKUP_KEY || held.s !== env.BACKUP_SIGN_KEY) {
-    try { held = { k: env.BACKUP_KEY, s: env.BACKUP_SIGN_KEY, key: await backupKey(env.BACKUP_KEY), signer: await signingKeys(env.BACKUP_SIGN_KEY) } } catch (e) { throw new BackupError(`config: ${e.message}`) }
+  if (!held || held.k !== env.BACKUP_KEY || held.s !== env.BACKUP_SIGN_KEY || held.m !== env.BACKUP_NAME_KEY) {
+    try { held = { k: env.BACKUP_KEY, s: env.BACKUP_SIGN_KEY, m: env.BACKUP_NAME_KEY, key: await backupKey(env.BACKUP_KEY), signer: await signingKeys(env.BACKUP_SIGN_KEY, env.BACKUP_NAME_KEY) } } catch (e) { throw new BackupError(`config: ${e.message}`) }
   }
   return { store, key: held.key, signer: held.signer }
 }

@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // @ts-ignore: .js sources
-import { JURISDICTION, STORES, objectIn } from '../server/directory/src/stores.js'
+import { JURISDICTION, STORES, objectById, objectIn } from '../server/directory/src/stores.js'
 // @ts-ignore
 import worker, { Backup, Ledger, ObIndex, Roster, RosterLog } from '../server/directory/src/worker.js'
 // @ts-ignore
@@ -90,6 +90,15 @@ function platform(Klass: (new (s: unknown, e: unknown) => Obj) | null, env: () =
   ok(thrown(() => objectIn({}, 'LEDGER', 'x')) && thrown(() => objectIn({ LEDGER }, 'OTHER', 'x')) && thrown(() => objectIn({ LEDGER }, 'LEDGER', '')), 'E1 not bound, no such store, or no name: refused')
 }
 
+// ---- E1c: by the platform's id ----
+{
+  const got: unknown[] = [], eu = { idFromName: () => 0, idFromString: (x: string) => { if (x.startsWith('0')) throw new Error('not of this namespace'); return { x } }, get: (i: unknown) => { got.push(i); return i } }
+  const ns = { ...eu, get: () => { throw new Error('outside') }, jurisdiction: (j: string) => (j === 'eu' ? eu : thrown(() => { throw new Error('bad') })) }
+  objectById({ ROSTER: ns }, 'ROSTER', 'a'.repeat(64))
+  ok(got.length === 1, 'E1c an object is found by its id, in eu')
+  ok(['', 'x', 'A'.repeat(64), 'a'.repeat(63), undefined].every((i) => thrown(() => objectById({ ROSTER: ns }, 'ROSTER', i as string)) === 'ROSTER needs an id') && thrown(() => objectById({ ROSTER: ns }, 'ROSTER', '0'.repeat(64))) === 'not of this namespace', 'E1c anything else is refused, by us or by the platform')
+}
+
 // ---- E1b ----
 /** The code: without // lines and block comments that have their lines to themselves. Code beside a comment stays. */
 const code = (t: string) => {
@@ -103,7 +112,7 @@ const code = (t: string) => {
 }
 {
   const sum = createHash('sha256').update(readFileSync(join(D, 'src/stores.js'))).digest('hex')
-  ok(sum === 'b9a0c749b7d67cece4265520329eef0f23b5b9d96eb40ee4ad3b445c8bb20cb8', `E1b stores.js is the code that was reviewed; if you meant to change it, read its head first, then put the new sum here (${sum})`)
+  ok(sum === 'cfa194deffb32a71bcf3d50498d7dfb2bf18650a7f3aa1bc8a782dd10f48ae64', `E1b stores.js is the code that was reviewed; if you meant to change it, read its head first, then put the new sum here (${sum})`)
 }
 
 // ---- E2 ----

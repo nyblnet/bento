@@ -10,8 +10,14 @@
 //       mints two files (mode 0600, never over a file):
 //         backup-offline.json  opens every backup and signs a restore. It is
 //                              NEVER online, and there are two copies of it.
-//         backup-online.json   the directory's own signing key, a secret
+//         backup-online.json   the directory's signing key and the names' key, two secrets
 //       and prints the lines for wrangler.toml. It never prints a private key.
+//   node server/directory/backup.mjs newsign --offline <f> --last <YYYY-MM-DD> --out <new offline dir>
+//       another signing key, for a directory whose secrets may be known: the
+//       same two files, new. The offline one lists every signing key there was;
+//       the one until now counts for nothing the bucket took after --last
+//       (that day still counts, UTC). The names' key stays: another would leave
+//       every object there is under its old name, deleted accounts too.
 //   node server/directory/backup.mjs probe --secrets <f> --read <f> [--toml wrangler.toml]
 //       tests the REAL bucket before the deploy: what the provider has to
 //       offer, tried with both keys. It writes one small object with nothing
@@ -32,20 +38,20 @@ const TOML = fileURLToPath(new URL('./wrangler.toml', import.meta.url))
 /** Replaced versions are kept this long: the backup's history, and how long a deleted account can still be in it. */
 export const HISTORY_DAYS = 30
 
+const ed = async () => {
+  const p = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']), j = await crypto.subtle.exportKey('jwk', p.privateKey)
+  return { kty: 'OKP', crv: 'Ed25519', d: j.d, x: j.x }
+}
 /** Fresh keys: { offline, online, vars }. */
 export async function mintBackupKeys() {
   const x = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits'])
   const k = await crypto.subtle.generateKey({ name: 'ML-KEM-768' }, true, ['encapsulateBits', 'decapsulateBits'])
   const raw = async (f, key) => new Uint8Array(await crypto.subtle.exportKey(f, key))
-  const ed = async () => {
-    const p = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']), j = await crypto.subtle.exportKey('jwk', p.privateKey)
-    return { kty: 'OKP', crv: 'Ed25519', d: j.d, x: j.x }
-  }
-  const restore = await ed(), sign = await ed()
+  const restore = await ed(), sign = await ed(), names = b64uEnc(crypto.getRandomValues(new Uint8Array(32)))
   const vars = { BACKUP_KEY: b64uEnc(cat(await raw('raw', x.publicKey), await raw('raw-public', k.publicKey))), RESTORE_PUBKEY: restore.x }
   return {
-    offline: { what: 'bento/id backup, OFFLINE key: opens every backup and signs a restore', open: { x: b64uEnc(await raw('pkcs8', x.privateKey)), k: b64uEnc(await raw('raw-seed', k.privateKey)) }, restore, signPub: sign.x, ...vars },
-    online: { BACKUP_SIGN_KEY: JSON.stringify(sign) },
+    offline: { what: 'bento/id backup, OFFLINE key: opens every backup and signs a restore', open: { x: b64uEnc(await raw('pkcs8', x.privateKey)), k: b64uEnc(await raw('raw-seed', k.privateKey)) }, restore, signers: [{ pub: sign.x, last: null }], BACKUP_NAME_KEY: names, ...vars },
+    online: { BACKUP_SIGN_KEY: JSON.stringify(sign), BACKUP_NAME_KEY: names },
     vars,
   }
 }
@@ -56,7 +62,7 @@ const json = (path, ok, what) => {
   if (!j || !ok(j)) throw new Error(`${path} is not ${what}`)
   return j
 }
-export const readOffline = (path) => json(path, (j) => j.open && j.restore && typeof j.signPub === 'string' && typeof j.BACKUP_KEY === 'string', 'a file backup.mjs keygen wrote (the offline one)')
+export const readOffline = (path) => json(path, (j) => j.open && j.restore && Array.isArray(j.signers) && j.signers.length > 0 && j.signers.every((s) => typeof s?.pub === 'string' && (s.last === null || Number.isSafeInteger(s.last))) && typeof j.BACKUP_NAME_KEY === 'string' && typeof j.BACKUP_KEY === 'string', 'a file backup.mjs keygen wrote (the offline one)')
 
 /** The bucket as the reading key sees it. `fetchFn` is a rig's. */
 export function reader(vars, key, fetchFn = fetch) {
@@ -97,7 +103,7 @@ export async function probeRows({ vars, secrets, read, fetchFn = fetch }) {
   const env = { ...vars, ...secrets }
   const w = storeConfig(env), r = reader(vars, read, fetchFn)
   if (w.keyId === r.store.keyId) add('FAIL', 'the write key and the reading key are one key')
-  const key = await backupKey(env.BACKUP_KEY), signer = await signingKeys(env.BACKUP_SIGN_KEY)
+  const key = await backupKey(env.BACKUP_KEY), signer = await signingKeys(env.BACKUP_SIGN_KEY, env.BACKUP_NAME_KEY)
   const name = await signer.name('probe', 'probe'), path = PREFIX + name
   const ask = async (store, method, bytes) => (await s3Request(store, { method, path, ...(bytes ? { body: bytes } : {}), fetchFn, signal: AbortSignal.timeout(20_000) })).status
   const one = await sealObject(key, signer, { name, n: 1, at: Date.now() }, { probe: 1 }), two = await sealObject(key, signer, { name, n: 2, at: Date.now() }, { probe: 2 })
@@ -127,28 +133,46 @@ export async function probeRows({ vars, secrets, read, fetchFn = fetch }) {
   return rows
 }
 
+/** The same keys with another signing key; the one until now counts up to `last` (ms). */
+export async function nextSigner(offline, last) {
+  const sign = await ed(), vars = { BACKUP_KEY: offline.BACKUP_KEY, RESTORE_PUBKEY: offline.RESTORE_PUBKEY }
+  return {
+    offline: { ...offline, signers: [...offline.signers.map((s) => ({ ...s, last: s.last ?? last })), { pub: sign.x, last: null }] },
+    online: { BACKUP_SIGN_KEY: JSON.stringify(sign), BACKUP_NAME_KEY: offline.BACKUP_NAME_KEY }, vars,
+  }
+}
+
+async function writeKeys(k, dir, log) {
+  // the pair opens what it sealed, before anybody relies on it
+  const signer = await signingKeys(k.online.BACKUP_SIGN_KEY, k.online.BACKUP_NAME_KEY), name = await signer.name('probe', 'keygen')
+  const back = await openObject(await sealObject(await backupKey(k.vars.BACKUP_KEY), signer, { name, n: 1, at: 1 }, 'keygen'), k.offline.signers.at(-1).pub, name, await openingKey(k.offline.open))
+  if (back.value !== 'keygen') throw new Error('the new key does not open what it sealed')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  for (const [f, v] of [['backup-offline.json', k.offline], ['backup-online.json', k.online]]) {
+    const path = join(dir, f)
+    try { writeFileSync(path, JSON.stringify(v, null, 2) + '\n', { mode: 0o600, flag: 'wx' }) } catch { throw new Error(`${path} exists or cannot be created`) }
+    log(`wrote ${path} (mode 0600)`)
+  }
+  log('backup-offline.json is the ONLY thing that opens a backup: two copies, two places, never online.')
+  log('wrangler.toml, [vars]:')
+  for (const [n, v] of Object.entries(k.vars)) log(`${n} = "${v}"`)
+  return 0
+}
+
 export async function main(argv, log = console.log, io = {}) {
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined }
-  const usage = () => { log('usage: backup.mjs keygen --out <offline dir> | probe --secrets <file> --read <file> [--toml <file>]'); return 2 }
+  const usage = () => { log('usage: backup.mjs keygen --out <offline dir> | newsign --offline <file> --last <YYYY-MM-DD> --out <new offline dir> | probe --secrets <file> --read <file> [--toml <file>]'); return 2 }
   try {
     if (argv[0] === 'keygen') {
       const dir = opt('--out')
       if (!dir || dir.startsWith('--')) return usage()
-      const k = await mintBackupKeys()
-      // the pair opens what it sealed, before anybody relies on it
-      const signer = await signingKeys(k.online.BACKUP_SIGN_KEY), name = await signer.name('probe', 'keygen')
-      const back = await openObject(await sealObject(await backupKey(k.vars.BACKUP_KEY), signer, { name, n: 1, at: 1 }, 'keygen'), k.offline.signPub, name, await openingKey(k.offline.open))
-      if (back.value !== 'keygen') throw new Error('the new key does not open what it sealed')
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
-      for (const [f, v] of [['backup-offline.json', k.offline], ['backup-online.json', k.online]]) {
-        const path = join(dir, f)
-        try { writeFileSync(path, JSON.stringify(v, null, 2) + '\n', { mode: 0o600, flag: 'wx' }) } catch { throw new Error(`${path} exists or cannot be created`) }
-        log(`wrote ${path} (mode 0600)`)
-      }
-      log('backup-offline.json is the ONLY thing that opens a backup: two copies, two places, never online.')
-      log('wrangler.toml, [vars]:')
-      for (const [n, v] of Object.entries(k.vars)) log(`${n} = "${v}"`)
-      return 0
+      return await writeKeys(await mintBackupKeys(), dir, log)
+    }
+    if (argv[0] === 'newsign') {
+      const [f, last, dir] = [opt('--offline'), opt('--last'), opt('--out')]
+      const day = /^\d{4}-\d\d-\d\d$/.test(last ?? '') ? Date.parse(`${last}T00:00:00Z`) : NaN
+      if (!f || !dir || dir.startsWith('--') || Number.isNaN(day)) return usage()
+      return await writeKeys(await nextSigner(readOffline(f), day + 86_400_000), dir, log)
     }
     if (argv[0] === 'probe') {
       const [s, r] = [opt('--secrets'), opt('--read')]

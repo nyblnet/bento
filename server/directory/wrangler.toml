@@ -28,12 +28,13 @@ routes = [{ pattern = "id.bento.page", custom_domain = true }]
 #   DIR_PQ_KEY             the post-quantum seal key (32-byte ML-DSA-65 seed, pqkeys.mjs); DIR_PQ_KID names it
 #   LOG_KEY_JWK, VRF_KEY   the roster log's checkpoint key and VRF secret (logkeys.mjs): PERMANENT
 #   SES_ACCESS_KEY_ID, SES_SECRET_ACCESS_KEY   an IAM key allowed ses:SendEmail only
-#   BACKUP_SIGN_KEY        signs what goes into the backup, and names it (backup.mjs keygen)
+#   BACKUP_SIGN_KEY        signs what goes into the backup (backup.mjs keygen; newsign for another)
+#   BACKUP_NAME_KEY        names it: PERMANENT for a bucket, another key leaves the old objects there for good
 #   BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY   the bucket's key that may only write; "none" while BACKUP is "off"
 # None is ever the release key, and none does another's work. In `wrangler dev`
 # a .dev.vars entry counts only if it is named here or in [vars].
 [secrets]
-required = ["CHALLENGE_KEY", "DIR_KEY_JWK", "DIR_PQ_KEY", "LOG_KEY_JWK", "VRF_KEY", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY", "BACKUP_SIGN_KEY", "BACKUP_ACCESS_KEY_ID", "BACKUP_SECRET_ACCESS_KEY"]
+required = ["CHALLENGE_KEY", "DIR_KEY_JWK", "DIR_PQ_KEY", "LOG_KEY_JWK", "VRF_KEY", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY", "BACKUP_SIGN_KEY", "BACKUP_NAME_KEY", "BACKUP_ACCESS_KEY_ID", "BACKUP_SECRET_ACCESS_KEY"]
 
 # No Workers Logs: they are on by default for a new Worker, would keep request
 # addresses (some hold a person's mail address) for days, and are not bound to

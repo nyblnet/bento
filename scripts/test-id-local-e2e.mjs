@@ -141,7 +141,7 @@ const BACKUP_VARS = { ...backupKeys.vars, ...backupKeys.online, BACKUP: 'on', BA
 async function savedAccounts() {
   const priv = await openingKey(backupKeys.offline.open), out = new Map()
   for (const [k, versions] of bucket.objects) for (const v of versions) {
-    const o = await openObject(v.bytes, backupKeys.offline.signPub, k.slice(3), priv)
+    const o = await openObject(v.bytes, backupKeys.offline.signers[0].pub, k.slice(3), priv)
     if (o.value.kind === 'account' && !(out.get(o.value.key)?.n > o.n)) out.set(o.value.key, o)
   }
   return new Map([...out].map(([k, o]) => [k, o.value.state]))

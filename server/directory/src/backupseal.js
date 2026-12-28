@@ -21,8 +21,10 @@
 //   signature  Ed25519 over a domain line and SHA-256 of everything before it.
 //              Half an object, or one that somebody changed, does not verify.
 //
-// NAMES are HMAC-SHA-256 under a key derived from the signing key: they say
-// nothing of an address, not even to someone who knows it.
+// NAMES are HMAC-SHA-256 under a key of their own (BACKUP_NAME_KEY): they say
+// nothing of an address, not even to someone who knows it. It is not the
+// signing key's: that one may have to be changed one day, and with new names
+// every old object would stay the current one under its old name, for good.
 
 import { b64uDec, b64uEnc } from '../../../kernel/src/statements.ts'
 
@@ -42,10 +44,8 @@ export function cat(...parts) {
 }
 const sha256 = async (b) => new Uint8Array(await crypto.subtle.digest('SHA-256', b))
 async function hkdf(ikm, info, usage) {
-  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey', 'deriveBits'])
-  const p = { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info }
-  if (!usage) return new Uint8Array(await crypto.subtle.deriveBits(p, k, 256))
-  return crypto.subtle.deriveKey(p, k, { name: 'AES-GCM', length: 256 }, false, [usage])
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey'])
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info }, k, { name: 'AES-GCM', length: 256 }, false, [usage])
 }
 
 /** BACKUP_KEY, the public half: base64url of X25519 (32 bytes) || ML-KEM-768 (1184 bytes). Throws when it is not that. */
@@ -59,14 +59,16 @@ export async function backupKey(text) {
   }
 }
 
-/** BACKUP_SIGN_KEY, an Ed25519 private JWK: { sign, pub (b64u), name(kind, id) }. Throws when it is not that. */
-export async function signingKeys(text) {
+/** BACKUP_SIGN_KEY (an Ed25519 private JWK) and BACKUP_NAME_KEY (32 bytes, base64url): { sign, pub (b64u), name(kind, id) }. Throws when they are not that. */
+export async function signingKeys(text, nameText) {
   let j = null
   try { j = JSON.parse(text) } catch { /* below */ }
   const seed = j && j.kty === 'OKP' && j.crv === 'Ed25519' && typeof j.d === 'string' && typeof j.x === 'string' ? b64uDec(j.d) : null
   if (!seed || seed.length !== 32) throw new Error('BACKUP_SIGN_KEY is not an Ed25519 private JWK')
   const key = await crypto.subtle.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', d: j.d, x: j.x }, { name: 'Ed25519' }, false, ['sign'])
-  const mac = await crypto.subtle.importKey('raw', await hkdf(seed, te.encode('bento-backup/1/names')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const names = typeof nameText === 'string' ? b64uDec(nameText) : null
+  if (!names || names.length !== 32) throw new Error('BACKUP_NAME_KEY is not 32 bytes of base64url')
+  const mac = await crypto.subtle.importKey('raw', names, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   return {
     pub: j.x,
     sign: async (bytes) => new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, key, bytes)),
@@ -100,19 +102,25 @@ export async function sealObject(key, signer, { name, n, at }, value) {
 }
 
 /**
- * The header of an object that is whole and signed by `signPub` (b64u) under
- * this `name`; throws and says what is wrong otherwise. Needs no private key.
+ * The header of an object that is whole and signed by one of `signPubs` (b64u,
+ * one or a list) under this `name`, with `by`, the one; throws and says what
+ * is wrong otherwise. Needs no private key.
  */
-export async function readHeader(bytes, signPub, name) {
+export async function readHeader(bytes, signPubs, name) {
   const nl = bytes.subarray(0, HEADER_MAX).indexOf(10)
   if (nl < 0 || bytes.length < nl + 1 + 16 + SIG) throw new Error('not a whole backup object')
   const body = bytes.subarray(0, bytes.length - SIG)
-  const pub = await crypto.subtle.importKey('raw', b64uDec(signPub), { name: 'Ed25519' }, false, ['verify'])
-  if (!(await crypto.subtle.verify({ name: 'Ed25519' }, pub, bytes.subarray(bytes.length - SIG), cat(te.encode(SIG_DOMAIN), await sha256(body))))) throw new Error('not whole, or not signed by this directory')
+  const said = cat(te.encode(SIG_DOMAIN), await sha256(body))
+  let by = null
+  for (const p of [].concat(signPubs)) {
+    const pub = await crypto.subtle.importKey('raw', b64uDec(p), { name: 'Ed25519' }, false, ['verify'])
+    if (await crypto.subtle.verify({ name: 'Ed25519' }, pub, bytes.subarray(bytes.length - SIG), said)) { by = p; break }
+  }
+  if (by === null) throw new Error('not whole, or not signed by this directory')
   const h = JSON.parse(td.decode(bytes.subarray(0, nl)))
   if (h.v !== 1 || !NAME_RE.test(h.name) || !Number.isSafeInteger(h.n) || h.n < 1 || !Number.isSafeInteger(h.at)) throw new Error('an unknown header')
   if (h.name !== name) throw new Error('stored under another name')
-  return { ...h, length: nl + 1 }
+  return { ...h, by, length: nl + 1 }
 }
 
 /**
@@ -138,8 +146,8 @@ export async function openingKey({ x, k }) {
 }
 
 /** Open an object: { name, n, at, value }. Verifies it first (readHeader). */
-export async function openObject(bytes, signPub, name, priv) {
-  const h = await readHeader(bytes, signPub, name)
+export async function openObject(bytes, signPubs, name, priv) {
+  const h = await readHeader(bytes, signPubs, name)
   if (h.open) return { name: h.name, n: h.n, at: h.at, value: readOpen(bytes, h) }
   const header = bytes.subarray(0, h.length)
   const ct = b64uDec(h.k), x = b64uDec(h.x)

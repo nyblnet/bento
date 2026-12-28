@@ -28,7 +28,7 @@ const thrown = async (f: () => unknown) => { try { await f(); return '' } catch 
 const text = (b: Uint8Array) => Buffer.from(b).toString('latin1')
 
 const K = await mintBackupKeys(), other = await mintBackupKeys()
-const key = await backupKey(K.vars.BACKUP_KEY), signer = await signingKeys(K.online.BACKUP_SIGN_KEY), priv = await openingKey(K.offline.open)
+const key = await backupKey(K.vars.BACKUP_KEY), signer = await signingKeys(K.online.BACKUP_SIGN_KEY, K.online.BACKUP_NAME_KEY), priv = await openingKey(K.offline.open)
 const name = await signer.name('account', 'k1')
 
 // --- B1 ---
@@ -49,14 +49,18 @@ const name = await signer.name('account', 'k1')
   for (const n of [0, 10, 900, o.length >> 1, o.length - 1]) if (!(await thrown(() => readHeader(o.slice(0, n), signer.pub, name)))) bad.push(`cut at ${n}`)
   ok(!bad.length, `B1 one changed byte, or half an object, is refused without the offline key (${bad.join(', ') || 'all 10'})`)
   ok((await thrown(() => readHeader(o, signer.pub, 'A'.repeat(43)))) === 'stored under another name', 'B1 an object moved to another name is refused')
-  const forged = await sealObject(key, await signingKeys(other.online.BACKUP_SIGN_KEY), { name, n: 8, at: 1 }, value)
+  const forged = await sealObject(key, await signingKeys(other.online.BACKUP_SIGN_KEY, other.online.BACKUP_NAME_KEY), { name, n: 8, at: 1 }, value)
   ok(/not signed by this directory/.test(await thrown(() => readHeader(forged, signer.pub, name))), 'B1 anybody can encrypt to the public key, but not in this directory\'s name')
   const sizes = await Promise.all([10, 5000, 8000, 8300, 30000].map(async (n) => (await sealObject(key, signer, { name, n: 1, at: 1 }, 'x'.repeat(n))).length))
   ok(sizes[0] === sizes[1] && sizes[1] === sizes[2] && sizes[3] > sizes[2] && new Set(sizes).size === 3, `B1 a listing shows size steps, not sizes (${sizes.join(', ')})`)
   const again = await sealObject(key, signer, { name, n: 7, at: 1000 }, value)
   ok(text(again) !== text(o) && text(again.slice(h.length, h.length + 64)) !== text(o.slice(h.length, h.length + 64)), 'B1 the same state sealed twice is two different objects: a fresh key each')
-  const s2 = await signingKeys(other.online.BACKUP_SIGN_KEY)
+  const s2 = await signingKeys(other.online.BACKUP_SIGN_KEY, other.online.BACKUP_NAME_KEY)
   ok(name === (await signer.name('account', 'k1')) && name !== (await signer.name('account', 'k2')) && name !== (await signer.name('log', 'k1')) && name !== (await s2.name('account', 'k1')), 'B1 a name is the same for the same account, and nobody without the key can work it out')
+  const s3 = await signingKeys(other.online.BACKUP_SIGN_KEY, K.online.BACKUP_NAME_KEY)
+  ok((await s3.name('account', 'k1')) === name && s3.pub !== signer.pub, 'B1 another signing key gives the same names')
+  const by3 = await sealObject(key, s3, { name, n: 9, at: 1 }, value)
+  ok((await readHeader(by3, [signer.pub, s3.pub], name)).by === s3.pub && (await thrown(() => readHeader(by3, [signer.pub], name))) !== '', 'B1 a list of signing keys: it says which one signed, and one that is not listed is refused')
   for (const x of [{ name: 'short', n: 1, at: 1 }, { name, n: 0, at: 1 }, { name, n: 1.5, at: 1 }, { name, n: 1, at: undefined }]) ok(await thrown(() => sealObject(key, signer, x as never, 1)), `B1 no object is made with ${JSON.stringify(x).slice(0, 40)}`)
   for (const t of ['', 'AAAA', undefined, K.vars.BACKUP_KEY.slice(0, -4)]) ok(await thrown(() => backupKey(t)), `B1 BACKUP_KEY ${JSON.stringify(t)?.slice(0, 12)} is refused`)
 }
@@ -120,6 +124,12 @@ try {
   ok([0o600, 0o600].every((m, i) => (statSync(join(dir, ['k/backup-offline.json', 'k/backup-online.json'][i])).mode & 0o777) === m), 'B3 both files are for their owner only')
   ok((await main(['keygen', '--out', join(dir, 'k')], log)) === 2 && readFileSync(join(dir, 'k/backup-offline.json'), 'utf8') === off, 'B3 a second keygen never writes over a key')
   ok((await main(['keygen'], log)) === 2 && (await main([], log)) === 2 && (await main(['probe'], log)) === 2, 'B3 a wrong call says how, and does nothing')
+
+  const nx = (last: string, to: string) => main(['newsign', '--offline', join(dir, 'k/backup-offline.json'), '--last', last, '--out', join(dir, to)], log)
+  ok((await nx('gestern', 'x')) === 2 && (await nx('2027-03-01', 'k2')) === 0, 'B3 newsign wants a day, and writes two new files')
+  const o2 = JSON.parse(readFileSync(join(dir, 'k2/backup-offline.json'), 'utf8')), n2 = JSON.parse(readFileSync(join(dir, 'k2/backup-online.json'), 'utf8'))
+  ok(o2.signers.length === 2 && o2.signers[0].pub === o.signers[0].pub && o2.signers[0].last === Date.parse('2027-03-02') && o2.signers[1].last === null && JSON.parse(n2.BACKUP_SIGN_KEY).x === o2.signers[1].pub, 'B3 the old signing key counts to the end of its last day, the new one from now on')
+  ok(n2.BACKUP_NAME_KEY === JSON.parse(on).BACKUP_NAME_KEY && o2.BACKUP_NAME_KEY === n2.BACKUP_NAME_KEY && o2.BACKUP_KEY === o.BACKUP_KEY && JSON.stringify(o2.open) === JSON.stringify(o.open) && readFileSync(join(dir, 'k/backup-offline.json'), 'utf8') === off, 'B3 the names\' key and what opens the backups stay the same, and the old files are not touched')
 
   const b = s3Mock(), vars = { ...K.vars, BACKUP_ENDPOINT: 'https://s3.example.eu', BACKUP_REGION: b.region, BACKUP_BUCKET: b.bucket }
   const secretsOf = (m: ReturnType<typeof s3Mock>) => ({ ...K.online, BACKUP_ACCESS_KEY_ID: m.write.keyId, BACKUP_SECRET_ACCESS_KEY: m.write.secret })

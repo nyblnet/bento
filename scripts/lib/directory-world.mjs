@@ -7,6 +7,7 @@
 // at any moment (`w.stop`): its memory is gone and whatever it was doing never
 // stores another thing, as when the platform loses it.
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash } from 'node:crypto'
 import worker, { Backup, Ledger, ObIndex, Roster, RosterLog } from '../../server/directory/src/worker.js'
 import { addressKey } from '../../server/directory/src/address.js'
 import { STORES } from '../../server/directory/src/stores.js'
@@ -27,6 +28,8 @@ let clock = null
 Date.now = () => (clock ? clock.now : realNow())
 
 const here = new AsyncLocalStorage()
+/** The platform's own id of an object: nothing in it tells the name. */
+const idOf = (binding, name) => createHash('sha256').update(`platform\n${binding}\n${name}`).digest('hex')
 class Gate {
   busy = false; q = []
   async enter() { if (!this.busy) { this.busy = true; return } await new Promise((r) => this.q.push(r)) }
@@ -63,7 +66,7 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
       const st = rec.store
       const list = async (o = {}) => { alive(); return new Map([...st].filter(([k]) => (!o.prefix || k.startsWith(o.prefix)) && (!o.startAfter || k > o.startAfter)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, o.limit ?? Infinity).map(([k, v]) => [k, structuredClone(v)])) }
       return new Klass({
-        id: { jurisdiction: 'eu' },
+        id: { jurisdiction: 'eu', toString: () => idOf(rec.binding, rec.name) },
         blockConcurrencyWhile: (f) => here.run(undefined, f),
         storage: {
           list, get: async (k) => { alive(); return structuredClone(st.get(k)) }, put: async (k, v) => { alive(); st.set(k, structuredClone(v)) },
@@ -74,7 +77,7 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
     }
     const run = async (rec, f) => { const g = rec.gate; await g.enter(); try { return await here.run({ gate: g, out: 0 }, () => f(rec.obj)) } finally { g.leave() } }
     return {
-      jurisdiction() { return this }, idFromName: (n) => n,
+      jurisdiction() { return this }, idFromName: (n) => n, idFromString: (x) => { const n = [...objs.keys()].find((k) => idOf(binding, k) === x); if (n === undefined) throw new Error('no such id (rig)'); return n },
       get(name) {
         if (!objs.has(name)) { const rec = { name, binding, store: new Map(), alarm: null, gate: new Gate(), life: 0 }; rec.obj = make(rec); rec.make = () => make(rec); objs.set(name, rec) }
         const rec = objs.get(name)
@@ -106,6 +109,8 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
     w.now = end
   }
   w.key = addressKey
+  /** The platform's id of an account's object: what the owed list holds. */
+  w.id = async (address) => idOf('ROSTER', await addressKey(address))
   w.store = async (address) => { w.env.ROSTER.get(await addressKey(address)); return w.objects.ROSTER.get(await addressKey(address)).store }
   w.logStore = () => w.objects.ROSTER_LOG.get('log')?.store
   w.leaves = () => [...(w.logStore() ?? [])].filter(([k]) => k.startsWith('leaf:')).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => v)

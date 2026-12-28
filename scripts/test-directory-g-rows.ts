@@ -127,6 +127,7 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null, gate: new Gate() }
         const state = {
           // the gate stays closed: I/O inside `f` does not open it (rig: no current gate)
+          id: { toString: () => id },
           blockConcurrencyWhile: <T>(f: () => Promise<T>) => inObject.run(undefined as never, f),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },
