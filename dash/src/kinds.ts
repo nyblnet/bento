@@ -16,7 +16,7 @@ import type { Column, ColumnKind, ColumnType, DashDoc, RollupAgg, TableSheet } f
 import { KIND_BASE } from './model.ts'
 import { readCell, type Patch, type Store } from './store.ts'
 import type { Vec } from './formula.ts'
-import { derivedVectors, labelIndex, linkCells, materialize, linkRids, linkTarget, namesOf, ridAt, ridsFromText, ridsIn, rowLabel, rowOf, setManyLinkPatches } from './links.ts'
+import { derivedVectors, linkCells, materialize, linkRids, linkTarget, namesOf, readsNames, ridAt, ridsIn, rowOf, setManyLinkPatches } from './links.ts'
 
 /** The kinds the header menu offers, in menu order. `attachment` waits for its
  *  asset picker, so it is read and kept, never offered. */
@@ -227,16 +227,9 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
   if (kind === 'link' && col.kind !== 'link') {
     const target = tableOf(doc, opts.to)
     if (target) {
-      const byName = new Map<string, number>()
-      for (const rid of allRids(target)) {
-        const name = rowLabel(target, rid).trim().toLowerCase()
-        if (name && !byName.has(name)) byName.set(name, rid)
-      }
-      const linked = now.map((v) => {
-        if (v == null || v === '') return null
-        const found = String(v).split(',').map((p) => byName.get(p.trim().toLowerCase())).filter((x): x is number => x !== undefined)
-        return found.length ? ridsIn(found) : null
-      })
+      // (what is no record's name, or more than one's, stays the text it is: links.ts `readsNames`)
+      const read = readsNames(target)
+      const linked = now.map((v) => (v == null || v === '' ? null : read(String(v)) ?? String(v)))
       if (t.data[col.id] && n) out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: linked })
     }
   }
@@ -311,7 +304,7 @@ export function ratingClick(current: number, i: number): number | null {
  * A list that changes a column's kind (kindPatches) is that change's own
  * conversion and passes untouched. `onDropped` hears about refused writes.
  */
-export function gateKindWrites(doc: DashDoc, patches: Patch[], onDropped?: (n: number) => void): Patch[] {
+export function gateKindWrites(doc: DashDoc, patches: Patch[], onDropped?: (n: number) => void, told?: { text?: (n: number) => void; out?: (n: number) => void; held?: (n: number) => void }): Patch[] {
   const rekinded = new Set<string>()
   for (const p of patches) {
     if (p.op === 'setColumn' && 'kind' in (p.patch as object)) rekinded.add(`${p.sheet}\u001f${p.col}`)
@@ -331,14 +324,22 @@ export function gateKindWrites(doc: DashDoc, patches: Patch[], onDropped?: (n: n
     if (k === 'link') {
       const target = linkTarget(doc, t, col)
       if (!target) { dropped += p.rids.length; continue }
-      let index: Map<string, number> | undefined
+      let read: ((text: string) => number[] | null) | undefined, texts = 0
       const exists = (r: number): boolean => rowOf(target, r) >= 0
       const nexts = p.v.map((v) => {
         if (v == null || v === '') return []
-        if (typeof v === 'string') return ridsFromText(target, v, index ??= labelIndex(target))
+        if (typeof v === 'string') {
+          const l = v.trim() ? (read ??= readsNames(target))(v) : []
+          if (l) return l
+          texts++
+          return col.inverseOf ? null : v
+        }
         return ridsIn(v).filter(exists)
       })
-      out.push(...setManyLinkPatches(doc, t, col, p.rids, nexts))
+      // (the other side of a link holds nothing of its own: a text has no place there, and the cell is left as it is)
+      const on = nexts.flatMap((v, i) => (v === null ? [] : [i]))
+      if (on.length) out.push(...setManyLinkPatches(doc, t, col, on.map((i) => p.rids[i]), on.map((i) => nexts[i]), told?.held))
+      if (texts) (col.inverseOf ? told?.out : told?.text)?.(texts)
       continue
     }
     let v: unknown[] = p.v

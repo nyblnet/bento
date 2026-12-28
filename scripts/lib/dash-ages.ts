@@ -28,7 +28,7 @@ export class Ages {
   learn(ops: any[]): void {
     for (const o of ops) {
       const r: Reg = [o.l, o.a]
-      for (const [c, l] of Object.entries(o.names ?? {}) as any) o.rids.forEach((rid: number, i: number) => this.names.set(this.at(o.sh, rid, c, r), l[i]))
+      for (const [c, l] of Object.entries(o.names ?? {}) as any) o.rids.forEach((rid: number, i: number) => { const id = this.at(o.sh, rid, c, r); if (l[i] !== null || !this.names.has(id)) this.names.set(id, l[i] ?? '') })
       if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, o.col, r), o.v[i] ?? null))
       else if (o.op === 'rins') for (const [c, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, c, r), v[i] ?? null))
     }
@@ -51,7 +51,7 @@ export class Ages {
           const id = this.at(t.id, rid, c.id, age)
           if (!this.said.has(id)) continue
           const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, want = this.said.get(id) ?? null
-          if (String(v) !== String(want) && !(this.names.has(id) && String(v) === String(this.names.get(id))) && !READ_AS.some((k) => String(readBack(want, k)) === String(v))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
+          if (String(v) !== String(want) && !(v === null && Array.isArray(want) && this.names.has(id) && s.asTyped?.[n]?.[k]?.as === null) && !(this.names.has(id) && [undefined, ...READ_AS].some((k) => String(v ?? '') === String(k ? readBack(this.names.get(id), k) : this.names.get(id)))) && !READ_AS.some((k) => String(readBack(want, k)) === String(v))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }
       }
     }

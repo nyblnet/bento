@@ -80,7 +80,7 @@ export type Patch =
    *  restores the values and leaves the orphaned strings behind — the document
    *  is semantically right and no longer byte-identical, and the dictionary
    *  grows forever under editing. */
-  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number
+  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number; dictWas?: ColumnData
       /** (here and on the two like it) The cells belong together, as when Remove duplicates moved them: live editing
        *  undoes all of them or none. Without it each cell is a thing of its own. Never sent (docs/dash-collab.md §6.4). */
       whole?: true }
@@ -469,6 +469,11 @@ function writeCell(data: ColumnData, row: number, v: unknown): void {
   throw new Error('cannot write into a packed column; promote it to raw first')
 }
 
+/** A dictionary holds nothing but text: a list of records stood in it as `1,2`, and a number as `5`, like a text that says so. A
+ *  column that is given something else keeps its values one by one from then on. */
+const roomFor = (d: ColumnData, v: readonly unknown[] | undefined): ColumnData =>
+  (d.enc === 'dict' && v?.some((x) => x !== null && x !== undefined && typeof x !== 'string') ? { enc: 'raw', v: d.idx.map((_, i) => readCell(d, i)) as never } : d)
+
 const totalRows = (sheet: TableSheet): number =>
   sheet.rids.reduce((n, [, c]) => n + c, 0)
 
@@ -518,7 +523,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         if (!col || col.formula) throw new Error(`no column data ${p.col}`)
         data = sheet.data[p.col] = { enc: 'raw', v: new Array(totalRows(sheet)).fill(null) }
       }
-      const dictLen = data.enc === 'dict' ? data.dict.length : undefined
+      const dict = data, dictLen = data.enc === 'dict' ? data.dict.length : undefined
+      data = sheet.data[p.col] = roomFor(data, p.v)
       const was: unknown[] = []
       p.rids.forEach((rid, i) => {
         const row = ridIndex(sheet, rid)
@@ -529,8 +535,10 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       if (p.dictLen !== undefined && data.enc === 'dict' && data.dict.length > p.dictLen) {
         data.dict.length = p.dictLen
       }
+      // (an undo of that alone: byte for byte as it was. In a shared workbook sync takes this off, as it does `dictLen`)
+      if (p.dictWas) sheet.data[p.col] = p.dictWas
       return {
-        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen, ...(p.whole ? { whole: true } : {}) },
+        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen, ...(data !== dict ? { dictWas: dict } : {}), ...(p.whole ? { whole: true } : {}) },
         touched: { sheet: p.sheet, cols: [p.col], rids: p.rids },
       }
     }
@@ -661,6 +669,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
     case 'insertRows': {
       const sheet = table(doc, p.sheet)
       const flat = expandRids(sheet)
+      for (const [c, l] of Object.entries(p.values ?? {})) if (sheet.data[c]) sheet.data[c] = roomFor(sheet.data[c], l)
       // ascending, so each splice index stays valid as earlier ones land.
       //
       // CLAMPED, and it has to be. `splice` past the end APPENDS, but the

@@ -93,19 +93,12 @@ export const namesOf = (target: TableSheet, rids: number[], fix?: Fix): string =
  */
 export function linkCells(doc: DashDoc, t: TableSheet, col: Column): Array<{ rids: number[]; text?: string }> {
   const data = t.data[col.id]
-  let named: Map<string, number> | undefined
+  let read: ((text: string) => number[] | null) | undefined
   return Array.from({ length: rowsOf(t) }, (_, r) => {
     const v = readCell(data, r)
-    // (a dictionary holds a list of records as `3,2`)
-    if (typeof v !== 'string' || !v.trim() || (data?.enc === 'dict' && /^\d+(?:,\d+)*$/.test(v))) return { rids: ridsIn(v) }
-    const target = linkTarget(doc, t, col)
-    if (!target) return { rids: [], text: v }
-    if (!named) {
-      named = new Map()
-      for (let i = 0, n = rowsOf(target); i < n; i++) { const rid = ridAt(target, i), name = rowLabel(target, rid).trim().toLowerCase(); if (name) named.set(name, named.has(name) ? -1 : rid) }
-    }
-    const one = named.get(v.trim().toLowerCase()), l = one !== undefined ? [one] : v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => named!.get(x) ?? -1)
-    return l.length && !l.includes(-1) ? { rids: [...new Set(l)] } : { rids: [], text: v }
+    if (typeof v !== 'string' || !v.trim()) return { rids: ridsIn(v) }
+    const target = linkTarget(doc, t, col), rids = target ? (read ??= readsNames(target))(v) : null
+    return rids ? { rids } : { rids: [], text: v }
   })
 }
 
@@ -295,32 +288,22 @@ export function computedColumns(doc: DashDoc, t: TableSheet, fix?: Fix, fixFor?:
 }
 
 /**
- * Text as linked rids — how a paste, the formula bar or a typed entry reaches
- * a link column. Each comma-separated part is matched to a record of `target`
- * by its primary field (case-insensitive), as the cell displays them, so a
- * copied link cell ("Ada, Bo") pastes back as the same links. Parts that match
- * no record are dropped: a link column holds rids or nothing, never stray text.
+ * Text as linked rids: what a paste, the formula bar, a change of kind and a cell that is shown all go by. The whole text, or
+ * each part between commas, is a record of `target` by its primary field (case-insensitive), as the cell displays them,
+ * so a copied link cell ("Ada, Bo") pastes back as the same links. Null when one of the names is no record's, or
+ * more than one's: then the text stays as it is and is shown, and nothing is picked or left out for anybody.
  */
-export function ridsFromText(target: TableSheet, text: string, byLabel?: Map<string, number>): number[] {
-  const map = byLabel ?? labelIndex(target)
-  const out: number[] = []
-  for (const part of text.split(',')) {
-    const rid = map.get(part.trim().toLowerCase())
-    if (rid !== undefined && !out.includes(rid)) out.push(rid)
+export function readsNames(target: TableSheet): (text: string) => number[] | null {
+  const named = new Map<string, number>()
+  for (let i = 0, n = rowsOf(target); i < n; i++) {
+    const rid = ridAt(target, i), name = rowLabel(target, rid).trim().toLowerCase()
+    if (name) named.set(name, named.has(name) ? -1 : rid)
   }
-  return out
-}
-
-/** A table's records by their primary field, lower-cased; the first wins. */
-export function labelIndex(target: TableSheet): Map<string, number> {
-  const map = new Map<string, number>()
-  const n = rowsOf(target)
-  for (let r = 0; r < n; r++) {
-    const rid = ridAt(target, r)
-    const name = rowLabel(target, rid).trim().toLowerCase()
-    if (name && !map.has(name)) map.set(name, rid)
+  return (text) => {
+    const one = named.get(text.trim().toLowerCase())
+    const l = one !== undefined ? [one] : text.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => named.get(x) ?? -1)
+    return l.length && !l.includes(-1) ? [...new Set(l)] : null
   }
-  return map
 }
 
 /**
@@ -330,8 +313,8 @@ export function labelIndex(target: TableSheet): Map<string, number> {
  * rows that gain or lose this rid — the only stored side — so editing either
  * side of a link writes the same thing and the two can never disagree.
  */
-export function setLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid: number, next: number[]): Patch[] {
-  return setManyLinkPatches(doc, t, col, [rid], [next])
+export function setLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid: number, next: number[], held?: (cells: number) => void): Patch[] {
+  return setManyLinkPatches(doc, t, col, [rid], [next], held)
 }
 
 /**
@@ -339,15 +322,17 @@ export function setLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid: nu
  * range). On an inverse column the rows' owner edits are folded into ONE
  * setCells, each owner cell computed from the previous rows' result, so two
  * pasted rows touching the same owner record do not overwrite each other.
+ * `onHeld`: so many of the owner's cells hold a text that is no record, and were left.
  */
-export function setManyLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rids: number[], nexts: unknown[]): Patch[] {
+export function setManyLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rids: number[], nexts: unknown[], onHeld?: (cells: number) => void): Patch[] {
   if (col.kind !== 'link' || !rids.length) return []
   if (!col.inverseOf) {
-    return [{ op: 'setCells', sheet: t.id, col: col.id, rids: [...rids], v: rids.map((_, i) => { const w = ridsIn(nexts[i]); return w.length ? w : null }) }]
+    return [{ op: 'setCells', sheet: t.id, col: col.id, rids: [...rids], v: rids.map((_, i) => { const x = nexts[i], w = ridsIn(x); return typeof x === 'string' ? x : w.length ? w : null }) }]
   }
   const owner = tableOf(doc, col.inverseOf.table)
   const ownerCol = owner?.columns.find((c) => c.id === col.inverseOf!.col)
-  if (!owner || !ownerCol) return []
+  // (it may be no link any more, as a colleague has just made it: row numbers say nothing there)
+  if (!owner || !ownerCol || ownerCol.kind !== 'link' || ownerCol.to !== t.id) return []
   const derived = linkRids(doc, t, col), held = linkCells(doc, owner, ownerCol)
   const original = new Map<number, number[]>()
   const working = new Map<number, number[]>()
@@ -356,18 +341,21 @@ export function setManyLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid
     if (!c) { c = held[rowOf(owner, orid)].rids; original.set(orid, c); working.set(orid, c) }
     return c
   }
+  const texts = new Set<number>()
   rids.forEach((rid, i) => {
     const at = rowOf(t, rid)
     if (at < 0) return
     const want = ridsIn(nexts[i])
     for (const ownerRid of new Set([...(derived[at] ?? []), ...want])) {
       // (nor is a text there that is no record's name written over from here, where nobody sees it)
-      if (rowOf(owner, ownerRid) < 0 || held[rowOf(owner, ownerRid)].text) continue
+      if (rowOf(owner, ownerRid) < 0) continue
+      if (held[rowOf(owner, ownerRid)].text) { texts.add(ownerRid); continue }
       const c = cur(ownerRid)
       const on = want.includes(ownerRid)
       working.set(ownerRid, on ? (c.includes(rid) ? c : [...c, rid]) : c.filter((x) => x !== rid))
     }
   })
+  if (texts.size) onHeld?.(texts.size)
   const outRids: number[] = []
   const v: unknown[] = []
   for (const [orid, next] of working) {

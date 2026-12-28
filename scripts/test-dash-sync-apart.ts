@@ -630,6 +630,10 @@ console.log('\nrandom lives')
   const SEEDS = Number(process.env.SEEDS ?? 200), STEPS = Number(process.env.STEPS ?? 70), ONLY = Number(process.env.SEED_ONLY ?? 0), FROM = ONLY || Number(process.env.SEED_FROM ?? 1)
   const prng = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
   const F0 = await sharedBook(), CONVERT = !!process.env.CONVERT, planToRange = CONVERT ? (await import('../dash/src/tableize.ts') as any).convertToRange : null
+  /** Lives from this seed on also have columns of every type and kind, and values as people write them; the ones before it stay the lives they were. */
+  const RICH = 10_000_000, { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
+  const F1 = copy(F0); F1.sheets.push({ id: 'z', name: 'People', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }, { id: 'l', name: 'L', type: 'text', kind: 'link', to: 't' }, { id: 'k', name: 'K', type: 'bool' }], data: { n: { enc: 'raw', v: ['Kim', 'Bo', 'Al', 'Bo'] }, l: { enc: 'raw', v: [[1], null, [2, 3], null] }, k: { enc: 'raw', v: [true, false, null, true] } } })
+  const TYPED = ['Kim', 'Al, Kim', 'Bo', 'Zed', 'x, y', '2', '001', '1,200.5', '1,234', '$7.50', '12.5%', 'yes', 'no', '2024-05-06', '1/2/2024', '2024-03-01 14:00', 5, 0.12, 1200.5, true, false]
   /** The relay's rules without its encryption and its pace: frames in order, one snapshot, replay. */
   class Room {
     seq = 0; snap: any = null; ops: Array<{ q: number; f: any }> = []; here = new Set<any>()
@@ -673,13 +677,21 @@ console.log('\nrandom lives')
     Math.random = drawn('b', prng(seed * 104729)) // the sessions' own names, so that a seed is one life
     const merges = merged
     const room = new Room(); let block = 1
-    const start = copy(F0); start.docId = `r${seed}`
+    const start = copy(seed >= RICH ? F1 : F0); start.docId = `r${seed}`
     const files: any[] = [start], wins: any[] = []
     const open = (f: any) => { const w: any = new Win(copy(f)); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
     const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
     const edit = (w: any) => {
       const d = w.doc, t = pick(d.sheets.filter((s: any) => s.kind === 'table') as any[]), g = pick(d.sheets.filter((s: any) => s.kind === 'canvas') as any[])
       const flat = t ? t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, i) => a + i)) : []
+      if (seed >= RICH && t && t.columns.length && rnd() < 0.35) {
+        const c = pick(t.columns as any[]), j = rnd(), others = d.sheets.filter((s: any) => s.kind === 'table' && s.id !== t.id)
+        // (what cannot be read as the new type is refused, as in the app)
+        const made = (l: any): void => { try { if (l.length) w.store.commit(l) } catch { /* refused */ } }
+        if (j < 0.25) return c.kind || c.formula ? undefined : made([{ op: 'setColumn', sheet: t.id, col: c.id, patch: { type: pick(['text', 'number', 'money', 'percent', 'date', 'bool', 'enum']) } }])
+        if (j < 0.5) { const kind = c.kind ? null : pick(['link', 'link', 'multi']); return c.inverseOf || c.formula || (kind === 'link' && !others.length) ? undefined : made(kindPatches(d, t, c, kind, { to: kind === 'link' ? (pick(others) as any).id : undefined })) }
+        if (flat.length) return made(gateKindWrites(d, [{ op: 'setCells', sheet: t.id, col: c.id, rids: [pick(flat)], v: [pick(TYPED)] }]))
+      }
       const k = rnd(), v = `${w.session.actor.slice(0, 2)}${++w.n}`, live = t ? t.columns.filter((c: any) => t.data[c.id]) : []
       if (k < 0.1) return w.store.undo()
       if (k < 0.13) return w.store.redo()
@@ -751,8 +763,8 @@ console.log('\nrandom lives')
       const l = [...all, late], see = l[0].see(), o = l[apart].see(); let d = 0
       while (d < see.length && see[d] === o[d]) d++
       // (what differs, so that a life that is cut down stays the same fault)
-      const parts = (w: any): any => { const { sheets, ...rest } = JSON.parse(w.see()); return { rest, tabs: sheets.map((s: any) => s.id), ...Object.fromEntries(sheets.flatMap((s: any) => Object.entries(s).map(([k, v]) => [`${s.kind}.${k}`, v]))) } }, [p, r] = [parts(l[0]), parts(l[apart])]
-      how = broke ? how : see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join()
+      const parts = (w: any): any => { const { sheets, ...rest } = JSON.parse(w.see()); return { rest, tabs: sheets.map((s: any) => s.id), ...Object.fromEntries(sheets.flatMap((s: any) => Object.entries(s).map(([k, v]) => [`${s.kind}${s.kind === 'table' && s.id !== 't' ? ` ${s.id}` : ''}.${k}`, v]))) } }, [p, r] = [parts(l[0]), parts(l[apart])]
+      how = broke ? how : see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join() || 'something'
       if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
       if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
@@ -761,7 +773,8 @@ console.log('\nrandom lives')
     return how
   }
   // Lives that ended apart once (2026-12-28), each for a reason of its own: the rows above have those by themselves.
-  const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140], [2006213, 70], [2104852, 70], [2208313, 140], [9104097, 140], [9104215, 140]]
+  const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140], [2006213, 70], [2104852, 70], [2208313, 140], [9104097, 140], [9104215, 140],
+    [10000068, 70], [10001009, 70], [10001094, 70], [10002025, 70], [10010129, 70], [10012046, 140], [10022091, 140], [10042189, 140], [10044087, 140]]
   if (process.argv.includes('--shrink')) {
     const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
     const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }

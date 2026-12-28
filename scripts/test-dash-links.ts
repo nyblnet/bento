@@ -214,7 +214,7 @@ console.log('\nturning a column into a kind is ONE undoable step')
   const o2 = sheet(store.doc, 'orders')
   const plain = col(o2, 'who')
   ok(plain.kind === undefined && plain.to === undefined, 'clearing the kind removes kind and to')
-  ok(J([0, 1, 2, 3].map((r) => readCell(o2.data.who, r))) === '["Ada","Ada, Bo",null,null]', 'the cells keep the names the reader saw, as text')
+  ok(J([0, 1, 2, 3].map((r) => readCell(o2.data.who, r))) === '["Ada","Ada, Bo","nobody",null]', 'the cells keep the names the reader saw, as text, and the text that was no record')
   ok(mirrorsOf(store.doc, o2, 'who').length === 0, 'and the mirror is gone')
 }
 {
@@ -248,9 +248,10 @@ console.log('\nturning a column into a kind is ONE undoable step')
 
 console.log('\nthe write gate: paste, Delete and the formula bar reach a kind column in its shape')
 {
+  const told: string[] = []
   const gated = (): Store => {
     const st = new Store(workbook())
-    st.beforePatch((ps) => gateKindWrites(st.doc, ps))
+    st.beforePatch((ps) => gateKindWrites(st.doc, ps, undefined, { text: (n) => told.push(`text ${n}`), out: (n) => told.push(`out ${n}`), held: (n) => told.push(`held ${n}`) }))
     return st
   }
   const st = gated()
@@ -259,7 +260,19 @@ console.log('\nthe write gate: paste, Delete and the formula bar reach a kind co
   st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: ['Ada, Bo'] })
   ok(J(ridsIn(readCell(o().data.client, 3))) === '[1,2]', 'pasting "Ada, Bo" into a link cell links Ada and Bo (copy and paste round-trips)')
   st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: ['bo, Nobody'] })
-  ok(J(ridsIn(readCell(o().data.client, 3))) === '[2]', 'names match case-insensitively; a name that is no record is dropped, never stored as text')
+  ok(readCell(o().data.client, 3) === 'bo, Nobody' && J(told) === '["text 1"]', `a paste with a name that is no record stays the text it is, and it is said: ${J(told)}`)
+  st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: ['bo, ADA'] })
+  ok(J(readCell(o().data.client, 3)) === '[2,1]', 'names match case-insensitively')
+  st.commit({ op: 'setCells', sheet: 'clients', col: 'name', rids: [3], v: ['Ada'] })
+  st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13, 12], v: ['Ada', 'Bo'] })
+  ok(readCell(o().data.client, 3) === 'Ada' && J(readCell(o().data.client, 2)) === '[2]' && told.length === 2, 'nor is one of two records called Ada picked')
+  const was = J(o().data.client)
+  st.commit({ op: 'setCells', sheet: 'clients', col: 'orders', rids: [2], v: ['Tea, Nothing'] })
+  ok(J(o().data.client) === was && told.at(-1) === 'out 1', 'on the other side of the link, which holds nothing itself, such a paste changes nothing and says so')
+  st.commit({ op: 'setCells', sheet: 'clients', col: 'orders', rids: [2], v: ['Tea, Pie'] })
+  ok(readCell(o().data.client, 3) === 'Ada' && told.at(-1) === 'held 1', 'and a link from there to a cell that holds such a text is not made, and that is said')
+  st.undo()
+  st.commit({ op: 'setCells', sheet: 'clients', col: 'name', rids: [3], v: ['Cy'] })
   st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: [[3, 99]] })
   ok(J(readCell(o().data.client, 3)) === '[3]', 'a rid list keeps only records that exist')
   st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: [null] })

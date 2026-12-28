@@ -54,7 +54,7 @@ function based(l: any): any {
     f.sheets.push(copy(Z))
     if (!asText) Object.assign(t.columns[1], { kind: type }, type === 'link' ? { to: 'z' } : { options: PEOPLE.slice(1) })
     t.columns[1].type = 'text'
-    t.data.b = { enc: 'raw', v: asText ? v.map(asWords) : v }
+    t.data.b = asText ? { enc: 'dict', dict: v.map(asWords), idx: v.map((_, i) => i) } : { enc: 'raw', v }
     return f
   }
   t.columns[1].type = asText ? 'text' : type
