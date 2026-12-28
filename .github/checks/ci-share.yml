@@ -196,6 +196,8 @@ jobs:
         run: node scripts/test-directory-preflight.ts
       - name: bento/id directory, every object is made in the EU jurisdiction
         run: node scripts/test-directory-stores.ts
+      - name: bento/id directory, the backup of accounts and log
+        run: node scripts/test-directory-backup.ts
 
   share-home-web-live:
     needs: share-gate
