@@ -265,7 +265,8 @@ const join = (c: Copy, i: number) => { const [p, q] = c.doc.body.slice(i, i + 2)
   ok(performance.now() - t0 < 1500, `every place in a rewritten paragraph of ${long.length} letters: ${Math.round(performance.now() - t0)} ms`);
 }
 {
-  // something mended further up, or a letter typed, and Enter, all in one message
+  // something mended further up, or a letter typed, and Enter, all in one message. (While that went as ONE change,
+  // everything behind the first letter was gone, and a split was easy to see. What lies between is kept now.)
   const T = 'We met on Tuesday. The plan was too costly, so we agreed to look for a cheaper one.', E = T.indexOf(',') + 1;
   for (const [what, first, second] of [['a word mended', T.slice(0, E).replace('Tuesday', 'Monday'), T.slice(E)], ['a letter typed', `${T.slice(0, E - 1)}a`, T.slice(E - 1)]]) {
     const [a, b] = pair([{ text: T }]), i = a.doc.body.findIndex(x => x.id === 'p0');
