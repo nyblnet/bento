@@ -631,6 +631,10 @@ export class Editor {
     if (this.#typed.length > 500) this.#justNow();
     const c = this.#shownCaret();
     if (!c) return;
+    // `selectionchange` says where I am too, but on a busy machine only after several
+    // letters, and until then nobody looks after them (#keep).
+    const here = this.#real(c);
+    if (this.#visit?.id !== here.id) { this.#place = this.#hold(here); this.#arrive(here.id); }
     const el = this.#el(c.id);
     if (!el) return;
     // Tracked text is redrawn as it is typed, which would end a composition: hold it too.

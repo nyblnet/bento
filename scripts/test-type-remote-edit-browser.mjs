@@ -14,8 +14,8 @@
 import { openPair, rig } from './lib/type-pair.mjs'
 
 const { ok, done, run } = rig()
-const { A, B, close, errors, para, body, put, sel, same, settle } = await openPair([
-  ...['above', 'one', 'two', 'three', 'four'].map((x) => ({ id: x, text: `Paragraph ${x} has some words in it.` })),
+const { A, B, close, errors, para, body, put, sel, same, hold, release, flush, settle } = await openPair([
+  ...['above', 'one', 'two', 'three', 'four', 'gone', 'sugg'].map((x) => ({ id: x, text: `Paragraph ${x} has some words in it.` })),
 ])
 const text = async (p, id) => (await body(p)).find((b) => b.id === id)?.text
 const both = async (id) => { await settle(); return [await text(A, id), await text(B, id)] }
@@ -83,6 +83,26 @@ await run('undo', async () => {
   await A.keyboard.press('ControlOrMeta+z')
   const t = await both('two')
   ok(t.every((x) => x.endsWith(' theirs') && !x.startsWith('mine')), `takes back what I typed, and not what they did (${t[0]})`)
+})
+
+// On a busy machine `selectionchange` comes only after several letters. Held back here altogether.
+await run('typed before the page is told where the cursor is', async () => {
+  const late = (on) => B.evaluate((on) => { window.__eat = on ? 'selectionchange' : '' }, on)
+  await put(B, 'one', 0); await B.waitForTimeout(100); await late(true)
+  await put(B, 'gone', 9); await B.keyboard.type(' KEEPME'); await settle()
+  await A.evaluate(() => { window.bento.store.commit((d) => { d.body = d.body.filter((b) => b.id !== 'gone') }); window.bento.editor.render() }); await settle()
+  const kept = await Promise.all([A, B].map(async (p) => (await body(p)).filter((b) => b.text.includes('KEEPME')).length))
+  ok(kept.join() === '1,1', `the paragraph is deleted by the other: what I had just typed in it stays (${kept})`)
+
+  for (const p of [A, B]) await p.evaluate(() => { window.bento.store.commit((d) => { d.track = true }) })
+  await late(false); await put(B, 'one', 0); await settle(); await late(true)
+  await put(A, 'sugg', 9); await put(B, 'sugg', 36); await hold(A); await hold(B)
+  await B.keyboard.type('XYZ'); await flush(B)
+  for (const c of 'abcde') { await A.keyboard.type(c); await flush(A) } // theirs is the later value, made without my letters
+  await release(A); await release(B); await settle(); await A.waitForTimeout(400); await settle()
+  const marked = await Promise.all([A, B].map(async (p) => { const b = (await body(p)).find((x) => x.id === 'sugg'); return (b.marks ?? []).map((m) => `${m.t} ${b.text.slice(m.from, m.to)}`).join(', ') }))
+  ok(marked.every((x) => x === 'ins abcde, ins XYZ'), `both suggesting in one paragraph: every letter is marked, mine too (${[...new Set(marked)].join(' / ')})`)
+  await late(false)
 })
 
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
