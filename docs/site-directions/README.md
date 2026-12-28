@@ -52,7 +52,8 @@ bento/slides is called "out now", bento/spaces and bento/dash are called
 
 ## What was checked
 
-At 360, 390, 768, 1024, 1280, 1440 and 1920 pixels in Chromium. Text contrast
+At sixteen sizes from 360 to 2560 pixels wide in Chromium: no word of the page
+is cut or covered, except where a scene runs on below the first screen. Text contrast
 of the pages' own words is at least 4.5 to 1. With reduced motion the scenes are
 stills; without JavaScript each page is its first screen and one picture.
 Nothing shifts while loading.

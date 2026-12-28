@@ -48,7 +48,7 @@ picture { display: contents }
 .fin { position: absolute; z-index: 1; left: 0; right: 0; top: var(--ft, 40%); padding: 0 24px; text-align: center; opacity: 0; will-change: opacity, transform }
 .fin h2 { font-size: clamp(36px, 4.6vw, 80px) } .fin > p { font-size: clamp(16.5px, 1.3vw, 20px); color: #45556B; max-width: 33em; margin: 14px auto 0; text-wrap: balance } .fin .acts { justify-content: center; margin-top: 34px }
 .files { list-style: none; padding: 0; display: flex; justify-content: center; gap: 0; margin: 40px auto 0; width: max-content; max-width: 100%; text-align: left; font-size: 15px; line-height: 1.45 }
-.files li { display: flex; align-items: center; gap: 16px; padding: 4px 38px } .files li + li { border-left: 1px solid rgba(13, 27, 46, .14) } .files b { display: block; font-weight: 600 } .files span { color: #45556B; font-size: 14.5px }
+.files li { display: flex; align-items: center; gap: 16px; padding: 4px clamp(18px, 2.6vw, 38px) } .files li + li { border-left: 1px solid rgba(13, 27, 46, .14) } .files b { display: block; font-weight: 600 } .files span { color: #45556B; font-size: 14.5px }
 .fin .fine { font-size: 15px; margin-top: 18px } .fine span { display: inline-block }
 .files i { flex: none; width: 39px; height: 30px; border-radius: 7.5px; box-shadow: inset 0 0 0 1px rgba(13, 27, 46, .1) } .files .st { width: 21px; height: 44px; margin: 0 9px }
 
@@ -144,7 +144,7 @@ picture { display: contents }
     seat('p1', $('sh1'), R.peach, on1, W.w, M ? 560 : 800, 1); seat('d1', $('sh2'), R.cream, on2, W.w, M ? 900 : 800, 1)
     if (M) { show($('s0'), 0); seat('s1', $('sh0'), R.steel, on0, 390, 720, 1, 's1') } else { const big = lin(on0, .4, .5); seat('s0', $('sh0'), R.steel, on0, 620, 900, big < 1 ? 1 : 0, 's1'); if (big > 0) seat('s1', big === 1 ? $('sh0') : null, R.steel, on0, 1440, 1140, big, 's1'); else show($('s1'), 0) }
     // the names: small on a phone's first screen, upright where a compartment is only a hand wide
-    for (const [n, r, on] of [[0, R.steel, on0], [1, R.peach, on1], [2, R.cream, on2]]) { const t = $('t' + n), k = M ? mix(1, .64, room * (1 - on)) : 1, thin = M ? 1 - lin(r[2], 96, 124) : 0; t.style.transform = `scale(${k.toFixed(3)})`; show(t, gone * (1 - thin)); show($('v' + n), gone * thin * (1 - room)); show($('y' + n), gone * lin(on, .8, 1)); show($('l' + n), gone * (1 - room) * (1 - lin(on, 0, .1)) * lin(r[3], 300, 370) * (1 - lin(r[2], 290, 340))) }
+    for (const [n, r, on] of [[0, R.steel, on0], [1, R.peach, on1], [2, R.cream, on2]]) { const t = $('t' + n), k = M ? mix(1, .64, room * (1 - on)) : 1, thin = M ? 1 - lin(r[2], 96, 124) : 0; t.style.transform = `scale(${k.toFixed(3)})`; show(t, gone * (1 - thin)); show($('v' + n), gone * thin * (1 - room)); show($('y' + n), gone * lin(on, .8, 1)); show($('l' + n), gone * (1 - room) * (1 - lin(on, 0, .1)) * lin(r[3], 346, 352) * (1 - lin(r[2], 290, 340))) }
     show($('get'), lin(p, .03, .07));
     $('stage').style.setProperty('--ft', `${(logo.y + side + (M ? 26 : 38)).toFixed(0)}px`)
     const f = at(p, .93, 1); show($('fin'), f); $('fin').style.transform = `translateY(${((1 - f) * 16).toFixed(1)}px)`

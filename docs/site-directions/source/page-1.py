@@ -69,7 +69,7 @@ picture { display: contents }
 
 .name { position: absolute; z-index: 9; left: 50%; top: 0; width: var(--fw, 340px); margin-left: calc(var(--fw, 340px) / -2); opacity: 0; will-change: transform, opacity; font-size: 15px; line-height: 1.4 }
 .name img { width: 100%; height: auto; border-radius: 11px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .13), 0 24px 50px rgba(2, 6, 14, .45); margin-bottom: 14px }
-.name b, .name div { opacity: var(--say, 1) } .name b { display: block; font-weight: 600; white-space: nowrap; letter-spacing: -.005em } .name div { display: flex; justify-content: space-between; color: #B9C6D8; font-size: 14.5px } .name em, .name i { font-style: normal } .name .t { display: none }
+.name b, .name div { opacity: var(--say, 1) } .name b { font-size: clamp(12.4px, 1.36vw, 15px); display: block; font-weight: 600; white-space: nowrap; letter-spacing: -.005em } .name div { display: flex; justify-content: space-between; color: #B9C6D8; font-size: 14.5px } .name em, .name i { font-style: normal } .name .t { display: none }
 .file .fine { font-size: 15px; margin-top: 18px; color: #C3CEDD }
 .file { position: absolute; z-index: 9; left: 0; right: 0; top: calc(50% + 26px); text-align: center; opacity: 0; padding: 0 24px; will-change: opacity, transform }
 .file h2 { font-size: clamp(34px, 4.6vw, 78px) } .file p { color: #E1E8F1; font-size: clamp(16.5px, 1.3vw, 20px); margin: 16px auto 0; max-width: 31em; text-wrap: balance }
@@ -81,7 +81,7 @@ picture { display: contents }
   .art img { width: 390px; height: 219.4px } .play { width: 390px; height: 219.4px; overflow: visible } .play img { border-radius: 14px } .play .mo { display: block; opacity: var(--mo, 0) } .play img { transition: filter .35s } .play .dimmed { filter: brightness(.42) saturate(.8) }
   #c1::before { content: ''; position: absolute; z-index: -1; inset: -92px -50vw -60vh; background: linear-gradient(rgba(13, 25, 43, 0), #0D192B 76px) }
   .cap { height: 172px } .cap > div { grid-template-columns: 1fr; top: 8px } .cap .state { order: -1; padding: 0 0 7px; font-size: 14.5px } .cap p { font-size: 15.5px; line-height: 1.42 } .cap h2 { font-size: 25px }
-  .name { left: 20px; width: calc(100% - 40px); margin: 0; display: grid; grid-template-columns: var(--fw, 80px) 1fr; column-gap: 16px; align-content: center; font-size: 14px; line-height: 1.4 } .name picture { display: contents } .name img { grid-area: 1 / 1 / 3 / 2; border-radius: 9px; margin: 0 } .name b { grid-area: 1 / 2; align-self: end; padding-bottom: 1px } .name div { grid-area: 2 / 2; align-self: start; font-size: 13.5px; gap: 12px; justify-content: flex-start }
+  .name { left: 20px; width: calc(100% - 40px); margin: 0; display: grid; grid-template-columns: var(--fw, 80px) 1fr; column-gap: 16px; align-content: center; font-size: 14px; line-height: 1.4 } .name picture { display: contents } .name img { grid-area: 1 / 1 / 3 / 2; border-radius: 9px; margin: 0 } .name b { font-size: inherit; grid-area: 1 / 2; align-self: end; padding-bottom: 1px } .name div { grid-area: 2 / 2; align-self: start; font-size: 13.5px; gap: 12px; justify-content: flex-start }
   .file { top: calc(50% + 30px) }
 }
 </style>
@@ -167,7 +167,7 @@ picture { display: contents }
     $('night').style.visibility = p < .3 ? '' : 'hidden'; $('day').style.visibility = p < .3 ? 'hidden' : ''
     // it presents: the slide leaves its place and fills the screen
     const [sx, sy, sw, sh] = G.slide, f = at(p, .15, .25) * (1 - at(p, .345, .44)), full = M ? vw - 40 : Math.max(vw, (vh - 72) * 16 / 9), w = mix(sw * s, full, f);
-    $('play').style.transform = `translate(${mix(vw / 2 + (sx - W / 2) * s, M ? 20 : (vw - full) / 2, f).toFixed(2)}px,${mix(y + sy * s, M ? 82 : 72, f).toFixed(2)}px) scale(${(w / (M ? 390 : 1280)).toFixed(4)})`
+    $('play').style.transform = `translate(${mix(vw / 2 + (sx - W / 2) * s, M ? 20 : (vw - full) * .14, f).toFixed(2)}px,${mix(y + sy * s, M ? 82 : 72, f).toFixed(2)}px) scale(${(w / (M ? 390 : 1280)).toFixed(4)})`
     { const h = $('hole').style; h.visibility = p > .148 && p < .442 ? 'inherit' : 'hidden'; h.left = sx - 2 + 'px'; h.top = sy - 2 + 'px'; h.width = sw + 4 + 'px'; h.height = sh + 4 + 'px'; h.background = p < .3 ? '#1B1F26' : '#F5F7FA'; $('fr').style.background = p < .3 ? '#14191F' : '#fff' }
     $('bar').style.background = M ? '' : `rgba(5, 13, 24, ${lin(f, .8, 1).toFixed(3)})`
     { const on = p < .275 ? 0 : p < .31 ? 1 : 2; $('play').style.setProperty('--mo', lin(f, .6, 1).toFixed(3)); if (M) [...$('play').children].forEach((e, i) => e.classList.toggle('dimmed', f > .97 && i !== on)) } show($('play'), p > .148 && p < .442 ? 1 : 0); if (M) $('w').style.opacity = (1 - f).toFixed(3); else $('w').style.opacity = 1
