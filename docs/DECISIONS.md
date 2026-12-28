@@ -24003,5 +24003,9 @@ Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
 - **`DEV` is not a name `wrangler.toml` knows,** so a local directory is started with `--var DEV:1` even with a `.dev.vars`.
 - **The countersign key has a tool** (`dirkey.mjs`), and its successor is minted and pinned with it (`--next`), and stays offline.
 - **Making seals and requiring them are two steps.** `PQ_SEALS` is on from day one. An agent that REQUIRES seals (it pins
-  `DIRECTORY_PQ_KEYS`) is deployed only once every host that resolves proofs, the native apps included, can make or accept them, and
-  no sooner than 24 hours after sealing began. A native app's certificate carries no seal today, so nothing pins that key yet.
+  `DIRECTORY_PQ_KEYS`) is deployed only once every host that resolves proofs, the native apps included, makes seals for its own proofs
+  and accepts them in others', and 24 hours after the last of them does. A native app's certificate carries no seal today, so nothing
+  pins that key yet. This replaces the deploy order of the 2026-12-06 entries ("deploy, wait 24 hours").
+- **The host names are constants, so a rehearsal runs from a renamed copy** (`testnames.mjs`), on a domain that is never under
+  `bento.page`. `RUNBOOK.md` is the launch step by step, and `where.mjs` says how far it is; it never asks the roster log by itself,
+  whose first answer is permanent.

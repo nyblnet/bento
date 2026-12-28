@@ -138,7 +138,7 @@ async function startDirectory(skew = 0) {
   dir.log = []
   const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, 'directory-state'),
     '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `DIR_PQ_KEY:${DIR_PQ_KEY}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
-    '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
+    '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', 'LOG_WITNESSES:[]', '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
     ...(skew ? ['--var', `DEV_CLOCK_SKEW_MS:${skew}`] : [])]
   const child = spawn(wranglerBin(), args, { cwd: join(ROOT, 'server/directory'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } })
   children.add(child)

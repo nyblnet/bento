@@ -49,9 +49,10 @@ DIR_KID = "dir-1"
 # seals; while on, a missing or malformed DIR_PQ_KEY fails closed.
 # MAKING seals is not REQUIRING them. An agent that requires them (it pins the
 # public key in kernel/src/directory-keys.ts, DIRECTORY_PQ_KEYS) is deployed
-# only once EVERY host that resolves proofs, the native apps included, can make
-# or accept them, and no sooner than 24 hours after this switch went on. Today
-# a native app's certificate carries no seal, so nothing pins that key yet.
+# only once EVERY host that resolves proofs, the native apps included, makes
+# seals for its own proofs and accepts them in others', and 24 hours after the
+# last of them does. Today a native app's certificate carries no seal, so
+# nothing pins that key yet.
 PQ_SEALS = "on"
 DIR_PQ_KID = "pq-1"
 # The public halves of the current and next directory keys, for /v1/keys

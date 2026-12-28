@@ -113,6 +113,7 @@ export async function main(argv, io = {}) {
       DIR_PQ_KEY: b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw-seed', pq.privateKey))),
       CHALLENGE_KEY: b64uEnc(crypto.getRandomValues(new Uint8Array(32))),
       LEVER_PUBKEY: await raw(lev),
+      LOG_WITNESSES: '[]', // a local log with test keys never reaches a real witness
       // the minimum countersign date (src/floor.js): 2026-01-01, before any local clock
       MIN_COUNTERSIGN_AT: String(Date.parse('2026-01-01T00:00:00Z')),
       // the roster log's two keys (logkeys.mjs), fresh TEST keys: every change, setup and record is logged first

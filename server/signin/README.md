@@ -193,12 +193,25 @@ fails at that step. Giving the other account a zone of its own for the name
 that can set these headers, reached by a DNS record; or Cloudflare for SaaS (a
 custom hostname on a domain the second account owns, a CNAME in `bento.page`),
 with the route in `wrangler.toml` changed to match. Neither has been tried
-here: try it on a throwaway name first. Whoever can edit the `bento.page` zone
-can still point the name elsewhere, so that login needs the same care.
+here: try it on a throwaway name first. The `bento.page` zone's login needs the
+same care as this host's.
 
 **Order.** The directory is deployed first (`server/directory/README.md`, "The
 first deploy"): these pages do nothing without it, and the check below asks it
 for `/.well-known/webauthn`. bento/home comes after this host.
+
+**Before every deploy, its signed list.** The extension's tripwire checks this
+host against `https://bento.page/releases/id-signin/served.json`; a deploy the
+published list does not hold makes every tripwire warn. On the maintainer's
+machine, with the release key, then published with the site:
+
+```sh
+node scripts/sign-signin-served.mjs --out <site>/releases/id-signin/served.json --first                                  # the very first
+node scripts/sign-signin-served.mjs --out <site>/releases/id-signin/served.json --held <published>/releases/id-signin/served.json   # every later one
+```
+
+Then, from the same commit, logged in to **this host's** account (`npx wrangler
+login`; `npx wrangler whoami` names it), not the directory's:
 
 ```sh
 cd server/signin

@@ -132,7 +132,7 @@ const A = await build('a')
 const dirKeys = path.join(work, 'directory-keys.json')
 {
   const k = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])
-  fs.writeFileSync(dirKeys, JSON.stringify({ 'dir-1': Buffer.from(await webcrypto.subtle.exportKey('raw', k.publicKey)).toString('base64url') }))
+  fs.writeFileSync(dirKeys, JSON.stringify({ 'test-1': Buffer.from(await webcrypto.subtle.exportKey('raw', k.publicKey)).toString('base64url') }))
 }
 const I = runs('d7') ? await build('identity', ['--identity', '--directory-keys', dirKeys]) : null
 

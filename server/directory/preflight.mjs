@@ -24,6 +24,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { RP_ID } from '../../scripts/lib/id-origins.mjs'
 import { b64uDec, b64uEnc } from '../../kernel/src/statements.ts'
 import { KID_RE } from './dirkey.mjs'
 import { chainOpts } from './src/consent.js'
@@ -38,6 +39,10 @@ import { ourTopic } from './src/sns.js'
 export const SECRETS = ['CHALLENGE_KEY', 'DIR_KEY_JWK', 'DIR_PQ_KEY', 'LOG_KEY_JWK', 'VRF_KEY', 'SES_ACCESS_KEY_ID', 'SES_SECRET_ACCESS_KEY']
 /** No bento/id directory existed before this: an earlier floor is seconds for milliseconds, or a slip. */
 const FIRST_FLOOR = Date.parse('2026-01-01T00:00:00Z')
+/** The roster log's name (wrangler.toml): permanent. */
+const LOG_NAME = `${RP_ID}/roster-log/v1`
+/** Throws unless `pub` is a raw P-256 point, base64url, on the curve. */
+const point = (pub) => crypto.subtle.importKey('raw', b64uDec(pub), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
 const TOML = fileURLToPath(new URL('./wrangler.toml', import.meta.url))
 
 /** wrangler.toml's [vars], strings only: { vars, bad } (`bad` = names whose value is not a quoted string). */
@@ -84,7 +89,7 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   await reads('INCIDENTS is a list', () => { if (!Array.isArray(JSON.parse(env.INCIDENTS ?? '[]'))) throw new Error() })
   if (env.PQ_SEALS !== 'on') add('WARN', 'PQ_SEALS is not "on": check-ins carry no post-quantum seals (they are meant to from day one)')
   if (!env.LEVER_PUBKEY) add('WARN', 'LEVER_PUBKEY is empty: the incident lever is off and cannot be pulled')
-  else { const p = b64uDec(env.LEVER_PUBKEY); add(p && p.length === 65 && p[0] === 4 ? 'ok' : 'FAIL', 'LEVER_PUBKEY is a raw P-256 point') }
+  else await reads('LEVER_PUBKEY is a P-256 public key', () => point(env.LEVER_PUBKEY))
   let witnesses = null
   try { witnesses = JSON.parse(env.LOG_WITNESSES ?? '[]') } catch { /* logConfig says so */ }
   if (Array.isArray(witnesses) && !witnesses.length) add('WARN', 'LOG_WITNESSES is empty: at least one witness off this Cloudflare account is a launch requirement')
@@ -92,6 +97,15 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   try { listed = JSON.parse(env.DIR_PUBKEYS ?? '[]') } catch { /* below */ }
   if (!Array.isArray(listed)) add('FAIL', 'DIR_PUBKEYS is not a list: /v1/keys would answer 500')
   else if (!listed.length) add('WARN', 'DIR_PUBKEYS is empty: /v1/keys shows no key')
+  else {
+    await reads('DIR_PUBKEYS holds a key id and a P-256 public key in each entry', async () => { for (const k of listed) { if (!KID_RE.test(k.kid)) throw new Error(); await point(k.pub) } })
+    if (listed.length < 2) add('WARN', 'DIR_PUBKEYS names one key: the next one is minted and pinned with it (dirkey.mjs --next)')
+    if (env.LEVER_PUBKEY && listed.some((k) => k?.pub === env.LEVER_PUBKEY)) add('FAIL', 'LEVER_PUBKEY is one of the directory\'s own keys: the lever has a key of its own')
+  }
+  // both are permanent, and wrangler.toml ships them right
+  for (const k of ['LOG_ORIGIN', 'LOG_KEY_NAME']) add(env[k] === LOG_NAME ? 'ok' : 'FAIL', `${k} is ${LOG_NAME}`)
+  if (env.SES_REGION && !env.SES_REGION.startsWith('eu-')) add('WARN', 'SES_REGION is not in the EU')
+  if (new RegExp(`@(?:[^@>]*\\.)?${RP_ID.replaceAll('.', '\\.')}>?$`, 'i').test(env.MAIL_FROM ?? '')) add('FAIL', `MAIL_FROM is under ${RP_ID}: no name but the sign-in host may be`)
 
   // --- secrets ---
   if (!secrets) { add('NOT RUN', `the secrets (${SECRETS.join(', ')}): pass --secrets <file>`); return rows }
@@ -109,7 +123,10 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
     add(listed.some((k) => k?.kid === env.DIR_KID && k.pub === own) ? 'ok' : 'FAIL', 'DIR_PUBKEYS names DIR_KID with the public half of DIR_KEY_JWK')
   }
   await reads('DIR_PQ_KEY makes a seal (while PQ_SEALS is "on", every check-in fails without it)', () => checkinSeals({ ...env, PQ_SEALS: 'on' }, ['preflight'], 'preflight'))
-  await reads('the roster log: LOG_KEY_JWK, VRF_KEY, LOG_ORIGIN, LOG_KEY_NAME, MIN_COUNTERSIGN_AT and LOG_WITNESSES', () => logConfig(env))
+  await reads('the roster log', async () => {
+    // logConfig's own messages name the field and never quote it; anything else (a platform error) is not passed on
+    try { await logConfig(env) } catch (e) { throw new Error(/^(LOG|VRF|MIN)_[A-Z_]+ [a-z0-9 -]+$/i.test(e.message) ? e.message : 'LOG_KEY_JWK or VRF_KEY is not a key') }
+  }, true)
   await reads('mail: SES_REGION, MAIL_FROM, SES_CONFIGURATION_SET and the two SES secrets', () => sesConfig(env), true)
   const priv = [env.DIR_PQ_KEY, env.VRF_KEY]
   for (const k of ['DIR_KEY_JWK', 'LOG_KEY_JWK']) try { priv.push(JSON.parse(env[k]).d) } catch { /* reported above */ }
@@ -117,6 +134,9 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   add(new Set(given).size === given.length ? 'ok' : 'FAIL', 'no private key is used for two purposes')
   return rows
 }
+
+/** Can this Node make the post-quantum seals at all? */
+const pqHere = () => crypto.subtle.generateKey({ name: PQ_ALG }, false, ['sign', 'verify']).then(() => true, () => false)
 
 /** The secrets file, JSON (`secrets` below writes it): { NAME: string }. */
 function readSecrets(path) {
@@ -136,6 +156,7 @@ function keyFile(path, ok, tool) {
 export async function main(argv, log = console.log) {
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined }
   try {
+    if (!(await pqHere())) throw new Error(`this Node (${process.version}) has no ${PQ_ALG}, so the keys cannot be checked: use 24.7 or later (.nvmrc)`)
     const toml = readFileSync(opt('--toml') ?? TOML, 'utf8')
     if (argv[0] === 'secrets') {
       const [dk, lk, pk, out] = ['--dir-key', '--log-keys', '--pq-key', '--out'].map(opt)

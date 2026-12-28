@@ -120,6 +120,10 @@ otherwise mean one mailbox on one host and another elsewhere.
 
 ### The first deploy
 
+[RUNBOOK.md](RUNBOOK.md) is the whole launch, step by step: who does what, a
+rehearsal on other names, stops, undoing, switching off. This section is the
+directory's own part of it.
+
 In this order. Nearly every value below fails **closed**: a directory deployed
 without one answers, and nobody can sign in. So step 4 checks all of them, and
 wrangler refuses a deploy while a secret is missing (`[secrets]` in
@@ -133,9 +137,13 @@ carries. Settle those first.
 **1. Outside, all first.** The `bento.page` zone on the Cloudflare account that
 deploys (the custom domain makes its own DNS record and certificate). Amazon
 SES in an EU region, out of its sandbox (AWS answers the request within days,
-not minutes), with SPF, DKIM and DMARC on a dedicated sending subdomain. In
+not minutes), with SPF, DKIM and DMARC on a dedicated sending subdomain, never
+one under `id.bento.page` (`mail.bento.page`, say). In
 AWS, everything under "Mail" below except the topic's subscription, which is
-step 7. At least one roster-log witness off this Cloudflare account.
+step 7. At least one roster-log witness off this Cloudflare account. The
+sign-in host's account and how it gets its name (`server/signin/README.md`,
+"Deploy"), and the frame site's domain (`home/web/README.md`): both have to be
+settled, and the first one tried, before anything here is permanent.
 
 **2. Mint the keys, on an offline machine.** Five files, each mode 0600, never
 written over; every command prints only what is public:
@@ -149,9 +157,10 @@ node server/directory/lever.mjs   keygen --out <offline path>/lever-key.jwk   # 
 ```
 
 `dir-2` is pinned from the start and used for nothing, so that `dir-1` can be
-replaced one day without waiting for everyone to have a newer build. Keep two
-copies of all five. Cloudflare never shows a secret again, and the
-log's two keys cannot be replaced: losing them means a new log.
+replaced one day without waiting for everyone to have a newer build. Give the
+log's `vkey` to the witness's operator. Keep two copies of all five: Cloudflare
+never shows a secret again, and the log's two keys cannot be replaced (losing
+them means a new log).
 
 **3. Fill in `[vars]` in `wrangler.toml`** and commit it. Every value is a
 quoted string: `DIR_PUBKEYS` and `LEVER_PUBKEY` as printed in step 2,
@@ -163,15 +172,17 @@ which must not be in the future at the deploy:
 node -p 'Date.parse("<YYYY-MM-DD>T00:00:00Z")'   # epoch milliseconds, 13 digits
 ```
 
-**4. Make the secrets file and check everything.** `secrets` puts the minted
-keys and a fresh `CHALLENGE_KEY` into one file; put the two SES values into it
-by hand. Keep it off the disk of an online machine (an encrypted stick), never
-in the repository:
+**4. Make the secrets file and check everything**, still off line, on step 3's
+commit. `secrets`
+puts the minted keys and a fresh `CHALLENGE_KEY` into one file; put the two SES
+values into it by hand. It goes on a stick of its own, never in the repository:
+the five key files stay off line, `dir-key-2.json` and `lever-key.jwk` above
+all, which no deploy needs:
 
 ```sh
 node server/directory/preflight.mjs secrets --dir-key <offline path>/dir-key.json \
-  --log-keys <offline path>/log-keys.json --pq-key <offline path>/pq-key.json --out <offline path>/secrets.json
-node server/directory/preflight.mjs check --secrets <offline path>/secrets.json
+  --log-keys <offline path>/log-keys.json --pq-key <offline path>/pq-key.json --out <deploy stick>/secrets.json
+node server/directory/preflight.mjs check --secrets <deploy stick>/secrets.json
 ```
 
 Go on only when it ends `every needed value is there and reads`. `DO NOT
@@ -182,7 +193,7 @@ no witness, or no lever, works but is not a launch.
 
 ```sh
 cd server/directory
-npx wrangler deploy --secrets-file <offline path>/secrets.json
+npx wrangler deploy --secrets-file <deploy stick>/secrets.json
 ```
 
 It lists the four Durable Objects and the `[vars]`, and ends with
@@ -205,7 +216,8 @@ curl -X POST -d '{"email":"nobody@example.com"}' https://id.bento.page/v1/roster
 `npx wrangler tail` names it. `{"error":"log"}` with `the configuration no
 longer matches the genesis leaf` means one of the permanent values was changed.
 `setup/start` answers 202 even when no mail can be sent, so it proves nothing:
-step 8 does.
+step 8 does. Once all four answer, erase the deploy stick: every later deploy
+keeps the secrets, and the key files are the backup. Then `cd ../..`.
 
 **7. Subscribe the SNS topic** to `https://id.bento.page/v1/mail/events`
 (HTTPS, raw message delivery off). The directory confirms it by itself; the
@@ -265,8 +277,9 @@ ML-DSA-65 seed minted offline, and needs the `webcrypto_modern_algorithms`
 compatibility flag (set in `wrangler.toml`):
 
 ```sh
+set -o pipefail   # and look at the first command alone before you pipe it: wrangler stores an empty value without an error
 node server/directory/pqkeys.mjs keygen --out <offline path>/pq-key.json   # prints DIR_PQ_KID, the public key and the kernel's pin line
-node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY   # a later replacement, from server/directory
+node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY --config server/directory/wrangler.toml   # a later replacement
 ```
 
 Seals are made only while `PQ_SEALS` is exactly `"on"`, and it ships `"on"`
@@ -277,7 +290,8 @@ check-in closed.
 **Making seals is not requiring them.** An agent requires them once it pins the
 public key (`DIRECTORY_PQ_KEYS` in `kernel/src/directory-keys.ts`). The rule,
 for the maintainer: **agents that require seals are deployed only once every
-host that resolves proofs, the native apps included, can make or accept them.**
+host that resolves proofs, the native apps included, makes seals for its own
+proofs and accepts them in others', and 24 hours after the last of them does.**
 A peer that requires seals refuses every proof without them, and today only
 bento/home's check-in seals: a native app's certificate (`dev2.`) carries none,
 so its owner would vanish for everyone on the new build. So "on from day one"
@@ -286,7 +300,7 @@ does not pin anything. The order:
 1. the directory, with the key and `PQ_SEALS = "on"` (the first deploy);
 2. native apps get a check-in that seals, and every host that resolves proofs
    runs a kernel that accepts a proof with seals;
-3. at least 24 hours after both, so every live browser has checked in and every
+3. at least 24 hours after the last of them, so every live browser has checked in and every
    live chain and certificate carries seals (that is the re-attestation: seals
    are made at each check-in, never stored);
 4. the pin, and the agents built with it.
@@ -294,7 +308,7 @@ does not pin anything. The order:
 ## Testing
 
 ```sh
-node scripts/test-directory-preflight.ts # the first deploy's tools: preflight.mjs, dirkey.mjs, wrangler.toml's list of secrets
+node scripts/test-directory-preflight.ts # the first deploy's tools: preflight.mjs, dirkey.mjs, testnames.mjs, where.mjs, wrangler.toml's list of secrets
 node scripts/test-directory.ts          # the retired routes, the address normal form, limits
 node scripts/test-directory-roster.ts   # the passkey roster, setup links, the void, the reset, mail, headers
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation

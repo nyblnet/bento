@@ -86,13 +86,14 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 // The passkey is roster-build's pk1, so the chains are the kernel fixtures' chains.
 const BOB = 'bob@example.com'
 const specs = (address, extra = {}) => [
-  { address, members: [['pk', 'pk1']], req: T0 - 30 * DAY, rip: T0 - 30 * DAY, ...extra },
-  { address, members: [['pk', 'pk1'], ['pk', 'pk2']], req: T0 - 23 * DAY, rip: T0 - 20 * DAY, signer: 'pk1', ...extra },
+  { address, members: [['pk', 'pk1']], req: T0 - 30 * DAY, rip: T0 - 30 * DAY, kid: 'test-1', ...extra },
+  { address, members: [['pk', 'pk1'], ['pk', 'pk2']], req: T0 - 23 * DAY, rip: T0 - 20 * DAY, signer: 'pk1', kid: 'test-1', ...extra },
 ]
 const accounts = new Map([[ADDRESS, await chainOf(specs(ADDRESS))], [BOB, await chainOf(specs(BOB))]])
 // the same chain, countersigned by a key the build does not pin
 const ROGUE = { kid: 'dir-9', key: K.dirOther.key, pub: K.dirOther.pub, links: await chainOf(specs(ADDRESS, { kid: 'dir-9', ripBy: 'dirOther' })) }
-const PINNED = { 'dir-1': K.dir1.pub }
+// never a production kid (dir-1, dir-2): a --dev build refuses one once the kernel pins it
+const PINNED = { 'test-1': K.dir1.pub }
 const CRED = Buffer.from('alice-passkey-01')
 const credentials = new Map([[CRED.toString('base64url'), K.pk1.pub]])
 // pk1's private key for the virtual authenticator (roster-build derives it the same way)
@@ -201,7 +202,7 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
   await ctx.clock.install({ time: T0 })
   st.now = () => st.base + (Date.now() - st.setAt)
   st.setTime = async (t) => { st.base = t; st.setAt = Date.now(); await ctx.clock.setSystemTime(t) }
-  st.dir = directoryStub({ accounts, credentials, key: { kid: 'dir-1', key: K.dir1.key }, now: st.now, pq: { env: PQ_ENV } })
+  st.dir = directoryStub({ accounts, credentials, key: { kid: 'test-1', key: K.dir1.key }, now: st.now, pq: { env: PQ_ENV } })
   const s = await signinSite(sEdit)
   // the library build served; a row may switch it (st.serve) to load what another build left behind
   st.serve = (d) => {
@@ -442,7 +443,7 @@ async function twoTabs() {
 
 // a directory and a clock of its own, for the node rows
 let raceClock = T0 + HOUR
-const raceDir = directoryStub({ accounts, credentials, key: { kid: 'dir-1', key: K.dir1.key }, now: () => raceClock })
+const raceDir = directoryStub({ accounts, credentials, key: { kid: 'test-1', key: K.dir1.key }, now: () => raceClock })
 const call = async (path, origin, body) => { const r = await raceDir.handle({ method: 'POST', path, origin, body: JSON.stringify(body) }); return { status: r.status, body: JSON.parse(r.body) } }
 const rawPub = async (k) => b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', k)))
 /** A held record as a finished ceremony leaves it: enrolled through the stub's sign-in routes, its proof fetched by a check-in. */
@@ -1335,7 +1336,7 @@ const ROWS = {
     // records to hand back: the honest one, one under a key the build does not pin, one of an EARLIER account at
     // the address (asked for before this browser's pin ripened), one for another address
     const good = await raceDir.deleteAccount(ADDRESS); raceDir.restoreAccount(ADDRESS)
-    const rogue = await raceDir.deleteAccount(ADDRESS, { signer: { kid: 'dir-1', key: K.dirOther.key } }); raceDir.restoreAccount(ADDRESS)
+    const rogue = await raceDir.deleteAccount(ADDRESS, { signer: { kid: 'test-1', key: K.dirOther.key } }); raceDir.restoreAccount(ADDRESS)
     const early = await raceDir.deleteAccount(ADDRESS, { requestedAt: T0 - 26 * DAY, deletedAt: T0 - 22 * DAY }); raceDir.restoreAccount(ADDRESS)
     const bob = await raceDir.deleteAccount(BOB); raceDir.restoreAccount(BOB)
     // [label, the route answered, status, body, what the sign-in must then be]
@@ -2212,7 +2213,7 @@ Object.assign(ROWS, {
     const present = frame ? await docCall(frame, () => typeof window.__bentoIdentity) : 'no frame'
     await close(st)
     return [
-      [info.identityPort === false && portInfo.identityPort === true && JSON.stringify(portInfo.directoryKids) === '["dir-1"]', `build.json: no port here; the port build pins the rig's test kid only (${JSON.stringify(portInfo.directoryKids)})`],
+      [info.identityPort === false && portInfo.identityPort === true && JSON.stringify(portInfo.directoryKids) === '["test-1"]', `build.json: no port here; the port build pins the rig's test kid only (${JSON.stringify(portInfo.directoryKids)})`],
       [!fr.includes('__bentoIdentity') && !fr.includes('bento-id') && !lib.includes('whoami'), "the built frame and library carry none of the identity port's code"],
       [present === 'undefined', `the running document has no __bentoIdentity (${present})`],
     ]

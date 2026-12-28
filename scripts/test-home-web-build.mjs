@@ -95,7 +95,7 @@ refusal(build(['--history', TAMPERED_HISTORY]), /would refuse this history/, 'a 
 refusal(build(['--history', REAL_HISTORY, '--history', REAL_HISTORY]), /one per app/, 'two histories for the same app: refused')
 refusal(build(['--history']), /--history needs a file/, '--history without a file: refused')
 // the bento/id agent: a well-formed keys file, so the refusal is the production rule, not the file
-const DIR_KEYS = W('directory-keys.json', JSON.stringify({ 'dir-1': Buffer.from(await webcrypto.subtle.exportKey('raw', kp.publicKey)).toString('base64url') }))
+const DIR_KEYS = W('directory-keys.json', JSON.stringify({ 'test-1': Buffer.from(await webcrypto.subtle.exportKey('raw', kp.publicKey)).toString('base64url') }))
 refusal(build(['--history', REAL_HISTORY, '--identity', '--directory-keys', DIR_KEYS]), /--directory-keys[^\n]*refused in a production build/,
   '--identity with --directory-keys (a key file, not the kernel\'s pinned keys): refused without --dev')
 refusal(build(['--history', REAL_HISTORY, '--directory-keys', DIR_KEYS]), /--directory-keys[^\n]*refused in a production build/,
