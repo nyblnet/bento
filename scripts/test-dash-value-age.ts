@@ -254,7 +254,12 @@ if (!ONLY && !process.env.OF && PART === 1) {
   const pick = (w: any, v: any): void => w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [v] }), turn_ = (w: any): void => w.store.commit(kindPatches(w.doc, table(w), table(w).columns.find((c: any) => c.id === 'b'), null)), call = (w: any, v: string): void => w.commit({ op: 'setCells', sheet: 'z', col: 'n', rids: [3], v: [v] })
   const is = (what: string, l: any[], want: string): void => { tried++; if (l.some((x) => x !== want)) { failures++; wrong.push(`${what}: ${l.join(' ')}, not ${want}`) } }
   is('the second of two records called Bo is picked while the other renames it', two((A, B) => { pick(A, [3]); call(B, 'Cy') }), '[{"rids":[3]},[3]]')
-  { const [A] = people(F2); pick(A, [3, 1]); const had = JSON.stringify(A.file()).includes('"as":"Bo, Kim"'); A.commit({ op: 'deleteRows', sheet: 'z', rids: [1] }); is('a deleted record is not named in a file', [`${had} ${JSON.stringify(A.file()).includes('Kim')}`], 'true false'); A.close() }
+  // (an edit that nobody has got yet is in the file as it was made; the name of a record of a deleted table is not even there)
+  for (const [what, gone, of] of [['record', { op: 'deleteRows', sheet: 'z', rids: [1] }, (f: any) => f.collab.sync.asTyped], ['table', { op: 'setSheet', id: 'z' }, (f: any) => f]] as Array<[string, any, (f: any) => any]>) {
+    const [A] = people(F2); pick(A, [3, 1])
+    const had = JSON.stringify(of(A.file())).includes('Kim'); A.commit(gone)
+    is(`the name of a record is in no file once the ${what} is deleted`, [`${had} ${JSON.stringify(of(A.file()) ?? '').includes('Kim')}`], 'true false'); A.close()
+  }
   is('…and while the other makes the column plain and renames it', two((A, B) => { pick(A, [3, 1]); turn_(B); call(B, 'Cy') }).map((x) => JSON.stringify(JSON.parse(x)[1])), '"Bo, Kim"')
 }
 console.warn = warn

@@ -25239,6 +25239,68 @@ letters that are lost.
 
 Guarded by `scripts/test-directory-stores.ts`.
 
+## 2026-12-25 — bento/spaces: what the first release says about itself
+
+- **`spaces/CHANGELOG.md` holds what a reader gets, one section per release.** The notes of the time before the first release
+  moved whole to `spaces/HISTORY.md`. The first six lead-ins of a section are signed into the manifest and are all the
+  update dialog shows, so the log of a cycle is rewritten for readers before a release.
+- **"What's new" opens `spaces-vX.Y.Z`**, the tag a spaces release gets. It pointed at `vX.Y.Z`, a release of slides.
+  `scripts/test-spaces-release.ts` holds the address to `scripts/apps.mjs`.
+- **Offline mode has its switch in About**, the kernel's, as in slides: the Share panel and `docs/security.md` send people there.
+- **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
+- **A first release has no tag to be compared with**, so its release check takes the commit before the app existed:
+  `node scripts/sweep.mjs --release spaces <commit> --since e0a495b24`.
+
+## 2026-12-28 — bento/spaces: a space is only written to its own file, and ⌘S takes the field with it
+
+- **A template opened is a new space** (`model.ts fromTemplate`: its own docId, no room, no mark; never for a file of a later version,
+  which is left as it is). It has no file of its own until its first save (`main.ts fileless`, the rule bento/slides has): a handle
+  that turns up is the template's and is let go, ⌘S asks with the `bento-copy` picker id, “Update this file” is not offered until then.
+  Every opening makes another identity, a reload too. The tab remembers which it made of this file (`main.ts madeHere`), and after a
+  reload offers what was written in them to the new space: the words come in, the identity never does.
+- **A dropped space was always imported as pages** and never takes the window's file. Rows now hold that, and the same for a dropped
+  template, a duplicate, a copy and a restored version.
+- **⌘S works in a dialog too.** Left to the browser it is “Save page as”, which writes the page without the document's changes. All other
+  shortcuts still stand down while a dialog is open.
+- **A field that is one edit is written before the save** (`settle.ts`): it is left and entered again, so what runs is what leaving it runs.
+  What a menu or a comment is still being given stays there and is not in the file: it is not an edit yet.
+- **A sentence that says what to do now stands 8 s** (`editor.notice hold`); an answer to the reader cuts in and it comes back after.
+- **A colour from a document is taken only as a plain colour** (`atmention.ts safeColor`, or the property `background-color`), never as a
+  whole `background`.
+- **A damaged value costs that value** (`sound.ts`, dash's rule of 2026-12-27): what the places that more than themselves hang on must be
+  is one table. What is something else is left out when the file is read, and named. Nothing is written by itself, and Save asks
+  before it writes over the file (“Update this file”, too). A shared space opens read-only then and not live, and no copy to share is made of
+  it: its missing value would go to everybody as a deletion. (Keys alone do not make a space shared: every space has them from its first
+  save on.) A type or field of a later build is no damage. A file of a later version is read the same way and never written over.
+- **Words in a line somebody deleted who may not have seen them** (`lostwords.ts`): with the caret in the line they are kept as before
+  (2026-12-25). Else the deletion stands and the writer is shown the words, with one button that puts them back as lines of their own.
+  What the other had seen is not in what they send, so it errs on the side of asking: about somebody who has just come or come back
+  (from where they left, and what was written in earlier windows of this file in the last two weeks), after a loss of the own connection,
+  and among people who are all there about the last 10 s. The saved file says which writers those were and from which clock on
+  (`collab.away`, additive: `[{ a, c, t }]`, no words; read and taken out at open, in no copy for others). The question stands until
+  it is answered, the line is back or its writer writes the words again; closing the window then is asked about. Words in two places
+  of a line are looked for one by one, as whole words; a short one that somebody else writes elsewhere does not count.
+- **Known, not cured:** of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
+  while one is offline, each writes them anew: they are there twice, never gone.
+
+Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-browser.mjs`, `test-spaces-values-browser.mjs`,
+`test-spaces-values-from-browser.mjs`, `test-spaces-sound.ts`, `test-spaces-lost-words-browser.mjs`, `test-spaces-live-random.ts` and its browser half.
+
+## 2026-12-28 — the packer: the opening screen's rules, the viewport line, the note for agents
+
+- **`scripts/postbuild-compress.mjs` finds the opening screen's rules by what they style** (`#bento-splash`), never as the first `<style>`
+  of the first `<body`: an app's own code can hold a page. A visible opening screen without rules fails the build.
+- **The built head keeps its plain viewport line**, though every app's `index.html` asks for `viewport-fit=cover`. With that, a page goes
+  under the notch of an iPhone held sideways, and only the top bars keep clear of it: page lists, thumbnails, row numbers, tabs and the
+  right-hand panels lay under it in all eight apps. With the plain line the browser keeps the whole page out, at the price of a margin.
+  First every side panel, grid and tab row takes `env(safe-area-inset-left/right)`, then the line. To measure it: a window of
+  852 × 393, CDP `Emulation.setSafeAreaInsetsOverride` with left 59, right 59, bottom 21, and `getBoundingClientRect` of every
+  control. That an app's CSS names the insets somewhere says nothing.
+- **The note for agents** names the app's own guide where it has one (`apps.mjs agents`), and says that a file with `collab.sync` is
+  changed through `window.bento`, not in the JSON. The app's own code in the file is as before in every app.
+
+Guarded by `scripts/test-shell-loader.ts`.
+
 ## 2026-12-28 — dash: sync version 7, and what a window takes along when it rebuilds itself
 
 - **A window that takes over the room's state keeps, of a sheet that is deleted there, all it knew of it.** What is deleted is in no state

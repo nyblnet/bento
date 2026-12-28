@@ -1470,7 +1470,7 @@ export class SyncSession {
       if (o.op === 'lst') { const { vals: _, ...rest } = o; return rest } // (which rows and columns there were is no content, and later edits count on it)
       return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o) } // (who shows it again asks for what it was)
     }
-    const log = gone.size ? unsent.map(said) : unsent
+    const log = (gone.size ? unsent.map(said) : unsent).map((o) => this.state.unnamed(o))
     const state = this.state.toJSON(false, false)
     const whole: SavedSync = { ...state, h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)

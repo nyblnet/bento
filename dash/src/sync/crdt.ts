@@ -1217,6 +1217,13 @@ export class DashSync {
     }
     return { ...o, ...(Object.keys(into).length ? { in: into } : {}), ...(Object.keys(names).length ? { names } : {}) }
   }
+  /** …an edit without the names of records whose table is deleted since */
+  unnamed(o: Op): Op {
+    if ((o.op !== 'cell' && o.op !== 'rins') || !o.names) return o
+    const t = tableOf(this.doc, o.sh), gone = (c: string): boolean => { const col = t?.columns.find((x) => x.id === c); return !col || (col.kind === 'link' && (!col.to || this.hidden(col.to))) }
+    const names = Object.fromEntries(Object.entries(o.names).filter(([c]) => !gone(c))), { names: _n, ...rest } = o
+    return Object.keys(names).length ? { ...rest, names } as Op : rest as Op
+  }
   /** the columns that the edit at hand puts in, which the document has not got yet */
   private mints = new Map<string, ColumnType>()
   private readOp(doc: DashDoc, o: Op): Op {
