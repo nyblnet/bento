@@ -359,8 +359,6 @@ const docBlock = html.match(/<script type="application\/bento\+json" id="bento-d
 if (!docBlock) throw new Error('#bento-doc not found')
 const favicon = html.match(/<link rel="icon"[^>]*\/?>/)?.[0] ?? ''
 const title = html.match(/<title>[\s\S]*?<\/title>/)?.[0] ?? `<title>${titleFallback}</title>`
-// the page's own line: every app asks for the whole screen of a phone with a notch and keeps clear of it in its CSS
-const viewport = html.match(/<meta name="viewport"[^>]*>/)?.[0] ?? '<meta name="viewport" content="width=device-width, initial-scale=1.0" />'
 const splashDiv = html.match(/<div id="bento-splash"[\s\S]*?<\/div>\s*<\/div>/)?.[0] ?? ''
 // The opening screen's own few rules, found by what they style. Never "the first
 // <style> of the <body>": vite puts bento/type's app sheet in the body, and an
@@ -770,7 +768,7 @@ const out = `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    ${viewport}
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="only light" />
     <meta name="generator" content="${generator}" />
     ${favicon}

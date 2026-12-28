@@ -25274,12 +25274,16 @@ letters that are lost.
 Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-browser.mjs`, `test-spaces-values-browser.mjs`,
 `test-spaces-values-from-browser.mjs`, `test-spaces-sound.ts`, `test-spaces-lost-words-browser.mjs`, `test-spaces-live-random.ts` and its browser half.
 
-## 2026-12-28 — the packer takes over from the page what is the page's
+## 2026-12-28 — the packer: the opening screen's rules, the viewport line, the note for agents
 
 - **`scripts/postbuild-compress.mjs` finds the opening screen's rules by what they style** (`#bento-splash`), never as the first `<style>`
   of the first `<body`: an app's own code can hold a page. A visible opening screen without rules fails the build.
-- **The page's own viewport line is kept.** Every app asks for `viewport-fit=cover` and keeps clear of the notch in its CSS
-  (`env(safe-area-inset-*)`, which is 0 without it); the packer wrote a plain line over it, so an iPhone held sideways left a margin.
+- **The built head keeps its plain viewport line**, though every app's `index.html` asks for `viewport-fit=cover`. With that, a page goes
+  under the notch of an iPhone held sideways, and only the top bars keep clear of it: page lists, thumbnails, row numbers, tabs and the
+  right-hand panels lay under it in all eight apps. With the plain line the browser keeps the whole page out, at the price of a margin.
+  First every side panel, grid and tab row takes `env(safe-area-inset-left/right)`, then the line. To measure it: a window of
+  852 × 393, CDP `Emulation.setSafeAreaInsetsOverride` with left 59, right 59, bottom 21, and `getBoundingClientRect` of every
+  control. That an app's CSS names the insets somewhere says nothing.
 - **The note for agents** names the app's own guide where it has one (`apps.mjs agents`), and says that a file with `collab.sync` is
   changed through `window.bento`, not in the JSON. The app's own code in the file is as before in every app.
 
