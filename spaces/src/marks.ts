@@ -200,7 +200,8 @@ export function parseRuns(html: string): Run[] {
   const stack: Array<{ name: string; mark: Mark | null }> = []
   const marksNow = (): Mark[] => {
     const out: Mark[] = []
-    for (const e of stack) if (e.mark && !out.some((m) => m.tag === e.mark!.tag)) out.push(e.mark)
+    // of two colours, one in the other, the inner one shows (two people coloured the same words at once)
+    for (let i = stack.length - 1; i >= 0; i--) { const { mark } = stack[i]; if (mark && !out.some((m) => m.tag === mark.tag)) out.unshift(mark) }
     return out
   }
   const pushText = (raw: string) => {
@@ -223,6 +224,8 @@ export function parseRuns(html: string): Run[] {
       }
       continue
     }
+    // a link ends where another begins, as in the browser
+    if (name === 'a') for (let i = stack.length - 1; i >= 0; i--) if (stack[i].name === 'a') stack.splice(i, 1)
     const tag = FOLD[name]
     const attrs = tag ? attrsOf(tag, m[3]) : ''
     // A SPAN IS ONLY A MARK WHEN IT CARRIES A PALETTE CLASS. Without one it
