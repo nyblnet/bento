@@ -70,6 +70,11 @@ console.log('\nspaces: every place that can name one')
   const creds = await mintCollab(), trash: any = { ...doc, revisions: undefined, collab: creds, pages: [doc.pages[0], { id: 'z', title: 'Z', trashed: { at: '2026-01-01T00:00:00Z' }, blocks: [img('earlier'), img('pic')] }, { id: 'y', title: 'Y', parent: 'z', blocks: [img('under')] }], assets: { ...doc.assets, under: png('4') } }
   const inv = await inviteTo(trash, { withHistory: false }), got = [withoutUnusedAssets(trash), withoutUnusedAssets(inv ?? {}), withoutUnusedAssets(readerCopy(trash)), docForExport(trash)].map(keys)
   ok(got.join(' | ') === 'earlier pic under | earlier pic under | pic | pic', `pictures only the Trash shows: in the file and an invite, not in a view-only copy or the document as JSON (${got.join(' | ')})`)
+  // a copy of others that was live and has everything now; and a name that is part of another
+  const live = { ...readerCopy(trash), assets: { ...trash.assets } }
+  ok(keys(withoutUnusedAssets(live)) === 'pic' && keys(withoutUnusedAssets({ ...live, collab: { ...live.collab, role: undefined } })) === 'pic' && keys(withoutUnusedAssets({ ...live, readonly: undefined })) === 'pic', 'nor when somebody who follows live saves their view-only copy')
+  const near: any = { ...trash, pages: [{ id: 'p', title: 'P', blocks: [img('img10'), { id: 'h', type: 'p', html: '<a href="#asset%3Aenc">\n<img src="asset:sp.1">' }] }, { ...trash.pages[1], blocks: [img('img1')] }], assets: { img1: png('1'), img10: png('2'), enc: png('3'), 'sp.1': png('4') } }
+  ok(keys(docForExport(near)) === 'enc img10 sp.1' && keys(withoutUnusedAssets(near)) === 'enc img1 img10 sp.1', `for others, a name inside a longer one does not count (${keys(docForExport(near))})`)
   const newer = { ...doc, version: 99 }
   ok(withoutUnusedAssets(newer) === newer && withoutUnusedAssets({ ...doc, policy: 'other' }).assets.gone, 'a space of a newer version is written whole')
   const { doc: rec } = parseDoc(JSON.stringify({ ...doc, docId: 'x', format: 'bento/spaces' })) as any, file = parseDoc(JSON.stringify(withoutUnusedAssets(rec))).doc
@@ -140,8 +145,12 @@ console.log('\nrestoring')
   ok(then === 'earlier own pic' && keys(withoutUnusedAssets(s.doc)) === 'earlier pic', `spaces: restoring something without it takes it neither from the history nor from undo (${then})`)
   const K = `sha256-${'a'.repeat(64)}`, G = `sha256-${'b'.repeat(64)}`, { Store: Draw } = await import('../draw/src/store.ts') as any
   const drawing = (k: string) => ({ format: 'bento/draw', version: 1, router: 1, docId: 'r', title: 'd', pages: [{ id: 'p', name: 'P', shapes: [{ id: 'a', kind: 'image', src: k, x: 0, y: 0, w: 9, h: 9 }] }], assets: { [k]: png(k[8]) } })
-  const w = new Draw(drawing(K)); w.replaceDoc(drawing(G))
-  ok(keys(w.doc) === `${K} ${G}` && keys(withoutUnusedPictures(w.doc)) === G, 'draw: the same; the file has only the one that is shown')
+  const refs = (o: any) => Object.keys(o.blobs ?? {}).sort().join(' ')
+  const l = new Store(made([img('hero'), img('big')], { hero: png('old'), big: png('5') }, { blobs: { hero: { key: 'x' }, big: { key: 'y' }, far: { key: 'z' } } })); restoreInto(l, JSON.stringify(made([img('hero')], { hero: png('new'), big: png('5') })), 'back')
+  ok(l.doc.assets.hero === png('new') && refs(l.doc) === 'big far', `spaces: a picture changed under its name is the new one, without the reference to the old (${refs(l.doc)})`)
+  const over = (on: boolean) => { const w = new Draw({ ...drawing(K), blobs: { [K]: { key: 'x' } }, collab: { on } }); w.replaceDoc({ ...drawing(G), collab: { on } }); return w.doc }
+  ok(keys(over(true)) === `${K} ${G}` && refs(over(true)) === K && keys(withoutUnusedPictures(over(true))) === G && !refs(withoutUnusedPictures(over(true))), 'draw, shared: the same; the file has only the one that is shown')
+  ok(keys(over(false)) === G && !refs(over(false)), 'draw, not shared: the pictures of the drawing that was replaced are gone, also for whoever joins later')
 }
 
 // A write path that takes the kernel's own function would leave the rule out.

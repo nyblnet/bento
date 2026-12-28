@@ -18,9 +18,10 @@ import { trashedIds } from './trash.ts'
  * to (`blobs`, its bytes are on their way) goes by the same rule.
  *
  * `forOthers`: a view-only copy or an export. The Trash is there for whoever can bring a page
- * back, so a picture that only a page in it shows does not go along.
+ * back, so a picture that only a page in it shows does not go along. Nor does it when somebody
+ * with such a copy saves it: following live, they get the whole room.
  */
-export function withoutUnusedAssets(doc: SpacesDoc, forOthers = false): SpacesDoc {
+export function withoutUnusedAssets(doc: SpacesDoc, forOthers = doc.readonly === true || doc.collab?.role === 'reader'): SpacesDoc {
   const { assets, collab: _c, blobs, ...rest } = doc as SpacesDoc & { blobs?: Record<string, unknown> }
   // a newer build's space may name them in a way this one does not know
   if ((!assets && !blobs) || frozenBy(doc)) return doc
@@ -31,8 +32,11 @@ export function withoutUnusedAssets(doc: SpacesDoc, forOthers = false): SpacesDo
   const sign: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '\\"', '#39': "'" }
   const text = json + json.replace(/&(amp|lt|gt|quot|#39);/g, (_, n: string) => sign[n])
   const esc = (k: string) => JSON.stringify(k).slice(1, -1) // (twice and more: a document kept as text inside this one)
+  // for others `img1` is not named by `img10` (before it may stand an escaped sign: %3A, \n)
+  const whole = (k: string) => new RegExp(`(?:(?<![\\w.~-])|(?<=%[0-9A-Fa-f]{2}|\\\\[nrt]))${k.replace(/\./g, '\\.')}(?![\\w~-])`)
   const named = (k: string) => {
-    if (/^[\w.~-]+$/.test(k)) return json.includes(k) // (the keys the app makes: written the same everywhere)
+    // (the keys the app makes: written the same everywhere)
+    if (/^[\w.~-]+$/.test(k)) return json.includes(k) && (!forOthers || whole(k).test(json))
     // half a character cannot be written in an address: in doubt it stays
     try { return [k, encodeURIComponent(k), encodeURI(k), esc(k), esc(esc(k))].some((x) => text.includes(esc(x))) } catch { return true }
   }

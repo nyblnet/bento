@@ -637,6 +637,9 @@ export class Store {
     // The pictures there are stay: ⌘Z, the version history and colleagues may still name one that
     // `next` lacks. The file has only those that something names (usedassets.ts).
     for (const k of ['assets', 'blobs']) if (was[k]) (now as Record<string, unknown>)[k] = { ...was[k], ...(now as Record<string, object | undefined>)[k] }
+    // a reference says which bytes: not those of a picture that `next` has changed under its name
+    const refs = (now as { blobs?: Record<string, unknown> }).blobs, own = (next as { blobs?: object }).blobs
+    if (refs) for (const k of Object.keys(next.assets ?? {})) if (!Object.hasOwn(own ?? {}, k) && next.assets![k] !== (was.assets as Record<string, string> | undefined)?.[k]) delete refs[k]
     this.doc = now
     this.reindex()
     this.pageId = homePage(next)?.id ?? ''

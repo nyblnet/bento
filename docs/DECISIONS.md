@@ -24031,9 +24031,11 @@ slides has had the rule since #442.
   bring it back (the maintainer's answer, 2026-12-28). It goes when they are cleared, and with an invite that leaves the history out.
   **A view-only copy and an export never have it:** they have no history, and a picture that only a page in the Trash shows stays behind.
   Such a page itself is still in a live view-only copy and in the JSON, as before. Whoever follows live gets everything that is
-  in the room, the Trash too, and sees the picture when the page comes back.
+  in the room, the Trash and its pictures too, but their file leaves those out again when they save it. A key written by hand
+  that is also a word in the text counts as named.
 - **A restore adds pictures, and takes none away** (`replaceDoc`): the recovery copy, a version or pasted JSON may lack one that the
-  history here, undo or a colleague still names. The file has only what is named, so nothing unused is written for it.
+  history here, undo or a colleague still names. draw has no history, and undo ends there, so it does so only in a shared drawing.
+  No file gets anything unused by it. As with every deleted picture, somebody who joins while the document is still open gets it.
 - **A reference whose bytes are on their way** (`blobs`) goes by the same rule: named, it stays.
 - **A recovery copy still has the unused pictures.** Compared with the file it counts as the same, or every deleted picture would be
   offered as unsaved work. A picture only the history shows counts as unused there: the file may have been written after the history was

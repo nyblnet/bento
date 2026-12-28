@@ -175,6 +175,8 @@ try {
         const i4 = holds(read(await written(t, () => press(t, a.invite)))); await t.keyboard.press('Escape'); const j4 = holds(await copied(t))
         ok(f4 === 'kept and deleted' && i4 === f4 && holds(read(v4)) === 'kept' && j4 === 'kept', `only a page in the Trash shows it: in the file and an invite, not in a view-only copy or the JSON (${[f4, i4, holds(read(v4)), j4].join(' | ')})`)
         const far = await context(), u = await open(far, pathToFileURL(v4).href); await ready(u); await u.waitForTimeout(1500)
+        const got = await there(u), v5 = holds(read(await save(u)))
+        ok(got > 1000 && v5 === 'kept', `whoever follows live has it, and does not save it into their copy (${got}, ${v5})`)
         await t.evaluate(() => window.bento.restorePage('p2')); await u.waitForTimeout(2000)
         ok((await there(u)) > 1000 && await u.evaluate(() => window.bento.doc.pages.find((x) => x.id === 'p2')?.trashed === undefined), `the page is taken out of the Trash: whoever follows sees the picture (${await there(u)})`)
         await far.close(); await own2.close()

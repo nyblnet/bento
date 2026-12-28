@@ -48,7 +48,7 @@ export const isReaderCopy = (doc: DrawDoc): boolean => !!doc.collab && !copyCanW
 export function inviteCopy(doc: DrawDoc, invite: CollabInvite): DrawDoc | null {
   const c = doc.collab
   if (!c?.room || !c.key || !isOwner(doc)) return null
-  const out = projectForCopy(clone(withoutUnusedPictures(doc)), DRAW_FIELDS, 'invite', { invite })
+  const out = withoutUnusedPictures(projectForCopy(clone(doc), DRAW_FIELDS, 'invite', { invite }))
   if (out.collab) out.collab.on = true // live from the moment it opens
   return out
 }
@@ -61,7 +61,7 @@ export function inviteCopy(doc: DrawDoc, invite: CollabInvite): DrawDoc | null {
 export function readerCopy(doc: DrawDoc): DrawDoc | null {
   const c = doc.collab
   if (!c?.room || !c.key) return null
-  const out = projectForCopy(clone(withoutUnusedPictures(doc)), DRAW_FIELDS, 'reader')
+  const out = withoutUnusedPictures(projectForCopy(clone(doc), DRAW_FIELDS, 'reader'))
   if (out.collab) out.collab.on = true
   return out
 }
