@@ -17,6 +17,9 @@ and manifest path:
 | bento/spaces | `spaces` | `spaces-vX.Y.Z` | `/releases/spaces/manifest.json` | `bento/spaces spaces-vX.Y.Z` |
 | bento/dash | `dash` | `dash-vX.Y.Z` | `/releases/dash/manifest.json` | `bento/dash dash-vX.Y.Z` |
 
+dash's first published release is 0.3.0. The tags `dash-v0.1.0` and `dash-v0.2.0`
+mark stages of its development: they have no GitHub release and no manifest.
+
 The steps below are the same for all three; where an app differs, the registry
 says so rather than this file. `scripts/test-release-apps.mjs` pins the
 registry against the tree (CI runs it), and

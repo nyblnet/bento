@@ -43,14 +43,15 @@ read, and keeps it until about 30 days after the last connection.
   made from it afterwards stay off until someone presses *Go live* or shares a
   copy. Copies you made earlier still connect. What the relay already stored is
   not deleted at once; it expires as above.
-- **Everything in one browser:** turn on *Offline mode* in Preferences. It
+- **Everything in one browser:** turn on *Offline mode* in Preferences (in dash,
+  in Settings). It
   belongs to that browser, not to the file.
 
 A *present-only* file and a *template* never carry a session.
 
-*bento/slides is the only released app. In the development builds in this
-repository, spaces, type and talk follow the rule for new files, and dash still
-connects when a saved file is opened again.*
+*bento/slides and bento/dash are released, and dash has followed the rule for new
+files since its first release, 0.3.0. In the development builds in this
+repository, spaces, type and talk follow it too.*
 
 ## What the relay sees — and doesn't
 

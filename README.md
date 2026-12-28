@@ -153,8 +153,9 @@ issue and the open PRs first, and say what you're planning before you build it
 ## Roadmap
 
 **bento/slides** is the first app — a PowerPoint alternative, shipping now.
-**bento/spaces** (notes), **bento/dash** (sheets & tables) and **bento/vault**
-follow, each as its own self-contained `.bento.html` distributable. The
+**bento/dash**: spreadsheets, tables and dashboards in one file, shipping since
+0.3.0 ([open it](https://bento.page/dash/)). **bento/spaces** (notes) and
+**bento/vault** follow, each as its own self-contained `.bento.html` distributable. The
 current release lives on [bento.page](https://bento.page) and reaches every
 existing file through the signed update channel.
 

@@ -51,6 +51,9 @@ comment near the top of every built shell and every saved Bento document.
   lucide-static 1.94.0). An icon placed in a deck is stored in it as path data.
 - Icons derived from Feather: MIT, Copyright (c) 2013-present Cole Bemis.
 
+**bento/dash** bundles no third-party library and no font. Some of its interface
+icons are Lucide's or Feather's, and its own shell carries both notices.
+
 ---
 
 Full MIT license text is reproduced in the shell's `NOTICE` comment and in the
