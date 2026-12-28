@@ -79,6 +79,8 @@ export interface AboutHooks {
    * null = nothing was written (cancelled, or the space was swapped).
    */
   onUpdateInPlace: (release: ReleaseInfo) => Promise<InPlaceOutcome | null>
+  /** false while the space has no file of its own (made from a template) */
+  ownFile: () => boolean
   /**
    * Called immediately before "Download updated copy" writes THIS document
    * into a new shell — stamps the live session's CRDT state (share.ts
@@ -267,7 +269,9 @@ export function openAbout(hooks: AboutHooks): void {
       })
       : t('All text. Nothing is embedded, so this file is as small as a space gets.'),
   )
-  const fileName = openedFileName()
+  // asked first: it lets go of a file that is the template's
+  const own = hooks.ownFile()
+  const fileName = own ? openedFileName() : null
   const sec1 = section(t('This file'), stats, weight)
   if (fileName) sec1.append(row(t('File'), mono(fileName)))
   sec1.append(note(t('The document, the editor and the search are all in this one file. Opening it needs nothing else — no server, no account, no install.')))
@@ -453,7 +457,8 @@ export function openAbout(hooks: AboutHooks): void {
       })()
     })
 
-    box.append(actions(link, inPlace, get))
+    // no file of its own yet: the one there is to update is the template's
+    box.append(hooks.ownFile() ? actions(link, inPlace, get) : actions(link, get))
     return box
   }
 

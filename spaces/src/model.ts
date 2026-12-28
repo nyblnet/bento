@@ -657,6 +657,19 @@ export function repairId(scope: string, ordinal: number, content: string, salt =
   return `r-${h.toString(36)}`
 }
 
+/**
+ * A template opened makes a NEW space: its own docId, no room keys, no mark.
+ * True when it did; the space then has no file yet, and must not be written
+ * over the template's (main.ts). Never for a frozen file, which is left as it is.
+ */
+export function fromTemplate(doc: SpacesDoc, mint: () => string): boolean {
+  if (!doc.template) return false
+  delete doc.template
+  delete doc.collab
+  doc.docId = mint()
+  return true
+}
+
 export function parseDoc(json: string): ParseResult {
   if (!json || !json.trim()) return { ok: false, err: 'empty' }
 

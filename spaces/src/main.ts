@@ -5,7 +5,7 @@
 // what gets re-serialized on save.
 
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
-import { saveRevision } from './saving'
+import { saveRevision, type WriteResult } from './saving'
 import './styles.css'
 // AFTER styles.css: a design rule and the base rule it restyles often tie on
 // specificity, and the tie goes to the later sheet.
@@ -15,7 +15,7 @@ import { startTheme } from '../../kernel/src/theme.ts'
 import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, registerPreview,
   saveFile, parseEnvelope, canWriteInPlace, decryptEnvelope, setEncryptionPassword,
-  writeUpdatedFileAs, suggestedFileName,
+  writeUpdatedFileAs, suggestedFileName, openedFileName, hasFileHandle, adoptFileHandle,
   isBodySealed,
 } from '../../kernel/src/save.ts'
 import { setTabTitle, setNeutralTabTitle } from './tabtitle.ts'
@@ -23,7 +23,7 @@ import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVe
 import { APP_VERSION, applyUpdateInPlace } from '../../kernel/src/update.ts'
 import { t, locale, applyDirection } from './i18n'
 import { i18nApi } from '../../kernel/src/i18n.ts'
-import { parseDoc, uid, newPage, type SpacesDoc, type ParseResult } from './model'
+import { fromTemplate, parseDoc, uid, newPage, type SpacesDoc, type ParseResult } from './model'
 import { recoveryOffered, recoverInto, replaceFromJson } from './restoregate'
 import { recoveryBanner, wireRecoveryOff, type RecoveryAction } from './recoverynotice'
 import { recordTrail } from './observe.ts'
@@ -99,8 +99,7 @@ if (envelope) {
 } else {
   const res = parseDoc(embedded ?? '')
   if (res.ok) {
-    if (!res.doc.docId) res.doc.docId = uid('doc')
-    boot(res.doc, res.repaired, res.frozen)
+    open(res)
   } else if (res.err === 'empty') {
     // THE ONLY path to the starter. Anything else that failed to parse is
     // someone's data, and replacing it with an empty space would be a loss the
@@ -116,6 +115,13 @@ if (envelope) {
     ;(window as unknown as { bento: unknown }).bento = { format: 'bento/spaces', refused: true }
     refuse(res)
   }
+}
+
+/** Boot a space that was read, in the clear or unlocked. */
+function open(res: Extract<ParseResult, { ok: true }>): void {
+  const template = !res.frozen && fromTemplate(res.doc, () => uid('doc'))
+  if (!res.doc.docId) res.doc.docId = uid('doc')
+  boot(res.doc, res.repaired, res.frozen, template)
 }
 
 /**
@@ -162,8 +168,7 @@ async function passwordGate(): Promise<void> {
     // held in memory so ⌘S and autosave keep writing encrypted
     setEncryptionPassword(pass)
     wrap.remove()
-    if (!res.doc.docId) res.doc.docId = uid('doc')
-    boot(res.doc, res.repaired, res.frozen)
+    open(res)
   }
   go.addEventListener('click', () => { void tryUnlock() })
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') void tryUnlock() })
@@ -225,7 +230,7 @@ function gate(title: string, body: string, actions: Array<[string, () => void]>)
   document.body.append(wrap)
 }
 
-function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version'): void {
+function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version', template = false): void {
   setTabTitle(doc.title)
   document.getElementById('bento-splash')?.remove()
 
@@ -292,6 +297,32 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
   }
   if (repaired.length) {
     banner(t('{n} duplicate or missing id(s) were repaired so links and pages resolve.', { n: repaired.length }))
+  }
+
+  /**
+   * A space made from a template has no file of its own until its first save.
+   * Whatever file the window or a host offers for it is the TEMPLATE's (the
+   * kernel adopts the launch handle by itself, whenever it is ready), so that
+   * one is let go again, and the first ⌘S asks. `not` is the name it must not
+   * propose. bento/slides has the same rule (editor.ts ownHandle/writeDeck).
+   */
+  let fileless = template ? { not: openedFileName() } : undefined
+  const ownFile = (): boolean => {
+    if (fileless && hasFileHandle()) adoptFileHandle(null)
+    return !fileless
+  }
+  editor.ownFile = ownFile
+  async function writeSpace(snapshot: SpacesDoc): Promise<WriteResult> {
+    if (ownFile() || !canWriteInPlace()) return saveFile(snapshot)
+    const titled = suggestedFileName(snapshot)
+    const ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
+      keepHandle: true, purpose: 'copy', // the picker id a host never answers with the window's own file
+      suggestedName: titled === fileless?.not ? suggestedFileName(snapshot, 'copy') : titled,
+    })
+    if (!ok) return 'cancelled'
+    if (!hasFileHandle()) return 'downloaded' // the browser blocked the dialog
+    fileless = undefined
+    return 'saved-as'
   }
 
   editor.onSave = () => { void doSave() }
@@ -384,7 +415,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     // the store's revision does not move and this write is not made stale.
     // Unconditional on encryption: revisions live inside #bento-doc, so the
     // envelope encrypts them with the pages (unlike addVersion below).
-    const out = await saveRevision(store, saves, (snapshot) => saveFile(snapshot),
+    const out = await saveRevision(store, saves, writeSpace,
       () => { stampSync(store, session); recordOnSave(store); editor.status(t('Saving…')) })
     if (out.kind === 'failed') {
       console.error('bento/spaces: save failed', out.error)

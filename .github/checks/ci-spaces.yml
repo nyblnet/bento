@@ -280,6 +280,18 @@ jobs:
         # what exists only where two features meet: a copied page card or block
         # link pasted once and as what it was, one .zip drop, one duplicate.
         run: node scripts/test-spaces-together-browser.mjs
+      - name: A space is only written to its own file, in Chromium
+        # Real file handles (the origin-private file system), read back from
+        # disk: a template opened from the launch queue, through a host, by a
+        # double click or behind a password is a new space and is never
+        # written over; a second space or a template dropped with, without and
+        # with refused leave to write, a duplicate, a copy, a restored version;
+        # and ⌘S while each kind of field is typed in.
+        run: node scripts/test-spaces-own-file-browser.mjs
+      - name: How long a notice about reset access can be read (spaces)
+        # The real relay in this process, somebody else in the session: text
+        # and opacity sampled every 25 ms.
+        run: node scripts/test-spaces-notice-browser.mjs
       - name: Spaces right-click menus in Chromium
         # Trusted input on the built shell: a block's menu opens at the
         # pointer (getBoundingClientRect), Duplicate and Colour are one ⌘Z,

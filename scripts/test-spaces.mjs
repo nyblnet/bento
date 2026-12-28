@@ -221,6 +221,11 @@ const RIGS = [
   // for everything they can be in the middle of, `--fuzz`, `--long`)
   { name: 'remote-text', file: 'scripts/test-spaces-remote-text.ts', bundle: true },
   { name: 'remote-edit-browser', file: 'scripts/test-spaces-remote-edit-browser.mjs' },
+  // with real files: a template, a dropped space or a copy never lands in
+  // another file, and ⌘S takes what is being typed in any field with it
+  { name: 'own-file-browser', file: 'scripts/test-spaces-own-file-browser.mjs' },
+  // how long the reader can read what a copy says after a reset
+  { name: 'notice-browser', file: 'scripts/test-spaces-notice-browser.mjs' },
   // the release link, the licence notices and the changelog's lead-ins
   { name: 'release', file: 'scripts/test-spaces-release.ts' },
   // a 5,000-page space in the built shell, against time budgets

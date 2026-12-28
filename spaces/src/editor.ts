@@ -104,6 +104,7 @@ import { ICONS, type IconName } from './icons'
 import { barMenu, anchoredMenu, row, caption, extra, keys, type Menu } from './menus.ts'
 import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
+import { settleField } from './settle.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
@@ -324,6 +325,8 @@ export class Editor {
   /** a diagram block's Mermaid source, open above its drawing (diagramedit.ts) */
   private diagrams = new DiagramEditor({ store: () => this.store, main: () => this.main, editable: () => !this.store.readOnly && !this.reading, setType: (id, type) => this.setType(id, type) })
   onSave: (() => void) | null = null
+  /** false while the space has no file of its own yet (main.ts) */
+  ownFile: () => boolean = () => true
   onSaveAs: ((suffix: string) => void) | null = null
   /**
    * Write a DIFFERENT document out as its own file — the page extract.
@@ -405,6 +408,9 @@ export class Editor {
       popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
       paintTree: () => this.paintTree(),
     })
+    // that paint asked for the markers before there was anybody to draw them:
+    // a space opened with none on its first page until the reader left it
+    if (!this.reading) this.comments.refresh()
     // Also after build(). `editable()` is asked on every selectionchange, and
     // it is the ONE place the bar is kept out of the reading view, out of a
     // readonly/reader-role file, and out from under an open modal.
@@ -1146,11 +1152,11 @@ export class Editor {
     session.onNotice((n) => this.notice(syncNoticeText(n)))
     session.onSharing((on) => {
       this.collab?.switched()
-      this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
+      this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'), { passing: true })
     })
     session.onOldKeys((own) => {
       this.collab?.switched()
-      this.notice(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'))
+      this.notice(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'), { hold: true })
     })
     session.mayApply = () => this.mayApply()
     this.store.onPartly = () => this.notice(t('Someone has changed part of this since; that part was left as it is.'))
@@ -1181,7 +1187,7 @@ export class Editor {
    * window, above everything (a dialog included), announced politely, as
    * slides' toast is. The status line keeps the ambient first level.
    */
-  notice(msg: string): void {
+  notice(msg: string, o: { hold?: boolean; passing?: boolean } = {}): void {
     if (!msg) return
     let n = document.querySelector<HTMLElement>('.sp-notice')
     if (!n) {
@@ -1190,11 +1196,32 @@ export class Editor {
       n.setAttribute('aria-live', 'polite')
       document.body.append(n)
     }
+    const left = this.noticeUntil - Date.now()
+    if (this.held && left > 0 && msg !== this.held) {
+      // what comes by itself waits its turn; an answer to the reader does not,
+      // and the sentence that has to be read comes back after it
+      if (o.passing) { this.noticeNext = { msg, o }; return }
+      this.noticeNext = { msg: this.held, o: { hold: true } }
+    }
     n.textContent = msg
     n.classList.add('sp-on')
-    clearTimeout((n as any)._t)
-    ;(n as any)._t = setTimeout(() => n?.classList.remove('sp-on'), 3600)
+    this.held = o.hold ? msg : ''
+    // 8 s, as the crash-recovery line: two lines that say what to do now
+    this.noticeUntil = Date.now() + (o.hold ? 8000 : 3600)
+    clearTimeout(this.noticeTimer)
+    this.noticeTimer = setTimeout(() => {
+      const next = this.noticeNext
+      this.held = ''
+      this.noticeNext = undefined
+      if (next) this.notice(next.msg, next.o)
+      else n.classList.remove('sp-on')
+    }, o.hold ? 8000 : 3600)
   }
+  /** the sentence on screen that must be readable to its end, until when, and what waits */
+  private held = ''
+  private noticeUntil = 0
+  private noticeNext?: { msg: string; o: { hold?: boolean; passing?: boolean } }
+  private noticeTimer?: ReturnType<typeof setTimeout>
 
   /** The transient save status. `ms` is how long it stays up: a sentence the
    *  author must read (crash recovery is off) needs longer than "Saved". */
@@ -4349,7 +4376,19 @@ export class Editor {
     const s = this.store
     const mod = (e as any)[CTRL] as boolean
 
-    // A MODAL OWNS THE KEYBOARD — all of it, shortcuts included. The shortcut
+    // ⌘S, dialogs included: left to the browser it is "Save page as", which
+    // writes the page without the document's changes. What is being typed goes
+    // in first (settleField).
+    // `!e.shiftKey`: ⇧⌘S is strikethrough, and this branch had no shift test,
+    // so without it the save dialog opened every time someone struck text out.
+    if (mod && e.key.toLowerCase() === 's' && !e.shiftKey) {
+      e.preventDefault()
+      settleField()
+      this.onSave?.()
+      return
+    }
+
+    // A MODAL OWNS THE KEYBOARD — all other shortcuts included. The shortcut
     // branch below used to run BEFORE the overlay test, and About, the key
     // sheet and every dialog built in about.ts never set `this.overlay` at
     // all: measured with About open, `[` collapsed the page list behind the
@@ -4369,9 +4408,6 @@ export class Editor {
       if (!this.format?.link()) this.openSearch()
       return
     }
-    // `!e.shiftKey`: ⇧⌘S is strikethrough, and this branch had no shift test,
-    // so without it the save dialog opened every time someone struck text out.
-    if (mod && e.key.toLowerCase() === 's' && !e.shiftKey) { e.preventDefault(); this.onSave?.(); return }
     // ⇧⌘P — every command, by name (palette.ts). Before ⌘P, which has no
     // shift test of its own and would print.
     if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPalette(); return }
@@ -7432,6 +7468,7 @@ export class Editor {
       onRepaint: () => this.build(),
       onStatus: (msg) => this.notice(msg),
       runCheck,
+      ownFile: () => this.ownFile(),
       onUpdateInPlace: (rel) => this.onUpdateInPlace?.(rel) ?? Promise.resolve(null),
       // both self-update writes carry this space's CRDT state, as ⌘S does
       onBeforeWrite: () => shareModule.stampSync(this.store, this.session),
