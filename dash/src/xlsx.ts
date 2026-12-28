@@ -345,16 +345,19 @@ const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/
  * has to carry the same leap bug or a round trip moves early-1900 dates by a
  * day. Exports always use the 1900 system, so there is no epoch to choose.
  */
-export function isoToSerial(iso: string): number | null {
+export function isoToSerial(iso: string, limit = false): number | null {
   const m = ISO_RE.exec(iso.trim())
   if (!m) return null
-  const at = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])), days = (at.getTime() - Date.UTC(1899, 11, 30)) / DAY
-  // One that is in no calendar (30 February), or from before 1900, which Excel has no number for: it stays the text that it is.
-  if (!Number.isFinite(days) || +m[1] < 1900 || at.getUTCMonth() !== +m[2] - 1) return null
+  const at = new Date(Date.UTC(2000, +m[2] - 1, +m[3]))
+  at.setUTCFullYear(+m[1], +m[2] - 1, +m[3])
+  const phantom = m[1] === '1900' && m[2] === '02' && m[3] === '29', days = phantom ? 61 : (at.getTime() - Date.UTC(1899, 11, 30)) / DAY
+  // One that is in no calendar (30 February), or from before Excel's first (its 0 is read as 1899-12-31): it has no number there and stays
+  // the text that it is. As the `limit` of a rule or a filter it has one, which every day in Excel is after.
+  if (!phantom && (!Number.isFinite(days) || at.getUTCMonth() !== +m[2] - 1 || (days < 1 && !limit))) return null
   const time = (Number(m[4] ?? 0) * 3600 + Number(m[5] ?? 0) * 60 + Number(m[6] ?? 0)) / 86400
   // Below serial 61 Excel's numbering is one AHEAD of a sane epoch, because of
   // the phantom 29 February.
-  return (days < 61 ? days - 1 : days) + time
+  return (phantom ? 60 : days < 61 ? days - 1 : days) + time
 }
 
 // --- number formats ------------------------------------------------------------
@@ -4363,11 +4366,11 @@ function writeGridSheet(
   }
 
   const results = refs.results?.get(sheet.id)?.values
-  const inNumbers = (v: string): number | null => { const m = TIME_TEXT.exec(v.trim()), frac = m ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)) / 86400 : NaN; return m ? (frac < 1 ? frac : null) : isoToSerial(v) }
+  const inNumbers = (v: string, limit = true): number | null => { const m = TIME_TEXT.exec(v.trim()), frac = m ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)) / 86400 : NaN; return m ? (frac < 1 ? frac : null) : isoToSerial(v, limit) }
   const filter = filterToXlsx(sheet, (r, c) => {
     const cell = src[`${colToLetters(c)}${r + 1}`], x = cell?.f !== undefined ? results?.get(cellKey(r, c)) ?? null : cell?.v, v = isErr(x) ? String(x) : x, code = excelPattern(cell?.format)
     // (as `gridValueXml` writes it)
-    const n = typeof v === 'string' && isTemporalPattern(cell?.format) ? inNumbers(v) : null
+    const n = typeof v === 'string' && isTemporalPattern(cell?.format) ? inNumbers(v, false) : null
     return { v, shown: typeof v === 'number' ? (code && code !== 'General' ? formatCode(v, code)?.text : null) ?? general(v) : canvasShown(cell, v), ...(n === null ? {} : { n }) }
   }, inNumbers, lastRow)
   for (const [a, b] of filter?.hidden ?? []) for (let r = a; r <= b; r++) {
@@ -4765,7 +4768,7 @@ function ruleXml(
   const bound = (b: number | string | undefined): string | null => {
     if (b === undefined) return null
     if (rule.kind === 'date') {
-      const serial = typeof b === 'number' ? b : isoToSerial(String(b))
+      const serial = typeof b === 'number' ? b : isoToSerial(String(b), true)
       return serial === null ? null : String(serial)
     }
     const n = Number(b)

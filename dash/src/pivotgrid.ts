@@ -30,7 +30,8 @@ function labelCell(raw: unknown, said: string, c: Column | undefined, asCells: b
   const fits = (x: CanvasCell): CanvasCell => (canvasShown(x, x.v) === said ? x : text)
   if (typeof raw === 'number') return !Number.isFinite(raw) ? text : asCells && c?.format && !isPlain(c.format) ? (raw < 0 && isTemporalPattern(c.format) ? text : fits({ v: raw, format: c.format })) : whole(raw, said)
   if (typeof raw !== 'string') return text
-  if (asCells) return isTemporalPattern(c?.format) ? fits({ v: raw, format: c!.format }) : text
+  // (before 1900: Excel has no number for it)
+  if (asCells) return isTemporalPattern(c?.format) && !/^(0|1[0-8])\d\d/.test(raw.replace(/^\d{1,2}:.*/, '')) ? fits({ v: raw, format: c!.format }) : text
   if (c?.type !== 'date') return text
   const d = DAY.exec(raw), h = TIME.exec(raw)
   return d ? { v: raw, format: `yyyy-mm-dd${d[1] ? ' hh:mm' : ''}${d[2] ? ':ss' : ''}` } : h ? { v: raw, format: `hh:mm${h[1] ? ':ss' : ''}` } : text

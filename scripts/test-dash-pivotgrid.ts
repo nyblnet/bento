@@ -117,8 +117,11 @@ console.log('\nwhat Excel cannot hold or would show otherwise, and linked column
 {
   const one = (c: Any, l: unknown[], more: Any = {}): Any => book([table([{ id: 'k', name: 'K', ...c }, { id: 'v', name: 'V', type: 'number' }], l.map((x, i) => [x, i + 1])), piv({ from: 'd', rows: ['k'], cols: [], values: [{ col: 'v', fn: 'sum' }], ...more })])
   const col_ = async (d: Any, c: string): Promise<unknown[]> => [...read((await exportXlsx(d, { store: true } as Any)).bytes).sheet('Piv')].filter(([k]) => k[0] === c && k !== `${c}1`).map(([, x]) => (x.t === 'n' ? [x.v, x.code] : x.v))
-  const old = one({ type: 'date' }, ['0001-01-01', '1850-02-10', '1899-12-31', '1900-01-01', '2026-02-30', '2026-03-01'])
-  eq([(await col_(old, 'A')).slice(0, -1), await compare(old)], [['0001-01-01', '1850-02-10', '1899-12-31', [1, 'yyyy-mm-dd'], '2026-02-30', [46082, 'yyyy-mm-dd']], []], 'days that Excel has no number for stay the text that they are')
+  const old = one({ type: 'date' }, ['0001-01-01', '1850-02-10', '1900-01-01', '2026-02-30', '2026-03-01'])
+  eq([(await col_(old, 'A')).slice(0, -1), await compare(old)], [['0001-01-01', '1850-02-10', [1, 'yyyy-mm-dd'], '2026-02-30', [46082, 'yyyy-mm-dd']], []], 'days that Excel has no number for stay the text that they are')
+  const { isoToSerial, serialToIso } = await import('../dash/src/xlsx.ts')
+  eq([0, 1, 59, 60, 61, 46082].map((n) => isoToSerial(serialToIso(n, false)!)), [0, 1, 59, 60, 61, 46082], 'the days of Excel there and back, its 0 and its 29 February of 1900 too')
+  eq([isoToSerial('1899-12-30'), isoToSerial('1850-02-10', true), isoToSerial('0001-01-01', true)! < -600_000, isoToSerial('2026-02-30', true)], [null, -18221, true, null], 'a day before that is a number as a limit only')
   const less = book([table([{ id: 'k', name: 'K', type: 'text' }, { id: 'v', name: 'V', type: 'number', format: 'h:mm' }, { id: 'w', name: 'W', type: 'number', format: 'dddd' }], [['a', -0.0625, 1234.5], ['b', 0.25, 2]]), piv({ from: 'd', rows: ['k'], cols: [], values: [{ col: 'v', fn: 'min' }, { col: 'w', fn: 'min' }] })])
   eq([(await col_(less, 'B')).slice(0, 2), (await col_(less, 'C')).slice(0, 2), await compare(less)], [['-1:30', [0.25, 'h:mm']], [[1234.5, ''], [2, '']], []], 'hours before 0, and a format of days that the page does not follow')
   eq([(await col_(one({ type: 'number' }, [4006381333931, 12]), 'A')).slice(0, 2), await compare(one({ type: 'number' }, [4006381333931, 12]))], [[[4006381333931, '0'], [12, '']], []], 'a long number with all of its figures')
