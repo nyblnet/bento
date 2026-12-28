@@ -59,13 +59,17 @@
   <div data-for="passkeys" hidden>
     <section>
       <h1>Your passkeys</h1>
-      <p>The keys on <strong data-account></strong>. A passkey signs in and approves changes. Each key has a short name, the same as in our emails. Every email about a change says when each one was added.</p>
+      <p>The keys on <strong data-account></strong>. A passkey signs in and approves changes. Each key has a short name, the same as in our emails.</p>
       <div id="pk-waiting" class="warn" hidden>
         <p><strong id="pk-waiting-what"></strong></p>
         <p id="pk-waiting-how"></p>
         <button id="pk-stop-reset" type="button" hidden>Stop this reset…</button>
       </div>
       <ul id="pk-list" class="passkeys"></ul>
+      <div id="pk-dates" hidden>
+        <p class="note">When and from where each one was added is shown only to you, once you have used one of them here.</p>
+        <button id="pk-dates-go" type="button">Show when they were added…</button>
+      </div>
       <p class="note" id="pk-last" hidden>This is the only passkey that works on this account, so it can’t be removed: nobody could sign in any more. Add another one first.</p>
       <p class="note" id="pk-one-at-a-time" hidden>One change at a time: nothing can be added or removed while this one waits.</p>
       <p class="note" id="pk-full" hidden>This account has as many passkeys as it can hold. Remove one before you add another.</p>
@@ -87,7 +91,7 @@
 
   <section data-for="prove" hidden>
     <h1>First, use a passkey you have</h1>
-    <p>Changes to <strong data-account></strong> are approved with one of its passkeys. If it is on another device, such as your phone, your browser can ask for it there.</p>
+    <p>This page shows more about <strong data-account></strong>, and changes it, only after you use one of its passkeys. If it is on another device, such as your phone, your browser can ask for it there.</p>
     <p class="note">If you have none of them any more, go back and ask for a reset link.</p>
     <div class="actions">
       <button id="prove-go" type="button" class="primary">Use a passkey</button>

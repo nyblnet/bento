@@ -50,8 +50,8 @@ import { issueChallenge } from '../server/directory/src/challenge.js'
 import { parseResetLink } from '../server/directory/src/links.js'
 import { HOME_ORIGIN, SIGNIN_ORIGIN, passkeyOrigins } from '../server/directory/src/passkey.js'
 import { parseSetupLink } from '../server/directory/src/links.js'
-import { REQUESTERS } from '../server/directory/src/roster.js'
-import { BROWSER_LIMITS, incidentsOf } from '../server/directory/src/browsers.js'
+import { HOW, REQUESTERS } from '../server/directory/src/roster.js'
+import { BROWSER_LIMITS, OWN_HOW, incidentsOf } from '../server/directory/src/browsers.js'
 import { HOME_ROUTES, WEB_ROUTES, STATUS_ROUTE } from '../server/directory/src/seam.js'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildRos, buildWout, parseRos, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
@@ -778,7 +778,7 @@ async function signout(a: Authn, address: string, o: GetOpts & { ch?: { nonce: s
   ok(c.status === 200 && b64uDec(c.j.nonce as string)?.length === 40 && Object.keys(c.j).length === 1 && c.h.get('access-control-allow-origin') === SIGNIN_ORIGIN, 'sign-in challenge → 200 {nonce}: 40 bytes, CORS to the sign-in host')
   ok((await signinCh({ origin: H })).j.error === 'origin' && (await signinCh({ origin: null })).status === 403, 'sign-in challenge from another page or none → 403 origin')
   const ok1 = await signin(H1, hal, { nonce: c.j.nonce as string, count: 3 })
-  ok(ok1.status === 200 && ok1.j.address === hal && Object.keys(ok1.j).length === 1, `sign-in → 200 {address} (${err(ok1)})`)
+  ok(ok1.status === 200 && ok1.j.address === hal && Object.keys(ok1.j).sort().join() === 'address,passkeys', `sign-in → 200 {address, passkeys} (${err(ok1)})`)
   ok(((await storeOf(hal)).get(`pk:${H1.pub}`) as { signCount?: number } | undefined)?.signCount === 3, 'the passkey\'s signature counter is stored')
   const again = await signin(H1, hal, { nonce: c.j.nonce as string, count: 4 })
   ok(again.status === 400 && again.j.error === 'nonce', `the same challenge again → 400 nonce (${err(again)})`)
@@ -816,6 +816,42 @@ async function signout(a: Authn, address: string, o: GetOpts & { ch?: { nonce: s
   const uv = await signin(H1, hal, { flags: 0x01, count: 12 })
   ok(uv.status === 400 && uv.j.error === 'assertion-uv', `no user verification → 400 assertion-uv (${err(uv)})`)
   ok(mailbox.length === m0 && (await logOf(hal)).length === l0, 'signing in logged and mailed nothing')
+  // the person's own passkeys, in this answer alone (maintainer, 2026-12-28)
+  {
+    type Own = { pub: string, credId: string | null, addedAt: number | null, how: string | null }
+    const listOf = (r: { j: Record<string, unknown> }) => r.j.passkeys as Own[]
+    const st = await storeOf(hal), rec = (a: Authn) => st.get(`pk:${a.pub}`) as { credId: string, addedAt: number, how: string }
+    const own = listOf(await signin(H1, hal, { count: 20 }))
+    ok(own.length === 2 && [H1, H2].every((a) => { const p = own.find((x) => x.pub === a.pub); return p && p.credId === a.cid && p.addedAt === rec(a).addedAt }) && own.every((p) => Object.keys(p).sort().join() === 'addedAt,credId,how,pub'),
+      `it names every passkey of the account: key, credential id, when, from where, and nothing more (${own.map((p) => p.how)})`)
+    ok(own.find((p) => p.pub === H1.pub)?.how === 'setup' && own.find((p) => p.pub === H2.pub)?.how === 'browser' && ok1.h.get('cache-control') === 'no-store', 'from where is the mails\' own word (at setup, from a browser), and the answer is not to be cached')
+    const pub0 = await api('GET', `/v1/roster?e=${encodeURIComponent(hal)}`)
+    ok(Object.keys(pub0.j).sort().join() === 'createdAt,newAccount,pending,ros,seq' && !JSON.stringify(pub0.j).includes(H1.cid) && !JSON.stringify(pub0.j).includes(H2.cid), `the public answer has none of it: the same five fields as before (${Object.keys(pub0.j)})`)
+    ok(OWN_HOW.join() === Object.keys(HOW).join(), `the words are exactly the mails' (${OWN_HOW})`)
+    // refused sign-ins say nothing; a waiting passkey and a removed one are refused
+    for (const [what, r] of [['a stranger', stranger], ['another account\'s handle', other], ['a used challenge', again], ['an assertion over other bytes', bad]] as const)
+      ok(r.status >= 400 && !('passkeys' in r.j), `${what}: no list (${Object.keys(r.j)})`)
+    const pia = 'pia@example.com', P1 = await Authn.make(), P2 = await Authn.make()
+    await setup(pia, P1)
+    await request(pia, P1, { add: P2 })
+    const waits = await signin(P2, pia, { count: 1 })
+    ok(waits.status === 403 && waits.j.error === 'not-member' && !('passkeys' in waits.j), `a passkey that waits: refused, and told nothing (${err(waits)})`)
+    ok(listOf(await signin(P1, pia, { count: 20 })).map((p) => p.pub).join() === P1.pub, 'and the list does not count it yet')
+    now += ROSTER_WAIT_MS
+    ok(listOf(await signin(P1, pia, { count: 21 })).length === 2 && !listOf(await signin(P1, pia, { count: 22 })).some((p) => [H1.pub, H2.pub].includes(p.pub)), 'control: 72 hours on it does; and no other account\'s passkey is ever in it')
+    P1.count = 30 // past the counters the sign-ins above stored
+    const rmv = await request(pia, P1, { remove: P2.pub })
+    ok(rmv.status === 202, `control: the removal is taken (${err(rmv)})`)
+    now += ROSTER_WAIT_MS
+    const gone = await signin(P2, pia, { count: 2 })
+    ok(gone.status === 403 && !('passkeys' in gone.j) && listOf(await signin(P1, pia, { count: 60 })).length === 1, `a removed passkey: refused, told nothing, and out of the list (${err(gone)})`)
+    // a record from before dates and origins were kept, or one that does not read
+    const ps = await storeOf(pia), was = ps.get(`pk:${P1.pub}`) as Record<string, unknown>
+    ps.set(`pk:${P1.pub}`, { credId: was.credId, signCount: was.signCount, how: 'constructor' })
+    const bare = listOf(await signin(P1, pia, { count: 61 }))[0]
+    ok(bare.addedAt === null && bare.how === null && bare.credId === P1.cid, `a record without a date, or with a word that is none of the mails': null, never a guess (${JSON.stringify([bare.addedAt, bare.how])})`)
+    ps.set(`pk:${P1.pub}`, { ...was, signCount: 61 })
+  }
 
   // sign out everywhere (the kernel's wout.)
   const sc = await raw('POST', WEB_ROUTES.signoutChallenge, JSON.stringify({ address: hal }), S)

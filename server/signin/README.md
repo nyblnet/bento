@@ -99,8 +99,8 @@ The rules (`public/account-client.js`; each has a rig row):
    `removePasskey`), over the routes the directory already has. `rosText` is
    the kernel's `buildRos`, byte for byte (rig row).
    - **A change starts with a passkey of the account** used on this visit; the
-     page keeps which one in memory only. It finds it in the list by checking
-     the assertion against each listed key, asking nobody.
+     page keeps which one, and what that sign-in's answer told the person about
+     their own passkeys, in memory only.
    - **Add:** the new passkey is made first, then that one approves. Each prompt
      has its own button. A closed second prompt has sent nothing, and the same
      screen offers it again; the directory hears of a new passkey only in the
@@ -109,10 +109,10 @@ The rules (`public/account-client.js`; each has a rig row):
      goes at once, any other waits; the confirmation says which.
    - One change at a time: while one waits the page offers no other, and the
      directory refuses one.
-   - **What the page does not know:** the public answer names keys, no dates and
-     no credential ids. So a date is shown only for an account that never
-     changed, and only the passkey used on this visit is excluded when a new one
-     is made.
+   - **Dates and origins** come with the answer to a sign-in, so they are shown
+     once a passkey was used on this visit, in the mails' words; one the
+     directory has no record of says "not known". Every passkey of the account
+     is excluded when a new one is made. The public answer has none of it.
    - **A lost answer is never "nothing changed"**: once the request is sent, only
      the directory's own refusal says so.
    - The page has words for a directory that answers `incident` to an addition.
@@ -142,7 +142,7 @@ whose contract, check by check, is
 | route | request | answer |
 |---|---|---|
 | `POST /v1/web/signin/challenge` | `{}` | `{nonce}`, sealed, 40 bytes, audience `signin` |
-| `POST /v1/web/signin` | `{nonce, assertion}` | `{address}` of the account whose live passkey made it |
+| `POST /v1/web/signin` | `{nonce, assertion}` | `{address, passkeys}` of the account whose live passkey made it: `passkeys` is `[{pub, credId, addedAt, how}]`, for the person alone |
 | `POST /v1/web/signout/challenge` | `{address}` | `{nonce, at}`, audience `signout`, bound to that account |
 | `POST /v1/web/signout` | `{text, assertion}` | `{ok: true, at}`; every browser certificate of the account is revoked |
 

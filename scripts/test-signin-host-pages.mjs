@@ -720,9 +720,22 @@ try {
     let list = await flat(x.p, '#pk-list'), g1 = await calls(x.p)
     ok(s[0] === 'passkeys' && list.includes(await fpOf(pia1)) && (await x.p.locator('#pk-list li').count()) === 1, `the list names the account's one passkey as the mails do (${list})`)
     ok(g1.get === g0.get && dirReqs.length === n0 + 1 && dirReqs[n0].method === 'GET', `looking asks for no passkey and changes nothing (${dirReqs.length - n0} read)`)
-    ok(list.includes(`Added ${when((await W.store(x.e)).get('head').createdAt)}.`), 'an account that never changed: its passkey has a date, the directory\'s')
+    ok(!/Added/.test(list) && await x.p.locator('#pk-dates').isVisible(), 'before a passkey is used here, when it was added is not shown, and the page says why')
     ok((await x.p.locator('#pk-list button').count()) === 0 && await x.p.locator('#pk-last').isVisible() && /can’t be removed: nobody could sign in any more/.test(await flat(x.p, '#pk-last')), 'the only passkey has no Remove, and the page says why')
+    await act(x.p, '#pk-dates-go', ['passkeys'])
+    s = await act(x.p, '#prove-go', ['prove', 'working'])
+    list = await flat(x.p, '#pk-list')
+    const recOf = async (e, pub) => (await W.store(e)).get(`pk:${pub}`)
+    ok(s[0] === 'passkeys' && list.includes(`Added ${when((await recOf(x.e, pia1)).addedAt)} at setup.`) && list.includes('You used this one here.') && await x.p.locator('#pk-dates').isHidden(), `once one is used, the list says when and from where, in the mails' words (${list})`)
     await shot(x.p, '1-one-passkey')
+    const kept = await x.p.evaluate(async () => [JSON.stringify(Object.entries(localStorage)), JSON.stringify(Object.entries(sessionStorage)), document.cookie, location.href, history.state === null, (await indexedDB.databases?.() ?? []).length, 'caches' in window ? (await caches.keys()).length : 0])
+    ok(kept[0] === JSON.stringify([['bento-id-account', x.e]]) && kept[1] === '[]' && kept[2] === '' && kept[3] === `${S}/account` && kept[4] && kept[5] === 0 && kept[6] === 0, `nothing of it is kept in the browser or in the URL (${kept[0]}, ${kept[3]})`)
+    await reopen(x)
+    ok(!/Added/.test(await flat(x.p, '#pk-list')), 'and it is gone when the page is opened again')
+    const bare = (await W.store(x.e)), old = bare.get(`pk:${pia1}`)
+    bare.set(`pk:${pia1}`, { credId: old.credId, signCount: old.signCount })
+    await act(x.p, '#pk-dates-go', ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
+    ok((await flat(x.p, '#pk-list')).includes('When it was added is not known.'), 'a passkey the directory has no date for says so')
 
     console.log('\n7   the last passkey cannot be removed, whatever the page is made to ask')
     const force = await x.p.evaluate(async (e) => {
@@ -779,7 +792,6 @@ try {
     s = await reopen(x)
     list = await flat(x.p, '#pk-list')
     ok((await W.store(x.e)).get('head').members.length === 2 && (await x.p.locator('#pk-list li').count()) === 2 && (await x.p.locator('#pk-list button').count()) === 2 && !/Waiting/.test(list) && await x.p.locator('#pk-waiting').isHidden(), `72 hours on it is on the account, and either can be removed (${list})`)
-    ok(!/Added /.test(list), 'no date is shown that the directory does not give')
     await x.a.use('other')
     await plant(x.p, null); await x.p.goto(`${S}/account`); await settled(x.p)
     s = await act(x.p, '#signin', ['signed-out', 'working'])
@@ -801,7 +813,7 @@ try {
     await shot(x.p, '4-remove')
     await act(x.p, '#remove-cancel', ['confirm-remove', 'working'])
     ok(reqs().length === sent && !(await W.store(x.e)).get('pend'), 'Cancel sends nothing')
-    ok((await flat(x.p, '#pk-list')).includes(`${await fpOf(r1)} You used this one here.`), 'the list marks the passkey used on this visit')
+    ok((await flat(x.p, '#pk-list')).includes(`${await fpOf(r1)} You used this one here. Added ${when((await recOf(x.e, r1)).addedAt)} at setup.`) && (await flat(x.p, '#pk-list')).includes(`${await fpOf(r2)} Added ${when((await recOf(x.e, r2)).addedAt)} from a browser.`), 'the list marks the passkey used on this visit, and says when and from where each was added')
     await act(x.p, await removeBtn(r2), ['passkeys'])
     const mails0 = mailsTo(x.e).length
     s = await act(x.p, '#remove', ['confirm-remove', 'working'])
@@ -837,6 +849,12 @@ try {
     const had = (await x.a.creds()).length
     s = await act(x.p, '#add-make', ['add-make', 'working'])
     ok(s[0] === 'failed' && s[1] === 'already-here' && (await x.a.creds()).length === had && reqs().length === 0 && (await snap(x.e)) === t0 && await x.p.locator('#failed-unused').isHidden(), `refused on the device, in words; no second passkey made, nothing sent (${s})`)
+
+    x = await twoOf('tia')
+    await prove(x.p) // proved by the passkey on this device; the other one is on the other
+    const o0 = (await x.a.otherCreds()).length
+    s = await makeOther(x)
+    ok(s[1] === 'already-here' && (await x.a.otherCreds()).length === o0, `nor a second one to a device whose passkey was not the one used here (${s})`)
 
     console.log('\n7   given up, or refused, after the new passkey was made')
     x = await withList('uma')
@@ -937,8 +955,8 @@ try {
     let f = await focus()
     ok(f[0] === 'H1' && f[2] === 'Your passkeys', `a new view is announced: the focus is on its heading (${f})`)
     const stops = []
-    for (let i = 0; i < 6; i++) { await x.p.keyboard.press('Tab'); stops.push((await focus())[2]) }
-    ok(stops.slice(0, 5).join('|') === [...(await x.p.locator('#pk-list button').evaluateAll((b) => b.map((y) => y.getAttribute('aria-label')))), 'Add a passkey…', 'Back', 'Email me a reset link'].join('|') && /^Remove passkey [0-9a-f]{8}…$/.test(stops[0]) && stops[0] !== stops[1], `Tab goes through every button in order, each Remove with its passkey's name (${stops.slice(0, 5).join(' | ')})`)
+    for (let i = 0; i < 7; i++) { await x.p.keyboard.press('Tab'); stops.push((await focus())[2]) }
+    ok(stops.slice(0, 6).join('|') === [...(await x.p.locator('#pk-list button').evaluateAll((b) => b.map((y) => y.getAttribute('aria-label')))), 'Show when they were added…', 'Add a passkey…', 'Back', 'Email me a reset link'].join('|') && /^Remove passkey [0-9a-f]{8}…$/.test(stops[0]) && stops[0] !== stops[1], `Tab goes through every button in order, each Remove with its passkey's name (${stops.slice(0, 6).join(' | ')})`)
     await x.p.locator('#pk-add').focus(); await x.p.keyboard.press('Enter'); await settled(x.p, ['passkeys'])
     await x.p.keyboard.press('Tab'); await x.p.keyboard.press('Enter'); await settled(x.p, ['prove', 'working'])
     await x.p.keyboard.press('Tab'); await x.a.use('other')

@@ -481,6 +481,28 @@ async function storeCount(s, pub, before, count) {
   return true
 }
 
+/**
+ * What a person is told about their own passkeys, and only in the answer to a
+ * sign-in one of them just proved (maintainer, 2026-12-28): every passkey on the
+ * account now, with its credential id (so a new one is not offered to a device
+ * that has one), when it was added and from where, in the three words the mails
+ * use. A record without a date or a word answers null, never a guess. The
+ * public roster answer has none of this.
+ */
+export const OWN_HOW = Object.freeze(['setup', 'browser', 'app']) // the keys of roster.js HOW, which the mails read
+async function ownPasskeys(s, head) {
+  const list = []
+  for (const m of head.members) {
+    if (m.kind !== 'pk') continue
+    const r = await s.get(`pk:${m.pub}`)
+    list.push({
+      pub: m.pub, credId: typeof r?.credId === 'string' ? r.credId : null,
+      addedAt: Number.isSafeInteger(r?.addedAt) ? r.addedAt : null, how: OWN_HOW.includes(r?.how) ? r.how : null,
+    })
+  }
+  return list
+}
+
 /** The credential `credId` as a live, unsuspended passkey member of `head`, with its record; or the refusal. */
 async function liveMember(s, head, credId) {
   const pub = head && typeof credId === 'string' ? await s.get(`cid:${credId}`) : undefined
@@ -669,7 +691,7 @@ export async function browserOp(obj, a, now, h) {
     })
     if (!v.ok) return out(400, { error: `assertion-${v.reason}` })
     if (!(await storeCount(s, who.pub, who.rec.signCount, v.value.signCount))) return out(400, { error: 'assertion-sign-count' })
-    return out(200, { address: (await parseRos(head.ros)).value.address })
+    return out(200, { address: (await parseRos(head.ros)).value.address, passkeys: await ownPasskeys(s, head) })
   }
 
   if (a.op === 'browserSignout') {

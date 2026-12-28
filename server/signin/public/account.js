@@ -49,7 +49,7 @@ const FAILED = {
   'cooldown': 'That passkey cannot ask for anything right now: a request it made was cancelled from the link in an email. Nothing changed.',
   'deleted': 'This account was already deleted.',
   'other-account': 'That passkey belongs to another bento/id account. Nothing changed.',
-  'already-here': 'The device you chose already has the passkey you just used, so it needs no second one. Nothing changed. Try again and choose another device, a phone or a security key.',
+  'already-here': 'The device you chose already has a passkey of this account, so it needs no second one. Nothing changed. Try again and choose another device, a phone or a security key.',
   'nonce': 'That took too long, so the request ran out. Nothing changed. Try again.',
   'stale': 'Your account changed while you were confirming. Nothing changed by this. Look at your passkeys and try again.',
   'superseded': 'Another change to this account came first. Nothing changed by this. Look at your passkeys and try again.',
@@ -159,6 +159,8 @@ const deleteAccount = () => run(async () => {
 
 // --- your passkeys ---
 
+/** Where a passkey was added from, in the mails' words. */
+const HOW = { setup: 'at setup', browser: 'from a browser', app: 'from an app' }
 const HOW_TO_STOP = 'The link in the email about it stops it.'
 /** A key in the mails' own words. */
 const noun = (kind) => (kind === 'ck' ? 'app key' : kind === 'pk' ? 'passkey' : 'other key')
@@ -190,7 +192,7 @@ async function passkeys() {
   const rows = view.members.map((m) => {
     const notes = []
     if (m.here) notes.push('You used this one here.')
-    if (view.since !== null) notes.push(`Added ${when(view.since)}.`)
+    if (m.own) notes.push(m.own.addedAt === null && !m.own.how ? 'When it was added is not known.' : `Added ${m.own.addedAt === null ? '(when is not known)' : when(m.own.addedAt)} ${HOW[m.own.how] ?? '(from where is not known)'}.`)
     if (m.quarantined) notes.push('Suspended: it can’t sign in.')
     if (w?.kind === 'remove' && w.pub === m.pub) notes.push(`Waiting to be removed at ${when(w.ripensAt)}. It still works.`)
     let b = null
@@ -205,6 +207,7 @@ async function passkeys() {
   })
   if (w?.kind === 'add') rows.push(row(Noun(w.member), w.fp, [`Waiting: not added until ${when(w.ripensAt)}. It can’t sign in yet.`], null))
   $('pk-list').replaceChildren(...rows)
+  $('pk-dates').hidden = view.told
   $('pk-waiting').hidden = !w
   if (w) [$('pk-waiting-what').textContent, $('pk-waiting-how').textContent] = WAITS[w.kind](w)
   $('pk-stop-reset').hidden = w?.kind !== 'reset'
@@ -289,6 +292,7 @@ const mailReset = () => run(async () => {
 function start() {
   $('passkeys-ask').addEventListener('click', () => run(passkeys))
   $('pk-add').addEventListener('click', () => { if (!busy) proven(() => { if (roomFor(view)) show('add-make') }) })
+  $('pk-dates-go').addEventListener('click', () => { if (!busy) proven(() => {}) })
   $('pk-reset').addEventListener('click', mailReset)
   $('pk-stop-reset').addEventListener('click', askStop)
   $('prove-go').addEventListener('click', prove)

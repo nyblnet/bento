@@ -55,7 +55,7 @@ export const ROUTES = Object.freeze({
   reset: '/v1/roster/reset',
   /** POST {} → 200 {nonce}: a sealed single-use 40-byte challenge for a sign-in. */
   signinChallenge: '/v1/web/signin/challenge',
-  /** POST {nonce, assertion} → 200 {address}: the account whose live passkey made the assertion. */
+  /** POST {nonce, assertion} → 200 {address, passkeys}: the account whose live passkey made the assertion, and its passkeys, for the person. */
   signin: '/v1/web/signin',
   /** GET ?e=<address> → 200 {…, pending: null | {kind, ros, requestedAt, ripensAt}}: the head and any waiting change. */
   roster: '/v1/roster',
@@ -181,8 +181,25 @@ export async function completeLink(kind, address, token) {
   return { ...r, credId: new Uint8Array(cred.rawId) }
 }
 
-/** The passkey this page's last sign-in used: { address, credId, assertion }. In memory, for this visit. */
+/**
+ * What this page's last sign-in proved and was told: the account, the
+ * credential used, and the person's own passkeys (key → {credId, addedAt, how}).
+ * In memory, for this visit: never in this browser's storage, never in a URL.
+ */
 let used = null
+
+/** The directory's list of the person's own passkeys, each field what it should be or null. */
+function ownList(list) {
+  const out = new Map()
+  for (const p of Array.isArray(list) ? list : []) {
+    if (!p || typeof p.pub !== 'string') continue
+    out.set(p.pub, {
+      credId: typeof p.credId === 'string' && /^[A-Za-z0-9_-]{1,1400}$/.test(p.credId) ? p.credId : null,
+      addedAt: Number.isSafeInteger(p.addedAt) && p.addedAt > 0 ? p.addedAt : null, how: ['setup', 'browser', 'app'].includes(p.how) ? p.how : null,
+    })
+  }
+  return out
+}
 
 /**
  * Proves an account on this host and remembers it. One `get` (discoverable,
@@ -212,7 +229,7 @@ export async function signInHere({ allow, expect } = {}) {
   if (!isAddress(a.address)) throw new Refused('directory')
   if (expect !== undefined && a.address !== expect) throw new Refused('other-account')
   try { localStorage.setItem(ACCOUNT_KEY, a.address) } catch { throw new Refused('storage') }
-  used = { address: a.address, credId: new Uint8Array(cred.rawId), assertion }
+  used = { address: a.address, credId: assertion.id, own: ownList(a.passkeys) }
   return a.address
 }
 
@@ -385,33 +402,14 @@ export function rosText({ address, seq, prev, members, nonce, created }) {
   return ['ros', b64u(new TextEncoder().encode(address)), String(seq), prev ?? '', list, nonce, String(created)].join('.')
 }
 
-/** Did the key `pub` make this assertion? The page can tell which listed passkey was used without asking anyone. */
-async function madeBy(pub, a) {
-  const der = unb64u(a.signature)
-  // ECDSA's DER SEQUENCE { INTEGER r, INTEGER s } as the 64 bytes WebCrypto takes
-  const raw = new Uint8Array(64)
-  let at = 2
-  for (const end of [32, 64]) {
-    if (der[at] !== 2) return false
-    const n = der.slice(at + 2, at + 2 + der[at + 1])
-    const v = n.length > 32 ? n.slice(n.length - 32) : n
-    raw.set(v, end - v.length)
-    at += 2 + der[at + 1]
-  }
-  const data = unb64u(a.authenticatorData), hash = await sha256(unb64u(a.clientDataJSON))
-  const signed = new Uint8Array(data.length + 32)
-  signed.set(data, 0); signed.set(hash, data.length)
-  const key = await crypto.subtle.importKey('raw', unb64u(pub), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
-  return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, raw, signed)
-}
-
 /**
  * What the directory says about the account's passkeys, read afresh:
- * { address, seq, hash, members: [{kind, pub, quarantined, fp, here}], live, since, waiting }.
- * `here` is the passkey used on this visit. `live` counts the passkeys that
- * can sign. `since` is a time only when it follows from the answer (an account
- * that never changed: its one passkey is as old as the account); the directory
- * gives no other date. `waiting` is { kind: 'add' | 'remove' | 'reset' |
+ * { address, seq, hash, members: [{kind, pub, quarantined, fp, here, own}], live, told, waiting }.
+ * THE ONE PLACE the page's list comes from: the public answer says which keys
+ * are on the account now; `own` adds what the last sign-in on this visit told
+ * the person ({credId, addedAt, how}), and is null before one (`told` false) or
+ * for a key it did not name. `here` is the passkey used on this visit. `live`
+ * counts the passkeys that can sign. `waiting` is { kind: 'add' | 'remove' | 'reset' |
  * 'deletion' | 'suspended', member: the kind of key it is about, pub, fp,
  * requestedAt, ripensAt } or null.
  */
@@ -428,8 +426,8 @@ export async function passkeysOf(address) {
   if (!list || !Number.isSafeInteger(j.seq)) throw new Refused('directory')
   const members = []
   for (const m of list) {
-    const here = m.kind === 'pk' && !m.quarantined && used?.address === address && await madeBy(m.pub, used.assertion).catch(() => false)
-    members.push({ ...m, fp: await fingerprint(m.pub), here })
+    const own = m.kind === 'pk' && used?.address === address ? used.own.get(m.pub) ?? null : null
+    members.push({ ...m, fp: await fingerprint(m.pub), here: !m.quarantined && !!own && own.credId === used.credId, own })
   }
   let waiting = null
   const p = j.pending
@@ -445,7 +443,7 @@ export async function passkeysOf(address) {
   return {
     address, seq: j.seq, hash: await hashOf(j.ros), members, waiting,
     live: members.filter((m) => m.kind === 'pk' && !m.quarantined).length,
-    since: j.seq === 0 && members.length === 1 && Number.isSafeInteger(j.createdAt) ? j.createdAt : null,
+    told: used?.address === address,
   }
 }
 
@@ -456,9 +454,9 @@ export const roomFor = (view) => !view.waiting && view.members.length < MAX_MEMB
 
 /**
  * The new passkey, made and not yet on any account: { view, nonce, pub, reg },
- * `view` being the account as it was read for it. The
- * passkey used on this visit is excluded, so the device that holds it is not
- * offered again. Nothing about it is sent anywhere until approvePasskey.
+ * `view` being the account as it was read for it. Every
+ * passkey of the account is excluded, so a device that holds one is not offered
+ * again. Nothing about it is sent anywhere until approvePasskey.
  */
 export async function makePasskey(address) {
   if (used?.address !== address) throw new Refused('prove')
@@ -468,7 +466,7 @@ export async function makePasskey(address) {
   if (!roomFor(view)) throw new Refused(view.waiting ? 'pending' : 'members')
   let cred
   try {
-    cred = await newPasskey(address, nonce, [used.credId])
+    cred = await newPasskey(address, nonce, view.members.flatMap((m) => (m.own?.credId ? [unb64u(m.own.credId)] : [])))
   } catch (e) {
     throw e && e.name === 'InvalidStateError' ? new Refused('already-here') : e
   }
@@ -487,7 +485,7 @@ async function askChange(view, members, nonce, extra) {
   if (used?.address !== view.address) throw new Refused('prove')
   const ros = rosText({ address: view.address, seq: view.seq + 1, prev: view.hash, members, nonce, created: Date.now() })
   const cred = await navigator.credentials.get({
-    publicKey: { rpId: RP_ID, challenge: await challengeFor(ros), userVerification: 'required', allowCredentials: [{ type: 'public-key', id: used.credId }], timeout: TIMEOUT },
+    publicKey: { rpId: RP_ID, challenge: await challengeFor(ros), userVerification: 'required', allowCredentials: [{ type: 'public-key', id: unb64u(used.credId) }], timeout: TIMEOUT },
   })
   const assertion = assertionOf(cred)
   // sent now: without an answer that says what happened, the change may have gone through
