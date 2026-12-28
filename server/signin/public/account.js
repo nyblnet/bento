@@ -54,7 +54,7 @@ const FAILED = {
   'stale': 'Your account changed while you were confirming. Nothing changed by this. Look at your passkeys and try again.',
   'superseded': 'Another change to this account came first. Nothing changed by this. Look at your passkeys and try again.',
   'mail': 'We could not send the email about this, and without it nothing is changed. Try again in a few minutes.',
-  'no-answer': 'bento/id did not answer, so this may have gone through or not. Look at your passkeys and your email before you try again, and delete nothing until you know.',
+  'no-answer': 'bento/id did not answer, so this may have gone through or not. Look at your account and your email before you try again, and delete no passkey until you know.',
   'old-browser': 'This browser is too old to add a passkey here. Nothing changed. Update it, or use another one.',
   'key': 'The new passkey is of a kind bento/id cannot use. Nothing changed on your account.',
   'members': 'This account has as many passkeys as it can hold. Nothing changed.',
@@ -221,7 +221,7 @@ async function passkeys() {
 
 /** Go on with `next` once the person used a passkey of this account on this visit. */
 function proven(next) {
-  if (view.members.some((m) => m.here)) return next()
+  if (view.told && view.members.some((m) => m.here)) return next()
   afterProof = next
   show('prove')
 }
@@ -262,13 +262,18 @@ const makeNew = () => run(async () => {
   if (!view || current() !== view.address) return home()
   made = null
   show('working')
-  made = await makePasskey(view.address)
+  try { made = await makePasskey(view.address) } catch (e) {
+    if (!(e instanceof Refused) || e.reason !== 'prove') throw e
+    await passkeys()
+    return proven(() => { if (roomFor(view)) show('add-make') })
+  }
   $('approve-again').hidden = true
   show('add-approve')
 })
 
 const approveNew = () => run(async () => {
-  if (!made || current() !== made.view.address) return home()
+  if (!made) return home()
+  if (current() !== made.view.address) throw new Refused('add-cancelled') // another tab holds another account: the new passkey stays unused
   show('working')
   let r
   try { r = await approvePasskey(made) } catch (e) {

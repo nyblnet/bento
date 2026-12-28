@@ -254,10 +254,8 @@ export async function signOutEverywhere(address) {
   const cred = await navigator.credentials.get({
     publicKey: { rpId: RP_ID, challenge: await challengeFor(text), userVerification: 'required', allowCredentials: [], timeout: TIMEOUT },
   })
-  const r = await post(ROUTES.signout, { text, assertion: assertionOf(cred) })
-  if (r.status !== 200 || r.body.ok !== true || !Number.isSafeInteger(r.body.at)) {
-    throw new Refused(typeof r.body.error === 'string' && /^[a-z-]{1,40}$/.test(r.body.error) ? r.body.error : 'refused')
-  }
+  const r = await send(ROUTES.signout, { text, assertion: assertionOf(cred) })
+  if (r.status !== 200 || r.body.ok !== true || !Number.isSafeInteger(r.body.at)) throw refusalOf(r)
   return r.body.at
 }
 
@@ -269,6 +267,14 @@ export async function signOutEverywhere(address) {
 export function vrsText({ address, resetHash, nonce }) {
   return ['vrs', b64u(new TextEncoder().encode(address)), resetHash, nonce].join('.')
 }
+
+/**
+ * Sends a request a passkey has signed. From here on the directory may have
+ * acted, so only its own refusal means that nothing changed: a lost or broken
+ * answer is `no-answer` (refusalOf), never "nothing changed".
+ */
+const send = (route, body) => post(route, body).catch(() => ({ status: 0, body: {} }))
+const refusalOf = (r) => new Refused(r.status === 429 ? named(r, 'busy') : r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'mail-timeout', 'incident'].includes(r.body.error) ? named(r, 'refused') : 'no-answer')
 
 const named = (r, fallback) => (typeof r.body.error === 'string' && /^[a-z-]{1,40}$/.test(r.body.error) ? r.body.error : fallback)
 
@@ -317,10 +323,10 @@ export async function stopReset(address, reset) {
     publicKey: { rpId: RP_ID, allowCredentials: [], challenge: await challengeFor(text), userVerification: 'required', timeout: TIMEOUT },
   })
   const assertion = assertionOf(cred)
-  const r = await post(ROUTES.resetStop, { email: address, text, credId: assertion.id, assertion })
+  const r = await send(ROUTES.resetStop, { email: address, text, credId: assertion.id, assertion })
   if (r.status === 429) throw new Refused('busy')
   if (r.status === 409 && r.body.error === 'busy') throw new Refused('held')
-  if (r.status !== 200 || r.body.done !== 'stopped') throw new Refused(named(r, 'refused'))
+  if (r.status !== 200 || r.body.done !== 'stopped') throw refusalOf(r)
   return Number.isSafeInteger(r.body.removesAt) ? { removesAt: r.body.removesAt } : {}
 }
 
@@ -364,10 +370,8 @@ export async function askDeletion(address) {
     publicKey: { rpId: RP_ID, challenge: await challengeFor(text), userVerification: 'required', allowCredentials: [], timeout: TIMEOUT },
   })
   const a = assertionOf(cred)
-  const r = await post(ROUTES.deleteRequest, { email: address, text, credId: a.id, assertion: a })
-  if (r.status !== 202 || !Number.isSafeInteger(r.body.ripensAt)) {
-    throw new Refused(typeof r.body.error === 'string' && /^[a-z-]{1,40}$/.test(r.body.error) ? r.body.error : 'refused')
-  }
+  const r = await send(ROUTES.deleteRequest, { email: address, text, credId: a.id, assertion: a })
+  if (r.status !== 202 || !Number.isSafeInteger(r.body.ripensAt)) throw refusalOf(r)
   return { requestedAt: r.body.requestedAt, ripensAt: r.body.ripensAt }
 }
 
@@ -407,8 +411,9 @@ export function rosText({ address, seq, prev, members, nonce, created }) {
  * { address, seq, hash, members: [{kind, pub, quarantined, fp, here, own}], live, told, waiting }.
  * THE ONE PLACE the page's list comes from: the public answer says which keys
  * are on the account now; `own` adds what the last sign-in on this visit told
- * the person ({credId, addedAt, how}), and is null before one (`told` false) or
- * for a key it did not name. `here` is the passkey used on this visit. `live`
+ * the person ({credId, addedAt, how}), and is null before one or for a key that
+ * joined since. `told`: it named every passkey now on the account; else the
+ * page asks for one again before it goes on. `here` is the passkey used on this visit. `live`
  * counts the passkeys that can sign. `waiting` is { kind: 'add' | 'remove' | 'reset' |
  * 'deletion' | 'suspended', member: the kind of key it is about, pub, fp,
  * requestedAt, ripensAt } or null.
@@ -443,7 +448,7 @@ export async function passkeysOf(address) {
   return {
     address, seq: j.seq, hash: await hashOf(j.ros), members, waiting,
     live: members.filter((m) => m.kind === 'pk' && !m.quarantined).length,
-    told: used?.address === address,
+    told: members.every((m) => m.kind !== 'pk' || m.own),
   }
 }
 
@@ -464,6 +469,7 @@ export async function makePasskey(address) {
   // read afresh: a change that began to wait meanwhile must not cost a passkey nobody can use
   const [view, nonce] = await Promise.all([passkeysOf(address), rosterNonce(address)])
   if (!roomFor(view)) throw new Refused(view.waiting ? 'pending' : 'members')
+  if (!view.told) throw new Refused('prove') // a passkey joined since: its device must be excluded too
   let cred
   try {
     cred = await newPasskey(address, nonce, view.members.flatMap((m) => (m.own?.credId ? [unb64u(m.own.credId)] : [])))
@@ -488,13 +494,11 @@ async function askChange(view, members, nonce, extra) {
     publicKey: { rpId: RP_ID, challenge: await challengeFor(ros), userVerification: 'required', allowCredentials: [{ type: 'public-key', id: unb64u(used.credId) }], timeout: TIMEOUT },
   })
   const assertion = assertionOf(cred)
-  // sent now: without an answer that says what happened, the change may have gone through
-  const r = await post(ROUTES.rosterRequest, { email: view.address, ros, credId: assertion.id, assertion, ...extra }).catch(() => ({ status: 0, body: {} }))
+  const r = await send(ROUTES.rosterRequest, { email: view.address, ros, credId: assertion.id, assertion, ...extra })
   if (r.status === 200 && r.body.inForce === true) return { inForce: true }
   if (r.status === 202 && Number.isSafeInteger(r.body.ripensAt)) return { ripensAt: r.body.ripensAt }
   if (r.status === 429) throw new Refused('busy')
-  const refused = r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'incident'].includes(r.body.error)
-  throw new Refused(refused ? named(r, 'refused') : 'no-answer')
+  throw refusalOf(r)
 }
 
 /** A passkey already on the account approves the new one. It then waits; answers {ripensAt}. */
