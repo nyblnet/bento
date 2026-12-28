@@ -198,6 +198,11 @@ jobs:
         # a merge over collapsed rows; tables against merges, Trim and
         # protection; autocomplete, palette and AutoSum side by side.
         run: node scripts/test-dash-together-browser.mjs
+      - name: dash and a recovery copy that is missing or late
+        # Nobody is told that changes are in a file which is not written, what is
+        # said or offered of one workbook does not come up for the next one, and a
+        # workbook that is only shown leaves no copy.
+        run: node scripts/test-dash-nocopy-browser.mjs
       - name: every dash workbook opens
         # A pivot or an unknown kind as the first tab, no sheets at all, holes
         # where sheets should be: opened as files, and loaded over an open

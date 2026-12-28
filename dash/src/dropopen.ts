@@ -51,7 +51,7 @@
 // spelled out below.
 import { importXlsx, importedAuthor, importPatches } from './xlsx.ts'
 import { parseDoc } from './model.ts'
-import { swapWorkbook, type WorkbookHost } from './recovery.ts'
+import { otherFile, swapWorkbook, type WorkbookHost } from './recovery.ts'
 import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/save.ts'
 import { importStrip } from './excellist.ts'
 import { leftOut } from './sound.ts'
@@ -383,7 +383,8 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
     if (writable) adoptFileHandle(handle as never)
     else adoptFileHandle(null as never)
     // what was offered for the workbook before (a backup, the way back from a restore, its versions, a dialog about it) is not for this one
-    document.querySelectorAll('.dxr-bar, .dx-about-back, .dx-ask-back').forEach((e) => e.remove())
+    otherFile(res.doc)
+    document.querySelectorAll('.dx-about-back, .dx-ask-back').forEach((e) => e.remove())
     // another file now: it is asked about if this one was changed when it was read, and only then
     savingFor(host.store).ask = writable && leftOut(res.doc) !== null
     savingFor(host.store).fresh = writable ? undefined : name // (nor is the file on screen its file)

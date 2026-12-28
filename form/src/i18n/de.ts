@@ -816,6 +816,8 @@ export const de: Catalog = {
   "This browser could not make a key for the new form.": "Dieser Browser konnte keinen Schlüssel für das neue Formular erzeugen.",
   "This browser could not make the key that seals answers, so this form cannot collect yet.": "Dieser Browser konnte den Schlüssel zum Versiegeln der Antworten nicht erzeugen, daher kann dieses Formular noch keine Rückmeldungen sammeln.",
   "This browser kept a different version of this form than the file holds.": "Dieser Browser hat eine andere Version dieses Formulars aufbewahrt, als die Datei enthält.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dieses Dokument ist zu groß für eine Wiederherstellungskopie in diesem Browser. Speichern Sie die Datei, um Ihre Änderungen zu behalten.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Auf diesem Gerät ist kein Platz für eine Wiederherstellungskopie. Speichern Sie die Datei, um Ihre Änderungen zu behalten.",
   "This browser kept {n} response(s) that are not in this file.": "Dieser Browser hat {n} Rückmeldung(en) aufbewahrt, die nicht in dieser Datei enthalten sind.",
   "This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.": "Diese Sammelkopie ist voll. Speichern Sie die Rückmeldungen für die Person, der das Formular gehört, und sammeln Sie die übrigen mit einer neuen Kopie.",
   "This file could not be opened": "Diese Datei konnte nicht geöffnet werden",

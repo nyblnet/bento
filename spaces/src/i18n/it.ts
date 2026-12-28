@@ -1471,5 +1471,7 @@ export const it: Catalog = {
   "Keep the file": "Tieni il file",
   "Restore anyway": "Ripristina comunque",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "Il ripristino dopo un arresto anomalo è disattivato per questo spazio: è troppo grande per conservarne una copia di backup. Salva spesso.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Questo documento è troppo grande per una copia di recupero in questo browser. Salva il file per conservare le modifiche.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Non c’è spazio per una copia di recupero su questo dispositivo. Salva il file per conservare le modifiche.",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Questa immagine non è in questa copia. Comparirà quando anche qualcuno che ce l’ha aprirà il documento.",
 }

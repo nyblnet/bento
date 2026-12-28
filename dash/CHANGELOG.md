@@ -16,6 +16,11 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  workbook. Now one is kept again soon after. If the workbook is too large for a
+  copy, or the device is full, you are told once, and whether your changes are
+  in the file.
 - **Cut and paste takes along what points at the cells**, as in Excel. A formula that counts
   with a cell goes on counting with it where you paste it, on every sheet; so do names,
   charts, the print area, checks on input, conditional formats and pivots. A formula about a

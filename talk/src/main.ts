@@ -18,7 +18,7 @@ import {
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
-import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, pruneOld, noticeRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
 import { joinFromDoc, startSharing, stopSharing, switchOff, shareMark, sharingOn, neverShared, onlineTransport, mintInvite, nextKeys, withKeys, type NextKeys } from '../../kernel/src/sync/online.ts'
@@ -570,6 +570,13 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   }
   store.on('doc', autosave)
   store.on('remote', autosave)
+  // this browser has no room for a recovery copy: said once, and it goes when one is kept
+  let noCopy: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = view.banner(() => kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')); noCopy.setAttribute('role', 'status') },
+    hide: () => noCopy?.remove(),
+  })
   // Ask before leaving only when something would really be lost: unsaved, and
   // not in the recovery snapshot either. A live talk is "unsaved" most of the
   // time, and a prompt on every close would teach people to ignore it.
@@ -586,19 +593,22 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // session left for this docId is deleted (this docId's only).
   if (isBodySealed()) void clearRecovery(store.doc.docId)
   else if (!store.readOnly) void checkRecovery()
+  if (!store.readOnly) onLateRecovery((snap, opened) => snap.docId === store.doc.docId && checkRecovery(snap, opened as TalkDoc))
 
-  async function checkRecovery(): Promise<void> {
-    const snap = await getRecovery(store.doc.docId)
+  /** `late`: a copy that could not be read when the talk was opened, as `opened` */
+  async function checkRecovery(late?: Snapshot, opened?: TalkDoc): Promise<void> {
+    const snap = late ?? await getRecovery(store.doc.docId, store.doc)
     if (!snap) return
     const recovered = gate(snap.json)
     if (!recovered) return
-    const swept = sweepRecovered(recovered, store.doc) > 0
-    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) {
+    const file = opened ?? store.doc
+    const swept = sweepRecovered(recovered, store.doc) > 0 && !late // (then a newer copy takes its place anyway)
+    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(file, TALK_FIELDS)) {
       if (swept) await clearRecovery(store.doc.docId)
       return
     }
     if (swept) await putRecovery(recovered)
-    const extra = messageCount(recovered) - messageCount(store.doc)
+    const extra = messageCount(recovered) - messageCount(file)
     view.banner(
       () => extra > 0
         ? t('This browser kept {n} message(s) that are not in this file.', { n: extra })
