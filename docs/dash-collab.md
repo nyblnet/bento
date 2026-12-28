@@ -548,6 +548,13 @@ column its author saw, not only that copies agree), `test-dash-lines-exact.ts` (
 after another, every range against two plain numbers: a new row has no name to be missed by), `test-dash-lines-browser.mjs`,
 `test-dash-addresses.ts`, `test-dash-gridshift.ts`, `test-dash-canvassync.ts`.
 
+### 6.9d The age of a value in a dataset
+
+The newest of its own edits and of every insert of its row that named its column; nothing counts that is older than the column or the
+sheet as it is. It does not depend on what a copy heard first, or how. `births` and `rnamed` hold the newest insert of a row; what only
+another one named has that one's stamp as its register (`bornAgain`, for a state `bornApart`). An older insert that comes late is an
+edit of the columns that the newer one did not name. What a file left out has no register but a gap, and is asked for.
+
 ### 6.9b What is deleted keeps its text: the rules
 
 Three rounds of repairs in a row each lost text in a new way, because five places wrote cells back

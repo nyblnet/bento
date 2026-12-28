@@ -646,6 +646,8 @@ const newer = (l: number, a: string, r: Reg | undefined): boolean =>
 const older = (l: number, a: string, r: Reg | undefined): boolean =>
   !!r && (l < r[0] || (l === r[0] && a < r[1]))
 const regNewer = (x: Reg, y: Reg | undefined): boolean => newer(x[0], x[1], y)
+/** is what is known here, if anything, older than that? */
+const olderThan = (at: Reg, r: Reg | undefined): boolean => !r || regNewer(at, r)
 const cmpReg = (x: Reg, y: Reg): number => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)
 
 /** the registers that an edit of values writes, in order */
@@ -1153,6 +1155,34 @@ export class DashSync {
     if (sheet.kind === 'table') this.base[sheet.id] = clone(sheet.rids)
     if (sheet.kind === 'table') this.born[sheet.id] = { r: clone(r), rids: clone(sheet.rids), cols: sheet.columns.map((c) => c.id) }
     else delete this.born[sheet.id]
+  }
+
+  /**
+   * THE AGE OF A VALUE in a dataset is the newest of its own edits and of every insert of its row that named its column,
+   * however and in whatever order a copy heard of them (and nothing counts that is older than its column, or its sheet).
+   *
+   * A row that is deleted and put back is inserted again, and may be by two people. `births` and `rnamed` hold the newest
+   * insert only; a column that only another one named has that one's stamp as its register. So nothing is kept for a
+   * row that was put in once, and an insert that does not name a column takes nothing from it.
+   */
+  private bornAgain(node: string, at: Reg, named: string[]): void {
+    const b = this.births[node], l = this.rnamed[node] ?? []
+    const [old, cols] = b && regNewer(b, at) ? [at, named.filter((c) => !l.includes(c))] : [b, l.filter((c) => !named.includes(c))]
+    // (a value that is not here, and is known to have been, goes on being asked for)
+    if (old) for (const c of cols) if (olderThan(old, this.reg(node, vKey(c))) && olderThan(old, this.gaps[node]?.[vKey(c)])) this.setReg(node, vKey(c), clone(old))
+    if (old !== at) { this.births[node] = clone(at); this.rnamed[node] = named }
+  }
+  /** …and of a state that is taken in: what only the older of the two inserts named, here or there */
+  private bornApart(r: SyncStateJSON): SyncStateJSON {
+    const regs: SyncStateJSON['regs'] = { ...r.regs }
+    for (const [n, b] of Object.entries(r.births ?? {})) {
+      const mine = this.births[n]
+      if (n[0] !== 'r' || !mine || cmpReg(mine, b) === 0) continue
+      const l = this.rnamed[n] ?? [], t = r.rnamed?.[n] ?? []
+      if (regNewer(b, mine)) { for (const c of l) if (!t.includes(c) && olderThan(mine, this.reg(n, vKey(c))) && olderThan(mine, this.gaps[n]?.[vKey(c)])) this.setReg(n, vKey(c), clone(mine)) }
+      else for (const c of t) if (!l.includes(c) && olderThan(b, regs[n]?.[vKey(c)]) && olderThan(b, r.gaps?.[n]?.[vKey(c)])) regs[n] = { ...regs[n], [vKey(c)]: clone(b) }
+    }
+    return { ...r, regs }
   }
 
   /** did the insert that created this row carry a value for `col`? */
@@ -2067,9 +2097,8 @@ export class DashSync {
         p.rids.forEach((rid, at) => {
           const n = rowNode(p.sheet, rid)
           dbg(n, `local rins@${o.l} vals=${Object.keys(p.values ?? {})}`)
-          this.births[n] = [o.l, o.a]
+          this.bornAgain(n, [o.l, o.a], Object.keys(p.values ?? {}))
           if (p.rids.length <= 5000) this.gives_(n, [o.l, o.a])
-          this.rnamed[n] = Object.keys(p.values ?? {})
           // NOT `delete this.stash[n]`: values parked for columns this insert
           // does not carry still belong to the row, and settle() is what puts
           // them back. Dropping them here left the author of an undo showing a
@@ -3424,13 +3453,16 @@ export class DashSync {
       const birth = this.births[node]
       const fresh = !!made?.has(rid)
       const parked = !!birth && cmpReg(stamp, birth) === 0 && !!sheet && (fresh || !rleHas(sheet.rids, rid))
-      if (birth && !newer(op.l, op.a, birth) && !parked) continue // an older create
+      if (birth && !newer(op.l, op.a, birth) && !parked) {
+        // an older create: it says something only of the columns that the newer one did not name, as an edit of them would
+        for (const [col, arr] of Object.entries(op.vals ?? {})) if (cmpReg(stamp, birth) !== 0 && !this.rowNames(node, col)) this.applyCell(doc, { a: op.a, s: op.s, l: op.l, op: 'cell', sh: op.sh, col, rids: [rid], v: [arr[i] ?? null] }, res)
+        continue
+      }
       const wasKey = this.rpos[node]
-      this.births[node] = stamp
+      this.bornAgain(node, stamp, Object.keys(op.vals ?? {}))
       // (it came with the sheet, which says its place: whoever had heard of it before the sheet has it there)
-      if (superseded && sheet && rleHas(sheet.rids, rid) && rleHas(this.base[op.sh] ?? [], rid)) { this.rnamed[node] = Object.keys(op.vals ?? {}); res.changed = true; this.drainPending(doc, node); continue }
+      if (superseded && sheet && rleHas(sheet.rids, rid) && rleHas(this.base[op.sh] ?? [], rid)) { res.changed = true; this.drainPending(doc, node); continue }
       this.rpos[node] = op.ord[i]
-      this.rnamed[node] = Object.keys(op.vals ?? {})
       res.changed = true
       res.structure = true
       // A delete still out-stamps this insert. The key is recorded above
@@ -3440,7 +3472,15 @@ export class DashSync {
         this.drainPending(doc, node)
         continue
       }
-      if (!sheet || this.dead(node) || superseded) { this.drainPending(doc, node); continue }
+      if (!sheet || this.dead(node) || superseded) {
+        // (deleted since: what it brings is as old as it is, and waits with the row)
+        if (sheet && !superseded) for (const [col, arr] of Object.entries(op.vals ?? {})) {
+          const st = (this.stash[node] ??= {}), r = this.reg(node, vKey(col)), cur = st[vKey(col)]
+          if (!(r && regNewer(r, stamp)) && !(cur && regNewer(cur.r, stamp))) st[vKey(col)] = { v: clone(arr[i] ?? null), r: clone(stamp) }
+        }
+        this.drainPending(doc, node)
+        continue
+      }
       // AN INSERT IS A WHOLE-ROW ASSIGNMENT, and until now it only said so to
       // ops that arrived AFTER it. `applyOvr` has always refused an override
       // older than the row's birth ("a row's DEATH takes its overrides with
@@ -4378,6 +4418,7 @@ export class DashSync {
     // --- rows and columns of spreadsheets, first: everything below is about places, and what
     // leaves with a line here is parked under the stamps that it has here
     this.doc = doc
+    rstate = this.bornApart(rstate)
     const theirs = new Theirs(rdoc, rstate), was = this.lines
     for (const rs of rdoc.sheets) if (rstate.want?.[rs.id] !== undefined) rs.name = rstate.want[rs.id]
     const old = this.names(), called = new Map(doc.sheets.map((s) => [s.id, clone(this.auth(shNode(s.id), 'name'))]))
@@ -4602,7 +4643,7 @@ export class DashSync {
     // what waited here for a line or a sheet that this brought, and what waits there
     for (const node of Object.keys(this.pending)) if (node[0] === 'l' && this.blocks.has(node.slice(2))) this.drainPending(doc, node, res)
     for (const id of new Set([...rebirths, ...came])) if (id[0] === 's') { this.drainPending(doc, id, res); this.drainSheet(doc, nodeSheet(id)) }
-    for (const node of Object.keys(this.pending)) if (node[0] === 'r' && !this.dead(node) && rleHas(tableOf(doc, nodeSheet(node))?.rids ?? [], Number(nodeTail(node)))) this.drainPending(doc, node, res)
+    this.drainLines(doc, res)
     for (const ps of Object.values(rstate.pending ?? {})) for (const op of ps) this.applyEffect(doc, clone(op), res)
     this.reconcileParked(doc)
     if (reconcileComments(this, doc)) res.changed = true
@@ -4616,6 +4657,15 @@ export class DashSync {
     this.agesIn(rstate.ages)
     if (this.gave.size || this.aged.size) this.cameWith(rdoc, rstate, knew, had)
     return res
+  }
+
+  /** Edits that wait for a row or a column of a dataset that a state has brought */
+  private drainLines(doc: DashDoc, res: ApplyResult): void {
+    for (const n of Object.keys(this.pending)) {
+      if ((n[0] !== 'r' && n[0] !== 'c') || isCmNode(n) || this.dead(n)) continue
+      const t = tableOf(doc, nodeSheet(n)), id = nodeTail(n)
+      if (t && (n[0] === 'r' ? rleHas(t.rids, Number(id)) : t.columns.some((c) => c.id === id))) this.drainPending(doc, n, res)
+    }
   }
 
   /** A sheet was put in whole at `r`, elsewhere: what is older here is not in it. */
@@ -5307,7 +5357,7 @@ export class DashSync {
     }
     this.stale = true
     // (an edit that was taken along may have waited for a row that the room's state knows)
-    this.whole(doc, () => { const now: ApplyResult = { changed: false, structure: false }; for (const n of Object.keys(this.pending)) if (n[0] === 'l' && this.blocks.has(n.slice(2))) this.drainPending(doc, n, now); this.writeLines(doc) })
+    this.whole(doc, () => { const now: ApplyResult = { changed: false, structure: false }; for (const n of Object.keys(this.pending)) if (n[0] === 'l' && this.blocks.has(n.slice(2))) this.drainPending(doc, n, now); this.drainLines(doc, now); this.writeLines(doc) })
     this.checkGaps(doc)
   }
   private stale = false

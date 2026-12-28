@@ -25219,8 +25219,13 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
 - **A row's key has the row's number in it,** when it is put in by itself. Two that one person put in at one spot, the first deleted in
   between, had the same key, and a row put in between them later stood elsewhere for everybody else. Many rows at once take a gap
   that no row has used.
-- **Who gives a value that is asked for goes by the newer of two stamps:** the one that is known of the value, and that of the row that
-  brought it. By the older one nobody answered, when a row and a column had been taken out and put back at the same moment.
+- **The age of a value in a dataset** is the newest of its own edits and of every insert of its row that named its column. A row that is
+  put back is inserted again, and an insert that does not name a column takes nothing from it, neither the value nor its age. The age
+  is the same for every copy, whether it heard of the edits or of a state, in whatever order and however often; a value that is not
+  there has none, and is asked for by the age that is known, which whoever has it knows too.
+  Kept is the newest insert of a row, and a register for each column that only another one named (`bornAgain`, `bornApart`), so a row
+  that was put in once costs nothing. The lack of this rule was mended in three places before it was written down.
+- **An edit that waits for a column** is made when a state brings the column, as one that waits for a row was.
 - **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of
   versions 3 to 6 are read. One that a version 6 build saved in such a condition keeps the order that it has.
 - **The random lives end with everything deleted shown again,** and compare once more; they compare where columns stand; and of the two
@@ -25229,4 +25234,5 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
 - Spaces and slides have no such step (tried with a page and a slide): the kernel merges a state into what is there, and its states
   keep the positions of what is deleted.
 
-Guarded by `scripts/test-dash-sync-apart.ts`.
+Guarded by `scripts/test-dash-sync-apart.ts` and `scripts/test-dash-value-age.ts`, which counts every short sequence of what two people
+can do to one row.
