@@ -13,7 +13,7 @@
 #   npx wrangler deploy
 # Rotating DIR_KEY_JWK: first add the old key's public point to DIR_RETIRED_KEYS ({"<old kid>": "<raw point b64u>"}, README).
 # Local:
-#   npx wrangler dev --var DEV:1 --var MAILER:log --var DIR_KID:dev-1 --var DIR_KEY_JWK:"$(cat dev-key.jwk)" --var CHALLENGE_KEY:"$(openssl rand -hex 32)"
+#   npx wrangler dev --local --var DEV:1 --var MAILER:log --var DIR_KID:dev-1 --var DIR_KEY_JWK:"$(cat dev-key.jwk)" --var CHALLENGE_KEY:"$(openssl rand -hex 32)"
 name = "bento-id-directory"
 main = "src/worker.js"
 compatibility_date = "2026-07-01"

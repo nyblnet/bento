@@ -14,8 +14,8 @@
 //
 // A LOCAL directory is the one exception, and the platform decides it: the
 // jurisdiction is always asked for, and only workerd's own answer that it has
-// none, together with DEV=1 and MAILER=log (the pair no deployed directory has,
-// devclock.js), makes the object without one, on this computer.
+// none, together with DEV=1 and MAILER=log (devclock.js; tomlrules.mjs refuses
+// both in wrangler.toml), makes the object without one, on this computer.
 
 /** Where every object lives. Another value is another, empty directory. */
 export const JURISDICTION = 'eu'

@@ -8,11 +8,11 @@
 //
 //   E1  objectIn: only through jurisdiction('eu'); a platform without one is refused; the local exception
 //       needs BOTH of its settings
-//   E1b the module's code is exactly the code that was reviewed: what it does is permanent, so an edit is a decision
+//   E1b the module is, byte for byte, the one that was reviewed: what it does is permanent, so an edit is a decision
 //   E2  every file worker.js reaches: nothing outside stores.js can make or find an object, or use another store (planted bad inputs)
 //   E3  the real worker, its objects and the log's writer: every object they reach was made in the jurisdiction
 //   E4  wrangler.toml: exactly the stores in stores.js, no other storage, no Workers Logs (the sign-in host too)
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,7 +23,7 @@ import worker, { Ledger, ObIndex, Roster, RosterLog } from '../server/directory/
 // @ts-ignore
 import { appendLeaf } from '../server/directory/src/rosterlog.js'
 // @ts-ignore
-import { tomlProblems } from '../server/directory/tomlrules.mjs'
+import { signinTomlProblems, tomlProblems } from '../server/directory/tomlrules.mjs'
 // @ts-ignore
 import { directoryLogEnv, TEST_MIN_COUNTERSIGN_AT } from './lib/directory-log-env.mjs'
 
@@ -91,10 +91,19 @@ function platform(Klass: (new (s: unknown, e: unknown) => Obj) | null, env: () =
 }
 
 // ---- E1b ----
-const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l) && l.trim()).join('\n') // whole-line comments only: nothing in a string can hide code
+/** The code: without // lines and block comments that have their lines to themselves. Code beside a comment stays. */
+const code = (t: string) => {
+  let inside = false
+  return t.split('\n').filter((l) => {
+    if (inside) { if (!l.includes('*/')) return false; inside = false; return !/\*\/\s*$/.test(l) || l.indexOf('*/') !== l.lastIndexOf('*/') }
+    if (/^\s*\/\//.test(l)) return false
+    if (/^\s*\/\*/.test(l)) { if (!l.includes('*/')) { inside = true; return false } return !/^\s*\/\*(?:(?!\*\/).)*\*\/\s*$/.test(l) }
+    return true
+  }).join('\n')
+}
 {
-  const sum = createHash('sha256').update(whole(readFileSync(join(D, 'src/stores.js'), 'utf8'))).digest('hex')
-  ok(sum === '6c39e70cea9aa72b7128d1cfddbd4d5505c8d9697d8167ba2fc98e97682af8e0', `E1b stores.js is the code that was reviewed; if you meant to change it, read its head first, then put the new sum here (${sum})`)
+  const sum = createHash('sha256').update(readFileSync(join(D, 'src/stores.js'))).digest('hex')
+  ok(sum === 'a656d857fd8709a9b83159f2bbf5e33b257d32e42984a52e62b4de00c9e7f3cd', `E1b stores.js is the code that was reviewed; if you meant to change it, read its head first, then put the new sum here (${sum})`)
 }
 
 // ---- E2 ----
@@ -106,7 +115,7 @@ const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.t
     ['names a jurisdiction of its own', /\.jurisdiction\s*\(/],
     ['uses other storage', /\bcaches\s*\.|\bindexedDB\b|\blocalStorage\b/],
   ]
-  const wrong = (s: string) => RULES.filter(([, re]) => re.test(whole(s))).map(([w]) => w)
+  const wrong = (s: string) => RULES.filter(([, re]) => re.test(code(s))).map(([w]) => w)
   // every file worker.js reaches, whatever its folder or ending, and every file in src/ beside them
   const files = new Set<string>()
   const reach = (f: string) => {
@@ -123,9 +132,10 @@ const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.t
   const imports = [...files].flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/^\s*(?:import|export)\b[^'"\n]*\bfrom\s*['"]([^.'"][^'"]*)['"]/gm)].map((m) => m[1]))
   ok(imports.length === 0, `E2 the Worker imports no package that could (${imports})`)
   ok(wrong(readFileSync(join(D, 'src/stores.js'), 'utf8')).length > 0, 'E2 control: stores.js itself would be seen')
-  for (const line of ['const o = env.ROSTER.get(env.ROSTER.idFromName(k))', 'const n = env.ROSTER; n.getByName(k)', "env['LEDGER'].newUniqueId()", 'const { ROSTER_LOG } = env', 'env.OBINDEX.get(id)', 'x.jurisdiction("us")', 'await caches.default.put(r, s)', "const s = 'a/*'; env.ROSTER.getByName(k) // */"])
+  for (const line of ['const o = env.ROSTER.get(env.ROSTER.idFromName(k))', 'const n = env.ROSTER; n.getByName(k)', "env['LEDGER'].newUniqueId()", 'const { ROSTER_LOG } = env', 'env.OBINDEX.get(id)', 'x.jurisdiction("us")', 'await caches.default.put(r, s)', "const s = 'a/*'; env.ROSTER.getByName(k) // */",
+    '/* by hash */ return env.ROSTER.get(env.ROSTER.idFromName(k))', '/** @type {X} */ const o = env.ROSTER.get(id)', '/*\n * a\n */ env.LEDGER.newUniqueId()'])
     ok(wrong(line).length > 0, `E2 planted: ${line}`)
-  ok(wrong('// env.ROSTER.idFromName is not for here\n * caches.default').length === 0, 'E2 control: a comment is no use of it')
+  ok(wrong('// env.ROSTER.idFromName is not for here\n/**\n * caches.default\n */\n/* newUniqueId */').length === 0, 'E2 control: a comment is no use of it')
 }
 
 // ---- E3 ----
@@ -151,6 +161,10 @@ const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.t
   ok(made.length > 8 && made.every((i) => i.jurisdiction === 'eu'), `E3 every object reached was made in eu (${made.length})`)
   ok(info.storedIn === 'eu', `E3 the log says where its object is (${info.storedIn})`)
   ok(TEST_MIN_COUNTERSIGN_AT > 0, 'E3 control: the log is configured')
+  const m = new Map<string, unknown>()
+  const astray = new RosterLog({ id: {}, storage: { get: async (k: string) => m.get(k), put: async (k: string, v: unknown) => { m.set(k, v) }, getAlarm: async () => null, setAlarm: async () => {} } }, env)
+  const said = await (await astray.fetch(new Request('https://log/op', { method: 'POST', body: JSON.stringify({ op: 'info' }) }))).json()
+  ok(said.origin && said.storedIn === null, `E3 a log object made elsewhere says so: storedIn is read off the object (${said.storedIn})`)
 }
 
 // ---- E4 ----
@@ -167,9 +181,19 @@ const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.t
     "another Worker's objects": swap('class_name = "Roster"', 'class_name = "Roster"\nscript_name = "other"'),
     'a KV namespace': toml + '\n[[kv_namespaces]]\nbinding = "KV"\nid = "x"\n', 'a service': swap(top, top + 'services = []\n'),
     'a store more': toml + '\n[[durable_objects.bindings]]\nname = "MORE"\nclass_name = "More"\n', 'an environment of its own': toml + '\n[env.staging]\nname = "x"\n',
+    'a class taken from another Worker': swap('new_sqlite_classes = ["Roster"]', 'transferred_classes = [{from="Roster", from_script="other", to="Roster"}]'),
+    'a class deleted': toml + '\n[[migrations]]\ntag = "v5"\ndeleted_classes = ["Roster"]\n', 'a class without its migration': swap('new_sqlite_classes = ["ObIndex"]', 'new_sqlite_classes = ["Other"]'),
+    'DEV in [vars]': swap('MAILER = "ses"', 'MAILER = "ses"\nDEV = "1"'), 'mail to the log': swap('MAILER = "ses"', 'MAILER = "log"'),
+    'a value over several lines': swap('LOG_WITNESSES = "[]"', "LOG_WITNESSES = '''\n[]'''"),
   })) ok(tomlProblems(t).length > 0, `E4 planted: ${what} (${tomlProblems(t)[0]})`)
-  const signin = whole(readFileSync(join(D, '../signin/wrangler.toml'), 'utf8').replace(/^\s*#.*$/gm, ''))
-  ok(/^\[observability\]\nenabled = false\n\[assets\]$/m.test(signin) && !/logs/.test(signin), 'E4 the sign-in host: Workers Logs are off')
+  ok(tomlProblems(swap('class_name = "Ledger"', "class_name = \"Ledger\" # the per-IP counts").replace('LOG_WITNESSES = "[]"', `LOG_WITNESSES = '[{"name":"w # 1","vkey":"v","url":"https://w.example"}]' # one`)).length === 0, 'E4 control: a comment beside a setting, and a filled-in witness list, are fine')
+  const signin = readFileSync(join(D, '../signin/wrangler.toml'), 'utf8')
+  ok(signinTomlProblems(signin).length === 0, `E4 the sign-in host has no storage and no Workers Logs (${signinTomlProblems(signin)})`)
+  for (const [what, t] of Object.entries({ traces: signin + '\n[observability.traces]\nenabled = true\n', logpush: 'logpush = true\n' + signin, 'a tail consumer': signin + '\n[[tail_consumers]]\nservice = "x"\n', 'an environment': signin + '\n[env.p.observability]\nenabled = true\n', 'logs on': signin.replace('enabled = false', 'enabled = true') }))
+    ok(signinTomlProblems(t).length > 0, `E4 planted, the sign-in host: ${what}`)
+  // wrangler reads wrangler.json and wrangler.jsonc before wrangler.toml, which is then ignored
+  const beside = ['', '../signin/'].flatMap((d) => ['wrangler.json', 'wrangler.jsonc'].filter((f) => existsSync(join(D, d, f))).map((f) => d + f))
+  ok(beside.length === 0, `E4 no other wrangler configuration lies beside either wrangler.toml (${beside})`)
 }
 console.log(`\n${pass}/${pass + fail} passed`)
 if (fail) process.exit(1)

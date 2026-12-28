@@ -43,22 +43,23 @@ read 2026-12-28), and what not:
   before it reaches the object. Keeping that in the EU too is Regional
   Services, an Enterprise add-on.
 - Not covered: **the object's id**, which Cloudflare logs outside the
-  jurisdiction for billing and debugging. The id is made from the address's
-  hash: it does not give the address back, but whoever has an address in mind
-  can compute the hash.
+  jurisdiction for billing and debugging. It is derived from the address's hash
+  and does not give the address back; whoever runs the directory, or
+  Cloudflare, could tell which id belongs to a known address.
 - Not said there: where Cloudflare's own 30-day recovery data is kept.
 - **Workers Logs** are not bound to the EU and are on by default for a new
   Worker, so `wrangler.toml` turns them off. `wrangler tail` streams live lines
   to whoever runs it, from anywhere.
 - Mail goes through Amazon SES in the region `SES_REGION` names; from there it
-  goes wherever the mailbox is. The sign-in host and bento/home store nothing.
-- Whoever holds the Cloudflare account can list the objects' ids and export
-  their storage, and an account's storage holds its address (every version of
-  the roster names it).
+  goes wherever the mailbox is. The sign-in host and bento/home store nothing
+  on a server.
+- The operator of the Cloudflare account can read what is stored there,
+  addresses included. The jurisdiction does not change that.
 
 A local directory (`DEV=1`, `MAILER=log`) keeps its objects on the computer it
-runs on: `wrangler dev` answers that it has no jurisdictions. Start it with
-`--local`, so that it cannot be switched to a remote preview.
+runs on: `wrangler dev` answers that it has no jurisdictions. `--local` starts
+it on this computer; do not press `l` there, which switches to a preview at
+Cloudflare (whose objects would be in the EU as well).
 
 **What it keeps only for a while** (the privacy notice states each; the
 rigs pin the code to it). Each is deleted by the object's own alarm, so an
