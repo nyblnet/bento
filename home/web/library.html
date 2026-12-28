@@ -17,11 +17,11 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
 main,.stopped-box{max-width:640px;margin:0 auto;padding:0 20px 40px}
 h1{display:flex;align-items:center;min-height:64px;margin:0 0 40px;background:var(--night);box-shadow:0 0 0 100vmax var(--night);clip-path:inset(0 -100vmax);color:var(--cream);font-size:18px}
-h1::before,.bar::before{content:"";flex:none;width:28px;height:28px;margin-right:11px;border-radius:22%;background:var(--mark)}
+h1::before,.bar::before{content:"";flex:none;width:28px;height:28px;border-radius:22%;background:var(--mark)}
 h1 b{color:#FF9E8A}
 .lede{margin:0 0 26px;font-size:19px;line-height:1.5}
 .drop{display:grid;place-content:center;justify-items:center;min-height:232px;padding:20px;border:2px dashed var(--edge);border-radius:18px;background:var(--card);text-align:center;cursor:pointer}
-.dragging .drop{border-color:var(--accent);background:var(--warn)}
+.dragging .drop{border-color:var(--accent);border-style:solid;background:var(--warn)}
 .drop input{position:absolute;width:1px;height:1px;opacity:0}
 .drop strong{padding:14px 28px;border:1px solid transparent;border-radius:10px;background:var(--go);color:var(--on)}
 .drop span{margin-top:14px}
@@ -33,15 +33,16 @@ h1 b{color:#FF9E8A}
 button{min-height:44px;padding:8px 18px;border:1px solid var(--edge);border-radius:10px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
 button:focus-visible,.drop:focus-within strong{outline:3px solid var(--accent);outline-offset:2px}
 .bar{display:none;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 14px;background:var(--night);color:var(--cream);--accent:#FF9E8A}
-.bar::before{margin:0 2px 0 0}
+h1::before{margin-right:11px}
 .bar button{min-height:38px;padding:4px 14px;font-size:15px}
-.bar #update,.bar #save-copy{border-color:var(--cream);background:var(--cream);color:var(--night)}
+.bar #close{margin-left:auto}
+.bar #update,.bar #save-copy,.bar #id-reauth{border-color:var(--cream);background:var(--cream);color:var(--night)}
 .name{max-width:calc(100% - 40px);overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .label{flex:1;color:#B1BFD2;font-size:14px}
 .chip{padding:4px 11px;border-radius:99px;background:#FF9E8A;color:var(--night);font-size:14px;font-weight:600}
-.notice{margin:0;padding:9px 16px;border-bottom:1px solid var(--line);font-size:15px}
+.notice{overflow:auto;margin:0;padding:9px 16px;border-bottom:1px solid var(--line);font-size:15px}
 .problem,.notice{background:var(--warn);color:var(--rust)}
-#stage{display:none;flex:1;min-height:0}
+#stage{display:none;flex:1;min-height:30vh;border-top:3px solid #FF9E8A}
 .doc{display:block;width:100%;height:100%;border:0;background:#FFF}
 .viewing{display:flex;flex-direction:column}
 .viewing main{display:none}

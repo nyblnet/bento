@@ -3,16 +3,15 @@
 .id p{flex:1 1 260px;min-width:0;margin:0;overflow-wrap:anywhere}
 .idc-layer{position:fixed;inset:0;z-index:2147483647;display:flex;padding:16px;overflow:auto;background:var(--night)}
 .idc-card{width:100%;max-width:500px;margin:auto;padding:clamp(20px,6vw,30px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink)}
-.idc-card::before{content:"";display:block;width:40px;height:40px;margin-bottom:18px;border-radius:22%;background:var(--mark)}
 .idc-card:focus{outline:0}
-.idc-card h2{margin:0 0 12px;font-size:25px;line-height:1.2;text-wrap:balance}
+.idc-card h2{margin:0 0 12px;font-size:25px;line-height:1.2}
 .idc-card p{margin:0 0 12px;overflow-wrap:anywhere}
-.idc-card .idc-file{margin-bottom:16px;padding:13px 16px;border:1px solid var(--edge);border-radius:10px;background:var(--bg);font-weight:600}
+.idc-card .idc-file{margin-bottom:16px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-weight:600}
 .idc-caveat{color:var(--muted);font-size:14px}
 .idc-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
 .idc-row button{border-color:var(--ink)}
-[data-bento-consent=waiting] .idc-row button{opacity:.5}
-.id-in-use{display:none;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:7px 14px;background:#1D3351;color:var(--cream);font-size:15px}
+[data-bento-consent=waiting] .idc-row button,:disabled{opacity:.5}
+.id-in-use{display:none;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:7px 14px;--accent:#FF9E8A;background:#1D3351;color:var(--cream);font-size:15px}
 .viewing .id-in-use{display:flex}
 .id-in-use>span{flex:1 1 12em;min-width:0;font-weight:600;overflow-wrap:anywhere}
 .id-in-use button{flex:none;min-height:34px;padding:2px 14px}
