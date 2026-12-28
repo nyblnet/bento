@@ -125,12 +125,12 @@ export interface Mine {
   pageTitle: string
   id: string
   json: string
-  /** what I wrote in it, as inline html; null: the line goes as a whole (a new one, a table, a picture, code) */
-  words: string | null
+  /** what I wrote in it, place by place, as inline html; null: the line goes as a whole (a new one, a table, a picture, code) */
+  words: string[] | null
   /** the lines above it, nearest first */
   prev: string[]
-  /** how often its words stood in the space before they went: as soon as they do again, there is nothing to offer */
-  need?: number
+  /** how often each of its words stood in the space before they went: as soon as all do again, there is nothing to offer */
+  need?: number[]
 }
 
 const plain = (html: string): string => html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
@@ -144,11 +144,48 @@ export function sayOf(json: string): string {
   // remarks are plain text: a < in one is no tag
   return [plain([own, ...more].join(' ')), ...said].join(' ').trim()
 }
-export const saidIn = (m: Mine): string => (m.words === null ? sayOf(m.json) : plain(m.words))
+/** What of a line may be missing, place by place; none: it has no words. */
+export const partsOf = (m: Mine): string[] => (m.words === null ? [sayOf(m.json)] : m.words.map(plain)).filter(Boolean)
+export const saidIn = (m: Mine): string => partsOf(m).join(' … ')
 
-/** How often `words` stands in these texts. */
+/** A letter of a word. Not in a script that puts no space between words: there a letter stands by itself. */
+const inWord = (c: string | undefined): boolean => !!c && /^[\p{L}\p{M}\p{N}_'’]$/u.test(c) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(c)
+const isTag = (t: string): boolean => t.length > 1 && t[0] === '<'
+
+/** The words I wrote in a line, one entry for each place: two that never stood together are never joined, and a letter put
+ *  right in somebody's word is that word. `line`: its letters and tags in order. */
+export function wordsOf(line: ReadonlyArray<{ t: string; mine: boolean }>): string[] {
+  const keep = line.map((l) => l.mine)
+  for (const by of [1, -1]) {
+    let on = false
+    for (let i = by > 0 ? 0 : line.length - 1; i >= 0 && i < line.length; i += by) {
+      const l = line[i]
+      if (isTag(l.t)) { if (/^<br/i.test(l.t)) on = false; continue }
+      on = inWord(l.t) && (l.mine || on)
+      if (on) keep[i] = true
+    }
+  }
+  const out: string[] = []
+  let now = '', gap = ''
+  line.forEach((l, i) => {
+    if (keep[i]) { now += gap + l.t; gap = '' }
+    else if (now && plain(gap + l.t) === '') gap += l.t
+    else { if (now) out.push(now); now = ''; gap = '' }
+  })
+  if (now) out.push(now)
+  return out.filter((w) => plain(w))
+}
+
+/** How often `words` stands in these texts, as whole words: an "ok" is in no "book". */
 export function times(words: string, texts: readonly string[]): number {
   let n = 0
-  if (words) for (const x of texts) for (let i = x.indexOf(words); i >= 0; i = x.indexOf(words, i + words.length)) n++
+  if (!words) return n
+  const all = [...words], first = inWord(all[0]), last = inWord(all[all.length - 1])
+  for (const x of texts) for (let i = x.indexOf(words); i >= 0;) {
+    const end = i + words.length, next = x.codePointAt(end)
+    const whole = !(first && inWord([...x.slice(Math.max(0, i - 2), i)].pop())) && !(last && next !== undefined && inWord(String.fromCodePoint(next)))
+    if (whole) n++
+    i = x.indexOf(words, whole ? end : i + 1)
+  }
   return n
 }

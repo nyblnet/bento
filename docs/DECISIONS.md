@@ -24067,6 +24067,8 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
 - **A template opened is a new space** (`model.ts fromTemplate`: its own docId, no room, no mark; never for a file of a later version,
   which is left as it is). It has no file of its own until its first save (`main.ts fileless`, the rule bento/slides has): a handle
   that turns up is the template's and is let go, ⌘S asks with the `bento-copy` picker id, “Update this file” is not offered until then.
+  Every opening makes another identity, a reload too. The tab remembers which it made of this file (`main.ts madeHere`), and after a
+  reload offers what was written in them to the new space: the words come in, the identity never does.
 - **A dropped space was always imported as pages** and never takes the window's file. Rows now hold that, and the same for a dropped
   template, a duplicate, a copy and a restored version.
 - **⌘S works in a dialog too.** Left to the browser it is “Save page as”, which writes the page without the document's changes. All other
@@ -24089,7 +24091,8 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
   (from where they left, and what was written in earlier windows of this file in the last two weeks), after a loss of the own connection,
   and among people who are all there about the last 10 s. The saved file says which writers those were and from which clock on
   (`collab.away`, additive: `[{ a, c, t }]`, no words; read and taken out at open, in no copy for others). The question stands until
-  it is answered or the words are back; closing the window then is asked about.
+  it is answered, the line is back or its writer writes the words again; closing the window then is asked about. Words in two places
+  of a line are looked for one by one, as whole words; a short one that somebody else writes elsewhere does not count.
 - **Known, not cured:** of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
   while one is offline, each writes them anew: they are there twice, never gone.
 

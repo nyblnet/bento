@@ -84,9 +84,8 @@ capturePristine()
 startTheme()
 applyDirection()
 
-// (newFrom, below; up here because opening starts before the rest of this file has run)
-const FROM = 'bento-spaces-from:'
-let madeFrom = ''
+// (madeHere, below; up here because opening starts before the rest of this file has run)
+const MADE = 'bento-spaces-made:' + location.pathname
 
 const embedded = readEmbeddedDoc()
 
@@ -112,7 +111,7 @@ if (envelope) {
     // first ⌘S makes permanent.
     const doc = starterDoc()
     doc.docId = uid('doc')
-    boot(doc, [], undefined)
+    boot(doc, [], undefined, false, [], madeHere(doc.docId))
   } else {
     // MOUNTED, though refused — the same reason as `locked` above: without it
     // the loader reads "no app", runs the app again on every path (one refusal
@@ -123,24 +122,24 @@ if (envelope) {
   }
 }
 
-/** The docId of the space this window makes of a template: the same after a reload, or its recovery copy could not be
- *  found again. Until it is saved, which makes it a file of its own (forgetFrom). */
-function newFrom(template: string): string {
-  madeFrom = FROM + template
+/** A template, or an app without a space, makes a new space with a new identity EVERY time, a reload too. So the tab remembers
+ *  which it made of this file: after a reload what was written in them is offered to the new one (offerRecovery). These are names
+ *  to look for recovery copies by, and never become the docId of anything. */
+function madeHere(id: string): string[] {
   try {
-    const id = sessionStorage.getItem(madeFrom) ?? uid('doc')
-    sessionStorage.setItem(madeFrom, id)
-    return id
-  } catch { return uid('doc') }
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    const v: unknown = nav?.type === 'navigate' ? [] : JSON.parse(sessionStorage.getItem(MADE) ?? '[]')
+    const was = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 7) : []
+    sessionStorage.setItem(MADE, JSON.stringify([id, ...was]))
+    return was
+  } catch { return [] }
 }
-function forgetFrom(): void { try { sessionStorage.removeItem(madeFrom) } catch { /* none was kept */ } }
 
 /** Boot a space that was read, in the clear or unlocked. */
 function open(res: Extract<ParseResult, { ok: true }>): void {
-  const from = res.doc.docId
-  const template = !res.frozen && fromTemplate(res.doc, () => newFrom(from))
+  const template = !res.frozen && fromTemplate(res.doc, () => uid('doc'))
   if (!res.doc.docId) res.doc.docId = uid('doc')
-  boot(res.doc, res.repaired, res.frozen, template, res.left)
+  boot(res.doc, res.repaired, res.frozen, template, res.left, template ? madeHere(res.doc.docId) : [])
 }
 
 /**
@@ -249,7 +248,7 @@ function gate(title: string, body: string, actions: Array<[string, () => void]>)
   document.body.append(wrap)
 }
 
-function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version', template = false, left: Left[] = []): void {
+function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version', template = false, left: Left[] = [], earlier: string[] = []): void {
   setTabTitle(doc.title)
   document.getElementById('bento-splash')?.remove()
 
@@ -347,13 +346,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     return !fileless
   }
   editor.ownFile = ownFile
-  /** Once a file has this space's identity, the template has to make another one. */
   async function writeSpace(snapshot: SpacesDoc): Promise<WriteResult> {
-    const r = await writeTo(snapshot)
-    if (r !== 'cancelled') forgetFrom()
-    return r
-  }
-  async function writeTo(snapshot: SpacesDoc): Promise<WriteResult> {
     if (ownFile() || !canWriteInPlace()) return saveFile(snapshot)
     const titled = suggestedFileName(snapshot)
     const ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
@@ -371,7 +364,12 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   const asks = (): boolean => {
     if (!ask || !canWriteInPlace()) return false // (a download leaves the file as it is)
     document.querySelector('.sp-banner[data-asks]')?.remove()
-    if (held || frozen) { banner(left.length ? damage() : frozenSaid()).dataset.asks = ''; return true } // its keys would go, too
+    if (held || frozen) { // its keys would go, too
+      const said = left.length ? damage() : frozenSaid()
+      for (const b of document.querySelectorAll('.sp-banner')) if (b.firstChild?.textContent === said) b.remove() // (said at open)
+      banner(said).dataset.asks = ''
+      return true
+    }
     banner(t('Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.'), [
       [t('Save a copy…'), () => editor.onSaveAs?.('copy'), true, true],
       [t('Write over the file'), () => { ask = false; void doSave() }],
@@ -406,7 +404,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     const copy = projectForCopy(store.doc, SPACES_FIELDS, 'file')
     void serializeAuto(copy)
       .then((html) => writeUpdatedFileAs(html, copy, { suffix: suffix === 'copy' ? 'copy' : suffix }))
-      .then((ok) => { if (ok) { forgetFrom(); editor.status(t('Copy saved — you are still editing the original')) } })
+      .then((ok) => { if (ok) editor.status(t('Copy saved — you are still editing the original')) })
   }
   /**
    * Write a DIFFERENT document out as its own file — the page extract.
@@ -492,6 +490,8 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
       // between understanding that and losing track of which copy is current
       editor.status(canWriteInPlace() ? t('Saved') : t('Saved a new copy'))
     } else {
+      // (a reload of the template would offer what is in the file by now)
+      if (out.result === 'saved-as' && out.current) void clearRecovery(out.doc.docId)
       editor.status('')
     }
   }
@@ -572,7 +572,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     // password, and its snapshot would be the same plaintext on disk.
     if (isBodySealed()) return
     timer = setTimeout(() => {
-      void putRecovery(store.doc)
+      if (store.dirty || !template) void putRecovery(store.doc)
       if (Date.now() - lastVersionAt > VERSION_EVERY_MS) {
         lastVersionAt = Date.now()
         void addVersion(store.doc)
@@ -580,8 +580,8 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     }, 2500)
   })
   void pruneOld()
-  void offerRecovery(doc, store, editor)
-  onLateRecovery((snap, opened) => snap.docId === store.doc.docId && offerRecovery(opened as SpacesDoc ?? store.doc, store, editor, snap))
+  void offerRecovery(doc, store, editor, earlier)
+  onLateRecovery((snap, opened) => (snap.docId === store.doc.docId || earlier.includes(snap.docId)) && offerRecovery(opened as SpacesDoc ?? store.doc, store, editor, [], snap))
   // A host that refuses the recovery copy (too large) turns crash recovery off
   // for this space; say so once, where the save status shows, held long enough
   // to read (slides holds it 8s). Never for a sealed space.
@@ -902,7 +902,7 @@ function banner(text: string, actions: Array<[string, () => void, boolean?, bool
  * that gates down to what is already open never shows a banner at all — like
  * slides' checkRecovery.
  */
-async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor, late?: Snapshot): Promise<void> {
+async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor, earlier: string[], late?: Snapshot): Promise<void> {
   if (store.readOnly) return // a reading copy, a view-only follower or a frozen file is never rewritten
   // A SEALED SPACE IS NEVER OFFERED A PLAINTEXT COPY, and the ones an unsealed
   // session left for this docId are deleted: the recovery snapshot and every
@@ -914,8 +914,14 @@ async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor, late?
     await clearVersions(doc.docId)
     return
   }
-  const snap = late ?? await getRecovery(doc.docId, doc)
-  if (!snap || !recoveryOffered(snap.json, doc, snap.at)) return
+  // `earlier`: spaces this tab made of the same template before (madeHere). Their words come in, their identity does not.
+  let snap = late
+  for (const id of late ? [] : [doc.docId, ...earlier]) {
+    const s = await getRecovery(id, doc)
+    if (s && recoveryOffered(s.json, doc, s.at, id)) { snap = s; break }
+  }
+  if (!snap || !recoveryOffered(snap.json, doc, snap.at, snap.docId)) return
+  const { docId: of, at } = snap
   // What the banner SAYS is recoverynotice.ts: when the snapshot looks older
   // than the file it warns, and "Keep the file" is the default — but the
   // snapshot is still offered, and keeping the file deletes nothing.
@@ -926,10 +932,12 @@ async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor, late?
       // applies nothing and keeps the entry; only Discard deletes it.
       // 'recover': the snapshot is a newer copy of this space, so its history
       // is reconciled (trail unioned by day) rather than kept from the file.
-      if (!recoverInto(store, snap)) { editor.status(t('That version could not be read')); return }
+      if (!recoverInto(store, snap, of)) { editor.status(t('That version could not be read')); return }
       editor.repaint()
+      // it is this space's now: the other's copy goes once there is one of its own
+      if (of !== store.doc.docId) void putRecovery(store.doc).then((kept) => { if (kept) void clearRecovery(of, at) })
     },
-    discard: () => { void clearRecovery(doc.docId, snap.at) },
+    discard: () => { void clearRecovery(of, at) },
     // a clock-skewed "older" must never cost work: the entry stays
     keep: () => {},
   }

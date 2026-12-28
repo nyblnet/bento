@@ -19,7 +19,7 @@ import { SyncSession as KernelSession, type SyncHost } from '../../../kernel/src
 import type { Op } from '../../../kernel/src/sync/crdt.ts'
 import { elKey, SyncState } from './crdt.ts'
 import type { Letter } from '../remotetext.ts'
-import { putAway, type Since } from '../lostwords.ts'
+import { putAway, type Since, wordsOf } from '../lostwords.ts'
 import { homePage, type Block, type Page } from '../model.ts'
 import type { Store } from '../store.ts'
 import { keepFields } from '../fields.ts'
@@ -342,8 +342,10 @@ export class SyncSession extends KernelSession {
     this.whenFree(() => {
       this.touches.pages = pagesOf(ops)
       this.touches.by = ops.find((o) => typeof o?.a === 'string')?.a ?? ''
-      this.deletes = [...ops, ...super.unplaced()].some((o) => o?.op === 'del')
-      try { super.applyRemote(ops) } finally { this.touches.pages = null; this.touches.by = ''; this.deletes = true; this.space.arrival = null }
+      const dels = [...ops, ...super.unplaced()].filter((o) => o?.op === 'del')
+      this.deletes = dels.length > 0
+      this.deleters = [...new Set(dels.map((o) => o.a))].filter((a) => typeof a === 'string' && a !== this.actor)
+      try { super.applyRemote(ops) } finally { this.touches.pages = null; this.touches.by = ''; this.deletes = true; this.deleters = []; this.space.arrival = null }
     })
   }
   override applySnapshot(...a: Parameters<KernelSession['applySnapshot']>): void {
@@ -365,13 +367,13 @@ export class SyncSession extends KernelSession {
   clock(): number { return this.state.lamport }
   /** May what is being taken in delete something? A whole copy may. */
   deletes = true
-  /** Whose change is being taken in, while it is; none for a whole copy. */
-  get from(): string | undefined { return this.touches?.by || undefined }
+  /** Who deletes something in what is being taken in; none for a whole copy. One batch may bring several people's changes. */
+  deleters: string[] = []
 
   /** The lines these writers wrote in from their clocks on, by blockKey: the
-   *  words, or null where the line as a whole is theirs. */
-  wroteSince(list: readonly Since[]): Map<string, string | null> {
-    const out = new Map<string, string | null>()
+   *  words, place by place, or null where the line as a whole is theirs. */
+  wroteSince(list: readonly Since[]): Map<string, string[] | null> {
+    const out = new Map<string, string[] | null>()
     const after = (l: number, a: string): boolean => list.some((s) => s.a === a && l > s.c)
     if (!list.some((s) => s.a !== this.actor || s.c < this.state.lamport)) return out
     for (const [k, r] of Object.entries(this.state.births)) if (k.includes(SEP) && after(r[0], r[1])) out.set(k, null)
@@ -381,9 +383,8 @@ export class SyncSession extends KernelSession {
     }
     for (const [k, x] of Object.entries(this.state.txt)) {
       if (!k.includes(SEP) || out.has(k)) continue
-      let html = ''
-      for (const l of x.toks) if (!l.d) { const [c, a] = l.id.split('.'); if (a && after(Number(c), a)) html += l.t }
-      if (html) out.set(k, html)
+      const words = wordsOf(x.toks.filter((l) => !l.d).map((l) => { const [c, a] = l.id.split('.'); return { t: l.t, mine: !!a && after(Number(c), a) } }))
+      if (words.length) out.set(k, words)
     }
     return out
   }

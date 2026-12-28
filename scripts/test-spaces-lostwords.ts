@@ -5,7 +5,7 @@
 // for how long, and from which clock on it counts. The browser half is test-spaces-lost-words-browser.mjs.
 //
 //   node scripts/test-spaces.mjs lostwords
-import { Unseen, putAway, sayOf, takeAway, times } from '../spaces/src/lostwords.ts'
+import { Unseen, putAway, sayOf, takeAway, times, wordsOf } from '../spaces/src/lostwords.ts'
 
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
@@ -50,6 +50,17 @@ ok(takeAway({}, NOW).length === 0, 'a space without keys has none')
   const c = u.since('ann', 128, at(124))[0].c
   ok(c > 50 && c <= 65, `back again: from where she left (${c})`)
 }
-ok(sayOf(S({ html: 'a <b>b</b> &lt; c', caption: 'cap', comments: [{ text: 'x < y' }] })) === 'a b < c cap x < y' && times('yes', ['yes yesterday', 'yes']) === 3, 'what a line says, with its caption and remarks')
+ok(sayOf(S({ html: 'a <b>b</b> &lt; c', caption: 'cap', comments: [{ text: 'x < y' }] })) === 'a b < c cap x < y' && times('yes', ['yes yesterday', 'yes', 'eyes', 'yes, yes']) === 4, 'what a line says, with its caption and remarks; words count as whole words')
+{
+  // capitals: mine; the letters of somebody else are small. A tag is one token, as in the engine.
+  const w = (s: string): string[] => wordsOf((s.match(/<[^>]*>|&nbsp;|./gu) ?? []).map((t) => ({ t, mine: t === '。' || t === '字' || t === '!' || (!/^[<&]/.test(t) && t !== t.toLowerCase()) })))
+  ok(S(w('ONE between TWO')) === S(['ONE', 'TWO']), 'two places of one line are two')
+  ok(S(w('a wOrd put right, SAID')) === S(['wOrd', 'SAID']), 'a letter put right is the word it is in')
+  ok(S(w('MY OWN&nbsp;<b>LINE</b> it')) === S(['MY OWN&nbsp;<b>LINE']), 'what stands together stays together, over a space and a tag')
+  ok(S(w('ONE<br>two')) === S(['ONE']) && S(w('two<br>ONE')) === S(['ONE']), 'a word ends where the line does')
+  ok(S(w('一二字三')) === S(['字']), 'a script without spaces: the letter alone')
+  ok(!w('nothing here').length, 'nothing of mine: nothing')
+  ok(times('ok', ['a book, okay']) === 0 && times('ok', ['ok', 'it is ok.']) === 2 && times('字', ['一字三']) === 1 && times('é', ['cafés', 'é']) === 1, 'an "ok" is in no "book"')
+}
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

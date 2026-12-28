@@ -143,11 +143,37 @@ try {
   })
   await row('a template, written in and reloaded before the first save', ['T'], async (w) => {
     await w.type('a', ', mine'); await w.p.waitForTimeout(3300)
-    const id = await w.p.evaluate(() => window.bento.doc.docId)
-    await w.p.reload(); await w.p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner')); await w.p.waitForTimeout(700)
-    ok(await w.p.evaluate(() => window.bento.doc.docId) === id && await w.p.evaluate(() => !!document.querySelector('.sp-banner')), 'what was written is offered again')
-    await w.pick('N'); await w.save(); await w.p.goto(`${ORIGIN}/T.bento.html`); await w.p.waitForFunction(() => window.bento?.doc)
-    ok(await w.p.evaluate(() => window.bento.doc.docId) !== id, 'and once it is saved, the template makes another space')
+    const id = () => w.p.evaluate(() => window.bento.doc.docId), ids = [await id()]
+    const again = async () => { await w.p.reload(); await w.p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner')); await w.p.waitForTimeout(900); ids.push(await id()) }
+    const offered = () => w.p.evaluate(() => [...document.querySelectorAll('.sp-banner button')].some((b) => b.textContent === 'Restore'))
+    const answer = async (l) => { await w.p.locator('.sp-banner button', { hasText: l }).first().click(); await w.p.waitForTimeout(500) }
+    const says = () => w.p.evaluate(() => window.bento.doc.pages[0].blocks.find((b) => b.id === 'a').html.replace(/&nbsp;/g, ' '))
+    await again()
+    ok(await offered() && await says() === 'Text of T', 'what was written is offered again')
+    await again()
+    ok(await offered(), 'also after a second reload without an answer')
+    await answer('Restore')
+    ok(await says() === 'Text of T, mine' && await id() === ids[2] && !(await w.p.evaluate(() => window.bento.doc.template)), 'Restore brings the words, and the space keeps its own identity')
+    await again()
+    ok(await offered(), 'they are kept until they are in a file')
+    await answer('Restore'); await w.pick('N'); await w.save(); await again()
+    ok(!(await offered()) && text(await w.file('N'), 'a') === 'Text of T, mine', 'and once they are, nothing is offered')
+    await w.type('a', ', saved'); await w.pick('M'); await w.save(); await w.type('a', ', and since'); await w.p.waitForTimeout(3300); await again()
+    ok(await offered(), 'written after the first save, not saved: offered after a reload of the template')
+    await answer('Discard'); await again()
+    ok(!(await offered()), 'discarded: gone')
+    ok(new Set(ids).size === ids.length, `every opening makes a space of its own (${ids.length})`)
+  })
+  await row('a template without an identity of its own', ['U', { files: { U: put(space('U', { template: true, docId: undefined })) } }], async (w) => {
+    await w.type('a', ', mine'); await w.p.waitForTimeout(3300)
+    await w.p.reload(); await w.p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner')); await w.p.waitForTimeout(900)
+    ok(await w.p.evaluate(() => [...document.querySelectorAll('.sp-banner button')].some((b) => b.textContent === 'Restore')), 'what was written is offered again there, too')
+  })
+  await row('a template opened again in the tab in which one was made and never saved', ['T'], async (w) => {
+    const id = () => w.p.evaluate(() => window.bento.doc.docId), a = await id()
+    await w.type('a', ', mine'); await w.p.waitForTimeout(3300)
+    await w.p.goto(`${ORIGIN}/blank`); await w.p.goto(`${ORIGIN}/T.bento.html`); await w.p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner')); await w.p.waitForTimeout(900)
+    ok(await id() !== a && !(await w.p.evaluate(() => JSON.stringify(window.bento.doc))).includes('mine'), 'it is another space and has nothing of the first')
   })
   await row('two spaces from one template, in a browser that only downloads', ['T'], async (w) => {
     const ids = [], ready = () => w.p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner'))
@@ -164,6 +190,8 @@ try {
     const raw = () => w.p.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('L.bento.html')).getFile()).text()), was = await raw()
     await w.save()
     ok(await raw() === was && await w.p.evaluate(() => window.bento.readonly), 'it is open read-only, and ⌘S writes nothing over it')
+    await w.save()
+    ok(await w.p.evaluate(() => document.querySelectorAll('.sp-banner').length) === 1, 'why is said in one strip, however often ⌘S is pressed')
   })
   await row('a template, opened by a double click', ['T'], async (w) => {
     const was = JSON.stringify(await w.file('T'))

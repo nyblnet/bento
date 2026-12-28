@@ -107,7 +107,7 @@ import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
 import { leftSaid } from './sound.ts'
-import { Unseen, saidIn, sayOf, takeAway, times, type Mine } from './lostwords.ts'
+import { Unseen, partsOf, saidIn, sayOf, takeAway, times, type Mine } from './lostwords.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
@@ -448,7 +448,7 @@ export class Editor {
     this.store.on('page', () => { if (!this.store.arriving) { this.paintPage(); this.paintTree() } })
     this.store.on('incoming', () => { this.mineBefore(); this.remote.before() })
     this.store.on('remote', () => this.onRemote())
-    this.store.on('doc', () => { this.noteGrids(); this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign() })
+    this.store.on('doc', () => { this.noteGrids(); this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon() })
     // A REMOTE change moves the unsaved dot without claiming you made it —
     // 'doc' paints "Edited", 'dirty' paints only the dot. See store.setDirty.
     this.store.on('dirty', () => this.syncDirty())
@@ -1874,7 +1874,8 @@ export class Editor {
     this.mine = null
     const u = this.unseen, session = this.session
     if (!u || !session || this.store.readOnly || !session.deletes) return
-    const wrote = session.wroteSince(u.since(session.from, session.clock(), Date.now()))
+    const by: Array<string | undefined> = session.deleters.length ? session.deleters : [undefined]
+    const wrote = session.wroteSince(by.flatMap((a) => u.since(a, session.clock(), Date.now())))
     if (!wrote.size) return
     this.mine = new Map()
     for (const p of this.store.doc.pages) p.blocks.forEach((b, i) => {
@@ -1891,19 +1892,22 @@ export class Editor {
   private wordsGone(a: Arrival): void {
     const mine = this.mine
     this.mine = null
-    if (this.lost.length) queueMicrotask(() => this.offerWords())
-    if (!mine) return
+    if (!mine && !this.lost.length) return
     const gone = new Set(a.gone), before: string[] = [], after: string[] = []
     for (const ch of a.pages) for (const b of ch.blocks) {
       if (b.before !== undefined) before.push(sayOf(b.before))
       if (b.after === undefined) gone.add(blockKey(ch.id, b.id)); else after.push(sayOf(b.after))
     }
     for (const p of a.added) after.push(...this.texts((JSON.parse(p.json) as Page).blocks))
+    // A short word that somebody writes elsewhere is not mine come back. (A line that is back: stillLost.)
+    for (const m of this.lost) partsOf(m).forEach((w, i) => { if (m.need && w.length < 12) m.need[i] = Math.max(1, m.need[i] + times(w, after) - times(w, before)) })
+    if (this.lost.length) queueMicrotask(() => this.offerWords())
+    if (!mine) return
     const lines = [...mine].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m)
     if (!lines.length) return
     for (const m of lines) if (gone.has(m.page)) before.push(sayOf(m.json))
     const now = this.texts()
-    for (const m of lines) { const w = saidIn(m); m.need = times(w, now) - times(w, after) + times(w, before) }
+    for (const m of lines) m.need = partsOf(m).map((w) => Math.max(1, times(w, now) - times(w, after) + times(w, before)))
     // what is kept by itself is kept a moment later: the line with the caret in it, words that went along when lines were joined
     setTimeout(() => { this.lost.push(...lines); this.offerWords() }, 700)
   }
@@ -1911,16 +1915,32 @@ export class Editor {
   /** Of the lines that went, those that are still missing. */
   private stillLost(): Mine[] {
     const there = this.texts()
-    const wordless = (m: Mine): boolean => !!(JSON.parse(m.json) as Block).src && !this.store.block(m.id)
-    return this.lost.filter((m, i, l) => (saidIn(m) ? times(saidIn(m), there) < (m.need ?? 1) : wordless(m)) && l.findIndex((x) => x.id === m.id && x.page === m.page) === i)
+    const missing = (m: Mine): boolean => {
+      const back = this.store.block(m.id), words = partsOf(m)
+      if (!words.length) return !back && !!(JSON.parse(m.json) as Block).src
+      if (back && words.every((w) => times(w, this.texts([back])))) return false
+      return words.some((w, i) => times(w, there) < (m.need?.[i] ?? 1))
+    }
+    return this.lost.filter((m, i, l) => missing(m) && l.findIndex((x) => x.id === m.id && x.page === m.page) === i)
+  }
+
+  private wordsTimer = 0
+  /** Written anew by their writer: then there is nothing to ask. */
+  private wordsSoon(): void {
+    if (!this.lost.length) return
+    clearTimeout(this.wordsTimer)
+    this.wordsTimer = window.setTimeout(() => this.offerWords(), 400)
   }
 
   private offerWords(): void {
+    const was = this.lost, bar0 = this.lostBar
     this.lost = this.stillLost()
+    if (bar0?.isConnected && this.lost.length === was.length && bar0.dataset.of === this.lost.map((m) => m.id).join()) return
     this.lostBar?.remove()
     this.lostBar = null
     if (!this.lost.length) return
     const bar = el('div', 'sp-banner sp-lostwords')
+    bar.dataset.of = this.lost.map((m) => m.id).join()
     const short = (w: string): string => (w.length > 80 ? w.slice(0, 80) + '…' : w)
     const said = this.lost.slice(0, 6).map((m) => '“' + short(saidIn(m) || t('Image')) + '”').join(' ')
     bar.append(el('span', '', t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') })))
@@ -1952,7 +1972,7 @@ export class Editor {
           s.doc.pages.push(page)
         }
         const was = JSON.parse(m.json) as Block, id = newBlock().id
-        const back: Block = m.words === null ? { ...was, id } : { ...newBlock(was.type), id, html: sanitizeInline(m.words), ...(was.lang ? { lang: was.lang } : {}) }
+        const back: Block = m.words === null ? { ...was, id } : { ...newBlock(was.type), id, html: sanitizeInline(m.words.map((w) => w.trim()).join(' … ')), ...(was.lang ? { lang: was.lang } : {}) }
         const under = was.parent && (put.get(was.parent) ?? was.parent)
         if (under && page.blocks.some((b) => b.id === under)) back.parent = under; else delete back.parent
         const above = m.prev.map((x) => put.get(x) ?? x).find((x) => page.blocks.some((b) => b.id === x))
