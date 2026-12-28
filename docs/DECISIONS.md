@@ -24006,6 +24006,10 @@ Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
   whole `background`.
 - **Known, in the kernel:** two changes in one line that travel in one batch (bold puts a mark at each end) send what is between them as
   deleted and written anew. Two people who do that to the same words at once get them twice.
+- **Known, not cured:** a line deleted, or joined to the one above, while somebody offline writes in it. What they wrote is kept if
+  their caret is still there when they are back (2026-12-25), and gone if they went on to another line. To keep it, a copy has to
+  know what the one who deleted had seen. And of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
+  while one is offline, each writes them anew: they are there twice, never gone.
 
 Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-browser.mjs`, `test-spaces-values-browser.mjs`,
 `test-spaces-values-from-browser.mjs` and `test-spaces-live-random.ts`.

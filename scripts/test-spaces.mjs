@@ -228,6 +228,7 @@ const RIGS = [
   { name: 'notice-browser', file: 'scripts/test-spaces-notice-browser.mjs' },
   // several people at random for long, over the real relay code: whose letter is gone
   { name: 'live-random', file: 'scripts/test-spaces-live-random.ts' },
+  { name: 'live-random-browser', file: 'scripts/test-spaces-live-random-browser.mjs' },
   // a harmful value in every place of a full space, and the same from a colleague or an import
   { name: 'values-browser', file: 'scripts/test-spaces-values-browser.mjs' },
   { name: 'values-from-browser', file: 'scripts/test-spaces-values-from-browser.mjs' },

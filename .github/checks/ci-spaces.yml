@@ -298,6 +298,10 @@ jobs:
         # away and working on, a file closed and opened. Every letter is a
         # character of its own, so a row says whose is gone.
         run: node --no-warnings scripts/test-spaces-live-random.ts
+      - name: Two people at random with real keys, one offline now and then (spaces, Chromium)
+        # The built shell in two browsers over the real relay code: typing, ⏎,
+        # ⌫, ⌘Z; the same on both sides and on the screen, no letter lost.
+        run: node scripts/test-spaces-live-random-browser.mjs
       - name: Values of a space are shown as text, in Chromium
         # A space with every field of the format, other values in all places,
         # every view gone through: no element or handler of the document's,
