@@ -25227,6 +25227,18 @@ Guarded by `scripts/test-sync-two-places.ts` and, in the built app, `scripts/tes
 person into a shipped version). The other sync rigs diff as the apps do now; `scripts/test-spaces-live-random.ts --batched` looks for
 letters that are lost.
 
+## 2026-12-28 — bento/id: accounts and log are stored in the EU
+
+- **Every Durable Object of the directory is made in Cloudflare's jurisdiction `eu`** (maintainer, 2026-12-28), in one place
+  (`server/directory/src/stores.js`). Permanent from the first request on. The log's object says where it is (`storedIn` in
+  `/v1/log/info`). A platform that cannot name the jurisdiction gets no object; the one exception is a local directory (`DEV=1` and
+  `MAILER=log`) whose workerd answers that it has none. Its limits are in `server/directory/README.md`, "Where it is kept": the Worker
+  in front may run anywhere, and object ids are logged outside.
+- **Workers Logs are off** for the directory and the sign-in host. They are on by default for a new Worker and not bound to the EU.
+- **The privacy notice says** where the records are kept, and what is not covered.
+
+Guarded by `scripts/test-directory-stores.ts`.
+
 ## 2026-12-28 — kernel: opening a browser store has a time limit
 
 Chromium (149) can leave `indexedDB.open` without any answer when the site data are cleared in that moment: 15 times in some 3,600 tries
