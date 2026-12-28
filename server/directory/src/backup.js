@@ -37,7 +37,7 @@
 import { b64uEnc } from '../../../kernel/src/statements.ts'
 import { sealObject, signOpen } from './backupseal.js'
 import { BackupError, backupConfig, backupMode, putObject } from './backupstore.js'
-import { devClock } from './devclock.js'
+import { devClock, platformTime } from './devclock.js'
 import { objectIn } from './stores.js'
 
 const MIN = 60_000, DAY = 86_400_000
@@ -278,7 +278,7 @@ export class Backup {
   }
   async arm(t) {
     const at = await this.state.storage.getAlarm()
-    if (at === null || at === undefined || at > t) await this.state.storage.setAlarm(t)
+    if (at === null || at === undefined || at > platformTime(t)) await this.state.storage.setAlarm(platformTime(t))
   }
 
   async alarm() {
@@ -289,7 +289,7 @@ export class Backup {
       else next = BACKUP_LIMITS.OFF_LOOK_MS
     } catch (e) { await this.failed(e) }
     // an alarm that threw would be tried a few times and then never again
-    await s.setAlarm(Date.now() + next)
+    await s.setAlarm(platformTime(Date.now() + next))
   }
   async failed(e) {
     console.log(`backup: ${why(e)}`)
