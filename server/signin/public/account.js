@@ -2,21 +2,30 @@
 // Copyright (c) 2026 The Bento authors
 //
 // The sign-in host's account page (/account): sign in on this host, ask for a
-// setup or reset link, sign out every browser, stop a waiting reset, and ask
-// for the account's deletion. It reads nothing from its URL and answers no
+// setup or reset link, see the account's passkeys, add one, remove one, sign
+// out every browser, stop a waiting reset, and ask for the account's deletion. It reads nothing from its URL and answers no
 // message: everything here starts with the person's own button press on this
 // page (account-client.js has the rules).
 
-import { Refused, askDeletion, isAddress, savedAccount, signInHere, signOutEverywhere, startLink, stopReset, waitingReset, when } from './account-client.js'
+import {
+  Refused, approvePasskey, askDeletion, isAddress, makePasskey, passkeysOf, removable, removePasskey, roomFor, savedAccount, signInHere, signOutEverywhere, startLink, stopReset,
+  waitingReset, when,
+} from './account-client.js'
 
 const $ = (id) => document.getElementById(id)
 let busy = false
+
+/** The first view is not announced: the person has just opened the page. */
+let opened = false
 
 function show(state, reason) {
   document.body.dataset.state = state
   if (reason) document.body.dataset.reason = reason
   else delete document.body.dataset.reason
   for (const el of document.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== state
+  // the button that was pressed is gone now: a keyboard or a screen reader goes on at the new heading
+  const h = document.querySelector(`[data-for="${state}"] h1`)
+  if (opened && h) { h.tabIndex = -1; h.focus() }
 }
 
 /** What a refusal means, in words. Anything unnamed: nothing changed. */
@@ -39,11 +48,25 @@ const FAILED = {
   'pending': 'Another change to this account is waiting. Nothing changed. Try again once it has taken effect or was stopped.',
   'cooldown': 'That passkey cannot ask for anything right now: a request it made was cancelled from the link in an email. Nothing changed.',
   'deleted': 'This account was already deleted.',
+  'other-account': 'That passkey belongs to another bento/id account. Nothing changed.',
+  'already-here': 'The device you chose already has the passkey you just used, so it needs no second one. Nothing changed. Try again and choose another device, a phone or a security key.',
+  'nonce': 'That took too long, so the request ran out. Nothing changed. Try again.',
+  'stale': 'Your account changed while you were confirming. Nothing changed by this. Look at your passkeys and try again.',
+  'superseded': 'Another change to this account came first. Nothing changed by this. Look at your passkeys and try again.',
+  'mail': 'We could not send the email about this, and without it nothing is changed. Try again in a few minutes.',
+  'incident': 'bento/id is looking into a security problem, so no passkey can be added right now. Your passkeys keep working. Nothing changed. Try again later.',
+  'add-cancelled': 'You did not approve the new passkey. Nothing changed on your account.',
+  'last': 'That is the only passkey that works on this account, so it can’t be removed. Nothing changed.',
 }
+
+/** The passkeys as last read, the new passkey made and not approved yet, and what goes on once a passkey was used. */
+let view = null, made = null, target = null, afterProof = null
 
 function fail(e) {
   const reason = e instanceof Refused ? e.reason : e && e.name === 'NotAllowedError' ? 'cancelled' : 'error'
   $('failed-text').textContent = FAILED[reason] || 'Nothing changed. Try again.'
+  $('failed-unused').hidden = made === null
+  made = null
   show('failed', reason)
 }
 
@@ -122,7 +145,142 @@ const deleteAccount = () => run(async () => {
   show('deletion-waiting')
 })
 
+// --- your passkeys ---
+
+const HOW_TO_STOP = 'The link in the email about it stops it.'
+const WAITS = {
+  add: (w) => [`A new passkey, ${w.fp}, is waiting. It is added at ${when(w.ripensAt)}.`, `Until then it can’t sign in or approve anything. ${HOW_TO_STOP}`],
+  remove: (w) => [`The removal of passkey ${w.fp} is waiting. It is removed at ${when(w.ripensAt)}.`, `Until then it still works. ${HOW_TO_STOP}`],
+  suspended: (w) => [`Passkey ${w.fp} is suspended. It is removed at ${when(w.ripensAt)}.`, 'It can’t sign in any more. The link in the email about it puts it back.'],
+  reset: (w) => [`A reset is waiting. At ${when(w.ripensAt)} a new passkey, ${w.fp}, replaces every passkey below.`, 'If you did not ask for it, stop it now.'],
+  deletion: (w) => [`This account is waiting to be deleted, at ${when(w.ripensAt)}.`, HOW_TO_STOP],
+}
+
+function row(name, fp, notes, button) {
+  const li = document.createElement('li'), text = document.createElement('div'), c = document.createElement('span')
+  c.className = 'fp'
+  c.textContent = fp
+  text.append(`${name} `, c)
+  for (const n of notes) { const s = document.createElement('span'); s.className = 'note'; s.textContent = n; text.append(s) }
+  li.append(text)
+  if (button) li.append(button)
+  return li
+}
+
+async function passkeys() {
+  const account = savedAccount()
+  if (!account) return home()
+  view = await passkeysOf(account)
+  const w = view.waiting
+  const rows = view.members.map((m) => {
+    const notes = []
+    if (m.here) notes.push('You used this one here.')
+    if (view.since !== null) notes.push(`Added ${when(view.since)}.`)
+    if (m.quarantined) notes.push('Suspended: it can’t sign in.')
+    if (w?.kind === 'remove' && w.pub === m.pub) notes.push(`Waiting to be removed at ${when(w.ripensAt)}. It still works.`)
+    let b = null
+    if (removable(view, m)) {
+      b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = 'Remove…'
+      b.setAttribute('aria-label', `Remove passkey ${m.fp}…`)
+      b.addEventListener('click', () => { if (!busy) proven(() => askRemove(m.pub)) })
+    }
+    return row(m.kind === 'pk' ? 'Passkey' : m.kind === 'ck' ? 'App key' : 'Other key', m.fp, notes, b)
+  })
+  if (w?.kind === 'add') rows.push(row('Passkey', w.fp, [`Waiting: not added until ${when(w.ripensAt)}. It can’t sign in yet.`], null))
+  $('pk-list').replaceChildren(...rows)
+  $('pk-waiting').hidden = !w
+  if (w) [$('pk-waiting-what').textContent, $('pk-waiting-how').textContent] = WAITS[w.kind](w)
+  $('pk-stop-reset').hidden = w?.kind !== 'reset'
+  $('pk-one-at-a-time').hidden = !w
+  $('pk-last').hidden = !!w || view.live !== 1
+  $('pk-full').hidden = !!w || roomFor(view)
+  $('pk-add').hidden = $('pk-why-add').hidden = !roomFor(view)
+  show('passkeys')
+}
+
+/** Go on with `next` once the person used a passkey of this account on this visit. */
+function proven(next) {
+  if (view.members.some((m) => m.here)) return next()
+  afterProof = next
+  show('prove')
+}
+
+const prove = () => run(async () => {
+  const account = savedAccount(), next = afterProof
+  if (!account || !next) return home()
+  show('working')
+  await signInHere({ expect: account })
+  await passkeys()
+  // the list may have moved on meanwhile: only what it still allows goes on
+  if (!view.waiting && view.members.some((m) => m.here)) next()
+})
+
+function askRemove(pub) {
+  const m = view.members.find((x) => x.pub === pub)
+  if (!m || !removable(view, m)) return
+  target = m
+  $('remove-fp').textContent = m.fp
+  $('remove-now').hidden = !m.here
+  $('remove-later').hidden = m.here
+  show('confirm-remove')
+}
+
+const removeIt = () => run(async () => {
+  if (!target) return home()
+  const m = target
+  target = null
+  show('working')
+  const r = await removePasskey(view, m.pub)
+  for (const el of document.querySelectorAll('[data-removed]')) el.textContent = m.fp
+  if (r.inForce) return show('removed')
+  for (const el of document.querySelectorAll('[data-ripens]')) el.textContent = when(r.ripensAt)
+  show('remove-waiting')
+})
+
+const makeNew = () => run(async () => {
+  if (!view) return home()
+  made = null
+  show('working')
+  made = await makePasskey(view.address)
+  $('approve-again').hidden = true
+  show('add-approve')
+})
+
+const approveNew = () => run(async () => {
+  if (!view || !made) return home()
+  show('working')
+  let r
+  try { r = await approvePasskey(view, made) } catch (e) {
+    // a closed prompt sent nothing: the same new passkey can still be approved
+    if (!(e instanceof Refused) && e?.name === 'NotAllowedError') { show('add-approve'); $('approve-again').hidden = false; return }
+    throw e
+  }
+  made = null
+  for (const el of document.querySelectorAll('[data-ripens]')) el.textContent = when(r.ripensAt)
+  show('add-waiting')
+})
+
+const mailReset = () => run(async () => {
+  const account = savedAccount()
+  if (!account) return home()
+  await startLink('reset', account)
+  $('mailed-to').textContent = account
+  show('mailed')
+})
+
 function start() {
+  $('passkeys-ask').addEventListener('click', () => run(passkeys))
+  $('pk-add').addEventListener('click', () => { if (!busy) proven(() => { if (roomFor(view)) show('add-make') }) })
+  $('pk-reset').addEventListener('click', mailReset)
+  $('pk-stop-reset').addEventListener('click', askStop)
+  $('prove-go').addEventListener('click', prove)
+  $('add-make').addEventListener('click', makeNew)
+  $('add-approve').addEventListener('click', approveNew)
+  $('approve-cancel').addEventListener('click', () => { if (!busy && made) fail(new Refused('add-cancelled')) })
+  $('remove').addEventListener('click', removeIt)
+  for (const id of ['prove-back', 'add-cancel', 'add-done', 'remove-cancel', 'remove-done', 'removed-done']) $(id).addEventListener('click', () => run(passkeys))
   $('signin').addEventListener('click', signIn)
   $('switch').addEventListener('click', signIn)
   $('setup-start').addEventListener('click', () => ask('setup'))
@@ -133,8 +291,9 @@ function start() {
   $('stop').addEventListener('click', stopIt)
   $('delete-ask').addEventListener('click', () => { if (!busy && savedAccount()) show('confirm-delete') })
   $('delete').addEventListener('click', deleteAccount)
-  for (const id of ['signout-cancel', 'mailed-back', 'signout-back', 'failed-back', 'stop-cancel', 'stopped-back', 'delete-cancel', 'delete-back']) $(id).addEventListener('click', () => { if (!busy) home() })
+  for (const id of ['signout-cancel', 'mailed-back', 'signout-back', 'failed-back', 'stop-cancel', 'stopped-back', 'delete-cancel', 'delete-back', 'pk-back']) $(id).addEventListener('click', () => { if (!busy) home() })
   home()
+  opened = true
 }
 
 start()

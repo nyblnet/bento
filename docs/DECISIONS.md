@@ -25278,3 +25278,17 @@ Guarded by `scripts/test-directory-stores.ts`.
   identity and live sessions, release histories kept for one visit, the "Planned" labels off. The three host names stay.
 - **The privacy notice describes the log,** its lines after a deletion included.
 - **A backup of accounts and log comes before the public launch,** not before the testers.
+
+## 2026-12-28 — bento/id: "Your passkeys" on the sign-in host's account page
+
+- **The page adds and removes a passkey over the routes the directory had.** No endpoint and no field is new. The new passkey is made
+  first, then one that is on the account approves; the directory hears of it only then, so a closed prompt leaves nothing there.
+- **A change starts with a passkey used on this visit,** kept in memory only. It is excluded when the new one is made, it approves, and
+  the page finds it in the list by checking its assertion against the listed keys.
+- **The public answer stays as it is:** keys, no dates, no credential ids. The page shows a date only where one follows (an account that
+  never changed) and points to the emails for the others. Telling more, to the person alone after a sign-in, is the maintainer's to decide.
+- **What waits is shown as waiting,** and offers no second change. The last passkey that can sign is never offered for removal; the
+  directory refuses an account with none, and a second change under a waiting one.
+- **An open incident** refuses neither an addition nor a removal asked for here, as before.
+
+Guarded by section 7 of `scripts/test-signin-host-pages.mjs` and by `scripts/test-signin-host.mjs`.

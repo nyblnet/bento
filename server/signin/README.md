@@ -61,7 +61,7 @@ press, never from a message. These pages answer no message and post none.
 |---|---|
 | `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address, then sign in with it once |
 | `/reset#v=1&e=<address>&t=<token>` | a mailed reset link: make a new passkey; the reset waits 72 hours at the directory |
-| `/account` | sign in on this host; ask for a setup or reset link; sign out every browser; stop a waiting reset; ask for the account's deletion |
+| `/account` | sign in on this host; ask for a setup or reset link; see the account's passkeys, add one, remove one; sign out every browser; stop a waiting reset; ask for the account's deletion |
 
 The rules (`public/account-client.js`; each has a rig row):
 
@@ -95,9 +95,29 @@ The rules (`public/account-client.js`; each has a rig row):
    says when it was asked for and when it would take effect. `vrsText` is the
    kernel's `buildVrs`, byte for byte (rig row). The directory judges the
    account's age, the signer and the proof; the page only names the refusal.
-7. **No recovery code on the web** (X7): no page makes, shows or asks for one.
+7. **Your passkeys** (`passkeysOf`, `makePasskey`, `approvePasskey`,
+   `removePasskey`), over the routes the directory already has. `rosText` is
+   the kernel's `buildRos`, byte for byte (rig row).
+   - **A change starts with a passkey of the account** used on this visit; the
+     page keeps which one in memory only. It finds it in the list by checking
+     the assertion against each listed key, asking nobody.
+   - **Add:** the new passkey is made first, then that one approves. Each prompt
+     has its own button. A closed second prompt has sent nothing, and the same
+     screen offers it again; the directory hears of a new passkey only in the
+     approved request. Then it waits, and is shown as waiting, never as added.
+   - **Remove:** never the last passkey that can sign. The one used on this visit
+     goes at once, any other waits; the confirmation says which.
+   - One change at a time: while one waits the page offers no other, and the
+     directory refuses one.
+   - **What the page does not know:** the public answer names keys, no dates and
+     no credential ids. So a date is shown only for an account that never
+     changed, and only the passkey used on this visit is excluded when a new one
+     is made.
+   - An open incident refuses neither today (it refuses new browsers of
+     bento/home). The page has words for it if the directory ever answers so.
+8. **No recovery code on the web** (X7): no page makes, shows or asks for one.
    The setup page says what a browser-only account loses (X3).
-7. **Delete this account** is a member's assertion over the kernel's `adel.`
+9. **Delete this account** is a member's assertion over the kernel's `adel.`
    (`adelText`, which the directory rig checks writes exactly what the
    kernel's `buildAdel` writes) for the account this host is signed in to,
    after a confirmation screen that names it and says it waits 72 hours.
@@ -110,7 +130,7 @@ The rules (`public/account-client.js`; each has a rig row):
 
 `public/account-client.js` is the pages' seam. The routes the directory has
 are used as they are: `/v1/roster/setup/start`, `/v1/roster/reset/start`,
-`/v1/roster/challenge`, `/v1/roster/setup`, `/v1/roster/reset`, the roster
+`/v1/roster/challenge`, `/v1/roster/setup`, `/v1/roster/request`, `/v1/roster/reset`, the roster
 read `GET /v1/roster?e=` and `/v1/roster/reset/void`, for a deletion
 `/v1/roster/delete/challenge` and `/v1/roster/delete`, and the four below,
 whose contract, check by check, is
