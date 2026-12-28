@@ -291,8 +291,8 @@ if (!ONLY && !process.env.OF && PART === 1) {
     let threw = ''; const press = (): void => { try { A.store.undo() } catch (e) { threw = String(e).slice(0, 60) } }; press()
     const after = `${threw} ${told.length} ${/ten/.test(told[0] ?? '')} ${A.store.canUndo} ${JSON.stringify(cell(A))}`; put(B, '10'); A.session.applyRemote(copy(own(B).slice(-1))); press()
     is('the type that a column has is chosen again, while a colleague makes the column text and types a word in it: undoing that says why it cannot be, and works once the word is gone', [`${after} ${table(A).columns[1].type} ${JSON.stringify(cell(A))}`], ' 1 true true "ten" number 10'); A.close(); B.close() }
-  // (an edit that nobody has got yet is in the file as it was made; the name of a record of a deleted table is not even there)
-  for (const [what, gone, of] of [['record', { op: 'deleteRows', sheet: 'z', rids: [1] }, (f: any) => f.collab.sync.asTyped], ['table', { op: 'setSheet', id: 'z' }, (f: any) => f]] as Array<[string, any, (f: any) => any]>) {
+  // (an edit that nobody has got yet is in the file as it was made; the name of a record of a deleted table is not even there; a room’s random keys may spell a name)
+  for (const [what, gone, of] of [['record', { op: 'deleteRows', sheet: 'z', rids: [1] }, (f: any) => f.collab.sync.asTyped], ['table', { op: 'setSheet', id: 'z' }, (f: any) => ({ ...f, collab: f.collab.sync })]] as Array<[string, any, (f: any) => any]>) {
     const [A] = people(F2); pick(A, [3, 1])
     const had = JSON.stringify(of(A.file())).includes('Kim'); A.commit(gone)
     is(`the name of a record is in no file once the ${what} is deleted`, [`${had} ${JSON.stringify(of(A.file()) ?? '').includes('Kim')}`], 'true false'); A.close()
