@@ -324,5 +324,22 @@ console.log('\na cache whose store never answers')
   ok(!!got && same(got as Uint8Array, asset) && calls.get === 1, 'the asset is fetched from the relay instead of waiting for good')
 }
 
+{
+  // slow, not mute: it opens after we went on without it
+  freshProfile()
+  const b = await loadBlobs(), key = await b.blobKey(roomKey, asset), real = G.indexedDB.open, timer = globalThis.setTimeout; let answer = () => {}, opens = 0
+  served = await b.encodeBlob(roomKey, asset); resetCalls()
+  G.indexedDB.open = function (...a: any[]) {
+    opens++; const q = real.apply(this, a); let fn: any; const held = new Promise<void>((r) => { answer = r })
+    Object.defineProperty(q, 'onsuccess', { configurable: true, set(x) { fn = x }, get() { return null } })
+    q.addEventListener('success', (e: any) => { void held.then(() => fn?.call(q, e)) }); return q
+  }
+  ;(globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => timer(f, ms === 5000 ? 30 : ms, ...a)
+  await b.getBlob(endpoint, roomKey, key); const without = calls.get
+  answer(); await settle(); await b.getBlob(endpoint, roomKey, key); await settle(); const filled = calls.get; await b.getBlob(endpoint, roomKey, key)
+  ;(globalThis as any).setTimeout = timer; G.indexedDB.open = real
+  ok(without === 1 && filled === 2 && calls.get === 2 && opens === 1, `one that opens late is used from then on (${without}, ${filled}, ${calls.get} fetched, ${opens} opened)`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

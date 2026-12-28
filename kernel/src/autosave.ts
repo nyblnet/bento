@@ -18,6 +18,7 @@
 import type { KernelDoc } from './doc.ts'
 import { appConfig } from './app.ts'
 import { docStore, getJSON, setJSON } from './docstore.ts'
+import { openLimit } from './openlimit.ts'
 import { isBodySealed, noteStoreRefusal } from './save.ts'
 
 /**
@@ -74,17 +75,13 @@ export interface Snapshot {
   json: string
 }
 
-/** How long a database may take to open. Chromium can leave an open without any answer, when the site data are cleared
- *  just then (measured: 1 in some 250 such moments), and whoever waits for it would wait for good. */
-export const OPEN_LIMIT_MS = 5000
-
 /** Open a database by name, creating this build's stores. `failed` hears why there is none. */
 function open(name: string, failed: (error: unknown) => void = () => {}): Promise<IDBDatabase | null> {
   return new Promise((settle) => {
     let over = false
     // one that opens after we gave up on it is closed, or it would block others for good
-    const resolve = (db: IDBDatabase | null) => { clearTimeout(limit); if (over) db?.close(); else { over = true; settle(db) } }
-    const limit = setTimeout(() => { failed(new DOMException('no answer', 'TimeoutError')); resolve(null) }, OPEN_LIMIT_MS)
+    const resolve = (db: IDBDatabase | null) => { inTime(); if (over) db?.close(); else { over = true; settle(db) } }
+    const inTime = openLimit(() => { failed(new DOMException('no answer', 'TimeoutError')); resolve(null) })
     if (typeof indexedDB === 'undefined') { resolve(null); return }
     let req: IDBOpenDBRequest
     try { req = indexedDB.open(name, DB_VERSION) } catch (e) { failed(e); resolve(null); return }
@@ -113,8 +110,8 @@ function open(name: string, failed: (error: unknown) => void = () => {}): Promis
 function openExisting(name: string, failed: () => void): Promise<IDBDatabase | null> {
   return new Promise((settle) => {
     let over = false
-    const resolve = (db: IDBDatabase | null) => { clearTimeout(limit); if (over) db?.close(); else { over = true; settle(db) } }
-    const limit = setTimeout(() => { failed(); resolve(null) }, OPEN_LIMIT_MS)
+    const resolve = (db: IDBDatabase | null) => { inTime(); if (over) db?.close(); else { over = true; settle(db) } }
+    const inTime = openLimit(() => { failed(); resolve(null) })
     if (typeof indexedDB === 'undefined') { resolve(null); return }
     let req: IDBOpenDBRequest
     try { req = indexedDB.open(name) } catch { failed(); resolve(null); return }
@@ -181,21 +178,25 @@ async function readAll(db: IDBDatabase, store: string): Promise<Snapshot[]> {
  * Everything is copied, not just this app's rows. Nothing in a snapshot records
  * which app wrote it — and it does not need to: `docId` is a uuid, so another
  * app's rows can never match a lookup here. Filtering would mean guessing.
+ *
+ * False: the old database did not answer in time. Nothing may be written then: the
+ * first row here would end the carrying over for good.
  */
-async function migrateLegacy(target: IDBDatabase, targetName: string): Promise<void> {
-  if (targetName === LEGACY_DB_NAME) return
+async function migrateLegacy(target: IDBDatabase, targetName: string): Promise<boolean> {
+  if (targetName === LEGACY_DB_NAME) return true
   // Only ever migrate INTO an empty database — a second pass would duplicate
   // the version timeline, and a user who deleted a snapshot would see it return.
   const existing = await readAll(target, RECOVERY)
-  if (existing.length) return
-  const legacy = await open(LEGACY_DB_NAME)
-  if (!legacy) return
+  if (existing.length) return true
+  let late = false
+  const legacy = await open(LEGACY_DB_NAME, (e) => { late = (e as DOMException | null)?.name === 'TimeoutError' })
+  if (!legacy) return !late
   try {
     const [recovery, versions] = await Promise.all([
       readAll(legacy, RECOVERY),
       readAll(legacy, VERSIONS),
     ])
-    if (!recovery.length && !versions.length) return
+    if (!recovery.length && !versions.length) return true
     await new Promise<void>((resolve) => {
       let t: IDBTransaction
       try { t = target.transaction([RECOVERY, VERSIONS], 'readwrite') } catch { resolve(); return }
@@ -208,6 +209,7 @@ async function migrateLegacy(target: IDBDatabase, targetName: string): Promise<v
       t.onerror = () => resolve()
       t.onabort = () => resolve()
     })
+    return true
   } finally {
     legacy.close()
   }
@@ -238,22 +240,26 @@ function openDb(now = false): Promise<IDBDatabase | null> {
   mine = (async () => {
     await null // `mine` is set
     openError = undefined
-    const db = await open(name, (e) => { openError = e })
+    let db = await open(name, (e) => { openError = e })
+    const gone = () => { if (dbPromise === mine) dbPromise = null }
+    if (db) {
+      const conn = db
+      conn.onclose = gone
+      conn.onversionchange = () => { gone(); conn.close() }
+    }
+    if (db && !migrated) {
+      migrated = true
+      try { migrated = await migrateLegacy(db, name) } catch { /* best effort, never fatal */ }
+      if (!migrated) { db.close(); db = null } // as if it had not opened: the next attempt carries over
+    }
     if (!db) {
       notBefore = performance.now() + pause
       pause = Math.min(pause * 2, LONGEST_PAUSE_MS)
-      if (dbPromise === mine) dbPromise = null
+      gone()
       return null
     }
     pause = FIRST_PAUSE_MS
     notBefore = 0
-    const gone = () => { if (dbPromise === mine) dbPromise = null }
-    db.onclose = gone
-    db.onversionchange = () => { gone(); db.close() }
-    if (!migrated) {
-      migrated = true
-      try { await migrateLegacy(db, name) } catch { /* best effort, never fatal */ }
-    }
     for (const [store, ids] of owed) for (const docId of [...ids.keys()]) await erase(db, store, docId)
     return db
   })()

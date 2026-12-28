@@ -25233,8 +25233,14 @@ Chromium (149) can leave `indexedDB.open` without any answer when the site data 
 made to hit it, for as long as was looked (20 s). Whoever waits for it would wait until the page is loaded again: no recovery
 copies, in slides no automatic saving into the file either, and ⌘S where it asks for a remembered file.
 
-- **After 5 s an open counts as failed** (`autosave.ts`, also for the older shared database; the picture cache in `blobs.ts`), and what
-  follows is what follows any failed one: the next copy tries again. One that opens later is closed.
-- **2 s for the remembered file** (`save.ts`): ⌘S then asks with a dialog, which the browser allows only for some 5 s after the key.
+- **After 5 s an open counts as failed** (`kernel/src/openlimit.ts`; recovery copies and versions in `autosave.ts`, also in the older shared
+  database, and the picture cache in `blobs.ts`). One that opens later is closed; the picture cache uses it from then on.
+- **A page that was busy for that long is not a store that does not answer:** the answer has one more moment to come in.
+- **This does not bring the recovery copies back in the same page.** The next copy tries again, which helps where the store was only slow.
+  After the fault itself no open was answered in that page any more, for as long as was looked (25 s); loaded again, it works. What goes
+  on at once is what waited: saving, and in slides the writing into the file.
+- **While the older shared database does not answer, no copy is written.** The first one would end the carrying over of what is in there.
+- **2 s for reading the remembered file** (`save.ts`): ⌘S then asks with a dialog, which the browser allows only for some 5 s after the key.
+  Nothing is given up for the session: the next ⌘S without a file looks again. Remembering a file has the 5 s, nobody waits for it.
 
 Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `scripts/test-file-handle.ts`.
