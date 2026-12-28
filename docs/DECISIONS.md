@@ -23977,3 +23977,40 @@ The held file handle belongs to the deck on screen.
 - **Left:** the kernel itself still hands a template's handle over at launch; an app without this state has to refuse it.
 
 Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
+
+## 2026-12-26 — kernel: a recovery store that fails is tried again, and a copy that cannot be kept is said
+
+What the entry of 2026-12-22 left open.
+
+- **A failure is not remembered.** A database that did not open is opened again by the next copy, after a pause (1 s, doubling to a
+  minute). A connection that the browser closed (site data cleared, a storage failure), or that another page needs closed, is dropped
+  and opened anew. The older shared database is carried over once in a page, so nothing that was deleted comes back.
+- **What could not be read is not written over unseen.** If the copy of an earlier visit cannot be read when the document opens, it is
+  asked for once more. Then the app is handed it as soon as it can be read (`onLateRecovery`), and offers it without taking the keyboard;
+  the app compares it with the document as it was opened, not with the one on screen, which has been edited since;
+  only after that the next copy takes its place, so closing such an offer, or keeping the file, gives the old one up. A save before that
+  does not delete it. If another document has the window by then (slides: a dropped deck, a duplicate), the old copy stays for the
+  next opening, and what was said about the first document's copy goes with it. An app that does not listen (mail) keeps the old one for the next opening, and gets no new one until then.
+- **Discard takes the copy that was offered,** by its time, not one written since.
+- **A deletion does not wait, and is made up for.** Setting a password deletes every copy; if there is no database just then, they are
+  deleted as soon as there is one, though a sealed document opens it for nothing else. The same for the older shared database. After ten
+  tries, some seven minutes, it is left to the next opening. A deletion made late in a document without a password takes only what was
+  there when it was asked for. And the seal is asked again right before a copy is written, as opening may take a while.
+  Discarding one copy never takes the place of a deletion of all that is still owed. bento/draw deletes its copies and older
+  versions with a password now, as the others do.
+- **`putRecovery` still says yes or no; `recoveryFault` says why not:** too large, no room, no store, or refused by a host. For the first
+  two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where
+  the app writes the open file by itself and keeps a copy as well (slides, dash), it says that only the copy is missing, as long as that
+  is so. An older copy may still be there; the sentence does not say so. bento/mail does not say it yet.
+- **The size limit, corrected.** 127 MiB belongs to Chromium's newer IndexedDB engine, and a text with one character outside Latin-1
+  counts two bytes for each. Measured: 153 and 158 use that engine for data kept in memory, such as private windows, and 158 also for a
+  profile on disk when it is switched on; an ordinary profile kept 300 MB, and 149 has no limit in either.
+- **Follow-up, not built: a large copy as a Blob.** With that engine, text and UTF-8 bytes over the limit are refused and a Blob is kept
+  (140 MB tried; with today's engine 65, 130 and 250 MB, read back equal, the memory about the same, less disk than text). Slides 1.3.2
+  offers nothing from such a record and writes its own copy over it. To settle first: how soon the bytes of a deleted Blob leave the
+  disk (they were still there after 2.5 s), as a readable copy must go when a password is set.
+- Bars that lie over the page (slides, type, draw, dash) stand one under the other: `kernel/src/ui/stackbars.ts`.
+- Remembering the file handle (`save.ts`) and reading the picture cache (`blobs.ts`) settle on the transaction, too: ⌘S waited for one.
+
+Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/test-blobcache.ts` and, in the built apps,
+`scripts/test-recovery-notice-browser.mjs`.

@@ -297,5 +297,20 @@ console.log('\nan open version-1 connection does not hang the new runtime')
   ok(!!all && ![...all.values()].some(containsMarker), 'and once it closes, the pending upgrade still leaves no plaintext')
 }
 
+// --- 8. a read that ends with no event -------------------------------------------
+console.log('\na cache read whose transaction ends with no event on the request')
+{
+  freshProfile()
+  const b = await loadBlobs(), key = await b.blobKey(roomKey, asset)
+  served = await b.encodeBlob(roomKey, asset); await b.getBlob(endpoint, roomKey, key); await settle()
+  const proto = (fake as any).IDBObjectStore?.prototype ?? Object.getPrototypeOf(await new Promise<any>((r) => { const q = G.indexedDB.open(DB); q.onsuccess = () => { const d = q.result; r(d.transaction(STORE, 'readonly').objectStore(STORE)); d.close() } }))
+  const get = proto.get
+  proto.get = function () { const t = this.transaction; queueMicrotask(() => t.abort()); return {} }
+  resetCalls()
+  const got = await Promise.race([b.getBlob(endpoint, roomKey, key), settle(1000).then(() => null)])
+  proto.get = get
+  ok(!!got && same(got as Uint8Array, asset) && calls.get === 1, 'the asset is fetched from the relay instead of waiting for good')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
