@@ -688,8 +688,9 @@ function leftBehind(names: readonly string[], text: (n: string) => string | unde
   const slicers = n(/\.(?:slicer|timeline)\+xml$/i, /^xl\/(?:slicers|timelines)\/[^/]+\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'slicer'), ...elements(text(x) ?? '', 'timeline')].length, 0); say(slicers, t('Slicers and timelines do not come along: {n}.', { n: slicers }))
   say(n(/\.(?:connections|queryTable)\+xml$/i, /^xl\/(?:connections\.xml|queryTables\/)/i).length, t('Connections to other data do not come along. The cells keep what they had last.'))
   const pictures = n(/^image\//i, /^xl\/media\/[^/]+$/i).length; say(pictures, t('Pictures do not come along: {n}.', { n: pictures }))
-  // (what is written in one would be missing without a word)
-  const shapes = n(/\.drawing\+xml$/i, /^xl\/drawings\/drawing[^/]*\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'sp')].length, 0); say(shapes, t('Shapes and text boxes do not come along, nor what is written in them: {n}.', { n: shapes }))
+  // (what is written in one would be missing without a word. In a Fallback is what an older Excel shows in place of a slicer.)
+  const forms = (xml: string): number => [...elements(xml, 'sp')].length, old = (xml: string): number => [...elements(xml, 'Fallback')].reduce((k, f) => k + forms(f.body), 0)
+  const shapes = n(/\.drawing\+xml$/i, /^xl\/drawings\/drawing[^/]*\.xml$/i).reduce((k, x) => { const xml = text(x) ?? ''; return k + forms(xml) - old(xml) }, 0); say(shapes, t('Shapes and text boxes do not come along, nor what is written in them: {n}.', { n: shapes }))
   return out
 }
 

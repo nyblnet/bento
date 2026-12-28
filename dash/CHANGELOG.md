@@ -41,9 +41,9 @@ The first release of bento/dash: spreadsheets, tables and dashboards, in one fil
   export and after you import. CSV works too.
 - **SQL over your sheets.** Ask the workbook a question in SQL, and keep the answer as
   a table that works itself out again when its source changes.
-- **Built to lose nothing quietly.** A formula that cannot be read is not entered, and
-  you are told what is wrong with it. A file that is damaged in places opens all the
-  same where it can.
+- **Where dash can tell that something is wrong, it says so.** On a spreadsheet, a
+  formula that cannot be read is not entered, and you are told why. A file that is
+  damaged in places opens all the same where it can.
 - **Comments, notes and version history.** Threads on cells, short notes, and earlier
   versions kept in your browser.
 - **It prints.** With page setup, titles on every page and a print area.
@@ -65,12 +65,14 @@ Good to know before you rely on it:
   it went across, and keep the original.
 - **Left behind on the way from or to Excel:** macros, slicers, pictures, shapes and
   text boxes, colours that belong to the workbook's theme, comments (notes come
-  along), dashboards, and pivots as pivots (they go out as the values they show).
-  3D and some other charts come in as the nearest kind. The list names these; finer
+  along), dashboards, stories, and pivots as pivots (they go out as the values they
+  show). 3D and some other charts come in as the nearest kind. The list names these; finer
   things of the look, such as patterns, can be missing without being on it.
 - **Formulas are written in English in every language**: `SUM`, not `SUMME`, with commas
   between the parts and a point in numbers. In a cell by itself 12,5 is read as you
-  write it. Dates show as 2026-03-14 unless you give them another format.
+  write it.
+- **Dates show as 2026-03-14.** On a spreadsheet you can give them another format, in a
+  dataset not yet.
 - **To work with somebody, send a copy from the Share button.** Keep your own file for
   yourself: once a workbook is shared, it is the owner's file. Save it after you
   share, so that it goes on belonging to the shared workbook.

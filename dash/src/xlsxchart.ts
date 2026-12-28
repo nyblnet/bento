@@ -87,6 +87,8 @@ export function readCharts(partPath: string, xml: string, text: (name: string) =
     const anchor = { from: four(an.body, 'from'), to: four(an.body, 'to'), ...(size && size.every((n) => n > 0) ? { ext: size as [number, number] } : {}) }
     // one drawing, or several grouped into one
     for (const frame of grp === undefined ? [an] : elements(an.body, 'graphicFrame')) {
+      // (a slicer is drawn in a frame too, and is named as one: xlsx.ts leftBehind)
+      if (/<(?:[\w.-]+:)?graphicData\s[^<>]*uri="[^"<>]*slicer"/i.test(frame.body)) continue
       if (charts.length >= MAX_FOUND) { more++; continue }
       const c = element(frame.body, 'chart'), rel = c && rels.get(attr(c.a, 'id') ?? '')
       const read = rel && /\/chart$/.test(rel.type) ? chartOf(resolvePart(path, rel.target)) : null

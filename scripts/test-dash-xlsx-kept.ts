@@ -262,6 +262,11 @@ console.log('\nwhat has words in it and stays behind')
   const z = await readZip((await out(doc([grid({ A1: { v: 1 } })]))).x.bytes), enc = new TextEncoder()
   const r = await importXlsx(await writeZip([...[...z].map(([name, data]) => ({ name, data })), { name: 'xl/drawings/drawing1.xml', data: enc.encode('<xdr:wsDr><xdr:twoCellAnchor><xdr:sp macro=""><xdr:spPr/><xdr:txBody>words</xdr:txBody></xdr:sp></xdr:twoCellAnchor></xdr:wsDr>') }]), { layout: 'grid' } as Any) as Any
   eq(r.findings.filter((f: Any) => f.code === 'part-dropped').map((f: Any) => f.message), ['Shapes and text boxes do not come along, nor what is written in them: 1.'], 'and a text box on import')
+  // a slicer, as Excel writes one: a frame of its own kind, and a shape for an older Excel
+  const slicer = '<mc:AlternateContent><mc:Choice Requires="sle15"><xdr:graphicFrame macro=""><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/drawing/2010/slicer"><sle:slicer name="Region"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=""><xdr:txBody>This shape represents a slicer.</xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>'
+  const { readCharts } = await import('../dash/src/xlsxchart.ts'), parts: Record<string, string> = { 'xl/drawings/drawing1.xml': `<xdr:wsDr><xdr:twoCellAnchor>${slicer}</xdr:twoCellAnchor></xdr:wsDr>`, 'xl/worksheets/_rels/sheet1.xml.rels': '<Relationships><Relationship Id="rId1" Type="http://x/drawing" Target="../drawings/drawing1.xml"/></Relationships>' }
+  const q = await importXlsx(await writeZip([...[...z].map(([name, data]) => ({ name, data })), { name: 'xl/slicers/slicer1.xml', data: enc.encode('<slicers><slicer name="a"/></slicers>') }, { name: 'xl/drawings/drawing1.xml', data: enc.encode(parts['xl/drawings/drawing1.xml']) }]), { layout: 'grid' } as Any) as Any
+  eq([q.findings.filter((f: Any) => f.code === 'part-dropped').map((f: Any) => f.message), readCharts('xl/worksheets/sheet1.xml', '<worksheet><drawing r:id="rId1"/></worksheet>', (n) => parts[n])], [['Slicers and timelines do not come along: 1.'], { charts: [], more: 0 }], 'a slicer is a slicer, and no text box and no chart')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
