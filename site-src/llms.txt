@@ -8,6 +8,8 @@
 - [Document schema](https://bento.page/schema/slides.json): JSON Schema 2020-12 for the `#bento-doc` JSON, generated from the app's own validation tables; version-pinned copies live beside it (`slides-<version>.json`)
 - [Platform invariants](https://raw.githubusercontent.com/nyblnet/bento/main/docs/PLATFORM.md): what every Bento file promises (splice contract, additivity, identity)
 - [The app](https://bento.page/slides): opens with the starter deck; `window.bento` exposes `read()` (the document, sharing keys left out: the read call for agents), `loadDoc(json)`, `compact()`, `validate()`, `measure()`, `schema()`, `comments()`, and the raw `doc` / `serialize()`, which carry the deck's sharing keys
+- [Bento Spaces](https://bento.page/spaces/): notes, a wiki and a tracker in one file, built the same way (`bento/spaces` JSON in `#bento-doc`)
+- [Bento Spaces agent guide](https://bento.page/spaces/agents.md): how to write and edit a space
 
 ## Optional
 

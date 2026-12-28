@@ -4,5 +4,7 @@
   <url><loc>https://bento.page/convert</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://bento.page/help</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://bento.page/agents.md</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://bento.page/spaces/</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://bento.page/spaces/agents.md</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
   <url><loc>https://bento.page/guestbook/</loc><changefreq>daily</changefreq><priority>0.5</priority></url>
 </urlset>

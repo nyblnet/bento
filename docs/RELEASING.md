@@ -124,6 +124,10 @@ matters. Neither needs the signing key.
    git tag dash-vX.Y.Z <merge-sha>     # dash
    ```
 
+   **An app's first release has no earlier tag to compare with.** The release
+   check (`scripts/sweep.mjs --release <app> <commit>`) then stops and says so:
+   pass `--since <the last commit before the app existed>`.
+
    Slides is at 1.0.x and the others start at 0.x, so an unprefixed tag would
    sort into the middle of slides' history and claim a version slides can never
    use again. `publish-site.mjs` derives the tag from the same registry field,
