@@ -64,7 +64,11 @@ export async function perform(page, act, i) {
   if (act.do === 'click') await page.mouse.click(at.x, at.y)
   else if (act.do === 'menu') await page.mouse.click(at.x, at.y, { button: 'right' })
   else if (act.do === 'drag') { await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move((at.x + to.x) / 2, (at.y + to.y) / 2, { steps: 3 }); await page.mouse.move(to.x, to.y, { steps: 3 }); await page.mouse.up() }
-  else if (act.do === 'type') await page.keyboard.type(act.text)
+  else if (act.do === 'type') {
+    // a space presses the item a menu stands on, and the cursor comes back a frame later: what is typed within that frame is
+    // lost, one letter or two, with a session or without. No hand is that fast
+    for (const part of act.text.split(/(?<= )/)) { await page.keyboard.type(part); if (part.endsWith(' ')) await page.waitForTimeout(80) }
+  }
   else await page.keyboard.press(act.key)
 }
 
