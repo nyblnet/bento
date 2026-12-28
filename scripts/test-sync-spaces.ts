@@ -73,7 +73,7 @@ class Replica {
     return this.flush()
   }
   flush() {
-    const ops = this.state.diff(JSON.parse(this.shadow), this.doc as never, { text: true })
+    const ops = this.state.diff(JSON.parse(this.shadow), this.doc as never, { text: true, places: true })
     this.shadow = JSON.stringify(this.doc)
     return ops
   }
@@ -345,7 +345,7 @@ console.log('')
     d.periods = { s1: { label: 'Sprint 1', from: '2026-10-01', to: '2026-10-14', base: {} } }
     for (const k of NON_CONTENT) d[k] = k === 'collab' ? { room: 'wX', key: 'LEAK' } : `changed-${k}`
     d.futureField = 'a field a newer build added'
-    const sent = docSets(a.diff(before as never, d as never, { text: true }) as never)
+    const sent = docSets(a.diff(before as never, d as never, { text: true, places: true }) as never)
     ok(['title', 'footnotes', 'design', 'periods'].every((k) => sent.includes(k)),
       `content keys are emitted, the per-key periods map included (${sent.join(', ')})`)
     const leaked = NON_CONTENT.filter((k) => sent.includes(k))
@@ -367,7 +367,7 @@ console.log('')
     const before = clone(od)
     od.futureField = 'from a newer build'
     od.title = 'old peer renamed it'
-    a.apply(ad as never, OLD.diff(before as never, od as never, { text: true }) as never)
+    a.apply(ad as never, OLD.diff(before as never, od as never, { text: true, places: true }) as never)
     ok(ad.futureField === 'from a newer build' && ad.title === 'old peer renamed it',
       'an unknown key from a peer is APPLIED here (kept in this file), beside the content edit')
     const regs = Object.keys((a.toJSON() as { regs: R }).regs)
@@ -378,7 +378,7 @@ console.log('')
     const step = (change: R): unknown[] => {
       const prev = clone(ad)
       Object.assign(ad, change)
-      const ops = a.diff(prev as never, ad as never, { text: true }) as unknown[]
+      const ops = a.diff(prev as never, ad as never, { text: true, places: true }) as unknown[]
       OLD.apply(od as never, ops as never)
       return ops
     }

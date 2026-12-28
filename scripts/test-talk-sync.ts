@@ -118,7 +118,7 @@ function local(r: Replica, fn: (d: TalkDoc) => void): Op[] {
   const before = clone(r.doc)
   fn(r.doc)
   dropDanglingPins(r.doc, (id) => messageGone(r.engine, id))
-  return r.engine.diff(before as never, r.doc as never, { text: true })
+  return r.engine.diff(before as never, r.doc as never, { text: true, places: true })
 }
 const deliver = (r: Replica, ops: Op[]): void => { r.engine.apply(r.doc as never, clone(ops)) }
 

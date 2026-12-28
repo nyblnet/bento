@@ -188,7 +188,7 @@ console.log('\nformulas inside the range: a column of one shape stays a formula,
     'formulas that differ row to row are NOT per-cell overrides (a placed table would read those in its own coordinates)')
   ok(val(after, 'g', 'G2') === 3 && val(after, 'g', 'G3') === 10 && val(after, 'g', 'F1') === 13,
     `…they keep the values they computed, so =D2, =D3 and =SUM(D2:D3) still read 3, 10, 13 (got ${val(after, 'g', 'G2')}, ${val(after, 'g', 'G3')}, ${val(after, 'g', 'F1')})`)
-  ok(r.ok && r.findings.some((f) => f.code === 'formula-valued' && /2 formulas \(D2, D3\)/.test(f.message) && /Undo brings them back/.test(f.message)),
+  ok(r.ok && r.findings.some((f) => f.code === 'formula-valued' && /: 2 \(D2, D3\)/.test(f.message) && /Undo brings them back/.test(f.message)),
     'and a finding names the two formulas kept as values, and says undo brings them back')
   ok(r.ok && !r.findings.some((f) => /still on the spreadsheet|still on the sheet/.test(f.message)),
     'no finding claims an original is "still on the spreadsheet": in place, the range was consumed')

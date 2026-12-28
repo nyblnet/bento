@@ -280,6 +280,12 @@ jobs:
         # what exists only where two features meet: a copied page card or block
         # link pasted once and as what it was, one .zip drop, one duplicate.
         run: node scripts/test-spaces-together-browser.mjs
+      - name: Several people in one space at random (spaces, node)
+        # Spaces' own Store and session over the real relay code, in one
+        # process: typing, blocks and pages, undo, lines dropped, somebody
+        # away and working on, a file closed and opened. Every letter is a
+        # character of its own, so a row says whose is gone.
+        run: node --no-warnings scripts/test-spaces-live-random.ts --batched
       - name: Spaces right-click menus in Chromium
         # Trusted input on the built shell: a block's menu opens at the
         # pointer (getBoundingClientRect), Duplicate and Colour are one ⌘Z,

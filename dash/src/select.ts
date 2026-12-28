@@ -326,7 +326,8 @@ export function keyToAction(e: KeyLike): Action | null {
      * ⌘? is deliberately NOT help. It is ⌘⇧/ on a US layout, and claiming a
      * modified key we do not implement is how a shortcut becomes a dead key.
      */
-    case 'F3': return shift && !cmd ? { kind: 'insertFunction' } : null
+    // (the browser's own next match, which sees only the rows that are drawn)
+    case 'F3': return cmd ? null : shift ? { kind: 'insertFunction' } : { kind: 'findNext', back: false }
     case 'F9': return shift || cmd ? null : { kind: 'newRandom' }
     case 'F4': return shift || cmd ? null : { kind: 'repeat' }
     case '?': return cmd ? null : { kind: 'help' }

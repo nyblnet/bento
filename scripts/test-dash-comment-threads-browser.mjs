@@ -16,6 +16,7 @@
 //   5. Resolve; the Comments panel filtered to Open hides the thread, All and
 //      Resolved show it; reopen from the panel and Open shows it again.
 //   6. Escape closes the thread popover, and then the panel.
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -29,7 +30,7 @@ function ok(cond, msg) {
 const SHELL = process.env.DASH_SHELL
   ? new URL(`file://${process.env.DASH_SHELL}`).href
   : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 })
 const page = await ctx.newPage()
 const errors = []

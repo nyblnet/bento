@@ -21,6 +21,7 @@
 //      left or Enter is pressed, and then exactly one undo step; Escape DISCARDS
 //      a draft rather than saving it; a cell with its own formula shows its
 //      source in a text input and the grid's result beside it.
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -32,7 +33,7 @@ function ok(cond, msg) {
 }
 
 const SHELL = sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
-const browser = await chromium.launch()
+const browser = await chromium.launch({ args: NO_NET })
 
 async function fresh(mutate) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } })

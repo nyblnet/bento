@@ -1351,7 +1351,7 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, lost: this.lost })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, lost: this.lost })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()

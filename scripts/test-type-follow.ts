@@ -23,7 +23,7 @@ const doc = (body: Partial<Block>[]) => ({ format: 'bento/type', formatVersion: 
 class Copy {
   doc: TypeDoc; engine: SyncState; shadow: string;
   constructor(d: TypeDoc, actor: string) { this.doc = clone(d); this.engine = new SyncState(actor); this.engine.adopt(this.doc as never); this.shadow = JSON.stringify(this.doc); }
-  flush() { const ops = this.engine.diff(JSON.parse(this.shadow), this.doc as never, { text: true }); this.shadow = JSON.stringify(this.doc); return clone(ops); }
+  flush() { const ops = this.engine.diff(JSON.parse(this.shadow), this.doc as never, { text: true, places: true }); this.shadow = JSON.stringify(this.doc); return clone(ops); }
   hear(ops: ReturnType<Copy['flush']>, near: string[]) {
     const v = captureView(this.doc, this.engine, near);
     this.engine.apply(this.doc as never, ops);
@@ -263,6 +263,18 @@ const join = (c: Copy, i: number) => { const [p, q] = c.doc.body.slice(i, i + 2)
   c = b.hear(a.flush(), ['p0']);
   for (let at = 0; at <= long.length; at++) c.map({ id: 'p0', at });
   ok(performance.now() - t0 < 1500, `every place in a rewritten paragraph of ${long.length} letters: ${Math.round(performance.now() - t0)} ms`);
+}
+{
+  // something mended further up, or a letter typed, and Enter, all in one message. (While that went as ONE change,
+  // everything behind the first letter was gone, and a split was easy to see. What lies between is kept now.)
+  const T = 'We met on Tuesday. The plan was too costly, so we agreed to look for a cheaper one.', E = T.indexOf(',') + 1;
+  for (const [what, first, second] of [['a word mended', T.slice(0, E).replace('Tuesday', 'Monday'), T.slice(E)], ['a letter typed', `${T.slice(0, E - 1)}a`, T.slice(E - 1)]]) {
+    const [a, b] = pair([{ text: T }]), i = a.doc.body.findIndex(x => x.id === 'p0');
+    b.text('p0', t => t.replace('cheaper', 'XYcheaper')); b.flush();
+    a.text('p0', () => first); a.doc.body.splice(i + 1, 0, { ...a.block('p0'), id: 'n1', text: second });
+    const c = b.hear(a.flush(), ['p0']), at = c.map({ id: 'p0', at: T.indexOf('look') }), l = c.strays('p0');
+    ok(at.id === 'n1' && second.slice(at.at).startsWith('look') && l.length === 1 && l[0].text === 'XY' && l[0].into === 'n1', `${what} and Enter at once: my place and my letters go along (${at.id}:${at.at}, ${JSON.stringify(l)})`);
+  }
 }
 
 console.log('\n=== deleted by somebody else ===');
