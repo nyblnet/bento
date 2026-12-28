@@ -428,7 +428,7 @@ export const strings: Catalog = {
   "Your name": "آپ کا نام",
   "Guest": "مہمان",
   "Offline mode is on — nothing leaves this computer.": "آف لائن موڈ آن ہے — اس کمپیوٹر سے کچھ باہر نہیں جاتا۔",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "اسی کمپیوٹر کے ٹیب پھر بھی ہم آہنگ رہتے ہیں؛ آن لائن مل کر کام کرنے کے لیے تعارف کے خانے سے آف لائن موڈ بند کریں۔",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "اسی کمپیوٹر کے ٹیب پھر بھی ہم آہنگ رہتے ہیں؛ آن لائن مل کر کام کرنے کے لیے ترجیحات سے آف لائن موڈ بند کریں۔",
   "Offline mode — block all network features (updates, online collaboration)": "آف لائن موڈ — نیٹ ورک کی تمام سہولتیں بند کریں (اپ ڈیٹ، آن لائن اشتراکِ کار)",
   "Offline mode on — nothing leaves this computer": "آف لائن موڈ آن — اس کمپیوٹر سے کچھ باہر نہیں جاتا",
   "Offline mode off — online features re-enabled": "آف لائن موڈ آف — آن لائن سہولتیں دوبارہ فعال",
@@ -1577,4 +1577,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "خودکار پیش رفت دوبارہ شروع کریں (A)",
   "Pause or resume auto-advance": "خودکار پیش رفت روکیں یا دوبارہ شروع کریں",
   "Auto-advance waits while the show’s window is covered or minimised.": "جب تک شو کی ونڈو ڈھکی یا چھوٹی کی ہوئی ہو، خودکار پیش رفت انتظار کرتی ہے۔",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "یہ دستاویز اس براؤزر میں ریکوری نقل رکھنے کے لیے بہت بڑی ہے۔ اپنی تبدیلیاں برقرار رکھنے کے لیے فائل محفوظ کریں۔",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "اس ڈیوائس پر ریکوری نقل کے لیے جگہ نہیں ہے۔ اپنی تبدیلیاں برقرار رکھنے کے لیے فائل محفوظ کریں۔",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "یہ دستاویز اس براؤزر میں ریکوری نقل رکھنے کے لیے بہت بڑی ہے۔ صرف وہی نقل موجود نہیں: آپ کی تبدیلیاں فائل میں محفوظ ہیں۔",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "اس ڈیوائس پر ریکوری نقل کے لیے جگہ نہیں ہے۔ صرف وہی نقل موجود نہیں: آپ کی تبدیلیاں فائل میں محفوظ ہیں۔",
 }

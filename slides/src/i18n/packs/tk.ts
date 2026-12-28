@@ -437,7 +437,7 @@ export const strings: Catalog = {
   "Your name": "Adyňyz",
   "Guest": "Myhman",
   "Offline mode is on — nothing leaves this computer.": "Awtonom režim açyk — hiç zat şu kompýuterden çykmaýar.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Şu kompýuterdäki goýmalar heniz-de sinhronlaşýar; onlaýn bilelikde işlemek üçin awtonom režimi «Barada» penjiresinden öçüriň.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Şu kompýuterdäki goýmalar heniz-de sinhronlaşýar; onlaýn bilelikde işlemek üçin awtonom režimi «Saýlawlar» penjiresinden öçüriň.",
   "Offline mode — block all network features (updates, online collaboration)": "Awtonom režim — ähli tor mümkinçiliklerini petikle (täzelenmeler, onlaýn hyzmatdaşlyk)",
   "Offline mode on — nothing leaves this computer": "Awtonom režim açyk — hiç zat şu kompýuterden çykmaýar",
   "Offline mode off — online features re-enabled": "Awtonom režim ýapyk — onlaýn mümkinçilikler täzeden işjeňleşdirildi",
@@ -1583,4 +1583,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Awto geçmegi dowam etdirmek (A)",
   "Pause or resume auto-advance": "Awto geçmegi sägindirmek ýa-da dowam etdirmek",
   "Auto-advance waits while the show’s window is covered or minimised.": "Görkeziş penjiresi örtülen ýa-da kiçeldilen wagty awto geçmek garaşýar.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Bu resminama şu brauzerde dikeltmek üçin nusga saklamak üçin örän uly. Üýtgetmeleriňizi saklap galmak üçin faýly saklaň.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Bu enjamda dikeltmek üçin nusga ýer ýok. Üýtgetmeleriňizi saklap galmak üçin faýly saklaň.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Bu resminama şu brauzerde dikeltmek üçin nusga saklamak üçin örän uly. Diňe şol nusga ýok: üýtgetmeleriňiz faýlda saklandy.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Bu enjamda dikeltmek üçin nusga ýer ýok. Diňe şol nusga ýok: üýtgetmeleriňiz faýlda saklandy.",
 }

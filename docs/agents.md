@@ -74,7 +74,7 @@ lives in ONE plaintext block near the top:
 >   including everything the relay has stored, and on older (unsigned) rooms it
 >   writes too. Private keys (`ownerPriv`, `writerPriv`, `invite`, `audience`)
 >   add writing, inviting and removing members on top.
-> - **A read-only copy is not key-free.** *Save read-only copy…* keeps the room
+> - **A read-only copy is not key-free.** *Share → View-only copy…* keeps the room
 >   key, so it still opens the live room for whoever holds it.
 > - **In the browser, read with `window.bento.read()`** (or
 >   `window.bento.compact()`): the document with the sharing keys left out. In

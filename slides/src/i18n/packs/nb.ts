@@ -412,7 +412,7 @@ export const strings: Catalog = {
   "Your name": "Navnet ditt",
   "Guest": "Gjest",
   "Offline mode is on — nothing leaves this computer.": "Offline-modus er på — ingenting forlater denne maskinen.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Faner på denne maskinen synkroniserer fortsatt; slå av offline-modus i Om-dialogen for å samarbeide på nettet.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Faner på denne maskinen synkroniserer fortsatt; slå av offline-modus i Innstillinger for å samarbeide på nettet.",
   "Offline mode — block all network features (updates, online collaboration)": "Offline-modus — blokker alle nettverksfunksjoner (oppdateringer, samarbeid på nettet)",
   "Offline mode on — nothing leaves this computer": "Offline-modus på — ingenting forlater denne maskinen",
   "Offline mode off — online features re-enabled": "Offline-modus av — nettfunksjonene er slått på igjen",
@@ -1561,4 +1561,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Fortsett automatisk bytte (A)",
   "Pause or resume auto-advance": "Sett automatisk bytte på pause eller fortsett",
   "Auto-advance waits while the show’s window is covered or minimised.": "Automatisk bytte venter mens visningens vindu er dekket eller minimert.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dette dokumentet er for stort for en gjenopprettingskopi i denne nettleseren. Lagre filen for å beholde endringene dine.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Det er ikke plass til en gjenopprettingskopi på denne enheten. Lagre filen for å beholde endringene dine.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Dette dokumentet er for stort for en gjenopprettingskopi i denne nettleseren. Det er bare den kopien som mangler: endringene dine er lagret i filen.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Det er ikke plass til en gjenopprettingskopi på denne enheten. Det er bare den kopien som mangler: endringene dine er lagret i filen.",
 }

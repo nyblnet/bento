@@ -26,25 +26,30 @@ function ok(cond: boolean, msg: string) { checks++; if (!cond) { failures++; con
 // A minimal IndexedDB backed by one Map (the 'handles' store), so the rig can
 // seed a stored handle and inspect what reconnect left behind.
 const store = new Map<string, unknown>()
+/** the next transaction ends with no event on its request, as Chromium ends one it refuses */
+let silent = false
 ;(globalThis as Record<string, unknown>).indexedDB = {
   open() {
     const req: Record<string, unknown> = {}
     Promise.resolve().then(() => {
-      const request = (fn: () => unknown) => {
+      const request = (t: Record<string, unknown>, fn: () => unknown) => {
         const r: Record<string, unknown> = {}
+        if (silent) { silent = false; t.error = new Error('aborted'); setTimeout(() => (t.onabort as (() => void))?.(), 0); return r }
+        setTimeout(() => (t.oncomplete as (() => void))?.(), 0)
         Promise.resolve().then(() => { try { r.result = fn(); (r.onsuccess as (() => void))?.() } catch (e) { r.error = e; (r.onerror as (() => void))?.() } })
         return r
       }
       req.result = {
         createObjectStore() {},
         transaction() {
-          return { objectStore() {
+          const t: Record<string, unknown> = {}
+          return Object.assign(t, { objectStore() {
             return {
-              get: (k: string) => request(() => store.get(k)),
-              put: (v: unknown, k: string) => request(() => { store.set(k, v); return undefined }),
-              delete: (k: string) => request(() => { store.delete(k); return undefined }),
+              get: (k: string) => request(t, () => store.get(k)),
+              put: (v: unknown, k: string) => request(t, () => { store.set(k, v); return undefined }),
+              delete: (k: string) => request(t, () => { store.delete(k); return undefined }),
             }
-          } }
+          } })
         },
         close() {},
       }
@@ -117,6 +122,16 @@ const settle = () => new Promise((r) => setTimeout(r, 10))
   ok(got === null, 'a moved/deleted file (NotFoundError) falls back to the picker')
   await settle()
   ok(!has(), 'and the stored entry is dropped')
+}
+// 4b. the store gives up without a word → ⌘S goes on, to the picker
+{
+  const late = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(() => r('never settled'), 300))])
+  reset(); store.set('d1', new FakeFSHandle(ON_SCREEN)); silent = true
+  // (asked twice, by file and by document: the first ends, and nothing is reconnected)
+  const got = await late(reconnectHandle(DOC as never)); silent = false
+  ok(got === null, `a read that ends with no event falls back to the picker (${got})`)
+  silent = true; const put = await late(persistHandle(DOC as never, new FakeFSHandle(ON_SCREEN) as never)); silent = false
+  ok(put === undefined, `and remembering one that ends like that goes on, too (${put})`)
 }
 // 5. name mismatch → null (picker), no prompt, entry KEPT (it is not proven stale)
 {
@@ -445,7 +460,10 @@ console.log('\nlaunchQueue: a pristine New document adopts its handle (B6)')
 // IndexedDB snapshot.
 {
   const ed = readFileSync(join(root, 'slides/src/editor/editor.ts'), 'utf8')
-  ok(/if \(hasFileHandle\(\)\) \{[\s\S]{0,200}?writeUpdatedFile\(/.test(ed),
+  // ownHandle() is hasFileHandle(), less a handle that is not this deck's own
+  // (a template's, handed over at launch)
+  ok(/if \(this\.ownHandle\(\)\) \{[\s\S]{0,200}?writeUpdatedFile\(/.test(ed)
+    && /private ownHandle\(\): boolean \{[\s\S]{0,300}?return hasFileHandle\(\)\n {2}\}/.test(ed),
     'editor autosave calls writeUpdatedFile under hasFileHandle() — the trigger for the write above')
 }
 

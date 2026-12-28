@@ -421,7 +421,7 @@ export const strings: Catalog = {
   "Your name": "আপনার নাম",
   "Guest": "অতিথি",
   "Offline mode is on — nothing leaves this computer.": "অফলাইন মোড চালু আছে — কিছুই এই কম্পিউটার ছেড়ে যায় না।",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "এই কম্পিউটারের ট্যাবগুলো তবুও সিঙ্ক হয়; অনলাইনে একসাথে কাজ করতে ‘সম্পর্কে’ ডায়ালগ থেকে অফলাইন মোড বন্ধ করুন।",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "এই কম্পিউটারের ট্যাবগুলো তবুও সিঙ্ক হয়; অনলাইনে একসাথে কাজ করতে ‘পছন্দসমূহ’ থেকে অফলাইন মোড বন্ধ করুন।",
   "Offline mode — block all network features (updates, online collaboration)": "অফলাইন মোড — সব নেটওয়ার্ক সুবিধা বন্ধ রাখে (আপডেট, অনলাইনে একসাথে কাজ)",
   "Offline mode on — nothing leaves this computer": "অফলাইন মোড চালু — কিছুই এই কম্পিউটার ছেড়ে যায় না",
   "Offline mode off — online features re-enabled": "অফলাইন মোড বন্ধ — অনলাইন সুবিধাগুলো আবার চালু হয়েছে",
@@ -1570,4 +1570,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "স্বয়ংক্রিয় অগ্রগতি চালু করুন (A)",
   "Pause or resume auto-advance": "স্বয়ংক্রিয় অগ্রগতি বিরতি দিন বা চালু করুন",
   "Auto-advance waits while the show’s window is covered or minimised.": "শো-এর উইন্ডো ঢাকা বা মিনিমাইজ করা থাকলে স্বয়ংক্রিয় অগ্রগতি অপেক্ষা করে।",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "এই ব্রাউজারে পুনরুদ্ধার কপি রাখার জন্য এই ডকুমেন্টটি খুব বড়। আপনার পরিবর্তনগুলো রাখতে ফাইলটি সেভ করুন।",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "এই ডিভাইসে পুনরুদ্ধার কপি রাখার জায়গা নেই। আপনার পরিবর্তনগুলো রাখতে ফাইলটি সেভ করুন।",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "এই ব্রাউজারে পুনরুদ্ধার কপি রাখার জন্য এই ডকুমেন্টটি খুব বড়। শুধু ওই কপিটিই নেই: আপনার পরিবর্তনগুলো ফাইলে সেভ করা আছে।",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "এই ডিভাইসে পুনরুদ্ধার কপি রাখার জায়গা নেই। শুধু ওই কপিটিই নেই: আপনার পরিবর্তনগুলো ফাইলে সেভ করা আছে।",
 }

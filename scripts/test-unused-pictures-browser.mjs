@@ -155,6 +155,31 @@ try {
       ok(offered === 0 && await a.shows(d) === 1, `the saved file opened again: no recovery is offered (${offered})`)
       await alone.close()
 
+      // an earlier copy in this browser still shows the picture; the file that is opened has left it out
+      const late = await context(), q = await open(late, pathToFileURL(both).href); await ready(q)
+      await q.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.title = 'Kept in the browser'; window.bento.loadDoc(JSON.stringify(d)) }); await q.waitForTimeout(3500); await q.close()
+      // (in spaces: after its version history was cleared, which had kept the picture there)
+      const f5 = join(dir, `${app}-without.html`)
+      writeFileSync(f5, read(f2).replace(BLOCK, (_, x, y, z) => { const d = JSON.parse(y); delete d.revisions; if (app === 'spaces') delete d.assets[GONE]; return x + JSON.stringify(d).replace(/</g, '\\u003c') + z }))
+      const r = await open(late, pathToFileURL(f5).href); await ready(r); await r.waitForTimeout(800)
+      const lacks = !await has(r), offer = r.getByRole('button', { name: /^Restore/ }).first(); await offer.click({ timeout: 4000 }); await r.waitForTimeout(600)
+      ok(lacks && await a.shows(r) === 2 && holds(read(await save(r))) === 'kept and deleted', 'an earlier copy, restored into a file that has left the picture out, brings it along')
+      await late.close()
+
+      if (app === 'spaces') {
+        // a page in the Trash that alone shows the picture, with somebody following by a view-only copy
+        const own2 = await context(), t = await open(own2, pathToFileURL(both).href); await ready(t)
+        await t.evaluate((k) => { const s = window.bento; const d = JSON.parse(JSON.stringify(s.doc)); d.pages[0].blocks.pop(); d.pages.push({ id: 'p2', title: 'Second', blocks: [{ id: 'g2', type: 'image', src: `asset:${k}` }] }); delete d.revisions; s.loadDoc(JSON.stringify(d)); s.trashPage('p2') }, GONE); await t.waitForTimeout(500)
+        const f4 = holds(read(await save(t))), v4 = await written(t, async () => { await press(t, [a.view[0], a.live]); await t.waitForTimeout(1500); await t.keyboard.press('Escape'); await t.waitForTimeout(300); await press(t, a.view) })
+        await t.keyboard.press('Escape'); await t.waitForTimeout(300)
+        const i4 = holds(read(await written(t, () => press(t, a.invite)))); await t.keyboard.press('Escape'); const j4 = holds(await copied(t))
+        ok(f4 === 'kept and deleted' && i4 === f4 && holds(read(v4)) === 'kept' && j4 === 'kept', `only a page in the Trash shows it: in the file and an invite, not in a view-only copy or the JSON (${[f4, i4, holds(read(v4)), j4].join(' | ')})`)
+        const far = await context(), u = await open(far, pathToFileURL(v4).href); await ready(u); await u.waitForTimeout(1500)
+        await t.evaluate(() => window.bento.restorePage('p2')); await u.waitForTimeout(2000)
+        ok((await there(u)) > 1000 && await u.evaluate(() => window.bento.doc.pages.find((x) => x.id === 'p2')?.trashed === undefined), `the page is taken out of the Trash: whoever follows sees the picture (${await there(u)})`)
+        await far.close(); await own2.close()
+      }
+
       // with a password
       setEncryptionPassword(PASSWORD); const locked = join(dir, `${app}-locked.html`)
       const sealed = await encodeDocBody(JSON.parse(read(both).match(BLOCK)[2])); setEncryptionPassword(null)

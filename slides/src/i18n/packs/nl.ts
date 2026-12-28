@@ -406,7 +406,7 @@ export const strings: Catalog = {
   "Your name": "Jouw naam",
   "Guest": "Gast",
   "Offline mode is on — nothing leaves this computer.": "De offlinemodus staat aan — er verlaat niets deze computer.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Tabbladen op deze computer blijven synchroniseren; schakel de offlinemodus uit in het venster Over om online samen te werken.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Tabbladen op deze computer blijven synchroniseren; schakel de offlinemodus uit bij Voorkeuren om online samen te werken.",
   "Offline mode — block all network features (updates, online collaboration)": "Offlinemodus — blokkeert alle netwerkfuncties (updates, online samenwerken)",
   "Offline mode on — nothing leaves this computer": "Offlinemodus aan — er verlaat niets deze computer",
   "Offline mode off — online features re-enabled": "Offlinemodus uit — onlinefuncties weer ingeschakeld",
@@ -1555,4 +1555,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Automatisch doorgaan hervatten (A)",
   "Pause or resume auto-advance": "Automatisch doorgaan pauzeren of hervatten",
   "Auto-advance waits while the show’s window is covered or minimised.": "Automatisch doorgaan wacht zolang het venster van de show bedekt of geminimaliseerd is.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dit document is te groot voor een herstelkopie in deze browser. Sla het bestand op om je wijzigingen te behouden.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Er is geen ruimte voor een herstelkopie op dit apparaat. Sla het bestand op om je wijzigingen te behouden.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Dit document is te groot voor een herstelkopie in deze browser. Alleen die kopie ontbreekt: je wijzigingen zijn opgeslagen in het bestand.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Er is geen ruimte voor een herstelkopie op dit apparaat. Alleen die kopie ontbreekt: je wijzigingen zijn opgeslagen in het bestand.",
 }

@@ -410,7 +410,7 @@ export const strings: Catalog = {
   "Your name": "Ваше имя",
   "Guest": "Гость",
   "Offline mode is on — nothing leaves this computer.": "Включён автономный режим — ничего не покидает этот компьютер.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Вкладки на этом компьютере продолжают синхронизироваться; отключите автономный режим в окне «О программе», чтобы работать вместе через интернет.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Вкладки на этом компьютере продолжают синхронизироваться; отключите автономный режим в окне «Настройки», чтобы работать вместе через интернет.",
   "Offline mode — block all network features (updates, online collaboration)": "Автономный режим — отключить все сетевые функции (обновления, совместную работу через интернет)",
   "Offline mode on — nothing leaves this computer": "Автономный режим включён — ничего не покидает этот компьютер",
   "Offline mode off — online features re-enabled": "Автономный режим выключен — сетевые функции снова доступны",
@@ -1559,4 +1559,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Возобновить автопереход (A)",
   "Pause or resume auto-advance": "Приостановить или возобновить автопереход",
   "Auto-advance waits while the show’s window is covered or minimised.": "Автопереход ждёт, пока окно показа закрыто другим окном или свёрнуто.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Этот документ слишком велик для копии для восстановления в этом браузере. Сохраните файл, чтобы не потерять изменения.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "На этом устройстве нет места для копии для восстановления. Сохраните файл, чтобы не потерять изменения.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Этот документ слишком велик для копии для восстановления в этом браузере. Нет только этой копии: ваши изменения сохранены в файле.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "На этом устройстве нет места для копии для восстановления. Нет только этой копии: ваши изменения сохранены в файле.",
 }

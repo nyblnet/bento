@@ -32,6 +32,7 @@
 // format"), and a second local description of what an invite is would be how a
 // client and the deployed worker drift apart.
 
+import { withoutUnusedAssets } from './usedassets.ts'
 import { mintInvite } from '../../kernel/src/sync/online.ts'
 import { projectForCopy, type FieldsOfClass } from '../../kernel/src/docfields.ts'
 import type { SpacesDoc } from './model.ts'
@@ -168,7 +169,7 @@ export function readerCopy(doc: SpacesDoc): SpacesDoc | null {
   const out = projectForCopy(clone(doc), SPACES_FIELDS, 'reader')
   // the one thing a space adds: the copy is live from the moment it opens
   if (out.collab) out.collab.on = true
-  return out
+  return withoutUnusedAssets(out, true)
 }
 
 /**

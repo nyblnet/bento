@@ -825,6 +825,9 @@ export class Store {
    *  look at it. False when refused. */
   replaceDoc(doc: DrawDoc): boolean {
     if (frozenBy(doc)) return false
+    // The pictures there are stay, as a colleague may still use one that `doc` lacks. The file has
+    // only those that something names (images.ts).
+    for (const k of ['assets', 'blobs'] as const) if (this.doc[k]) Object.assign(doc, { [k]: { ...this.doc[k], ...doc[k] } })
     this.doc = doc
     this.reshadow()
     this.undoStack = []

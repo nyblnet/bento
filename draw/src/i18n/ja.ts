@@ -720,6 +720,8 @@ export const ja: Catalog = {
   "Triangle": "三角形",
   "Turn 15° (. and , turn it back)": "15° 回転 (. で回転、, で逆回転)",
   "Unsaved changes from an earlier session were found in this browser.": "以前のセッションの未保存の変更がこのブラウザーで見つかりました。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "このドキュメントは大きすぎるため、このブラウザーに復元用コピーを保存できません。変更を残すにはファイルを保存してください。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "このデバイスには復元用コピーを保存する空きがありません。変更を残すにはファイルを保存してください。",
   "Untitled drawing": "無題の図面",
   "Up to date: v{v}.": "最新です: v{v}。",
   "Update this file": "このファイルを更新",

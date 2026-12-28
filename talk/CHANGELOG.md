@@ -20,6 +20,10 @@ bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
 
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  talk. Now one is kept again soon after. If the talk is too large for a
+  copy, or the device is full, you are told once.
 - A message, edit, pin or reaction whose time a Date cannot hold (such as
   `1e300`, written by a peer or into a file by hand) no longer stops the talk
   from being drawn: it is shown as "Unknown time", sorts as the oldest in

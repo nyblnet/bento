@@ -16,6 +16,11 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  workbook. Now one is kept again soon after. If the workbook is too large for a
+  copy, or the device is full, you are told once, and whether your changes are
+  in the file.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

@@ -128,7 +128,7 @@ try {
         }, JSON.stringify(d))
         await p.waitForTimeout(wait)
       }
-      const save = () => download(p, () => p.keyboard.press('Control+s')), state = (d) => marks(d.collab?.sync ?? {})
+      const save = () => download(p, () => p.keyboard.press('ControlOrMeta+s')), state = (d) => marks(d.collab?.sync ?? {})
       await put(clean); await put(dirty); await put(later)
       const planted = marks(await p.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))).split(' ').length
       await put(clean)

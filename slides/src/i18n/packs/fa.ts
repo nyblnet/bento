@@ -414,7 +414,7 @@ export const strings: Catalog = {
   "Your name": "نام شما",
   "Guest": "مهمان",
   "Offline mode is on — nothing leaves this computer.": "حالت آفلاین روشن است — هیچ‌چیز از این رایانه بیرون نمی‌رود.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "زبانه‌های همین رایانه همچنان هم‌گام می‌شوند؛ برای همکاری آنلاین، حالت آفلاین را در پنجرهٔ درباره خاموش کنید.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "زبانه‌های همین رایانه همچنان هم‌گام می‌شوند؛ برای همکاری آنلاین، حالت آفلاین را در «ترجیحات» خاموش کنید.",
   "Offline mode — block all network features (updates, online collaboration)": "حالت آفلاین — مسدود کردن همهٔ قابلیت‌های شبکه (به‌روزرسانی، همکاری آنلاین)",
   "Offline mode on — nothing leaves this computer": "حالت آفلاین روشن — هیچ‌چیز از این رایانه بیرون نمی‌رود",
   "Offline mode off — online features re-enabled": "حالت آفلاین خاموش — قابلیت‌های آنلاین دوباره فعال شد",
@@ -1563,4 +1563,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "ادامه پیشروی خودکار (A)",
   "Pause or resume auto-advance": "مکث یا ادامه پیشروی خودکار",
   "Auto-advance waits while the show’s window is covered or minimised.": "تا وقتی پنجرهٔ نمایش پوشیده یا کمینه باشد، پیشروی خودکار منتظر می‌ماند.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "این سند برای نگه داشتن نسخهٔ بازیابی در این مرورگر بیش از حد بزرگ است. برای حفظ تغییراتتان فایل را ذخیره کنید.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "در این دستگاه جایی برای نسخهٔ بازیابی نیست. برای حفظ تغییراتتان فایل را ذخیره کنید.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "این سند برای نگه داشتن نسخهٔ بازیابی در این مرورگر بیش از حد بزرگ است. فقط همین نسخه وجود ندارد: تغییرات شما در فایل ذخیره شده است.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "در این دستگاه جایی برای نسخهٔ بازیابی نیست. فقط همین نسخه وجود ندارد: تغییرات شما در فایل ذخیره شده است.",
 }

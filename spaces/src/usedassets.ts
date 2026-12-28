@@ -3,6 +3,7 @@
 // Which pictures go into a file. On its own, so that model.ts can use it without
 // everything assets.ts needs.
 import { frozenBy, type SpacesDoc } from './model.ts'
+import { trashedIds } from './trash.ts'
 
 /**
  * The document as a FILE holds it: without the pictures, clips and faces nothing in it
@@ -15,11 +16,15 @@ import { frozenBy, type SpacesDoc } from './model.ts'
  * view-only copy, which leaves the history out, leaves it out too. The sync state is no
  * mention: it knows the key of every picture there ever was. A picture that is only referred
  * to (`blobs`, its bytes are on their way) goes by the same rule.
+ *
+ * `forOthers`: a view-only copy or an export. The Trash is there for whoever can bring a page
+ * back, so a picture that only a page in it shows does not go along.
  */
-export function withoutUnusedAssets(doc: SpacesDoc): SpacesDoc {
+export function withoutUnusedAssets(doc: SpacesDoc, forOthers = false): SpacesDoc {
   const { assets, collab: _c, blobs, ...rest } = doc as SpacesDoc & { blobs?: Record<string, unknown> }
   // a newer build's space may name them in a way this one does not know
   if ((!assets && !blobs) || frozenBy(doc)) return doc
+  if (forOthers && Array.isArray(doc.pages)) { const trash = trashedIds(doc); rest.pages = doc.pages.filter((p) => !trash.has(p.id)) }
   // an asset that is not a picture's bytes may name others
   const json = JSON.stringify([rest, Object.values(assets ?? {}).filter((v) => typeof v !== 'string' || !v.startsWith('data:'))])
   // inside html its signs may be written as entities, and in an address in its own way

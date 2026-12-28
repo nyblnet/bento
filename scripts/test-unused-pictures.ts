@@ -18,7 +18,7 @@ const { withoutUnusedAssets = asItIs } = await import('../spaces/src/usedassets.
 const { withoutUnusedPictures = asItIs } = await import('../draw/src/images.ts') as any
 const { inviteCopy, readerCopy: drawReader } = await import('../draw/src/share.ts') as any
 const { contentKey } = await import('../draw/src/autosave.ts') as any
-const { readerCopy } = await import('../spaces/src/share.ts') as any
+const { readerCopy, inviteCopy: inviteTo } = await import('../spaces/src/share.ts') as any
 const { docForExport, parseDoc } = await import('../spaces/src/model.ts') as any
 const { recoveryOffered } = await import('../spaces/src/restoregate.ts') as any
 const { mintCollab } = await import('../kernel/src/sync/online.ts') as any
@@ -64,8 +64,12 @@ console.log('\nspaces: every place that can name one')
   ok(!lost.length, `named in ${n} places, by two kinds of key, there or on its way: it stays (${lost.join('; ') || 'all'})`)
   ok(!kept.length, `one that only the sync state knows is not written, whatever else there is (${kept.length} times it was)`)
   const doc: any = { title: 'd', home: 'p', pages: [{ id: 'p', title: 'P', blocks: [img('pic')] }], revisions: [{ at: 1, pages: { p: { blocks: { z: img('earlier') } } } }], assets: { pic: png('1'), earlier: png('2'), gone: png('3') } }
-  ok(keys(docForExport(doc)) === 'pic' && keys(readerCopy({ ...doc, collab: { room: 'r', key: 'k' } })) === 'pic earlier gone'.split(' ').sort().join(' ') && keys(withoutUnusedAssets(readerCopy({ ...doc, collab: { room: 'r', key: 'k' } }))) === 'pic', 'the document as JSON, and a view-only copy as it is written, have no picture only the history shows')
+  ok(keys(docForExport(doc)) === 'pic' && keys(withoutUnusedAssets(readerCopy({ ...doc, collab: { room: 'r', key: 'k' } }))) === 'pic', 'the document as JSON, and a view-only copy as it is written, have no picture only the history shows')
   ok(withoutUnusedAssets(withoutUnusedAssets(doc)) !== doc && withoutUnusedAssets({ ...doc, assets: { pic: png('1') } }).assets.pic && !('assets' in withoutUnusedAssets({ ...doc, revisions: [], pages: [] })), 'nothing left: no list')
+  // a page in the Trash, and one under it: there for whoever can bring it back
+  const creds = await mintCollab(), trash: any = { ...doc, revisions: undefined, collab: creds, pages: [doc.pages[0], { id: 'z', title: 'Z', trashed: { at: '2026-01-01T00:00:00Z' }, blocks: [img('earlier'), img('pic')] }, { id: 'y', title: 'Y', parent: 'z', blocks: [img('under')] }], assets: { ...doc.assets, under: png('4') } }
+  const inv = await inviteTo(trash, { withHistory: false }), got = [withoutUnusedAssets(trash), withoutUnusedAssets(inv ?? {}), withoutUnusedAssets(readerCopy(trash)), docForExport(trash)].map(keys)
+  ok(got.join(' | ') === 'earlier pic under | earlier pic under | pic | pic', `pictures only the Trash shows: in the file and an invite, not in a view-only copy or the document as JSON (${got.join(' | ')})`)
   const newer = { ...doc, version: 99 }
   ok(withoutUnusedAssets(newer) === newer && withoutUnusedAssets({ ...doc, policy: 'other' }).assets.gone, 'a space of a newer version is written whole')
   const { doc: rec } = parseDoc(JSON.stringify({ ...doc, docId: 'x', format: 'bento/spaces' })) as any, file = parseDoc(JSON.stringify(withoutUnusedAssets(rec))).doc
@@ -119,6 +123,25 @@ for (const [app, doc, k, drop] of [
   // the file, opened again: it knows of the picture and lacks it. That is not a delete either
   const R = open('r', file, A.st.toJSON()), first = R.st.diff(copy(R.d), R.d, { text: true }).length; B.st.mergeSnapshot(B.d, copy(R.d), copy(R.st.toJSON()))
   ok(!after && !first && !file.assets && A.d.assets[k] && B.d.assets[k] === png('gone'), `${app}: no edit goes out by saving, nor by opening that file, and a colleague's copy keeps the picture`)
+}
+
+console.log('\nrestoring')
+{
+  const img = (k: string) => ({ id: `b${k}`, type: 'image', src: `asset:${k}` })
+  const { Store } = await import('../spaces/src/store.ts') as any, { recordRevision, restoredDoc } = await import('../spaces/src/history.ts') as any, { restoreInto } = await import('../spaces/src/restoregate.ts') as any
+  const made = (blocks: any[], assets: any, more = {}) => parseDoc(JSON.stringify({ format: 'bento/spaces', docId: 'r', title: 'd', home: 'p', pages: [{ id: 'p', title: 'P', blocks }], assets, ...more })).doc
+  // two versions; the second lacks a picture; saved, opened again, and the first is restored
+  const d = made([img('pic'), img('earlier')], { pic: png('1'), earlier: png('2') }); recordRevision(d); d.pages[0].blocks.pop(); recordRevision(d)
+  const file = parseDoc(JSON.stringify(withoutUnusedAssets(d))).doc, first = restoredDoc(file, 0)
+  ok(first?.pages[0].blocks.length === 2 && keys(withoutUnusedAssets(first)) === 'earlier pic', `spaces: an earlier version, restored from the saved file, has its picture (${keys(first ?? {})})`)
+  // a copy kept in this browser, or pasted JSON, that lacks a picture the history here still shows
+  const s = new Store(file); restoreInto(s, JSON.stringify(made([img('pic'), img('own')], { pic: png('1'), own: png('9') })), 'back')
+  const then = keys(withoutUnusedAssets(s.doc)); s.undo()
+  ok(then === 'earlier own pic' && keys(withoutUnusedAssets(s.doc)) === 'earlier pic', `spaces: restoring something without it takes it neither from the history nor from undo (${then})`)
+  const K = `sha256-${'a'.repeat(64)}`, G = `sha256-${'b'.repeat(64)}`, { Store: Draw } = await import('../draw/src/store.ts') as any
+  const drawing = (k: string) => ({ format: 'bento/draw', version: 1, router: 1, docId: 'r', title: 'd', pages: [{ id: 'p', name: 'P', shapes: [{ id: 'a', kind: 'image', src: k, x: 0, y: 0, w: 9, h: 9 }] }], assets: { [k]: png(k[8]) } })
+  const w = new Draw(drawing(K)); w.replaceDoc(drawing(G))
+  ok(keys(w.doc) === `${K} ${G}` && keys(withoutUnusedPictures(w.doc)) === G, 'draw: the same; the file has only the one that is shown')
 }
 
 // A write path that takes the kernel's own function would leave the rule out.

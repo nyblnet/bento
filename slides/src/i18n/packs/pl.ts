@@ -409,7 +409,7 @@ export const strings: Catalog = {
   "Your name": "Twoja nazwa",
   "Guest": "Gość",
   "Offline mode is on — nothing leaves this computer.": "Tryb offline jest włączony — nic nie opuszcza tego komputera.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Karty na tym komputerze nadal się synchronizują; wyłącz tryb offline w oknie „O programie”, aby współpracować online.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Karty na tym komputerze nadal się synchronizują; wyłącz tryb offline w oknie „Preferencje”, aby współpracować online.",
   "Offline mode — block all network features (updates, online collaboration)": "Tryb offline — zablokuj wszystkie funkcje sieciowe (aktualizacje, współpraca online)",
   "Offline mode on — nothing leaves this computer": "Tryb offline włączony — nic nie opuszcza tego komputera",
   "Offline mode off — online features re-enabled": "Tryb offline wyłączony — funkcje online znów działają",
@@ -1558,4 +1558,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Wznów auto-przejście (A)",
   "Pause or resume auto-advance": "Wstrzymaj lub wznów auto-przejście",
   "Auto-advance waits while the show’s window is covered or minimised.": "Auto-przejście czeka, gdy okno pokazu jest zasłonięte lub zminimalizowane.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Ten dokument jest za duży na kopię do odzyskiwania w tej przeglądarce. Zapisz plik, aby zachować zmiany.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Na tym urządzeniu nie ma miejsca na kopię do odzyskiwania. Zapisz plik, aby zachować zmiany.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Ten dokument jest za duży na kopię do odzyskiwania w tej przeglądarce. Brakuje tylko tej kopii: Twoje zmiany są zapisane w pliku.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Na tym urządzeniu nie ma miejsca na kopię do odzyskiwania. Brakuje tylko tej kopii: Twoje zmiany są zapisane w pliku.",
 }

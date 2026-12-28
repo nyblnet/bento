@@ -411,7 +411,7 @@ export const strings: Catalog = {
   "Your name": "השם שלך",
   "Guest": "אורח",
   "Offline mode is on — nothing leaves this computer.": "מצב לא־מקוון פעיל — שום דבר לא יוצא מהמחשב הזה.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "כרטיסיות במחשב הזה עדיין מסתנכרנות; כבו את המצב הלא־מקוון בחלון האודות כדי לעבוד יחד ברשת.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "כרטיסיות במחשב הזה עדיין מסתנכרנות; כבו את המצב הלא־מקוון בהעדפות כדי לעבוד יחד ברשת.",
   "Offline mode — block all network features (updates, online collaboration)": "מצב לא־מקוון — חסימת כל יכולות הרשת (עדכונים, עבודה משותפת מקוונת)",
   "Offline mode on — nothing leaves this computer": "המצב הלא־מקוון פועל — שום דבר לא יוצא מהמחשב הזה",
   "Offline mode off — online features re-enabled": "המצב הלא־מקוון כבוי — יכולות הרשת הופעלו מחדש",
@@ -1560,4 +1560,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "המשך התקדמות אוטומטית (A)",
   "Pause or resume auto-advance": "השהה או המשך התקדמות אוטומטית",
   "Auto-advance waits while the show’s window is covered or minimised.": "ההתקדמות האוטומטית ממתינה כל עוד חלון המצגת מוסתר או ממוזער.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "המסמך הזה גדול מדי לעותק שחזור בדפדפן הזה. שמרו את הקובץ כדי לשמור על השינויים שלכם.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "אין מקום לעותק שחזור במכשיר הזה. שמרו את הקובץ כדי לשמור על השינויים שלכם.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "המסמך הזה גדול מדי לעותק שחזור בדפדפן הזה. רק העותק הזה חסר: השינויים שלכם שמורים בקובץ.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "אין מקום לעותק שחזור במכשיר הזה. רק העותק הזה חסר: השינויים שלכם שמורים בקובץ.",
 }

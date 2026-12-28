@@ -816,6 +816,8 @@ export const es: Catalog = {
   "This browser could not make a key for the new form.": "Este navegador no pudo crear una clave para el formulario nuevo.",
   "This browser could not make the key that seals answers, so this form cannot collect yet.": "Este navegador no pudo crear la clave que sella las respuestas, así que este formulario todavía no puede recoger ninguna.",
   "This browser kept a different version of this form than the file holds.": "Este navegador conservó una versión de este formulario distinta de la que contiene el archivo.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Este documento es demasiado grande para una copia de recuperación en este navegador. Guarda el archivo para conservar los cambios.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "No hay espacio para una copia de recuperación en este dispositivo. Guarda el archivo para conservar los cambios.",
   "This browser kept {n} response(s) that are not in this file.": "Este navegador conservó {n} respuesta(s) que no están en este archivo.",
   "This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.": "Esta copia de recogida está llena. Guarde las respuestas para el propietario y recoja las demás con una copia nueva.",
   "This file could not be opened": "No se pudo abrir este archivo",

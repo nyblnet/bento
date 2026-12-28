@@ -603,7 +603,7 @@ export interface SpacesDoc {
  * has decided is safe to hand out. Content and the docId travel.
  */
 export function docForExport(doc: SpacesDoc): SpacesDoc {
-  return withoutUnusedAssets(projectForCopy(doc, SPACES_FIELDS, 'copyJSON')) // (projected first: no history, nor its pictures)
+  return withoutUnusedAssets(projectForCopy(doc, SPACES_FIELDS, 'copyJSON'), true) // (projected first: no history, nor its pictures)
 }
 
 export const uid = (p = 'b'): string => {

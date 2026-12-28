@@ -408,7 +408,7 @@ export const strings: Catalog = {
   "Your name": "Nama Anda",
   "Guest": "Tamu",
   "Offline mode is on — nothing leaves this computer.": "Mode offline aktif — tidak ada yang keluar dari komputer ini.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Tab di komputer ini tetap tersinkron; nonaktifkan mode offline di dialog Tentang untuk berkolaborasi secara online.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Tab di komputer ini tetap tersinkron; nonaktifkan mode offline di Preferensi untuk berkolaborasi secara online.",
   "Offline mode — block all network features (updates, online collaboration)": "Mode offline — blokir semua fitur jaringan (pembaruan, kolaborasi online)",
   "Offline mode on — nothing leaves this computer": "Mode offline aktif — tidak ada yang keluar dari komputer ini",
   "Offline mode off — online features re-enabled": "Mode offline nonaktif — fitur online diaktifkan kembali",
@@ -1557,4 +1557,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Lanjutkan otomatis (A)",
   "Pause or resume auto-advance": "Jeda atau lanjutkan lanjut otomatis",
   "Auto-advance waits while the show’s window is covered or minimised.": "Lanjut otomatis menunggu selama jendela pertunjukan tertutup atau diminimalkan.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dokumen ini terlalu besar untuk salinan pemulihan di browser ini. Simpan file untuk mempertahankan perubahan Anda.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Tidak ada ruang untuk salinan pemulihan di perangkat ini. Simpan file untuk mempertahankan perubahan Anda.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Dokumen ini terlalu besar untuk salinan pemulihan di browser ini. Hanya salinan itu yang tidak ada: perubahan Anda sudah tersimpan di file.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Tidak ada ruang untuk salinan pemulihan di perangkat ini. Hanya salinan itu yang tidak ada: perubahan Anda sudah tersimpan di file.",
 }

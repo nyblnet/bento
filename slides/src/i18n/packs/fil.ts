@@ -427,7 +427,7 @@ export const strings: Catalog = {
   "Your name": "Pangalan mo",
   "Guest": "Bisita",
   "Offline mode is on — nothing leaves this computer.": "Naka-on ang offline mode — walang lumalabas sa computer na ito.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Nagsi-sync pa rin ang mga tab sa makinang ito; i-off ang offline mode sa About dialog para makipagtulungan online.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Nagsi-sync pa rin ang mga tab sa makinang ito; i-off ang offline mode sa Mga kagustuhan para makipagtulungan online.",
   "Offline mode — block all network features (updates, online collaboration)": "Offline mode — harangin ang lahat ng network feature (mga update, online na pagtutulungan)",
   "Offline mode on — nothing leaves this computer": "Naka-on ang offline mode — walang lumalabas sa computer na ito",
   "Offline mode off — online features re-enabled": "Naka-off ang offline mode — bumalik ang mga online na feature",
@@ -1576,4 +1576,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Ituloy ang auto-usad (A)",
   "Pause or resume auto-advance": "I-pause o ituloy ang auto-usad",
   "Auto-advance waits while the show’s window is covered or minimised.": "Naghihintay ang auto-usad habang natatakpan o naka-minimize ang window ng palabas.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Masyadong malaki ang dokumentong ito para sa recovery na kopya sa browser na ito. I-save ang file para hindi mawala ang mga pagbabago mo.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Walang lugar para sa recovery na kopya sa device na ito. I-save ang file para hindi mawala ang mga pagbabago mo.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Masyadong malaki ang dokumentong ito para sa recovery na kopya sa browser na ito. Ang kopyang iyon lang ang wala: naka-save sa file ang mga pagbabago mo.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Walang lugar para sa recovery na kopya sa device na ito. Ang kopyang iyon lang ang wala: naka-save sa file ang mga pagbabago mo.",
 }

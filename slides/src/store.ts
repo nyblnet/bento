@@ -160,6 +160,17 @@ export class Store {
     try { this.replaceDocLocal(next) } finally { this.local-- }
   }
 
+  /**
+   * Another FILE's document takes this window. Not undoable, unlike replaceDoc:
+   * a step back would put the old deck's slides into the new deck, and the next
+   * auto-save would write them into the new deck's file.
+   */
+  openDoc(next: BentoDoc) {
+    this.replaceDoc(next)
+    this.undoStack.length = 0
+    this.redoStack.length = 0
+  }
+
   private replaceDocLocal(next: BentoDoc) {
     this.checkpoint()
     // only for the same deck (a restore, Replace from JSON, the file as another

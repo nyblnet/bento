@@ -101,7 +101,7 @@ jobs:
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: Build the tested standalone documents
         run: |
-          for app in slides spaces type draw talk; do
+          for app in slides spaces type draw talk form dash; do
             npm ci --prefix $app
             npm run build:single --prefix $app
           done
@@ -109,6 +109,8 @@ jobs:
         run: node scripts/test-sharing-tabs-browser.mjs
       - name: After "Reset access", this browser's other windows and older files stay off
         run: node --no-warnings scripts/test-reset-stays-off-browser.mjs
+      - name: A recovery copy that this browser cannot keep, in every app that keeps one
+        run: node scripts/test-recovery-notice-browser.mjs
       - name: Offline mode switched on in one tab reaches every live tab of every app
         run: node --no-warnings scripts/test-offline-tabs-browser.mjs
       - name: A picture that is not in this copy says so, and appears when it comes
@@ -404,6 +406,13 @@ jobs:
         # warning banner (Keep the file is the default and deletes nothing), a
         # newer one the plain banner that claims nothing.
         run: node scripts/test-slides-save-copy-browser.mjs
+      - name: A deck is only written to its own file, in Chromium
+        # Real files, read back after the automatic save and ⌘S: a dropped
+        # template stays a template; a second deck dropped without the right to
+        # write never lands in the first one's file; undo, a Restore banner or
+        # Version history of the first deck cannot reach the second one's file;
+        # "Duplicate as new deck" lets go of the original.
+        run: node scripts/test-slides-drop-handle-browser.mjs
       - name: People panel key proof in Chromium
         # A presence key is shown as verified, and offered a remove control,
         # only where the session has seen it proven; an unproven key reads

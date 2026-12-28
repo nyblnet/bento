@@ -14,6 +14,10 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  space. Now one is kept again soon after. If the space is too large for a
+  copy, or the device is full, you are told once.
 - **After Reset access, older files of the space stay off in this browser.** A file
   you saved before the reset, or a window that was still open with it, no longer
   goes live: it tells you to open the file you saved afterwards, or to use Reset
@@ -22,9 +26,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   computer does not know about the reset.
 - **A picture you delete leaves the file.** It used to stay inside, unseen, and
   go out with every save and every copy you sent. Now only what the space still
-  shows is written: on a page, in the Trash, in a template, or in an earlier
-  version under Version history. A view-only copy has no history, so it does not
-  have those pictures either. Undo still brings a picture back.
+  shows is written. A deleted picture stays in your own file, and in a copy from
+  Invite to edit, as long as the Trash or Version history can still show it. A
+  view-only copy or an export never has it. Undo still brings a picture back.
 - **Two people can write on one page without losing letters.** When somebody
   else edited the page you were on, your cursor went away and what you typed
   next was lost, with no message. Now only the lines they changed are redrawn.

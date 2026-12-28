@@ -407,7 +407,7 @@ export const strings: Catalog = {
   "Your name": "Ditt namn",
   "Guest": "Gäst",
   "Offline mode is on — nothing leaves this computer.": "Offlineläget är på — ingenting lämnar den här datorn.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Flikar på den här datorn synkroniseras ändå; stäng av offlineläget i Om-dialogrutan för att samarbeta online.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Flikar på den här datorn synkroniseras ändå; stäng av offlineläget i Inställningar för att samarbeta online.",
   "Offline mode — block all network features (updates, online collaboration)": "Offlineläge — blockera alla nätverksfunktioner (uppdateringar, samarbete online)",
   "Offline mode on — nothing leaves this computer": "Offlineläget på — ingenting lämnar den här datorn",
   "Offline mode off — online features re-enabled": "Offlineläget av — nätverksfunktionerna är på igen",
@@ -1556,4 +1556,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Återuppta autobyte (A)",
   "Pause or resume auto-advance": "Pausa eller återuppta autobyte",
   "Auto-advance waits while the show’s window is covered or minimised.": "Autobytet väntar medan visningens fönster är täckt eller minimerat.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Det här dokumentet är för stort för en återställningskopia i den här webbläsaren. Spara filen för att behålla dina ändringar.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Det finns inte plats för en återställningskopia på den här enheten. Spara filen för att behålla dina ändringar.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Det här dokumentet är för stort för en återställningskopia i den här webbläsaren. Det är bara den kopian som saknas: dina ändringar är sparade i filen.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Det finns inte plats för en återställningskopia på den här enheten. Det är bara den kopian som saknas: dina ändringar är sparade i filen.",
 }

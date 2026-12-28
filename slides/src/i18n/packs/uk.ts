@@ -418,7 +418,7 @@ export const strings: Catalog = {
   "Your name": "Ваше ім’я",
   "Guest": "Гість",
   "Offline mode is on — nothing leaves this computer.": "Автономний режим увімкнено — нічого не залишає цей комп’ютер.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Вкладки на цьому комп’ютері й далі синхронізуються; вимкніть автономний режим у вікні «Про програму», щоб працювати разом онлайн.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Вкладки на цьому комп’ютері й далі синхронізуються; вимкніть автономний режим у вікні «Налаштування», щоб працювати разом онлайн.",
   "Offline mode — block all network features (updates, online collaboration)": "Автономний режим — блокувати всі мережеві функції (оновлення, спільна робота онлайн)",
   "Offline mode on — nothing leaves this computer": "Автономний режим увімкнено — нічого не залишає цей комп’ютер",
   "Offline mode off — online features re-enabled": "Автономний режим вимкнено — мережеві функції знову доступні",
@@ -1567,4 +1567,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Відновити автоперехід (A)",
   "Pause or resume auto-advance": "Призупинити або відновити автоперехід",
   "Auto-advance waits while the show’s window is covered or minimised.": "Автоперехід чекає, поки вікно показу закрите іншим вікном або згорнуте.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Цей документ завеликий для копії для відновлення в цьому браузері. Збережіть файл, щоб не втратити зміни.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "На цьому пристрої немає місця для копії для відновлення. Збережіть файл, щоб не втратити зміни.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Цей документ завеликий для копії для відновлення в цьому браузері. Бракує лише цієї копії: ваші зміни збережено у файлі.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "На цьому пристрої немає місця для копії для відновлення. Бракує лише цієї копії: ваші зміни збережено у файлі.",
 }
