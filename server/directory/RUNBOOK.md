@@ -17,8 +17,8 @@ on another domain, static files).
   changes, checks from outside).
 - **A session deploys nothing unless the owner says so for that step.** Every
   deploy, publication and signature below waits for the owner's word.
-- **Two parts are missing** before the steps that need them: a page to add or
-  remove a passkey, and the backup (part E).
+- **One part is missing** before the step that needs it: the backup (part E,
+  before D3).
 - **Ticks.** The repository is public. Copy this file out of it and tick there;
   write account names, addresses and dates only in that copy. You can stop
   after any step and go on days later.
@@ -164,7 +164,7 @@ from a renamed copy.
 
   *Shows:* `ok: bento/home hosting rules`. *Undo:* take the two sites down.
 - [ ] **B7 · OWNER · From sign-in to deletion**, with passkeys of your own, on
-  the devices people have. Verify two addresses of yours in the mail region
+  the devices people have. Verify three addresses of yours in the mail region
   first.
   1. Ask for a setup link at `https://signin.id.<test domain>/account`; open
      it; make a passkey. The notice arrives.
@@ -172,19 +172,19 @@ from a renamed copy.
      bento/id in it; the same with the second address in another browser.
   3. With the first address: ask for a reset link, make a new passkey. The
      notice arrives, and its link stops the reset. Ask again, and leave it.
-  4. Sign out every browser of the second address.
-  5. Ask for the second account's deletion, and leave it.
-  6. **After 72 hours** (a deployed directory's clock cannot be moved): the
+  4. Set up a third address as in step 1. "Your passkeys", add one on another device (a phone, a
+     security key). The notice arrives, and the page shows it as waiting; try to
+     sign in with it: it is refused. Leave it.
+  5. Sign out every browser of the second address.
+  6. Ask for the second account's deletion, and leave it.
+  7. **After 72 hours** (a deployed directory's clock cannot be moved): the
      first account has only the new passkey; the second one is gone, and
-     bento/home says so.
-  7. Ask for a setup link for `bounce@simulator.amazonses.com` twice, some
+     bento/home says so; the third has two. Remove the older one while signed in
+     with the newer: it waits again, and its email stops it.
+  8. Ask for a setup link for `bounce@simulator.amazonses.com` twice, some
      minutes apart, with that address allowed by the sandbox. `npx wrangler
      tail` shows `setup mail failed: address stopped (…)` for the second:
      bounces arrive.
-
-  Adding a second passkey, or removing one, is not in this list: the directory
-  can do it, but no page offers it yet. Until one does, whoever loses their
-  only passkey needs a reset, with its 72 hours.
 - [ ] **B8 · LOCAL · The emergency moves**, once each, on the rehearsal: "Switch
   it off" and "Go back" in part E, and the lever's dry run (README, "The
   incident lever"). *Shows:* what part E says. *Undo:* part E.

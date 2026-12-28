@@ -25340,3 +25340,21 @@ Guarded by `scripts/test-shell-loader.ts`.
   identity and live sessions, release histories kept for one visit, the "Planned" labels off. The three host names stay.
 - **The privacy notice describes the log,** its lines after a deletion included.
 - **A backup of accounts and log comes before the public launch,** not before the testers.
+
+## 2026-12-28 — bento/id: "Your passkeys" on the sign-in host's account page
+
+- **The page adds and removes a passkey over the routes the directory had.** No endpoint is new. The new passkey is made
+  first, then one that is on the account approves; the directory hears of it only then, so a closed prompt leaves nothing there.
+- **A change starts with a passkey used on this visit,** and that one approves.
+- **A person is told about their own passkeys** (maintainer, 2026-12-28). The answer to a proved sign-in on this host
+  (`POST /v1/web/signin`) names each passkey on the account with its credential id, when it was added and from where, in the three words
+  the mails use; what the record lacks is null and shown as "not known". The public answer is unchanged: no
+  credential ids, no date per passkey (the account's own times it always had). The page keeps the list in memory only, and asks for a
+  passkey again when one has joined since. With the credential ids, no device that has a passkey of the account is offered a second one.
+- **What waits is shown as waiting,** and offers no second change. The last passkey that can sign is never offered for removal; the
+  directory refuses an account with none, and a second change under a waiting one.
+- **Once a request signed by a passkey is sent, only the directory's own refusal means that nothing changed.** That holds for all four:
+  a passkey change, a deletion, a stopped reset, signing out everywhere. Without an answer the page says that it does not know.
+- **The page acts only on the account it names,** whatever another tab did meanwhile.
+
+Guarded by section 7 of `scripts/test-signin-host-pages.mjs` and by `scripts/test-signin-host.mjs`.

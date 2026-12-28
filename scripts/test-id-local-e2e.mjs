@@ -430,8 +430,8 @@ const verified = (r) => /✓/.test(r.text) && r.text.includes('id.bento.page')
 const verifiedActors = (rows, email) => rowsFor(rows, email).filter(verified).map((r) => r.actor)
 /** Past every way an old ✓ can still stand: an accepted possession proof (ID_RESEND_WINDOW_MS, 45 s) and then the panel's cached answer (30 s). */
 const OLD_PROOF_MS = 80_000
-/** How long a row may read "checking…": the panel gives the agent 5 s (vouch.ts RESOLVE_TIMEOUT_MS), then it says "couldn't check". */
-const CHECKING_MS = 6_000
+/** How long a row may read "checking…" while an answer is asked for again: two readings, a second apart. */
+const CHECKING_MS = 2_000
 
 /** "Confirm it's you" from the bar, after routine signing lapsed: a new ceremony in the sign-in window. */
 async function confirmAgain(p) {
