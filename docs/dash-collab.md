@@ -565,6 +565,7 @@ The three are one record, `Val` (`value.ts`), wherever a value waits or comes fr
 `theirs_` in somebody else's, `mine_` just written here, `parkVal` with a deleted row. `readsAs` alone reads one, `putVals` and
 `valShown` alone write one into the document. While a column has just got another type from elsewhere (`restored`), what stands in it
 is still of the one before, and no note is made from its type.
+What stands for a value that is missing (`notHere`) is read like the others, but no note is kept of it.
 
 ### 6.9b What is deleted keeps its text: the rules
 
@@ -727,6 +728,8 @@ naming a column says nothing of that column.
 
 - **Rows that came back and a column put in anew, by two people who had not heard of each other:** the column's author did not have those rows, so in it they were empty for
   everybody. Whoever of the two sees that writes what was there again, as an edit of now (`handBack`, `again_`): values as the column's type holds them, corrections and formats.
+  That goes for a row that comes with a state too (`mergeRows`), and a correction or a format from before the column goes from a row that the other side has not got
+  (`fromBefore`), as it does for who hears of the column as an edit.
 - A dataset that is put in again says nothing of a row that was deleted then (`withSheet`), nor does a state of the version before of where rows stand.
 
 Known, all rare: a change of a column's type or formula, or a rule, made while a colleague makes a spreadsheet of the dataset and undoes that at once, and heard of by snapshot

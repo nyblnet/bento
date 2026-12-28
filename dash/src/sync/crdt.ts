@@ -1313,7 +1313,8 @@ export class DashSync {
       const rids = rleExpand(t.rids), was = rids.map((_, i) => readCell(d, i) ?? null)
       const now = rids.map((rid, i) => { const n = rowNode(sh, rid), k = vKey(c), r = this.cellAuth(sh, rid, k, this.rowNames(n, c)); if (was[i] === null || (mine && !this.typedOf(n, k, r))) return was[i]
         // (what stands for a value that is missing here is read like the others, but not kept as that value)
-        return (r && this.notHere(n, k, r) ? this.readsAs(this.typedOf(n, k, r) ?? valOf(was[i], [0, ''], {}), col) : this.valShown(t, rid, c, this.stoodThere(t, c, i, rid, r))) ?? null })
+        const x = this.stoodThere(t, c, i, rid, r)
+        return (r && this.notHere(n, k, r) ? this.readsAs(x, col) : this.valShown(t, rid, c, x)) ?? null })
       // (a dictionary holds nothing but text)
       if (d.enc === 'dict' && !(isText(col.type) && col.kind !== 'link' && col.kind !== 'multi')) t.data[c] = { enc: 'raw', v: clone(now) as never }
       else { const on = now.flatMap((v, i) => (same(v, was[i]) ? [] : [i])); if (on.length) applyPatch(doc, { op: 'setCells', sheet: sh, col: c, rids: on.map((i) => rids[i]), v: on.map((i) => clone(now[i])) }) }
@@ -4939,7 +4940,7 @@ export class DashSync {
     const keys: string[] = [], put: Array<CellOverride | null> = []
     for (const k of new Set([...Object.keys(t.cells ?? {}), ...Object.keys(rt.cells ?? {})])) {
       const c = k.slice(0, k.indexOf(':')), rid = Number(k.slice(c.length + 1)), node = rowNode(sh, rid)
-      if (!inIt(k) || !t.columns.some((x) => x.id === c) || !have.has(rid) || !at.has(rid) || same(t.cells?.[k] ?? null, rt.cells?.[k] ?? null)) continue
+      if (!inIt(k) || !t.columns.some((x) => x.id === c) || !have.has(rid) || (rows && !at.has(rid)) || same(t.cells?.[k] ?? null, rt.cells?.[k] ?? null)) continue
       let now: CellOverride | null | undefined = t.cells?.[k], took = false
       for (const key of [oKey(c), oPKey(c)]) {
         if (ours(node, key)) continue
@@ -5073,6 +5074,12 @@ export class DashSync {
         const c = k.slice(0, k.indexOf(':')), rid = Number(k.slice(c.length + 1))
         // (one in a column that is not here waits for that: `mergeCellReg`)
         if (!some.has(rid) || !sheet.columns.some((x) => x.id === c)) continue
+        // (what is from before the column, which this window put in: said again, as its value is)
+        const node = rowNode(sheet.id, rid), cb = this.births[colNode(sheet.id, c)]
+        for (const [half, m] of [[oKey(c), 1], [oPKey(c), 2]] as const) {
+          const r = rstate.regs?.[node]?.[half]
+          if (r && cb && cb[1] === this.actor && gone(rid, half) && halfOf(m === 1 ? 'g' : 'p', ov)) this.late.push({ op: { a: r[1], s: 0, l: r[0], op: 'ovr', sh: sheet.id, keys: [k], v: [clone(ov)], m: [m] } as OvrOp, g: { r: cb, l: cb[0], hv: {} } })
+        }
         keys.push(k)
         v.push(ovMerge(clone(ov), null, (gone(rid, oKey(c)) ? 1 : 0) | (gone(rid, oPKey(c)) ? 2 : 0)))
       }

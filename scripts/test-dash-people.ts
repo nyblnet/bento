@@ -650,6 +650,16 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
       if (how.startsWith('the rows’ author by')) a.merge(b); else if (how.startsWith('the column’s author by')) b.merge(a); else if (how.startsWith('the column’s author has')) { say(b, a); say(a, b); b.sync.returned = () => [] } else if (how.startsWith('the rows’ author has')) { say(a, b); a.sync.returned = () => []; say(b, a) }
     }, (a) => JSON.stringify([val(a, 'm', 3), val(a, 'm', 4)]) === JSON.stringify(m45) && val(a, 'k', 4) === k5 && T(a).cells?.['m:5']?.v === 99 && T(a).cells['m:5'].bold === true)
   }
+  // a row that somebody puts in and formats or corrects, and then leaves, while a colleague puts its column in anew: one end, however it is heard of
+  for (const [what, put] of [['made bold', { bold: true }], ['corrected', { v: 99, was: 7 }], ['corrected and made bold', { v: 99, was: 7, bold: true }]] as Any) for (const how of ['by the state of whoever changed the column', 'by the state of whoever has the row', 'by each other’s state']) {
+    const a = new Person('ann', book({})), b = new Person('bob', book({})), z = new Person('zed', book({}))
+    a.c({ op: 'insertRows', sheet: 't', rids: [2001], at: [1], values: { m: [7] } }); a.c({ op: 'setOverrides', sheet: 't', keys: ['m:2001'], v: [put] }); const m = a.mail(), c = a.reopen('cat') // (Ann has left; Cat has her file)
+    later(b, 5); b.c(col('m', { type: 'text' })); const n = b.mail(); z.hear(m); z.hear(n)
+    if (how.includes('changed')) c.merge(b); else if (how.includes('has the row')) b.merge(c); else { const d = b.reopen('bob'); b.merge(c); c.merge(d) }
+    c.hear(n); b.hear(m)
+    for (let i = 0; i < 4; i++) { const l = [b, c, z], x = l.map((p) => p.mail()); l.forEach((p, i) => x.forEach((y, j) => { if (i !== j) p.hear(y) })); asked(l) }
+    ok([b, c, z].every((p) => shown(p) === shown(z) && String(val(p, 'm', 1)) === '7' && JSON.stringify(T(p).cells?.['m:2001']) === JSON.stringify(put)), `a cell of a new row ${what} by somebody who has left, its column given another type at that moment, heard of ${how}: it is there for everybody`, [b, c, z].map((p) => [T(p).data.m, T(p).cells]))
+  }
   { // what stands for a value that is missing: it is read by the column's type like the others
     const a = new Person('ann', book({})), b = new Person('bob', book({})), z = new Person('zed', book({})); let c = new Person('cat', book({}))
     // (Bob has nothing but text in it: his change of type changes no value, and is sent as that word alone)
