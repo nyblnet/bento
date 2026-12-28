@@ -23,6 +23,44 @@ address**, and nothing lists or iterates them. Per-IP limits key on a
 daily-salted HMAC, so no raw IP is stored and one day's hashes can't be
 linked to the next.
 
+## Where it is kept
+
+**In the EU.** Every Durable Object (accounts, the roster log, the incident
+index, the per-IP ledger) is made in Cloudflare's jurisdiction `eu`, in one
+place, `src/stores.js`; nothing else may make or find one
+(`scripts/test-directory-stores.ts`). There is no other storage: no KV, R2, D1
+or cache. It is **permanent from the first request on**: an object does not
+move, and the same name without the jurisdiction is another, empty object.
+`GET /v1/log/info` says where the log's object really is (`storedIn`).
+
+What Cloudflare promises for it
+([Data location](https://developers.cloudflare.com/durable-objects/reference/data-location/),
+read 2026-12-28), and what not:
+
+- Promised: such an object **runs and stores its data only in the EU**.
+- Not covered: **the Worker in front of it**. It may run near the person who
+  asks, so a request, the address in it included, may be handled outside the EU
+  before it reaches the object. Keeping that in the EU too is Regional
+  Services, an Enterprise add-on.
+- Not covered: **the object's id**, which Cloudflare logs outside the
+  jurisdiction for billing and debugging. It is derived from the address's hash
+  and does not give the address back; whoever runs the directory, or
+  Cloudflare, could tell which id belongs to a known address.
+- Not said there: where Cloudflare's own 30-day recovery data is kept.
+- **Workers Logs** are not bound to the EU and are on by default for a new
+  Worker, so `wrangler.toml` turns them off. `wrangler tail` streams live lines
+  to whoever runs it, from anywhere.
+- Mail goes through Amazon SES in the region `SES_REGION` names; from there it
+  goes wherever the mailbox is. The sign-in host and bento/home store nothing
+  on a server.
+- The operator of the Cloudflare account can read what is stored there,
+  addresses included. The jurisdiction does not change that.
+
+A local directory (`DEV=1`, `MAILER=log`) keeps its objects on the computer it
+runs on: `wrangler dev` answers that it has no jurisdictions. `--local` starts
+it on this computer; do not press `l` there, which switches to a preview at
+Cloudflare (whose objects would be in the EU as well).
+
 **What it keeps only for a while** (the privacy notice states each; the
 rigs pin the code to it). Each is deleted by the object's own alarm, so an
 address nobody asks about again still ends up holding none of it:
@@ -47,7 +85,7 @@ Every write of one of these brings the alarm forward to its time
 | `GET /v1/keys` | the directory's public keys, for diagnosis (clients trust the list in the signed release) |
 | `GET /v1/log/checkpoint` | the roster transparency log's latest checkpoint (a C2SP signed note) with every witness cosignature, `text/plain; charset=utf-8`, `cache-control: max-age=60` |
 | `GET /v1/log/checkpoint/<size>` | an archived hourly checkpoint, else 404 |
-| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) |
+| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis, storedIn}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) and the jurisdiction its object is in |
 
 The roster's routes and the sign-in host's are below.
 
@@ -190,6 +228,7 @@ the public key in `kernel/src/directory-keys.ts`.
 ## Testing
 
 ```sh
+node scripts/test-directory-stores.ts   # every Durable Object is made in the EU jurisdiction, in one place, and there is no other storage
 node scripts/test-directory.ts          # the retired routes, the address normal form, limits
 node scripts/test-directory-roster.ts   # the passkey roster, setup links, the void, the reset, mail, headers
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation
@@ -661,7 +700,7 @@ maintainer's ruling on D1 is still to come, and `'allow'` restores the earlier
 behaviour). A revoked certificate's status says why: `by: 'incident'` (with
 the incident's id), `'signout'` or `'member'`.
 
-How it finds the accounts: per-address objects cannot be listed, so the
+How it finds the accounts: a Worker cannot list its per-address objects, so the
 `ObIndex` object keeps, per UTC day, the storage name (a hash, never the
 address) of every account with an `ob` = 1 event that day: an enrolment under
 its ceremony's day (the challenge's issue time, the `ceremonyAt` the lever
@@ -692,7 +731,7 @@ anything. Start a local directory with TEST keys first (from
 
 ```sh
 node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk   # fresh test keys; refuses to overwrite either file
-npx wrangler dev --port 8787 --ip 127.0.0.1                                  # reads .dev.vars (git ignores it)
+npx wrangler dev --port 8787 --ip 127.0.0.1 --local                          # reads .dev.vars (git ignores it)
 node lever.mjs --drill --directory http://127.0.0.1:8787 --key <scratch path>/drill-key.jwk
 ```
 
