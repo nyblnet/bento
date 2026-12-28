@@ -25376,3 +25376,16 @@ copies, in slides no automatic saving into the file either, and ⌘S where it as
   Nothing is given up for the session: the next ⌘S without a file looks again. Remembering a file has the 5 s, nobody waits for it.
 
 Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `scripts/test-file-handle.ts`.
+
+## 2026-12-28 — bento/id sign-in pages and bento/home: one look, inside the same policy
+
+`server/signin/public` and `home/web` take the look of bento.page: paper, night, the mark, one clear button. Only the look changed: words,
+ids, roles, hidden states and the order of focus are the ones they had.
+
+- **No font and no picture file.** The policies of both hosts allow none, and a look is no reason to open them. The type is the system's; the
+  mark is drawn in the markup on the sign-in host and with gradients in bento/home.
+- **Night is bento/home's own ground**: the band, the bar over an open document, the strip that names the account, the layer behind a
+  question. What a document draws begins below it.
+- **The two answers of the consent dialog look the same,** so that the look recommends neither, and both are pale while it takes no press yet.
+- **The styles of bento/home are written tight,** one rule a line: the page has a byte budget (`scripts/lib/home-web-budget.mjs`, and the
+  identity build's in `scripts/test-home-web-identity.mjs`).
