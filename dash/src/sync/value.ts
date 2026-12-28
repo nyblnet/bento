@@ -16,12 +16,12 @@ import type { Reg } from './crdt.ts'
 
 /** what records of the table `to` are called; empty for a list of choices, which says it itself */
 export interface Naming { to?: string; of?: Record<string, string> }
-/** `in`: of what type its column was, if a column of that type would not have it so of its text. `as`: it was written as a list into a column of lists */
+/** `in`: of what type its column was, if a column of that type would not have it so of its text (a list has no text). `as`: it was written as a list into a column of lists */
 export interface Note { in?: ColumnType; as?: Naming }
 declare const made: unique symbol
 export type Val = { v?: unknown; r: Reg } & Note & { readonly [made]: true }
 
-export const valOf = (v: unknown, r: Reg, { in: was, as }: Note): Val => ({ ...(v === undefined ? {} : { v }), r, ...(was === undefined ? {} : { in: was }), ...(as === undefined ? {} : { as }) } as unknown as Val)
+export const valOf = (v: unknown, r: Reg, { in: was, as }: Note): Val => ({ ...(v === undefined ? {} : { v }), r, ...(was === undefined || Array.isArray(v) ? {} : { in: was }), ...(as === undefined ? {} : { as }) } as unknown as Val)
 
 /** the records in one value of a link */
 export const recordsIn = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : typeof v === 'number' ? [v] : [])
