@@ -109,7 +109,8 @@ on another domain, static files).
   `{"keyId": "…", "secret": "…"}` on the owner's computer. **Still open:** who
   keeps the second copy of the backup's offline key: ____________ (the owner
   decides it before C4b). *Shows:* `backup.mjs probe`, in B2b and C4b. *Undo:*
-  another provider, any time: a new bucket and another `BACKUP_EPOCH`.
+  another provider, any time: a new bucket and another `BACKUP_EPOCH` (records of
+  accounts deleted more than 31 days before stay behind: README, "Deleted accounts").
 - [ ] **A8 · OWNER · Outside review and the privacy notice.** The review reads
   the code as it is on `main`; what it finds may change what is permanent, so
   it ends before C4. `site-src/id-privacy.html` has blanks only the owner can
@@ -379,7 +380,7 @@ mail. The code itself has no list of testers.
 | what | how | how often |
 |---|---|---|
 | the hosts and the lists | `where.mjs --log`, `check-id-hosting.mjs --live --zone …` | every deploy; weekly |
-| the backup is written | `where.mjs`: owed for an hour says STOP | weekly, and when somebody reads that changes cannot be saved |
+| the backup is written | `where.mjs`: owed for two hours says STOP | weekly, and when somebody reads that changes cannot be saved |
 | the bucket is whole | `backup.mjs check --log <file>`, then `where.mjs --log --keep <checkpoint> --backup-check <file>` | weekly; never less than every 14 days |
 | the log grows and is signed | `where.mjs --log`: entries, witness signatures | weekly |
 | errors | `npx wrangler tail` in `server/directory`: `directory error:`, `roster log:`, `setup mail failed:`, `backup:` | the first days, then on a complaint |
@@ -451,7 +452,7 @@ back to the newest copy: usually nothing is missing.
    `--seen` is the file `where.mjs --log --keep` wrote last; ask the witness's
    operator for a newer one. `--day "<YYYY-MM-DD HH:MM>"` (UTC) only if the
    newest state itself is wrong: whoever changed something since is locked until
-   a reset. *Shows:* the counts. `STOP` means what it says: README, "When the
+   a reset. *Shows:* the counts, and versions that are broken or not opened, if any. `STOP` means what it says: README, "When the
    log is lost".
 4. **CLOUD · A new, closed directory**, as a pull request: in `wrangler.toml`,
    `name = "bento-id-directory-r2"` (the next free number) and `CLOSED =
@@ -459,8 +460,8 @@ back to the newest copy: usually nothing is missing.
 5. **OWNER · Deploy it** as in C4, with a secrets file made as in C3 and a **new**
    writing key. *Shows:* `curl https://id.bento.page/v1/log/info` answers
    `{"error":"closed"}`.
-6. **OWNER · Write it:** the command of step 3 with `--go`. *Shows:* `written: …
-   parts`. If it breaks off, the same command goes on.
+6. **OWNER · Write it:** the command of step 3 with `--go`; its report stays as it is.
+   *Shows:* `written: … parts`. If it breaks off, the same command goes on.
 7. **OWNER · Open it:** `CLOSED = ""`, `preflight.mjs check`, deploy. *Shows:*
    sign in yourself; `where.mjs --log`; the log has at least the lines it had.
    Every browser has to sign in again, and locked accounts have their mail.

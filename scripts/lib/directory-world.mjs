@@ -10,10 +10,11 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import worker, { Backup, Ledger, ObIndex, Roster, RosterLog } from '../../server/directory/src/worker.js'
 import { addressKey } from '../../server/directory/src/address.js'
+import { CONSENT_RP } from '../../server/directory/src/consent.js'
 import { STORES } from '../../server/directory/src/stores.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../../server/directory/src/links.js'
 import { mintLogKeys } from '../../server/directory/logkeys.mjs'
-import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../../kernel/src/statements.ts'
+import { b64uDec, b64uEnc, buildConsent, consentTranscript, sha256b64u, signStatement } from '../../kernel/src/statements.ts'
 import { buildAdel, buildRos, parseRos } from '../../kernel/src/roster.ts'
 import { buildDeviceCert, buildWren } from '../../kernel/src/devices.ts'
 
@@ -147,9 +148,11 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
   }
   w.change = async (email, signer, { add, remove, rq }) => {
     const h = await w.head(email), ch = await challenge(email)
-    const members = add ? [...h.head.members, { kind: 'pk', pub: add.pub, quarantined: false }] : h.head.members.filter((m) => m.pub !== remove)
+    const members = add ? [...h.head.members, { kind: add instanceof AppKey ? 'ck' : 'pk', pub: add.pub, quarantined: false }] : h.head.members.filter((m) => m.pub !== remove)
     const ros = buildRos({ address: email, seq: h.head.seq + 1, prev: await sha256b64u(h.j.ros), members, dirNonce: ch, created: w.now })
-    return w.api('POST', '/v1/roster/request', { email, ros, credId: signer.cid, assertion: await signer.assert(ros), reg: add && await add.register(b64uDec(ch)), rq })
+    const by = signer instanceof AppKey ? { signer: signer.pub, ...await signer.consent(ros, ch, w.now) } : { credId: signer.cid, assertion: await signer.assert(ros) }
+    const joins = add instanceof AppKey ? { newKey: await add.consent(ros, ch, w.now) } : { reg: add && await add.register(b64uDec(ch)) }
+    return w.api('POST', '/v1/roster/request', { email, ros, ...by, ...joins, rq })
   }
   w.reset = async (email, a) => {
     const n = w.mails.length
@@ -185,6 +188,20 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
   w.lastTo = lastTo
   w.HOUR = HOUR
   return w
+}
+
+/** An app's key: on an account for 72 hours, what it asks for takes effect at once. */
+export class AppKey {
+  static async make() {
+    const a = new AppKey()
+    a.kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    a.pub = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', a.kp.publicKey)))
+    return a
+  }
+  async consent(text, nonce, now) {
+    const cns = buildConsent({ rp: CONSENT_RP, purpose: 'roster', docId: null, transcript: await consentTranscript('dir', nonce, text), exp: now + 120_000 })
+    return { cns, sig: await signStatement(this.kp.privateKey, cns) }
+  }
 }
 
 /** A software passkey. */

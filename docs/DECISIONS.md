@@ -25404,6 +25404,11 @@ Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `
   what was left, at least 24 hours, counted from an accepted mail with a link that works. For this a waiting change wakes every hour.
 - **A restore goes into an empty, closed directory under a new Worker name,** the log first and only if it gives every checkpoint known.
   The route exists only while `CLOSED` holds a restore number; each part is signed offline for the origin, the restore number and its object.
+- **An older day is held against the account's newest copy too,** not only against the log: a removal or a stop from minutes before a loss
+  is known there alone. What cannot be read from the bucket ends a restore; only what was read and is broken is passed over.
+- **A deletion alone does not wait for ever for a mail that is refused:** after 14 days it takes effect. Everything else waits.
+- **Another offline key is made with `backup.mjs newoffline`,** which keeps the signing keys and the names' key, and the old key beside the new one.
+- **A new `BACKUP_EPOCH` starts the list afresh.** Records of accounts struck from it before are not written again.
 
 Guarded by `scripts/test-directory-backup.ts`, `scripts/test-directory-backup-writes.ts`, `scripts/test-directory-restore.ts` and the end of
 `scripts/test-id-local-e2e.mjs`.

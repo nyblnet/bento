@@ -14,6 +14,9 @@
 //   R5  the way in: closed, signed, for one restore and one object, into an empty directory only
 //   R6  check: what is missing, broken, old, late or not the directory's
 //   R7  the numbers go on above the highest
+//   R10 what the log's last checkpoint does not know yet: a passkey removed or a change stopped minutes before the loss
+//       is not brought back by an older day; an account set up after that day has its newest state
+//   R11 the bucket cannot be read whole: nothing is decided; another offline key; the same command with --go
 //   R9  time while the directory is closed does not count (src/closed.js): what was waiting waits on, with a link that
 //       works, after a restore and after a pause
 //   R8  what other people see: the kernel's own resolver, over a restore to an older day and the reset after it
@@ -26,7 +29,9 @@ import { openObject, openingKey, sealObject, signingKeys, backupKey } from '../s
 // @ts-ignore
 import { NOT_SAVED } from '../server/directory/src/backup.js'
 // @ts-ignore
-import { main, mintBackupKeys, nextSigner } from '../server/directory/backup.mjs'
+import { main, mintBackupKeys, nextOffline, nextSigner } from '../server/directory/backup.mjs'
+// @ts-ignore
+import { restoreText } from '../server/directory/src/restore.js'
 // @ts-ignore
 import { signIncident, putIncident } from '../server/directory/src/obindex.js'
 // @ts-ignore
@@ -52,11 +57,11 @@ async function start(now?: number) { const b = s3Mock(), w = await directoryWorl
 const NO = 'restore-2027-01'
 let runs = 0
 /** The command, on this bucket, into `to` when --go is among `more`. */
-async function restore(b: Bucket, to: W | null, more: string[] = [], offline = 'offline.json') {
+async function restore(b: Bucket, to: W | null, more: string[] = [], offline = 'offline.json', extra: Record<string, string> = {}) {
   writeFileSync(f('read.json'), JSON.stringify(b.read))
-  const out: string[] = [], report = f(`report-${++runs}.json`)
-  const code = await main(['restore', '--offline', f(offline), '--read', f('read.json'), '--number', NO, ...(more.includes('--seen') ? [] : ['--unseen']), '--report', report, ...more], (s: string) => out.push(s), {
-    vars: varsFor(b), fetchFn: b.fetch, sendFetch: async (u: string, i: RequestInit) => to!.raw(u, i),
+  const out: string[] = [], own = more.indexOf('--report'), report = own >= 0 ? more[own + 1] : f(`report-${++runs}.json`)
+  const code = await main(['restore', '--offline', f(offline), '--read', f('read.json'), '--number', NO, ...(more.includes('--seen') ? [] : ['--unseen']), ...(own >= 0 ? [] : ['--report', report]), ...more], (s: string) => out.push(s), {
+    wait: 1, vars: { ...varsFor(b), ...extra }, fetchFn: b.fetch, sendFetch: async (u: string, i: RequestInit) => to!.raw(u, i),
   })
   let rows: { state: string, address?: string, why?: string, n?: number }[] = []
   try { rows = JSON.parse(readFileSync(report, 'utf8')) } catch { /* stopped before it */ }
@@ -173,6 +178,8 @@ const at = (n: string) => `${n}@example.com`
   ok(/needs a reset/.test(mail?.subject) && /no passkey works on this account until you reset it/.test(mail.body) && mail.body.includes(day.slice(0, 10)) && mail.body.includes(`${SIGNIN}/account`) && n.mails.length === 1, 'R2 the person is told: of which day the copy is, when later changes were, and what to do; nobody else gets a mail')
   const no = [await n.change(at('removed'), a, { add: d }), await n.remove(at('removed'), a)].map((q) => q.j.error)
   ok(no.join() === 'locked,locked', 'R2 a locked account takes no change and no deletion from a passkey')
+  const stop = await n.env.ROSTER.get(await n.key(at('removed'))).fetch('https://roster/op', { method: 'POST', body: JSON.stringify({ op: 'resetVoid' }) }), wb = await n.browser(at('removed'), a)
+  ok((await stop.json()).error === 'locked' && wb.enrolled.status === 403 && wb.enrolled.j.error === 'locked', `R2 nor a passkey's stop of a reset, nor a browser (${wb.enrolled.j.error})`)
   const e = await Passkey.make(), rs = await n.reset(at('removed'), e)
   ok(rs.status === 202, 'R2 a reset by mailed link is taken')
   await n.pass(73 * n.HOUR)
@@ -357,6 +364,93 @@ const at = (n: string) => `${n}@example.com`
   ok(w.mails.length === m && (await w.signin(f1, a)).status === 200, 'R9 where nothing waits, a pause changes nothing and mails nobody')
 }
 
+// --- R10 ---
+const dayOf = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ')
+{
+  // the checkpoint of this hour is out; minutes later the person acts, and minutes after that everything is lost
+  const { b, w } = await start(), rm = at('pressed'), self = at('itself'), cx = at('stopped'), calm = at('calm'), k = new Map<string, Passkey[]>()
+  for (const e of [rm, self, cx, calm]) { const p = [await Passkey.make(), await Passkey.make(), await Passkey.make()]; k.set(e, p); await w.setup(e, p[0]); await w.change(e, p[0], { add: p[1] }) }
+  await w.pass(75 * w.HOUR)
+  for (const e of [rm, cx, calm]) await w.change(e, k.get(e)![1], { add: k.get(e)![2] })
+  await w.pass(2 * w.HOUR)
+  await w.setup(at('last'), await Passkey.make()); await w.pass(5 * MIN)
+  const day = w.now, size0 = await size(w)
+  await w.pass(2 * MIN)
+  await w.void(rm, 'remove'); await w.void(cx, 'cancel'); await w.change(self, k.get(self)![1], { remove: k.get(self)![1].pub }); await w.pass(8 * MIN)
+  const same = await size(w) === size0
+  const { n, r } = await intoNew(w, b, ['--day', dayOf(day)])
+  ok(same && r.state(rm) === 'LOCKED' && r.state(self) === 'LOCKED' && r.state(cx) === 'restored' && r.state(calm) === 'restored', `R10 back to a day minutes before "Cancel, and remove", in the same hour: that account is locked, and so is one whose passkey removed itself (${[rm, self, cx, calm].map((e) => r.state(e))})`)
+  const old = [await n.signin(rm, k.get(rm)![1]), await n.signin(self, k.get(self)![1])]
+  ok(old.every((q) => q.status === 403) && !(await n.head(rm)).j.pending && !(await n.head(cx)).j.pending && (await n.head(calm)).j.pending, 'R10 neither passkey signs in, and what was stopped waits no more; what nobody stopped does')
+  const cool = await n.change(cx, k.get(cx)![1], { add: k.get(cx)![2] })
+  ok(cool.status === 429 || cool.status === 403 || cool.status === 409, `R10 the passkey that asked cannot ask again at once (${cool.status} ${cool.j.error})`)
+  await n.pass(80 * n.HOUR)
+  ok((await n.head(rm)).head.members.length === 2 && (await n.head(cx)).head.members.length === 2 && (await n.head(calm)).head.members.length === 3, 'R10 and nothing of it takes effect later')
+}
+{
+  // set up again after that day; and a setup that failed once before it
+  const { b, w } = await start(), again = at('again'), once = at('once'), p = await Passkey.make(), p2 = await Passkey.make(), q = await Passkey.make()
+  await w.setup(again, p); await w.remove(again, p); await w.pass(76 * w.HOUR)
+  w.down.add('ROSTER_LOG'); const no = await w.setup(once, q); w.down.delete('ROSTER_LOG')
+  await w.pass(3 * w.HOUR); await w.setup(at('other'), await Passkey.make()); await w.pass(3 * w.HOUR)
+  const day = w.now
+  await w.pass(2 * DAY); const s1 = await w.setup(again, p2), s2 = await w.setup(once, q); await w.pass(5 * w.HOUR)
+  const { n, r } = await intoNew(w, b, ['--day', dayOf(day)])
+  ok(no.status >= 500 && s1.status === 200 && s2.status === 200 && r.state(again) === 'restored' && (await n.signin(again, p2)).status === 200, `R10 deleted before that day and set up again after it: the new account is there (${r.state(again)})`)
+  ok(r.state(once) === 'restored' && (await n.signin(once, q)).status === 200, `R10 a setup that failed before that day and worked after it: the account is there (${r.state(once)})`)
+}
+
+// --- R11 ---
+{
+  const { b, w } = await start(), e = at('read'), a = await Passkey.make(), g = at('left'), p = await Passkey.make()
+  await w.setup(e, a); await w.setup(g, p); await w.remove(g, p); await w.pass(80 * w.HOUR)
+  let left = 2
+  b.fault = ((q: { method: string, path: string }) => { if (q.path && left-- > 0) throw new TypeError('fetch failed') }) as never
+  const n = await empty(w, b)
+  let r = await restore(b, n)
+  ok(r.code === 0 && r.state(e) === 'restored', 'R11 a fault while reading the bucket is tried again')
+  const some = [...b.objects.keys()][2]
+  b.fault = ((q: { path: string }) => { if (q.path === some) throw new TypeError('fetch failed') }) as never
+  r = await restore(b, n, ['--go'])
+  ok(r.code === 2 && /could not be read whole, so nothing was decided/.test(r.out) && Object.values(n.objects).every((m) => (m as Map<string, unknown>).size === 0), `R11 what cannot be read is no missing version: the command ends, nothing is sent (${r.out})`)
+  b.fault = ((q: { path: string }) => (q.path ? null : new Response('<ListVersionsResult><IsTruncated>true</IsTruncated></ListVersionsResult>'))) as never
+  r = await restore(b, n)
+  ok(r.code === 2 && /the listing does not go on/.test(r.out), 'R11 nor is a listing that ends early')
+  b.fault = null
+  b.store(some, new TextEncoder().encode('rubbish'))
+  r = await restore(b, n)
+  ok(r.code === 0 && /NOT COUNTED, broken or not the directory's: 1 version\(s\) of 1 object/.test(r.out), 'R11 a version that is broken is said')
+  b.objects.get(some)!.pop()
+
+  // step 3 and step 6 of the runbook: the same command, then with --go, then again
+  const file = f('one-report.json')
+  const dry = await restore(b, n, ['--report', file]), text = readFileSync(file, 'utf8'), over = await restore(b, n, ['--report', file])
+  const go = await restore(b, n, ['--report', file, '--go']), more = await restore(b, n, ['--report', file, '--go'])
+  ok(dry.code === 0 && over.code === 2 && go.code === 0 && more.code === 0 && /stays as it is/.test(go.out) && readFileSync(file, 'utf8') === text, `R11 the command of the try, again with --go: it writes, and the report stays (${[dry, over, go, more].map((x) => x.code)})`)
+}
+{
+  // another offline key, and later a loss
+  const { b, w } = await start(), stays = at('stays'), a = await Passkey.make(), long = at('long-gone'), p = await Passkey.make()
+  await w.setup(stays, a); await w.setup(long, p); await w.remove(long, p); await w.pass(40 * DAY)
+  const next = await nextOffline(K.online, K.offline.signers, K.offline), lost = await nextOffline(K.online, K.offline.signers)
+  const move = async (x: { offline: unknown, vars: Record<string, string> }, epoch: string) => { Object.assign(w.env, x.vars, { BACKUP_EPOCH: epoch }); await w.api('GET', '/v1/backup/status'); await w.pass(10 * MIN) }
+  writeFileSync(f('next.json'), JSON.stringify(next.offline)); writeFileSync(f('lost.json'), JSON.stringify(lost.offline))
+  await move(next, '2')
+  let r = await restore(b, null, [], 'next.json')
+  ok(r.code === 0 && r.state(stays) === 'restored' && /1 deleted/.test(r.out) && !/NOT OPENED/.test(r.out), `R11 another offline key that keeps the old one beside it opens all, also what was written before (${r.out.split('\n')[1]})`)
+  const old = await restore(b, null)
+  ok(old.code === 2 && /^STOP: this offline key does not open the newest version/.test(old.out), 'R11 the old one by mistake: STOP, never quietly an older state')
+  await w.pass(40 * DAY); b.expire(w.now)
+  await move(lost, '3'); await w.pass(40 * DAY); b.expire(w.now)
+  r = await restore(b, null, [], 'lost.json')
+  ok(r.code === 0 && r.state(stays) === 'restored' && /NOT OPENED by this offline key: \d+ version/.test(r.out), 'R11 the old key lost: what was written since the change comes back, and what is closed for good is counted')
+  const n = await directoryWorld({ now: w.now, keys: w.keys, vars: { ...varsFor(b), ...lost.vars, CLOSED: NO }, bucket: b })
+  const go = await restore(b, n, ['--go'], 'lost.json'); await open(n)
+  ok(go.code === 0 && (await n.signin(stays, a)).status === 200 && (await n.signin(long, p)).status === 403, 'R11 and it is written, signed with the new key')
+  const none = await mintBackupKeys(); writeFileSync(f('none.json'), JSON.stringify({ ...none.offline, signers: K.offline.signers }))
+  ok(/^STOP: this offline key opens nothing/.test((await restore(b, null, [], 'none.json')).out), 'R11 a key of another directory: STOP')
+}
+
 // --- R4 ---
 {
   const { b, w } = await start()
@@ -409,6 +503,18 @@ const at = (n: string) => `${n}@example.com`
   const into = await restore(b, lived, ['--go'])
   ok(into.code === 2 && /It is not empty/.test(into.out) && (await lived.store(e)).get('head'), 'R5 a directory that has lived is refused, at its log')
   ok(await tryIt(lived, acc.i) === '409 not-empty', 'R5 and so is an account that is there')
+  // what only the directory itself can refuse, well signed: a chain that does not hold, and a locked account with something waiting
+  const signed = async (change: (d: { state: Record<string, unknown>, locked: unknown }) => void) => {
+    const d = JSON.parse(String(acc.i.body)); change(d)
+    const [, id] = H.split('.'), body = JSON.stringify(d), k = await crypto.subtle.importKey('jwk', K.offline.restore, { name: 'Ed25519' }, false, ['sign'])
+    const sig = Buffer.from(await crypto.subtle.sign({ name: 'Ed25519' }, k, new TextEncoder().encode(await restoreText(NO, 'account', id, body)))).toString('base64url')
+    const x = await fresh(), r = await x.raw(acc.u, { ...acc.i, body, headers: sigOf(`account.${id}.${sig}`) })
+    return { said: `${r.status} ${(await r.json()).error ?? 'ok'}`, store: await x.store(e) }
+  }
+  const forged = await signed((d) => { const l = d.state['link:00000000'] as { ripSig: string }; l.ripSig = (l.ripSig[0] === 'A' ? 'B' : 'A') + l.ripSig.slice(1) })
+  ok(/^400 chain-/.test(forged.said) && !forged.store.get('head'), `R5 a chain that does not verify is not taken, whoever signed the part (${forged.said})`)
+  const lk = await signed((d) => { d.locked = { from: w.now, later: [w.now] }; d.state.pend = { kind: 'member', mailed: true, hash: 'x', ros: 'x', requestedAt: w.now, ripensAt: w.now + DAY, voidTok: 'x' } })
+  ok(lk.said === '200 ok' && lk.store.get('locked') && !lk.store.get('pend'), `R5 a locked account keeps nothing waiting (${lk.said})`)
   // half a log, opened by mistake
   const half = await fresh(), first = parts.find((p) => String((p.i.headers as Record<string, string>)['x-bento-restore']).startsWith('log.'))!
   await half.raw(first.u, first.i); half.env.CLOSED = ''

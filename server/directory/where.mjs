@@ -10,7 +10,8 @@
 //
 // --log also asks the roster log, and the first answer the log ever gives
 // makes its configuration PERMANENT. So it is asked for only after step C4.
-// --keep writes the log's newest checkpoint into <file>: kept outside, it is what
+// --keep writes the log's newest checkpoint into <file>, only if the log has grown
+// since the one in it: kept outside, it is what
 // a restore is held against (backup.mjs restore --seen). --backup-check is the
 // file backup.mjs check --log writes.
 // In a rehearsal's copy (testnames.mjs) it looks at the rehearsal's names.
@@ -86,7 +87,7 @@ export async function whereRows({ root = ROOT, frame = null, log = false, keep =
     else {
       add('C4b', b.backup === 'on', 'the backup is on', `BACKUP is ${b.backup}: every change is refused`)
       add('C4b', b.all === true, 'everything made before it was on is in it', 'not yet: look again in a few minutes')
-      add('C4b', b.owedSince === null || now - b.owedSince < HOUR, `nothing is owed to the backup for longer than an hour${b.written ? ` (last written ${since(b.written)} ago)` : ''}`, `something is, for ${since(b.owedSince)}: STOP, and look at the provider (npx wrangler tail: "backup:")`)
+      add('C4b', b.owedSince === null || now - b.owedSince < 2 * HOUR, `nothing is owed to the backup for longer than two hours${b.written ? ` (last written ${since(b.written)} ago)` : ''}`, `something is, for ${since(b.owedSince)}: STOP, and look at the provider (npx wrangler tail: "backup:")`)
     }
     if (!backupCheck) add('C4b', null, 'the bucket itself was not looked at: backup.mjs check --log <file>, then --backup-check <file> here')
     else {
@@ -104,7 +105,14 @@ export async function whereRows({ root = ROOT, frame = null, log = false, keep =
     add('C5', r.status === 200 && !!info && String(info.minCountersignAt) === vars.MIN_COUNTERSIGN_AT && info.origin === vars.LOG_ORIGIN, 'the roster log answers, with the date and name in wrangler.toml', said(r))
     add('C5', info?.storedIn === JURISDICTION, `the log says it is stored in the jurisdiction "${JURISDICTION}"`, `it says ${JSON.stringify(info?.storedIn ?? null)}: STOP, before any account is made (RUNBOOK.md, C4, "Undo")`)
     const cp = await get(DIRECTORY_ORIGIN + '/v1/log/checkpoint')
-    if (keep && cp.status === 200) writeFileSync(keep, cp.body)
+    if (keep && cp.status === 200) {
+      // the kept one is what a restore is held against: only a longer log of the same name takes its place
+      const of = (t) => { const [origin, size, root] = String(t).split('\n'); return /^\d+$/.test(size ?? '') && root ? { origin, size: Number(size), root } : null }
+      const was = existsSync(keep) ? readFileSync(keep, 'utf8') : null, a = was === null ? null : of(was), b = of(cp.body)
+      const fits = !!b && (was === null || (!!a && a.origin === b.origin && (b.size > a.size || (b.size === a.size && b.root === a.root))))
+      if (fits) writeFileSync(keep, cp.body)
+      add('C5', fits, `the newest checkpoint is kept in ${keep}`, !b ? 'the log\'s answer does not read' : !a ? 'the file holds something else, and was left as it is' : `STOP: the kept one is over ${a.size} entries, and the log now answers ${b.size === a.size ? 'another one over as many' : b.origin === a.origin ? b.size : 'under another name'}. The file was left as it is: it is the proof. Ask before anything else`)
+    }
     const lines = cp.body.split('\n'), signers = lines.filter((l) => l.startsWith('— ')).map((l) => l.split(' ')[1])
     add('C5', cp.status === 200 && signers.includes(vars.LOG_KEY_NAME), `the log published a checkpoint${signers.length ? ` (${lines[1]} entries)` : ''}`, said(cp))
     if (info) add('C5', null, `compare with what C1 printed: log vkey ${info.logKey}, VRF public key ${info.vrfPub}`)

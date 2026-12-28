@@ -17,7 +17,9 @@
 // signed and is known here, the one the owner kept (--seen) included.
 //
 // AN ACCOUNT is held against the log's lines about it (judge). `ahead` copies,
-// of changes that never happened, are passed over when the log shows that.
+// of changes that never happened, are passed over when the log shows that. A
+// copy from an earlier day is held against the account's newest one too
+// (since): the log's lines after its last checkpoint are not in the backup.
 
 import { buildRip, parseRdel, parseRip, parseRos } from '../../kernel/src/roster.ts'
 import { b64uDec } from '../../kernel/src/statements.ts'
@@ -32,23 +34,34 @@ export const DRIFT_MS = DAY
 
 const iso = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ')
 
+/** `f`, tried three times unless the provider says no (a 4xx); then its error. */
+async function again(f, wait) {
+  for (let i = 1; ; i++) {
+    try { return await f() } catch (x) {
+      if (i === 3 || (x.status >= 400 && x.status < 500)) throw new Error(`the bucket could not be read whole, so nothing was decided (${x.message}). Try again`)
+      await new Promise((r) => setTimeout(r, i * wait))
+    }
+  }
+}
+
 /**
  * Every version in the bucket: Map name → { good: [{ n, at, arrived, id, by, open, bytes }] highest first, bad: [{ id, arrived, why }],
  * jumps: [n], current: the version the provider keeps for good }. Needs no offline key.
  */
-export async function readBucket(bucket, signers, { follow = [] } = {}) {
+export async function readBucket(bucket, signers, { follow = [], wait = 1000 } = {}) {
   const out = new Map(), pubs = signers.map((s) => s.pub), last = new Map(signers.map((s) => [s.pub, s.last ?? Infinity]))
   const all = await bucket.versions()
   const one = async (v) => {
     const e = out.get(v.name) ?? { good: [], bad: [], jumps: [], current: null }
     out.set(v.name, e)
+    // what cannot be read now is no broken version: reading goes on after a fault, or the whole command ends
+    const bytes = await again(() => bucket.read(v.name, v.id), wait)
     let h
     try {
-      const bytes = await bucket.read(v.name, v.id)
       h = await readHeader(bytes, pubs, v.name)
       if (v.at > last.get(h.by)) throw new Error('signed by a key that no longer counted when it arrived')
       e.good.push({ n: h.n, at: h.at, arrived: v.at, id: v.id, by: h.by, open: h.open === true, h, bytes })
-    } catch (x) { if (x.status) throw x; e.bad.push({ id: v.id, arrived: v.at, why: x.message }) }
+    } catch (x) { e.bad.push({ id: v.id, arrived: v.at, why: x.message }) }
     if (v.latest) e.current = { id: v.id, n: h?.n ?? null }
   }
   for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(one))
@@ -197,17 +210,48 @@ export async function judge(state, lines, { published, publishedAt }) {
   return { use: true, add, locked: later.length ? later : null, dropped: !!state.pend && !pend }
 }
 
+const linksOf = (st) => Object.keys(st).filter((k) => k.startsWith('link:')).sort().map((k) => st[k])
+const firstOf = (st) => st['link:00000000']?.ros ?? null
+const sameAsk = (a, b) => !!a && !!b && a.hash === b.hash && a.requestedAt === b.requestedAt
+
+/**
+ * What the newest copy knows and an older one of the same account does not: `later`, the times of the changes since;
+ * `stopped`, the older one's waiting change waits no more. What was STOPPED since goes into the older state here: a
+ * passkey's cooldown, a browser signed out or revoked.
+ */
+function since(old, newest) {
+  const a = linksOf(old), b = linksOf(newest), later = []
+  for (const [i, l] of b.entries()) if (l.ros !== a[i]?.ros) later.push(l.ripenedAt)
+  for (const [k, v] of Object.entries(newest)) {
+    if (k.startsWith('cool:') && !(old[k] >= v)) old[k] = v
+    if (k.startsWith('wd:') && old[k] && v.revokedAt) old[k] = v
+  }
+  return { later, stopped: !!old.pend && !sameAsk(old.pend, newest.pend) && !sameAsk(old.pend, newest.pend?.parked) }
+}
+
 /**
  * The whole plan: what goes into an empty directory. `day` (ms): each
- * account as it was then (its signed time), else the newest.
+ * account as it was then (its signed time), else the newest. `keys`: the
+ * offline key's private halves, one or a list (the present one and those before it).
  */
-export async function plan(bucket, priv, signers, { day = Infinity, seen = null } = {}) {
-  const pubs = signers.map((s) => s.pub), open = new Map()
+export async function plan(bucket, keys, signers, { day = Infinity, seen = null } = {}) {
+  const pubs = signers.map((s) => s.pub), open = new Map(), shut = []
+  const opened = async (bytes, name) => {
+    for (const k of [].concat(keys)) try { return (await openObject(bytes, pubs, name, k)).value } catch (x) { if (!/this key does not open it/.test(x.message)) throw x }
+    return null
+  }
   for (const [name, e] of bucket) {
     const versions = []
-    for (const v of e.good) if (!v.open) versions.push({ n: v.n, at: v.at, value: (await openObject(v.bytes, pubs, name, priv)).value })
+    let above = 0
+    for (const v of e.good) if (!v.open) {
+      const value = await opened(v.bytes, name)
+      if (value) versions.push({ n: v.n, at: v.at, value }); else { shut.push({ name, n: v.n }); if (!versions.length) above++ }
+    }
+    // the newest is what counts: an older copy in its place would be a guess
+    if (versions.length && above) throw new Error(`STOP: this offline key does not open the newest version of ${name}, only older ones. It is not the key the directory uses`)
     if (versions.length) open.set(name, versions)
   }
+  if (!open.size && shut.length) throw new Error('STOP: this offline key opens nothing in the bucket')
   const of = (kind) => [...open.values()].filter((vs) => vs[0].value.kind === kind)
   const top = (kind) => of(kind).map((vs) => vs[0]).sort((a, b) => b.n - a.n)
   const cp = top('checkpoint')[0]?.value ?? null
@@ -218,29 +262,37 @@ export async function plan(bucket, priv, signers, { day = Infinity, seen = null 
   const publishedAt = cp && Number(cp.size) === log.published ? cp.at : Math.max(0, ...parsed.slice(0, log.published).map((l) => l.at))
   const accounts = [], report = [], extra = []
   for (const versions of of('account')) {
-    const newest = versions[0], key = newest.value.key
-    const first = (st) => st['link:00000000']?.ros
-    let pick = versions.filter((v) => v.at <= day)
-    // whoever deleted the account stays deleted, and whoever set it up again has the new one, whatever day was asked for
-    if (!newest.value.state.head || (pick[0]?.value.state.head && first(pick[0].value.state) !== first(newest.value.state))) pick = versions
-    // set up after that day: its oldest copy, never nothing
-    if (!pick.length) pick = [...versions].reverse()
-    let done = null
-    for (const v of pick) {
-      const j = await judge(v.value.state, lines, { published: log.published, publishedAt })
-      if (!j.use) { report.push({ key, state: 'passed over', why: j.why, n: v.n }); continue }
-      done = { v, j }
-      break
+    const highest = versions[0], key = highest.value.key
+    /** The first of `list` that agrees with the log. */
+    const usable = async (list) => {
+      for (const v of list) {
+        const j = await judge(v.value.state, lines, { published: log.published, publishedAt })
+        if (j.use) return { v, j }
+        if (!report.some((r) => r.key === key && r.n === v.n)) report.push({ key, state: 'passed over', why: j.why, n: v.n })
+      }
+      return null
     }
-    if (!done) { report.push({ key, state: 'NOT RESTORED', why: 'no copy agrees with the log' }); continue }
-    const { v, j } = done, state = { ...v.value.state }
+    const newest = await usable(versions)
+    if (!newest) { report.push({ key, state: 'NOT RESTORED', why: 'no copy agrees with the log' }); continue }
+    // Whoever deleted the account stays deleted, and whoever set it up (again) after that day has the new one, whatever
+    // day was asked for: only copies of the account there is now are looked at.
+    const now = newest.v.value.state
+    const old = now.head && !newest.j.deleted && newest.v.at > day ? await usable(versions.filter((v) => v.at <= day && v.value.state.head && firstOf(v.value.state) === firstOf(now))) : null
+    const { v, j } = old ?? newest, state = structuredClone(v.value.state)
     if (!Object.keys(state).length) continue // a setup that never happened
     if (j.deleted) { report.push({ key, state: 'deleted', why: 'the log has its deletion, and the record is not in the backup: the address is free' }); continue }
-    if (j.dropped || (state.pend && state.pend.mailed !== true)) delete state.pend
+    let later = j.locked ?? [], dropped = j.dropped
+    if (old) {
+      const s = since(state, now)
+      later = [...new Set([...later, ...s.later])].sort((a, b) => a - b)
+      dropped ||= s.stopped
+      extra.push(...newest.j.add)
+    }
+    if (dropped || (state.pend && state.pend.mailed !== true)) delete state.pend
     extra.push(...j.add)
-    const address = state.head ? (await parseRos(state.head.ros)).value.address : null
-    accounts.push({ key, n: newest.n, at: v.at, state, locked: j.locked ? { from: v.at, later: j.locked } : null })
-    report.push({ key, address, state: j.locked ? 'LOCKED' : state.head ? 'restored' : state.rdel ? 'deleted' : 'mail stop', from: v.at, ...(j.dropped ? { why: 'its waiting change is dropped' } : {}) })
+    const address = state.head ? (await parseRos(state.head.ros)).value.address : null, locked = later.length > 0
+    accounts.push({ key, n: highest.n, at: v.at, state, locked: locked ? { from: v.at, later } : null })
+    report.push({ key, address, state: locked ? 'LOCKED' : state.head ? 'restored' : state.rdel ? 'deleted' : 'mail stop', from: v.at, ...(dropped ? { why: 'its waiting change is dropped' } : {}) })
   }
   const inc = top('incidents')[0], records = inc?.value.records ?? [], vars = inc?.value.vars ?? []
   const have = new Set(log.leaves)
@@ -251,5 +303,5 @@ export async function plan(bucket, priv, signers, { day = Infinity, seen = null 
   const added = [...new Set(extra)].filter((t) => !have.has(t)).sort((a, b) => parseLeaf(a).at - parseLeaf(b).at)
   const listN = Math.max(0, ...[...bucket.values()].filter((e) => e.good[0]?.open).map((e) => e.good[0].n))
   const logN = Math.max(0, ...top('log').concat(top('checkpoint')).map((v) => v.n))
-  return { log: { ...log, leaves: [...log.leaves, ...added], added: added.length, at: publishedAt, n: logN }, accounts, incidents: { records, vars, n: inc?.n ?? 0 }, listN, report }
+  return { log: { ...log, leaves: [...log.leaves, ...added], added: added.length, at: publishedAt, n: logN }, accounts, incidents: { records, vars, n: inc?.n ?? 0 }, listN, report, shut }
 }

@@ -208,8 +208,11 @@ export async function saveState(obj, entries, hint = null) {
 /** Before something that never waits for the backup, best effort: noted first, so a stop right after it is stored is not forgotten. */
 export async function oweFirst(obj) {
   if (obj.dry) return
-  try { const key = await keyOf(obj); if (key) await gated(obj.state, () => owe(obj.env, idOf(obj))) } catch (e) { console.log(`roster: ${e && e.message}`) }
+  if (Date.now() < (obj.oweRetry ?? 0)) return // it did not answer a moment ago: one press must not wait for it several times
+  try { const key = await keyOf(obj); if (key) await gated(obj.state, () => owe(obj.env, idOf(obj))) } catch (e) { oweLater(obj, e) }
 }
+
+const oweLater = (obj, e) => { obj.oweRetry = Date.now() + BACKUP_LIMITS.EVERY_MS - 1000; console.log(`roster: ${e && e.message}`) }
 
 /** The end of every op: what it stored is owed. Never throws; an owed list that does not answer is asked again by the alarm. */
 export async function settle(obj, hint = null) {
@@ -220,7 +223,8 @@ export async function settle(obj, hint = null) {
     const key = await keyOf(obj, hint)
     if (!key) return void (await s.delete('bkOwe')) // nothing is stored for good under an address nobody has set up
     if (!(await s.get('bk'))) await s.put('bk', { key, n: 0, late: false }) // the name outlives the head (a deletion)
-    await owe(obj.env, idOf(obj))
+    if (Date.now() < (obj.oweRetry ?? 0)) throw new BackupError('the owed list did not answer a moment ago')
+    await owe(obj.env, idOf(obj)).catch((e) => { oweLater(obj, e); throw e })
     if (!obj.unsaved && (await s.get('bkOwe'))) await s.delete('bkOwe')
   } catch (e) {
     console.log(`roster: ${e && e.message}`)
@@ -298,7 +302,7 @@ export class Backup {
       const hour = (t) => (Number.isSafeInteger(t) ? t - (t % 3_600_000) : null)
       // strangers read this: no exact time at which somebody changed something
       return json(200, {
-        backup: mode ?? 'not set', owedSince: x.oldest !== undefined && now - x.oldest > BACKUP_LIMITS.TELL_MS ? x.oldest : null, written: hour(x.last), listed: hour(x.listAt),
+        backup: mode ?? 'not set', owedSince: x.oldest !== undefined && now - x.oldest > BACKUP_LIMITS.TELL_MS ? hour(x.oldest) : null, written: hour(x.last), listed: hour(x.listAt),
         all: mode === 'on' && x.whole === this.epoch(), failedAt: hour(x.failedAt),
       })
     }
@@ -367,7 +371,9 @@ export class Backup {
     }
     for (let from = await s.get('noting'); from;) {
       const page = [...await s.list({ prefix: 'w:', limit: BACKUP_LIMITS.READ_PAGE, startAfter: from })]
-      for (const [, w] of page) if (w.key && !(await s.get(`o:${w.key}`))) await this.note(w.key, start)
+      // The list starts afresh: each write puts its entry back, under the name it has now. So another bucket or another
+      // names' key leaves nothing in it that is not there; a struck one, which nothing can write again, leaves it.
+      for (const [k, w] of page) { if (w.key && !(await s.get(`o:${w.key}`))) await this.note(w.key, start); await s.delete(k) }
       if (page.length < BACKUP_LIMITS.READ_PAGE) { await s.delete('noting'); break }
       await s.put('noting', (from = page.at(-1)[0]))
       if (Date.now() - start > BACKUP_LIMITS.RUN_MS) return 1000 // the rest at once after this
@@ -416,7 +422,8 @@ export class Backup {
         // struck already, and written once more for some note of its own that ran out: it stays struck
         const struck = j.gone && had?.gone && !had.key
         if (!had || had.n < w.n) await s.put(`w:${w.name}`, { n: w.n, at: w.at, ...(struck ? {} : { key }), ...(j.gone ? { gone: true } : {}) })
-        if (j.gone && !struck && !(await s.get(`strike:${key}`))) await s.put(`strike:${key}`, { at: w.at + BACKUP_LIMITS.STRIKE_MS, name: w.name })
+        const strike = j.gone && !struck ? await s.get(`strike:${key}`) : null
+        if (j.gone && !struck && strike?.name !== w.name) await s.put(`strike:${key}`, { at: strike?.at ?? w.at + BACKUP_LIMITS.STRIKE_MS, name: w.name })
         await this.sum({ last: w.at })
       }
       if (key === 'log' && j.wrote?.length) await obj.fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupSeen', names: j.wrote.map((w) => w.name) }) })

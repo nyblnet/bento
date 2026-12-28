@@ -11,16 +11,24 @@
 //   W3  what stops something, a sign-in and the due change's Cancel work while the backup is down, and are written later
 //   W4  a write we gave up on, a stop at any moment: owed at once, put right, and the highest number wins
 //   W5  the log: no checkpoint before its lines are in the backup
+//   W7  while the write is under way nobody else gets in, and what waited is seen before the change goes on; what an app
+//       key approves waits for the backup too; what must not cost a write or a wait does not
 //   W6  BACKUP "off" owes everything; switched on, all of it is written; BACKUP_EPOCH; the list; the status
 import { isDeepStrictEqual } from 'node:util'
 // @ts-ignore: .js sources
 import { openObject, openingKey, readHeader, readOpen } from '../server/directory/src/backupseal.js'
 // @ts-ignore
-import { NOT_SAVED } from '../server/directory/src/backup.js'
+import { BACKUP_LIMITS, NOT_SAVED } from '../server/directory/src/backup.js'
 // @ts-ignore
-import { mintBackupKeys, nextSigner } from '../server/directory/backup.mjs'
+import { parseLeaf } from '../server/directory/src/rosterlog.js'
 // @ts-ignore
-import { directoryWorld, Passkey } from './lib/directory-world.mjs'
+import { PUT_TIMEOUT_MS } from '../server/directory/src/backupstore.js'
+// @ts-ignore
+import { mintBackupKeys, nextSigner, reader } from '../server/directory/backup.mjs'
+// @ts-ignore
+import { checkRows, readBucket } from '../server/directory/restore.mjs'
+// @ts-ignore
+import { AppKey, directoryWorld, Passkey } from './lib/directory-world.mjs'
 // @ts-ignore
 import { s3Mock } from './lib/s3-mock.mjs'
 
@@ -133,6 +141,7 @@ const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async
 // --- W3 ---
 {
   const { b, w } = await start(), e = 'carol@example.com', a = await Passkey.make(), c = await Passkey.make(), d = await Passkey.make()
+  await w.pass(7 * MIN) // not on the hour
   await w.setup(e, a); await w.change(e, a, { add: c })
   await w.pass(70 * w.HOUR)
   down(b)
@@ -145,6 +154,7 @@ const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async
   ok(s.status === 200 && s.j.passkeys.length === 1 && b.requests.length === tries, 'W3 signing in goes on, and does not wait for the backup each time')
   const st = await w.api('GET', '/v1/backup/status')
   ok(st.j.backup === 'on' && w.now - st.j.owedSince > 1.5 * w.HOUR && st.j.failedAt, 'W3 the status says since when something is owed')
+  ok([st.j.owedSince, st.j.failedAt].every((t) => t % w.HOUR === 0), 'W3 ... to the hour, never the moment somebody changed something')
   const x = await w.void(e, 'cancel')
   ok(x.status === 200 && !(await w.head(e)).j.pending, 'W3 and the change can still be cancelled')
   b.fault = null
@@ -179,6 +189,14 @@ const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async
   w.down.delete('BACKUPS')
   await w.pass(3 * MIN)
   ok(await same(b, w, e) && w.owed().length === 0, 'W3 ... and the account itself remembers that it is owed')
+  // one press asks an owed list that does not answer once, not at every step (each would wait 3 seconds)
+  await w.pass(73 * w.HOUR); await w.change(e, c, { add: d }); await w.pass(2 * MIN)
+  let asked = 0
+  const list = w.env.BACKUPS, get = list.get.bind(list)
+  list.get = (n: string) => ({ fetch: async (u: string, i: RequestInit) => { if (String(i?.body).includes('"owe"')) { asked++; throw new TypeError('no answer (rig)') } return get(n).fetch(u, i) } })
+  const rm = await w.void(e, 'remove')
+  list.get = get
+  ok(rm.status === 200 && asked === 1, `W3 ... "Cancel, and remove" works, and asks it once (${asked})`)
 }
 
 // --- W4 ---
@@ -294,7 +312,7 @@ const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async
   const reads = [await ask(1), await ask(50)]
   await w.pass(2 * MIN); reads.push(await ask(3))
   ok(reads.join() === '1,0,1', `W6 the public status costs one read with ten accounts owed, and none for a minute after (${reads})`)
-  ok([off.j.written, off.j.listed, off.j.failedAt].every((t) => t === null || t % 3_600_000 === 0), 'W6 it gives strangers no exact time')
+  ok([off.j.written, off.j.listed, off.j.failedAt, off.j.owedSince].every((t) => t === null || t % 3_600_000 === 0), 'W6 it gives strangers no exact time')
   await w.pass(2 * MIN)
   w.env.BACKUP = 'on'
   const on = await w.api('GET', '/v1/backup/status')
@@ -326,6 +344,114 @@ const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async
   w.env.BACKUP = 'yes'
   const bad = await w.setup('x@example.com', await Passkey.make()), st = await w.api('GET', '/v1/backup/status')
   ok(bad.status === 503 && st.j.backup === 'not set', 'W6 a misspelled BACKUP is not "off": changes are refused')
+}
+
+// --- W7 ---
+{
+  const { b, w } = await start(), e = 'heidi@example.com', a = await Passkey.make(), c = await Passkey.make(), d = await Passkey.make(), key = await w.key(e)
+  /** `other` arrives while the next write is under way; was it answered before the write was? */
+  const during = (other: () => Promise<unknown>) => {
+    const x = { early: false, other: null as Promise<unknown> | null }
+    b.fault = (async () => { b.fault = null; let done = false; x.other = other().then((r) => { done = true; return r }); await new Promise((r) => setTimeout(r, 60)); x.early = done; return null }) as never
+    return x
+  }
+  const lines = () => w.leaves().filter((l: string) => parseLeaf(l)?.T === 'r').length
+  // two setups with one link
+  await w.api('POST', '/v1/roster/setup/start', { email: e })
+  const token = w.lastTo(e).body.match(/https?:\/\/\S+/)[0]
+  const { parseSetupLink } = await import('../server/directory/src/links.js' as string), { b64uDec } = await import('../kernel/src/statements.ts')
+  const setup = async (p: Passkey) => { const ch = (await w.api('POST', '/v1/roster/challenge', { email: e })).j.challenge; return { email: e, token: parseSetupLink(token).token, dirNonce: ch, reg: await p.register(b64uDec(ch)!) } }
+  const [s1, s2] = [await setup(a), await setup(c)]
+  let x = during(() => w.api('POST', '/v1/roster/setup', s2))
+  const r1 = await w.api('POST', '/v1/roster/setup', s1), r2 = await x.other as { status: number }
+  ok(!x.early && [r1.status, r2.status].sort().join() === '200,409' && lines() === 1, `W7 a second setup while the first is written: it waits, and one of them is refused (${r1.status}, ${r2.status}; ${lines()} line)`)
+  const mine = (await w.head(e)).head.members[0].pub === a.pub ? a : c, more = mine === a ? c : a
+  // a change taking effect, and the same account asked for something meanwhile
+  await w.change(e, mine, { add: more }); await w.pass(71.5 * w.HOUR)
+  const before = lines()
+  w.now += w.HOUR
+  x = during(() => w.void(e, 'cancel'))
+  await w.objects.ROSTER.get(key).fire(); const late = await x.other as { status: number }
+  ok(!x.early && late.status === 409 && lines() === before + 1 && (await w.head(e)).head.members.length === 2, `W7 a cancel while a due change is written: it waits, comes too late and says so, and the change took effect once (${late.status}, ${lines() - before})`)
+  // two passkeys remove themselves in the same moment
+  await w.change(e, mine, { add: d }); await w.pass(73 * w.HOUR)
+  const api = w.api, made: unknown[] = []
+  w.api = async (m: string, path: string, body?: unknown, o?: string) => (path === '/v1/roster/request' ? (made.push(body), { status: 0, j: {}, text: '' }) : api(m, path, body, o))
+  await w.change(e, d, { remove: d.pub }); w.api = api // made over the same head
+  x = during(() => w.api('POST', '/v1/roster/request', made[0]))
+  const m1 = await w.change(e, more, { remove: more.pub }), m2 = await x.other as { status: number }
+  await w.pass(2 * MIN)
+  ok(!x.early && [m1.status, m2.status].sort().join() === '200,409' && (await w.head(e)).head.members.length === 2 && await same(b, w, e), `W7 two passkeys removing themselves at once: one goes, the other is told to ask again (${m1.status}, ${m2.status})`)
+
+  // an app key's word needs no 72 hours, and waits for the backup all the same
+  const f = 'ivan@example.com', p = await Passkey.make(), k = await AppKey.make(), q = await Passkey.make()
+  await w.setup(f, p); const add = await w.change(f, p, { add: k as never }); await w.pass(146 * w.HOUR)
+  down(b)
+  const was = w.leaves().length, no = await w.change(f, k as never, { add: q })
+  ok(add.status === 202 && no.status === 503 && no.j.error === 'backup' && (await w.head(f)).head.members.length === 2 && w.leaves().length === was, `W7 approved by an app key, the backup down: refused, nothing changed (${add.status}, ${no.status} ${no.j.error})`)
+  b.fault = null
+  const yes = await w.change(f, k as never, { add: q })
+  ok(yes.status === 200 && (await w.head(f)).head.members.length === 3, `W7 ... and asked again at once it works: the refused one holds nothing up (${yes.status} ${yes.j.error ?? ''})`)
+  await w.pass(2 * MIN)
+
+  // renewals are not worth a write
+  const br = await w.browser(f, p); await w.pass(2 * MIN)
+  const puts = b.requests.length, ci = await br.checkin(); await w.pass(2 * MIN)
+  ok(br.enrolled.status === 200 && ci.status === 200 && b.requests.length === puts, 'W7 a browser renewing its sign-in writes nothing')
+  // the object stops between its first store and the end: its alarm comes for the challenge it spent, and notes it
+  {
+    const h = 'mona@example.com', hp = await Passkey.make(), hk = await w.key(h); await w.setup(h, hp); await w.pass(2 * w.HOUR)
+    const ix = w.env.OBINDEX, get = ix.get.bind(ix)
+    let hit = 0
+    ix.get = (n: string) => { const o = get(n); return { fetch: async (u: string, i: RequestInit) => { if (n.startsWith('ob:') && !hit++) { w.stop('ROSTER', hk); throw new TypeError('gone (rig)') } return o.fetch(u, i) } } }
+    await w.browser(h, hp).catch(() => null)
+    ix.get = get
+    const day = [...await w.store(h)].some(([k]) => (k as string).startsWith('obday:'))
+    await w.pass(26 * w.HOUR)
+    ok(hit > 0 && day && await same(b, w, h) && w.owed().length === 0, 'W7 the object stops after its first store: with nobody coming back, it is in the backup all the same')
+  }
+  // a stop's link is owed before the log has its line
+  await w.change(f, p, { remove: q.pub }); await w.void(f, 'remove'); await w.pass(2 * MIN)
+  const log = w.env.ROSTER_LOG, get = log.get.bind(log), id = await w.id(f), seen: boolean[] = [], owed = w.objects.BACKUPS.get('backup').store
+  log.get = (n: string) => { const o = get(n); return { fetch: async (u: string, i: RequestInit) => { if (String(i?.body).includes('"append"')) { seen.push(owed.has(`o:${id}`)); owed.delete(`o:${id}`) } return o.fetch(u, i) } } }
+  const un = await w.void(f, 'undo')
+  log.get = get
+  ok(un.status === 200 && seen.length === 2 && seen.every(Boolean), `W7 putting a passkey back: owed before each of its two lines (${seen})`)
+  await w.pass(2 * MIN)
+  // the incident records go every day, whether or not anything changed
+  const inc = async () => (await all(b)).filter((o) => o.value.kind === 'incidents').length, i0 = await inc()
+  await w.pass(10 * 24 * w.HOUR)
+  const got = await inc() - i0
+  ok(got >= 9 && got <= 11, `W7 the incident records are written every day (${got} in ten)`)
+  // closed: nobody writes, the log neither
+  await w.setup('nina@example.com', await Passkey.make()) // the log has a line to publish
+  w.env.CLOSED = 'pause-2027'; await w.pass(MIN)
+  const at = b.requests.length, cp = JSON.stringify([...w.logStore()].filter(([k]: [string]) => !/^leaf:/.test(k)))
+  await w.pass(5 * w.HOUR)
+  ok(b.requests.length === at && JSON.stringify([...w.logStore()].filter(([k]: [string]) => !/^leaf:/.test(k))) === cp, 'W7 closed: nothing is written to the backup, and the log signs nothing')
+  w.env.CLOSED = ''
+  ok(BACKUP_LIMITS.OWE_TIMEOUT_MS === 3_000 && PUT_TIMEOUT_MS === 5_000, 'W7 what runs with an account\'s gate closed ends after 3 and 5 seconds: the platform ends an object whose gate stays closed for some 30')
+}
+
+// --- W8: another place, and another offline key ---
+{
+  const { b, w } = await start(), gone = 'judy@example.com', stays = 'karl@example.com', soon = 'lena@example.com', p = await Passkey.make()
+  for (const e of [gone, stays, soon]) await w.setup(e, p)
+  await w.remove(gone, p); await w.pass(40 * 24 * w.HOUR); await w.remove(soon, p); await w.pass(4 * 24 * w.HOUR)
+  const whole = async (x: Bucket) => checkRows(await readBucket(reader(varsFor(x), x.read, x.fetch), [{ pub: PUB, last: null }]), w.now).filter((r: { state: string }) => r.state === 'FAIL').map((r: { text: string }) => r.text).join(' | ')
+  const list = () => [...w.objects.BACKUPS.get('backup').store].filter(([k]) => k.startsWith('w:')).map(([k, v]) => [k.slice(2), v] as [string, { gone?: boolean, key?: string }])
+  ok(await whole(b) === '' && list().some(([, v]) => v.gone && !v.key) && list().some(([, v]) => v.gone && v.key), 'W8 rig: one account deleted long ago and struck, one a few days ago')
+  b.objects.clear(); w.env.BACKUP_EPOCH = '2'
+  await w.api('GET', '/v1/backup/status'); await w.pass(3 * MIN)
+  ok((await w.api('GET', '/v1/backup/status')).j.all && await whole(b) === '' && await same(b, w, soon) && await same(b, w, stays), `W8 the bucket emptied, a new epoch: check finds it whole, the one struck long ago is no longer expected (${await whole(b)})`)
+  await w.pass(2 * MIN) // the public status is kept for a minute
+  const b2 = s3Mock({ bucket: 'other-bucket' }), names = (await mintBackupKeys()).online.BACKUP_NAME_KEY
+  w.env.BACKUP_FETCH = b2.fetch
+  Object.assign(w.env, { BACKUP_BUCKET: b2.bucket, BACKUP_NAME_KEY: names, BACKUP_EPOCH: '3' })
+  await w.api('GET', '/v1/backup/status'); await w.pass(3 * MIN)
+  ok(await whole(b2) === '' && list().every(([n]) => b2.objects.has(`v1/${n}`)) && await same(b2, w, stays), `W8 another bucket with another names' key: the list holds the new names only, and check finds it whole (${await whole(b2)})`)
+  await w.pass(32 * 24 * w.HOUR)
+  ok(!list().some(([, v]) => v.gone && v.key) && list().some(([, v]) => v.gone), 'W8 ... and an account deleted before the move is still struck in its time')
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)

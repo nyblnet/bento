@@ -110,7 +110,8 @@ BACKUP_REGION = ""
 BACKUP_BUCKET = ""
 BACKUP_KEY = ""
 # Any other text than the last one has everything written again, once (after a
-# lost bucket, or a writing key in wrong hands).
+# lost bucket, or a writing key in wrong hands). The records of accounts deleted
+# more than 31 days before cannot be: README, "Deleted accounts".
 BACKUP_EPOCH = "1"
 # Closed (src/closed.js): while CLOSED holds a word the directory answers 503 to
 # everything, and nothing that waits goes on: "pause-<date>" to stop everything

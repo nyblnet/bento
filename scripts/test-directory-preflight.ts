@@ -210,6 +210,11 @@ try {
   ok(/not yet: .*14 days.*STOP/.test(await book4({}, f('old.json'))) && /not yet: .*STOP/.test(await book4({}, f('none.json'))), 'P6 the last good check of the bucket is 15 days old, or not there: STOP')
   ok(/look: the backup is "off".*STOP before D3/.test(await book4({ backup: 'off' })) && /not yet/.test(await book4({ backup: 'not set' })) && /not yet/.test(await book4({ all: false })), 'P6 off is said, a misspelled setting and an unfinished first run are steps not done')
   ok(await where(['--log', '--keep', f('kept.txt')], () => {}, { root: tree, now, ...up }) !== 2 && readFileSync(f('kept.txt'), 'utf8') === note && await where(['--keep', f('x.txt')], () => {}, down) === 2, 'P6 --log --keep writes the newest checkpoint into a file')
+  const keepIt = async () => (await whereRows({ root: tree, log: true, keep: f('kept.txt'), now, ...up }) as Where[]).find((r) => /newest checkpoint is kept/.test(r.text))!, first = note
+  const swap = async (t: string) => { note = t; const r = await keepIt(); note = first; return `${r.state} ${/STOP/.test(r.text) ? 'STOP ' : ''}${readFileSync(f('kept.txt'), 'utf8') === first}` }
+  const kept4 = [await swap(first), await swap(first.replace('\n7\n', '\n1\n')), await swap(first.replace('\nAAAA\n', '\nBBBB\n')), await swap(first.replace('roster-log/v1\n', 'roster-log/v2\n'))]
+  ok(kept4.join() === 'done true,not yet STOP true,not yet STOP true,not yet STOP true', `P6 a shorter log, another one as long, or another name: STOP, and the kept checkpoint stays (${kept4})`)
+  ok(await swap(first.replace('\n7\n', '\n8\n')) === 'done false', 'P6 a longer one takes its place'); writeFileSync(f('kept.txt'), first)
   const stored = (rows: Where[]) => rows.find((r) => /is stored in the jurisdiction/.test(r.text))
   note = note.replace('— w ', '— someone-else ')
   ok((await whereRows({ root: tree, log: true, now, ...up }) as Where[]).some((r) => r.step === 'C5c' && r.state === 'not yet' && /missing: w/.test(r.text)), 'P6 with --log: a witness that has not signed is a step not done, whoever else signed')

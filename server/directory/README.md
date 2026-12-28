@@ -836,8 +836,8 @@ publishes no checkpoint whose lines are not in the backup.
 |---|---|
 | setup; asking to add or remove a passkey, for a reset, for a deletion; a passkey removing itself | refused (503 `backup`): nothing changed, no mail |
 | a waiting change that is due (addition, removal, reset, deletion) | goes on waiting, tried every minute; it can still be stopped |
-| cancelling, "Cancel, and remove the passkey that asked", putting one back, stopping a reset or a deletion, an incident mail's revert, signing out every browser, the incident lever | work as ever, and are written later |
-| signing in, a browser's renewal, checking work | work as ever |
+| cancelling, "Cancel, and remove the passkey that asked", putting one back, stopping a reset or a deletion, an incident mail's revert, signing out every browser, the incident lever | go on, and are written later |
+| signing in, a browser's renewal, checking work | go on |
 
 **One object every change depends on.** `Backup` keeps what is owed, and a
 change waits until it has noted the account (at most 3 seconds, then "backup").
@@ -845,8 +845,9 @@ So it is kept light: noting is a few small writes, the public status is one
 read and is kept for a minute in front of it, and whatever goes through all
 accounts does so page by page in its alarm. Restarted, it loses nothing: all of
 it is stored, and the alarm comes back. Slow or gone, new changes are refused,
-while everything in the table's last two rows goes on; an account that could
-not be noted remembers that itself. Measured in the local runtime (2026-12-28):
+while everything in the table's last two rows goes on, up to 3 seconds later
+once a minute for each account; an account that could not be noted remembers
+that itself. Measured in the local runtime (2026-12-28):
 it takes some 330 notes a second one after the other and 700 with 50 to 300 at
 once; at 1,000 in the same instant 260, and then many wait longer than the 3
 seconds and are refused. The incident lever and the mail stops come one account
@@ -855,16 +856,21 @@ speed is not measured.
 
 **What the last seconds before a loss can cost.** A change that waited for the
 backup is in it. What waits for nothing (a cancel, a suspension, a sign-out) is
-written some 5 seconds later; if the storage is lost in between, a restore does
+written some 5 seconds later, up to a minute if a run is under way, and after
+everybody else if everything is being written again (a new `BACKUP_EPOCH`); if the storage is lost in between, a restore does
 not know of it. Every browser is signed out by a restore anyway.
 
 **Deleted accounts.** The deletion record replaces the account's object, and is
 written once more a day later in case an older write arrived late. The versions
-with the account in them are gone 30 days after they were replaced.
+with the account in them are gone 30 days after they were replaced. A day after
+that its id is struck from the list, so nothing can write that record again:
+with a new, empty bucket the ones struck before are not in it, and after a
+restore from there such an address reads as never used instead of deleted. The
+account itself never comes back.
 
 **Looking after it.** `GET /v1/backup/status` says whether it is on, since when
-something is owed and when something was last written, never how much;
-`where.mjs` reads it and says STOP past one hour. Every week, on the owner's
+something is owed and when something was last written, to the hour, never how
+much; `where.mjs` reads it and says STOP past two hours. Every week, on the owner's
 computer (no offline key needed):
 
 ```sh
@@ -876,7 +882,8 @@ node server/directory/where.mjs --frame https://<frame site> --log --keep <check
 should be, or not the directory's. It has to be run more often than every 30
 days: after that, what somebody wrote over is gone. `where.mjs` says STOP once
 the last good one is 14 days old. Keep the checkpoint file: a restore is held
-against it.
+against it. `where.mjs` writes only a longer log's checkpoint over it, and says
+STOP if the log has become shorter or another one.
 
 **Changing a key.**
 
@@ -891,9 +898,13 @@ against it.
 - *The names' key*, `BACKUP_NAME_KEY`: **never, for the same bucket.** Every
   object would get another name, and the ones under the old names would stay
   there for good, deleted accounts too. Only together with a new, empty bucket.
-- *The offline key* (lost, or known to somebody): `keygen` again, the new
-  `BACKUP_KEY` and `RESTORE_PUBKEY`, another `BACKUP_EPOCH`. Lost, the versions
-  from before cannot be opened by anybody. Known, whoever also reads the bucket
+- *The offline key* (lost, or known to somebody): `backup.mjs newoffline
+  --public … --online … [--offline <the old one>] --out …`, off line, **never
+  `keygen`**, which would make other signing and names' keys too; the new
+  `BACKUP_KEY` and `RESTORE_PUBKEY`, another `BACKUP_EPOCH`. Given the old
+  file, the new one opens what was written before as well. Lost, the versions
+  from before cannot be opened by anybody, nor the records of accounts deleted
+  more than 31 days before; a restore counts them. Known, whoever also reads the bucket
   can read what is there until those versions are gone; and another names' key
   and bucket are not needed.
 
@@ -928,14 +939,18 @@ meanwhile, and takes nothing into an object that holds something already.
 
 - **The log** comes back line by line and must give every checkpoint known, the
   one the owner kept included, or the restore stops and sends nothing. It then
-  goes on where it stood. Lines newer than the last checkpoint that were lost
-  are put back from the accounts.
+  goes on where it stood. Of the lines newer than the last checkpoint, which may
+  be lost, those of the accounts' changes, of what waits, of deletions and of
+  incidents are put back; a cancel's, and a request's that ended since, are not.
 - **Accounts** come back as they were in the newest copy (or on a chosen
   `--day`), with what was waiting: it waits on ("Closing the directory" below),
   and its mailed links still work. Every browser is signed out.
-- **Deleted accounts stay deleted**, whatever day is chosen.
-- **LOCKED**: the log knows a later change of the account than the copy has (an
-  older day was chosen, or the newest copies are lost). A removed passkey could
+- **Deleted accounts stay deleted**, whatever day is chosen, and an account set
+  up after that day comes back as its newest copy.
+- **What was stopped since that day stays stopped**: the newest copy is asked
+  too, so a change cancelled minutes before the loss does not wait again.
+- **LOCKED**: the log, or the account's newest copy, knows a later change than
+  the copy has (an older day was chosen, or the newest copies are lost). A removed passkey could
   be on it again, so none works: no sign-in, no change. The person is mailed
   which day the copy is from and when it was changed since, and a reset by
   mailed link, with its 72 hours, unlocks it.
@@ -945,7 +960,9 @@ meanwhile, and takes nothing into an object that holds something already.
   with the kernel's resolver, `scripts/test-directory-restore.ts`, R8).
 - **Which version counts**: the highest number signed by a key that still
   counted when the *provider* received it. A number that jumps far above the one
-  before is not followed, and is named; `--follow <name>` takes it.
+  before is not followed, and is named; `--follow <name>` takes it. A version
+  that is broken or not the directory's is counted and passed over. One that
+  could not be *read* ends the command: nothing is decided on half a bucket.
 
 **When the log is lost** (the restore says STOP: a published checkpoint has more
 lines than the backup, or other ones): that log has ended. It must not go on

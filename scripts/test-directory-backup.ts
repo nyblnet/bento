@@ -116,7 +116,7 @@ const name = await signer.name('account', 'k1')
 const dir = mkdtempSync(join(tmpdir(), 'bento-backup-'))
 try {
   const out: string[] = [], log = (s: string) => { out.push(s) }
-  ok((await main(['keygen', '--out', join(dir, 'k')], log)) === 0, 'B3 keygen mints two files')
+  ok((await main(['keygen', '--out', join(dir, 'k')], log)) === 0, 'B3 keygen mints its files')
   const off = readFileSync(join(dir, 'k/backup-offline.json'), 'utf8'), on = readFileSync(join(dir, 'k/backup-online.json'), 'utf8')
   const o = JSON.parse(off), sk = JSON.parse(JSON.parse(on).BACKUP_SIGN_KEY)
   ok([o.open.x, o.open.k, o.restore.d, sk.d].every((s) => typeof s === 'string' && s.length > 40 && !out.join('\n').includes(s)), 'B3 no private key is printed')
@@ -126,10 +126,17 @@ try {
   ok((await main(['keygen'], log)) === 2 && (await main([], log)) === 2 && (await main(['probe'], log)) === 2, 'B3 a wrong call says how, and does nothing')
 
   const nx = (last: string, to: string) => main(['newsign', '--offline', join(dir, 'k/backup-offline.json'), '--last', last, '--out', join(dir, to)], log)
-  ok((await nx('gestern', 'x')) === 2 && (await nx('2027-03-01', 'k2')) === 0, 'B3 newsign wants a day, and writes two new files')
+  ok((await nx('gestern', 'x')) === 2 && (await nx('2027-03-01', 'k2')) === 0, 'B3 newsign wants a day, and writes new files')
   const o2 = JSON.parse(readFileSync(join(dir, 'k2/backup-offline.json'), 'utf8')), n2 = JSON.parse(readFileSync(join(dir, 'k2/backup-online.json'), 'utf8'))
   ok(o2.signers.length === 2 && o2.signers[0].pub === o.signers[0].pub && o2.signers[0].last === Date.parse('2027-03-02') && o2.signers[1].last === null && JSON.parse(n2.BACKUP_SIGN_KEY).x === o2.signers[1].pub, 'B3 the old signing key counts to the end of its last day, the new one from now on')
   ok(n2.BACKUP_NAME_KEY === JSON.parse(on).BACKUP_NAME_KEY && o2.BACKUP_NAME_KEY === n2.BACKUP_NAME_KEY && o2.BACKUP_KEY === o.BACKUP_KEY && JSON.stringify(o2.open) === JSON.stringify(o.open) && readFileSync(join(dir, 'k/backup-offline.json'), 'utf8') === off, 'B3 the names\' key and what opens the backups stay the same, and the old files are not touched')
+
+  const no = (more: string[], to: string) => main(['newoffline', '--public', join(dir, 'k2/backup-public.json'), '--online', join(dir, 'k2/backup-online.json'), ...more, '--out', join(dir, to)], log)
+  ok((await no(['--offline', join(dir, 'k2/backup-offline.json')], 'k3')) === 0 && (await no([], 'k4')) === 0 && (await main(['newoffline', '--out', join(dir, 'k5')], log)) === 2, 'B3 newoffline works with the old offline file and without it')
+  const o3 = JSON.parse(readFileSync(join(dir, 'k3/backup-offline.json'), 'utf8')), o4 = JSON.parse(readFileSync(join(dir, 'k4/backup-offline.json'), 'utf8'))
+  ok(JSON.stringify([o3.signers, o3.BACKUP_NAME_KEY, o4.signers, o4.BACKUP_NAME_KEY]) === JSON.stringify([o2.signers, o2.BACKUP_NAME_KEY, o2.signers, o2.BACKUP_NAME_KEY]) && readFileSync(join(dir, 'k3/backup-online.json'), 'utf8') === readFileSync(join(dir, 'k2/backup-online.json'), 'utf8') && new Set([o2, o3, o4].map((x) => x.BACKUP_KEY)).size === 3 && new Set([o2, o3, o4].map((x) => x.RESTORE_PUBKEY)).size === 3, 'B3 the signing keys and the names\' key stay, the offline key and the restore key are new')
+  ok(JSON.stringify(o3.before) === JSON.stringify([o2.open]) && o4.before === undefined && !out.join('\n').includes(o3.open.x) && !out.join('\n').includes(o3.restore.d), 'B3 the old key is kept beside the new one only when it was given; none is printed')
+  ok((await main(['newoffline', '--public', join(dir, 'k/backup-public.json'), '--online', join(dir, 'k2/backup-online.json'), '--out', join(dir, 'k6')], log)) === 2, 'B3 files of two states of the keys are refused')
 
   const b = s3Mock(), vars = { ...K.vars, BACKUP_ENDPOINT: 'https://s3.example.eu', BACKUP_REGION: b.region, BACKUP_BUCKET: b.bucket }
   const secretsOf = (m: ReturnType<typeof s3Mock>) => ({ ...K.online, BACKUP_ACCESS_KEY_ID: m.write.keyId, BACKUP_SECRET_ACCESS_KEY: m.write.secret })
