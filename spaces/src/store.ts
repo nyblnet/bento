@@ -58,8 +58,8 @@ const UNDO_BUDGET = 24 * 1024 * 1024
  * NOT on the list, deliberately: `theme` (and any design setting) is content
  * and undoes like content; `format`/`version`/`policy` describe how the content
  * is encoded and travel with it; `assets` is kept by undo/redo for a different
- * reason — snapshots omit it for size (UNDO_RULES) — and a replaceDoc brings
- * its own.
+ * reason — snapshots omit it for size (UNDO_RULES) — and a replaceDoc adds
+ * its own to those there are.
  *
  * The list is the kernel's (kernel/src/docfields.ts) and is re-exported here;
  * what ENFORCES it now is the field map's classes (identity / mode /
@@ -142,7 +142,7 @@ export const rulesFor = (direction: RestoreDirection): RestoreRules =>
  * over: undoing an image insert removes the block's `asset:` reference, never
  * the bytes (the pool is pruned on save, where nothing else can still be
  * pointing at it). Version restore and Replace from JSON carry their own pool,
- * so there `assets` follows like any content.
+ * which replaceDoc adds to the live one.
  */
 const UNDO_RULES: RestoreRules = { ...RESTORE_RULES, keepLive: { assets: 'live' } }
 validateRestoreRules(UNDO_RULES)
@@ -633,7 +633,14 @@ export class Store {
     this.dirty = true
     this.endRun()
     this.checkpoint()
-    this.doc = applyRestore(this.doc, next, direction, rulesFor(direction), at)
+    const was = this.doc as Record<string, unknown>, now = applyRestore(this.doc, next, direction, rulesFor(direction), at)
+    // The pictures there are stay: ⌘Z, the version history and colleagues may still name one that
+    // `next` lacks. The file has only those that something names (usedassets.ts).
+    for (const k of ['assets', 'blobs']) if (was[k]) (now as Record<string, unknown>)[k] = { ...was[k], ...(now as Record<string, object | undefined>)[k] }
+    // a reference says which bytes: not those of a picture that `next` has changed under its name
+    const refs = (now as { blobs?: Record<string, unknown> }).blobs, own = (next as { blobs?: object }).blobs
+    if (refs) for (const k of Object.keys(next.assets ?? {})) if (!Object.hasOwn(own ?? {}, k) && next.assets![k] !== (was.assets as Record<string, string> | undefined)?.[k]) delete refs[k]
+    this.doc = now
     this.reindex()
     this.pageId = homePage(next)?.id ?? ''
     this.emit('doc')
