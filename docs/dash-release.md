@@ -48,6 +48,8 @@ list of August is done but for the points below; it is in this file's history.
 For after 0.3.0:
 
 - A quiet mark at a cell whose newest value is known to be missing and that nobody can give, the same for all.
+- A percent or a duration made text should be what the cell showed (`12%`, `1:30`), by the reader's locale; it is `0.12` and the number of
+  seconds now. Both together: text is read back the right way since 0.3.0, so nothing is lost by it.
 - `31/12/2024` typed in a date column stays text without a word. It should say so at the cell.
 - An undo that cannot be carried out says why and stays, and what was done before it cannot be undone either. After the second try it
   should be possible to go past it, saying so.
