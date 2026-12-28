@@ -593,7 +593,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // session left for this docId is deleted (this docId's only).
   if (isBodySealed()) void clearRecovery(store.doc.docId)
   else if (!store.readOnly) void checkRecovery()
-  if (!store.readOnly) onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return checkRecovery(snap, opened as TalkDoc) })
+  if (!store.readOnly) onLateRecovery((snap, opened) => snap.docId === store.doc.docId && checkRecovery(snap, opened as TalkDoc))
 
   /** `late`: a copy that could not be read when the talk was opened, as `opened` */
   async function checkRecovery(late?: Snapshot, opened?: TalkDoc): Promise<void> {

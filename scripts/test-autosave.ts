@@ -315,6 +315,10 @@ if (APP === 'bento-slides') {
   await getRecovery('re-none'); await sleep(20); const survived = await there('re-1')
   offered.length = 0; await putRecovery(doc('re-1', 'later')); quiet()
   ok(survived === '[["EARLIER"],[]]' && offered.join() === 'EARLIER', `a save while it cannot be read does not delete it: it is still offered (${survived}, ${offered})`)
+  // the app has another document open by then
+  await putRecovery(doc('re-1', 'EARLIER')); await cut(); plan = ['fail', 'fail', 'fail']; await getRecovery('re-1'); pass(70_000); plan = []
+  const not = onLateRecovery(() => false), kept0 = await putRecovery(doc('re-1', 'now')); not()
+  ok(kept0 === false && await there('re-1') === '[["EARLIER"],[]]', `one that the app cannot offer stays for the next opening (${await there('re-1')})`)
   // the offer comes with the document as it was opened, and what is kept is what it is by the end of the offer
   await putRecovery(doc('re-1', 'EARLIER')); await cut(); plan = ['fail', 'fail', 'fail']; const open1: any = { ...doc('re-1', 'FILE'), collab: { k: 1 } }
   await getRecovery('re-1', open1); open1.title = 'typed'; pass(70_000); plan = ['slow']; let was: any; const quiet2 = onLateRecovery((_: any, opened: any) => { was = opened })

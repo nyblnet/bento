@@ -23959,6 +23959,25 @@ could be switched on again. Now such a copy stays off.
 
 Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/test-reset-stays-off-browser.mjs`.
 
+## 2026-12-26 · A deck is only written to its own file (bento/slides)
+
+The held file handle belongs to the deck on screen.
+
+- **Another document enters the window through one function,** `Editor.takeOver`: behind every write already queued
+  (`afterPendingWrites`, as dash does) and in one step it sets or clears the handle, ends undo (`store.openDoc`) and closes the first
+  deck's offers (Restore, Version history, the file changed on disk, its password). `store.replaceDoc` is for new content of the SAME
+  document. `scripts/test-slides-save-revisions.ts` lists every caller of both.
+- **“No file of its own yet” is a state** (`fileless`): a deck made from a template, a duplicate, a dropped file that may not be written.
+  Any handle that turns up then is another document's (a host hands over the template at launch) and is let go. ⌘S asks, with the
+  `bento-copy` picker id, because a host answers `bento-doc` with the window's own file; the answer ends the state. “Update this file”
+  is not offered until then. A template is only ever read.
+- **A duplicate used to be saved as a copy,** which stayed on the original's file and wrote the new deck there. It lets go first now.
+  The original's file stays exactly as last saved. An edit made just before, which the automatic save had not reached yet, is in the
+  duplicate and in the original's recovery copy, which its file offers when it is opened again (a sealed deck keeps no such copy).
+- **Left:** the kernel itself still hands a template's handle over at launch; an app without this state has to refuse it.
+
+Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
+
 ## 2026-12-26 — kernel: a recovery store that fails is tried again, and a copy that cannot be kept is said
 
 What the entry of 2026-12-22 left open.
@@ -23970,7 +23989,8 @@ What the entry of 2026-12-22 left open.
   asked for once more. Then the app is handed it as soon as it can be read (`onLateRecovery`), and offers it without taking the keyboard;
   the app compares it with the document as it was opened, not with the one on screen, which has been edited since;
   only after that the next copy takes its place, so closing such an offer, or keeping the file, gives the old one up. A save before that
-  does not delete it. An app that does not listen (mail) keeps the old one for the next opening, and gets no new one until then.
+  does not delete it. If another document has the window by then (slides: a dropped deck, a duplicate), the old copy stays for the
+  next opening, and what was said about the first document's copy goes with it. An app that does not listen (mail) keeps the old one for the next opening, and gets no new one until then.
 - **Discard takes the copy that was offered,** by its time, not one written since.
 - **A deletion does not wait, and is made up for.** Setting a password deletes every copy; if there is no database just then, they are
   deleted as soon as there is one, though a sealed document opens it for nothing else. The same for the older shared database. After ten

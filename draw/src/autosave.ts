@@ -74,7 +74,7 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
     )
   }
   void check()
-  onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return check(snap, opened as DrawDoc) })
+  onLateRecovery((snap, opened) => snap.docId === store.doc.docId && check(snap, opened as DrawDoc))
 }
 
 /** The drawing has a password now: no copy of it that can be read without one stays here. */

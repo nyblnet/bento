@@ -276,7 +276,7 @@ function wireAutosave(ctx: FeatureContext): void {
   stackBars('.t-recover');
   void pruneOld();
   void checkRecovery(ctx);
-  onLateRecovery((snap, opened) => { if (snap.docId === ctx.store.doc.docId) return checkRecovery(ctx, snap, opened as TypeDoc); });
+  onLateRecovery((snap, opened) => snap.docId === ctx.store.doc.docId && checkRecovery(ctx, snap, opened as TypeDoc));
   onRecoveryOff(docId => { if (docId === ctx.store.doc.docId) showRecoveryOff(); });
   noticeRecovery({
     docId: () => ctx.store.doc.docId,

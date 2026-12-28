@@ -17,7 +17,7 @@ pre-1.0.
   copy, or the device is full, you are told once, and whether your changes are
   in the file.
 
-## [1.4.0] — 2026-12-26
+## [1.4.0] — 2026-12-27
 
 - **A new deck goes online only when you share it; before, every saved deck
   did.** Up to 1.3.2, a deck connected to the relay from its first save,
@@ -309,6 +309,13 @@ pre-1.0.
   dialog, Bento downloads the file instead. In a very large deck (over about
   127 MB), automatic saving no longer stops for good when the browser can't
   store the recovery copy.
+- **A deck is saved into its own file, not over another one.** Duplicate as
+  new deck… now goes on in the new file and leaves the original alone. A deck
+  made from a template asks where to save it, and the template stays as it
+  is, also when you drop it on the window or open it through the extension or
+  the app. A deck dropped without permission to write no longer lands in the
+  file of the deck that was open, and ⌘Z does not go back past a drop or a
+  duplicate.
 - **The dimmed prompt in an empty text box goes away as soon as you start
   editing it.**
 

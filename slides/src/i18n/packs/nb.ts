@@ -1561,4 +1561,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Fortsett automatisk bytte (A)",
   "Pause or resume auto-advance": "Sett automatisk bytte på pause eller fortsett",
   "Auto-advance waits while the show’s window is covered or minimised.": "Automatisk bytte venter mens visningens vindu er dekket eller minimert.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dette dokumentet er for stort for en gjenopprettingskopi i denne nettleseren. Lagre filen for å beholde endringene dine.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Det er ikke plass til en gjenopprettingskopi på denne enheten. Lagre filen for å beholde endringene dine.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Dette dokumentet er for stort for en gjenopprettingskopi i denne nettleseren. Det er bare den kopien som mangler: endringene dine er lagret i filen.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Det er ikke plass til en gjenopprettingskopi på denne enheten. Det er bare den kopien som mangler: endringene dine er lagret i filen.",
 }

@@ -1577,4 +1577,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "خودکار پیش رفت دوبارہ شروع کریں (A)",
   "Pause or resume auto-advance": "خودکار پیش رفت روکیں یا دوبارہ شروع کریں",
   "Auto-advance waits while the show’s window is covered or minimised.": "جب تک شو کی ونڈو ڈھکی یا چھوٹی کی ہوئی ہو، خودکار پیش رفت انتظار کرتی ہے۔",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "یہ دستاویز اس براؤزر میں ریکوری نقل رکھنے کے لیے بہت بڑی ہے۔ اپنی تبدیلیاں برقرار رکھنے کے لیے فائل محفوظ کریں۔",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "اس ڈیوائس پر ریکوری نقل کے لیے جگہ نہیں ہے۔ اپنی تبدیلیاں برقرار رکھنے کے لیے فائل محفوظ کریں۔",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "یہ دستاویز اس براؤزر میں ریکوری نقل رکھنے کے لیے بہت بڑی ہے۔ صرف وہی نقل موجود نہیں: آپ کی تبدیلیاں فائل میں محفوظ ہیں۔",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "اس ڈیوائس پر ریکوری نقل کے لیے جگہ نہیں ہے۔ صرف وہی نقل موجود نہیں: آپ کی تبدیلیاں فائل میں محفوظ ہیں۔",
 }

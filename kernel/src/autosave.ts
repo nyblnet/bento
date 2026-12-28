@@ -504,7 +504,8 @@ function offerUnread(docId: string, json: string, how?: Parameters<typeof tx>[3]
 
 /** Be handed the copy from an earlier visit, which could not be read when the document opened, as
  *  soon as it can be: offer it. A new copy takes its place in the store right after, so `snap` is
- *  the only one. It comes in the middle of somebody's work: do not take the focus. Compare it with
+ *  the only one, unless `fn` returns false: that document is not open any more, and the old copy
+ *  stays for its next opening. It comes in the middle of somebody's work: do not take the focus. Compare it with
  *  `opened`, the document as it was then (given to getRecovery, here without `collab`): the one on
  *  screen has been edited, so it is never the same, and its `modified` is from just now. */
 export function onLateRecovery(fn: (snap: Snapshot, opened?: KernelDoc) => unknown): () => void {
@@ -521,7 +522,16 @@ async function offerOnce(docId: string, json: string, how?: Parameters<typeof tx
   if (old && old.json !== json) {
     if (!lateListeners.size) return false
     const was = openedAs.get(docId)
-    for (const fn of lateListeners) { try { void Promise.resolve(fn(old, was ? JSON.parse(was) : undefined)).catch(() => {}) } catch { /* a listener's problem */ } }
+    let taken = false
+    for (const fn of lateListeners) {
+      try {
+        const out = fn(old, was ? JSON.parse(was) : undefined)
+        if (out === false) continue
+        taken = true
+        void Promise.resolve(out).catch(() => {})
+      } catch { taken = true /* a listener's problem */ }
+    }
+    if (!taken) return false // another document is open by now: it is kept for the next opening
   }
   seen(docId)
   return true

@@ -88,7 +88,7 @@ async function opens(file) {
   return k
 }
 const start = async (at) => { const x = await page(); await x.p.goto(pathToFileURL(at).href); await x.p.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await x.p.waitForTimeout(700); return x }
-const save = (p) => written(p, () => p.keyboard.press('Control+s'))
+const save = (p) => written(p, () => p.keyboard.press('ControlOrMeta+s'))
 const text = (p) => p.evaluate(() => document.body.innerText)
 
 const APPS = {
@@ -259,22 +259,25 @@ try {
         ok(held.asked === 1 && held.on === true && twice.asked === 1 && s.on === false && !s.online && after.wrote && after.on === true, `${who} presses Invite twice: one dialog (${twice.asked}), off when it is cancelled, and it works again after`)
         await x.close()
       }
-      {
-        // another deck is opened while the dialog waits: its sharing is its own
+      for (const [button, waits] of [['View-only copy…', false], ['Invite to edit…', true]]) {
+        // another deck is dropped while the dialog waits: its sharing is its own.
+        // A member's invite is a save of the deck itself, so there the drop has
+        // its turn after that save; beside a view-only copy it opens at once.
         const other = as('other', {}), html = readFileSync(other, 'utf8').replace(/"docId":"[^"]+"/, '"docId":"another-deck-0001"')
-        const x = await start(stopped)
+        const x = await start(stopped), docId = () => x.p.evaluate(() => window.bento.doc.docId)
         await dialog(x.p, 'hold')
-        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        await press(x.p, button); await x.p.waitForTimeout(600)
         await x.p.evaluate(async (html) => {
           const dt = new DataTransfer(); dt.items.add(new File([html], 'other.bento.html', { type: 'text/html' }))
           const at = document.querySelector('.ed-canvas-wrap')
           for (const k of ['dragover', 'drop']) at.dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt }))
         }, html)
         await x.p.waitForTimeout(1200)
-        const id = await x.p.evaluate(() => window.bento.doc.docId), was = await now(x)
-        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(700)
-        const s = await now(x)
-        ok(id === 'another-deck-0001' && was.on === true && s.on === true, `another deck opened meanwhile, then cancelled: that one stays live (${id}, on ${s.on})`)
+        const during = await docId(), was = await now(x)
+        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(1200)
+        const id = await docId(), s = await now(x)
+        ok((during !== 'another-deck-0001') === waits && was.asked === 1 && was.on === true && id === 'another-deck-0001' && s.on === true,
+          `${button} waits, another deck opened meanwhile, then cancelled: that one stays live (${id}, on ${was.on} then ${s.on})`)
         await x.close()
       }
       {

@@ -69,7 +69,7 @@ async function written(p, act) {
   await d.saveAs(file); await p.keyboard.press('Escape'); await p.waitForTimeout(300)
   return file
 }
-const save = async (p) => { await p.keyboard.press('Escape'); await p.bringToFront(); return written(p, () => p.keyboard.press('Control+s')) }
+const save = async (p) => { await p.keyboard.press('Escape'); await p.bringToFront(); return written(p, () => p.keyboard.press('ControlOrMeta+s')) }
 const write = async (p, title) => { await p.evaluate((title) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.title = title; window.bento.loadDoc(JSON.stringify(d)) }, title); await p.waitForTimeout(900) }
 
 /** Can the sentence be READ now? It is on screen, opaque, whole, and it is what one sees at its middle and near its ends. */
@@ -175,7 +175,7 @@ try {
             const beside = [await reading(eve, f1), await reading(eve, invite)]
             const failed = await reading(eve, f1, async (p) => {
               await p.evaluate(() => { window.showSaveFilePicker = async () => ({ name: 'x.html', createWritable: async () => { throw new Error('disk full') } }) })
-              await p.keyboard.press('Control+s'); await p.waitForTimeout(700)
+              await p.keyboard.press('ControlOrMeta+s'); await p.waitForTimeout(700)
               return p.evaluate(() => { const t = [...document.querySelectorAll('.ed-toast')].find((t) => /Save failed/.test(t.textContent)); return !!t && +getComputedStyle(t).opacity > 0.95 })
             })
             await R.close(); const alone = [await reading(eve, f1), await reading(eve, invite)]

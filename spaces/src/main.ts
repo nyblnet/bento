@@ -496,7 +496,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
   })
   void pruneOld()
   void offerRecovery(doc, store, editor)
-  onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return offerRecovery(opened as SpacesDoc ?? store.doc, store, editor, snap) })
+  onLateRecovery((snap, opened) => snap.docId === store.doc.docId && offerRecovery(opened as SpacesDoc ?? store.doc, store, editor, snap))
   // A host that refuses the recovery copy (too large) turns crash recovery off
   // for this space; say so once, where the save status shows, held long enough
   // to read (slides holds it 8s). Never for a sealed space.

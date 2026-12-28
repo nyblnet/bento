@@ -1637,7 +1637,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   // session left for this docId is deleted (PLATFORM §4).
   if (isBodySealed()) { void clearRecovery(store.doc.docId); versions.purge() }
   else if (!store.readOnly && !fromStarter) void checkRecovery()
-  if (!store.readOnly && !fromStarter) onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return checkRecovery(snap, opened as FormDoc) })
+  if (!store.readOnly && !fromStarter) onLateRecovery((snap, opened) => snap.docId === store.doc.docId && checkRecovery(snap, opened as FormDoc))
 
   /** `late`: a copy that could not be read when the form was opened, as `opened` */
   async function checkRecovery(late?: Snapshot, opened?: FormDoc): Promise<void> {

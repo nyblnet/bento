@@ -1563,4 +1563,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "ادامه پیشروی خودکار (A)",
   "Pause or resume auto-advance": "مکث یا ادامه پیشروی خودکار",
   "Auto-advance waits while the show’s window is covered or minimised.": "تا وقتی پنجرهٔ نمایش پوشیده یا کمینه باشد، پیشروی خودکار منتظر می‌ماند.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "این سند برای نگه داشتن نسخهٔ بازیابی در این مرورگر بیش از حد بزرگ است. برای حفظ تغییراتتان فایل را ذخیره کنید.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "در این دستگاه جایی برای نسخهٔ بازیابی نیست. برای حفظ تغییراتتان فایل را ذخیره کنید.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "این سند برای نگه داشتن نسخهٔ بازیابی در این مرورگر بیش از حد بزرگ است. فقط همین نسخه وجود ندارد: تغییرات شما در فایل ذخیره شده است.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "در این دستگاه جایی برای نسخهٔ بازیابی نیست. فقط همین نسخه وجود ندارد: تغییرات شما در فایل ذخیره شده است.",
 }
