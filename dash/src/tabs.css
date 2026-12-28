@@ -49,6 +49,8 @@
 .dx-tab-btn:hover { background: var(--hover); color: var(--ink); }
 .dx-tab-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .dx-tab-add { font-size: 12px; }
+/* The ▾ beside ＋: the other kinds of sheet, a step aside from the one-click grid. */
+.dx-tab-add-more { font-size: 10px; padding: 4px 3px; margin-left: -2px; }
 .dx-tab-hide { margin-left: auto; opacity: 0.7; }
 .dx-tab-show { display: none; }
 

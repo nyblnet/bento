@@ -27,15 +27,18 @@ import type { Store } from '../store.ts'
 import type { DashDoc } from '../model.ts'
 import type { Op, SyncStateJSON } from './crdt.ts'
 import type { Frame, RefusalCode, SyncSession, Transport } from './session.ts'
+import { isActor } from './presence.ts'
 import { offlineEnabled } from '../../../kernel/src/update.ts'
-import { netWebSocket } from '../../../kernel/src/net.ts'
+import { netWebSocket, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { lsGet, lsSet } from '../../../kernel/src/storage.ts'
+import { hasOldKeys, keptKeys, neverSharedYet, nextKeys, noteReset, ownCopy, seal, stores, wasReset, type NextKeys } from './keys.ts'
 import { carryThroughRotation, collabForReader, collabForInvite } from '../../../kernel/src/docfields.ts'
 
 export const DEFAULT_SYNC_HOST = 'wss://sync.bento.page'
 const SNAP_EVERY = 200 // ops between encrypted snapshot uploads
+const SNAP_GATHER_MS = 5000 // …and between those for deleted sheets
 
-const b64u = {
+export const b64u = {
   enc(bytes: Uint8Array): string {
     let s = ''
     for (const b of bytes) s += String.fromCharCode(b)
@@ -99,6 +102,8 @@ export interface CollabBlock {
   room: string
   key: string
   on?: boolean
+  /** `false`: nobody has shared this workbook yet, and no copy of it has these keys. Gone from the first share on. */
+  shared?: false
   v?: number
   owner?: string
   ownerPriv?: string
@@ -114,6 +119,7 @@ export interface CollabBlock {
    * See `copyCanWrite`.
    */
   role?: 'writer' | 'reader' | 'audience'
+  /** in a FILE only: session.ts `stampInto` puts it there and `attach` takes it out */
   sync?: SyncStateJSON
 }
 
@@ -170,6 +176,7 @@ export type CollabCreds = {
   room: string
   key: string
   on: boolean
+  shared?: false
   v: number
   owner: string
   ownerPriv: string
@@ -177,10 +184,13 @@ export type CollabCreds = {
 }
 
 /**
- * Fresh collaboration credentials, minted at DOCUMENT CREATION and live by
- * default: the moment identity and keys exist, any copy of the file joins the
- * same room. Dormancy is enforced elsewhere (SyncSession.shareEligible) so a
- * workbook nobody has saved or shared never phones home.
+ * Fresh collaboration credentials, minted at DOCUMENT CREATION and switched OFF:
+ * the file carries its room and keys, and contacts nobody until somebody shares
+ * it (`startSharing`, the one place that turns it on). They were minted on, so
+ * merely saving a workbook made every later open of it join a room on the relay.
+ * A file that says `on: true`, or is older than the field, joins as it always did.
+ *
+ * `shared: false`: nobody has shared it. The first share gives it other keys, for good (keys.ts).
  *
  * The room id COMMITS to the owner's public key — `w` + b64url(SHA-256(pub)) —
  * so the relay pins the writer key trustlessly: a viewer holds the room id but
@@ -193,7 +203,8 @@ export async function mintCollab(): Promise<CollabCreds> {
   return {
     room: `${syncHost()}/d/w${b64u.enc(commit)}`,
     key: mintRoomKey(),
-    on: true,
+    on: false,
+    shared: false,
     v: 2,
     owner: kp.pub,
     ownerPriv: kp.priv,
@@ -210,12 +221,31 @@ export function syncHost(): string {
   }
 }
 
+/** How long a window that may store nothing waits for what the others say, before it connects. */
+const WINDOWS_ANSWER_MS = 300
 export type OnlineStatus = 'connecting' | 'open' | 'closed'
 
-/** A frame written to (or parked for) the relay. `ops` is set for persisted op
- *  batches — the only frames the relay acks, and the only ones whose refusal
- *  has to reach the session (an unsendable op must leave the resend log). */
-type Outbound = { id: string; text: string; ops: Op[] | null; bytes: number; tries: number }
+/** The one stored frame that is on its way: a batch of edits, or one part of a job. */
+type Outbound = { id: string; text: string; ops: Op[] | null; part: boolean }
+
+/** Something too large for one frame, going out in parts. */
+interface Job { id: string; bytes: Uint8Array; at: number; parts: number; ops: Op[] | null }
+/** …and coming in. */
+interface Incoming { id: string; parts: number; got: Uint8Array[]; size: number; at: number }
+
+/** The most characters the relay takes in one frame (its MAX_FRAME). */
+export const RELAY_FRAME = 1_900_000
+/** The largest single edit that is sent at all, in bytes: about half of what a room may hold. */
+export const MAX_EDIT = 40_000_000
+/** Parts are held in memory until the last one is here: this much, from this many people. */
+const MAX_INCOMING = 64_000_000
+const MAX_SENDERS = 8
+/** A sender who stopped half way is given up on after this long. */
+const PART_WAIT_MS = 180_000
+/** First byte of a part, where every other frame has `{`. */
+const PART_MARK = 0x23
+/** The characters a frame of `n` bytes takes: encrypted, base64, and its envelope. */
+const framed = (n: number): number => Math.ceil((n + 16) * 4 / 3) + 260
 
 let frameSeq = 0
 /** Short opaque per-frame id, emitted FIRST in the envelope so the relay can
@@ -242,13 +272,41 @@ export class OnlineTransport implements Transport {
   private key: CryptoKey | null = null
   /** writer signing key — null for readers (they decrypt but cannot author) */
   private signKey: CryptoKey | null = null
-  private queue: Outbound[] = []
-  private awaitingAck: Outbound[] = []
+  /**
+   * Edits waiting to go out, in order, once each. ONE stored frame is on its way
+   * at a time: the next goes when this one is acked, so an ack can only mean this
+   * frame, and edits made meanwhile share the next. The session's log holds every
+   * one of them until it is delivered, so nothing here is the only copy.
+   * (kernel/src/sync/online.ts sends the same way.)
+   */
+  private edits = new Map<string, Op>()
+  private head: { a: string; pv?: number } = { a: '' }
+  /** whole snapshots a peer must have, too large for one frame */
+  private large: Frame[] = []
+  private job: Job | null = null
+  private incoming = new Map<string, Incoming>()
+  private inFlight: Outbound | null = null
+  private building = false
+  private nextAt = 0
+  private pumpTimer: ReturnType<typeof setTimeout> | null = null
+  private ackTimer: ReturnType<typeof setTimeout> | null = null
+  private stalls = 0
+  /** what this relay takes in one frame, and how much goes in one when there is a choice */
+  private relayMax = RELAY_FRAME
+  private static readonly EDIT_FRAME = 500_000
+  private static readonly PART_FRAME = 900_000
+  /** The relay takes 200 frames (it drops the rest without a reply) and 8 MiB per
+   *  10 s from one connection, and presence counts too. This leaves it a third. */
+  private static readonly GAP_MS = 75
+  /** the room refuses to store: when it is asked again first, and at most how long after the last time */
+  static REFUSED_MS = 10_000
+  static REFUSED_MAX_MS = 60_000
+  private static readonly CHARS_PER_MS = 600
+  /** how long an ack may take, plus a millisecond for each 20 characters */
+  private static readonly ACK_WAIT_MS = 20_000
+  private static readonly MAX_STALLS = 3
   private paused = false
   private pauseTimer: ReturnType<typeof setTimeout> | null = null
-  private lastLimitNotice = 0
-  private static readonly ACK_WINDOW = 64
-  private static readonly MAX_RETRIES = 4
   private closed = false
   private backoff = 800
   private url = ''
@@ -269,16 +327,30 @@ export class OnlineTransport implements Transport {
   private seq = 0
   private docId = ''
   private inReplay = true
+  private wasReady = false
   private snapInFlight = false
+  /** a snapshot that did not fit: not built again before the room is here */
+  private snapNotBefore = 0
+  private snapNext = false
+  private inbound: Promise<unknown> = Promise.resolve()
   private replaySeen = new Set<string>()
   private onFrame: (f: Frame) => void
   private hooks: {
     onSnap: (doc: DashDoc, state: SyncStateJSON) => void
-    getSnapshot: () => { doc: DashDoc; state: SyncStateJSON }
+    /** null: this copy waits for a whole sheet, so its state must not take the place of the edits that hold it */
+    getSnapshot: () => { doc: DashDoc; state: SyncStateJSON } | null
     onOpen: () => void
-    onReady: (seen: Set<string>, seq: number) => boolean
+    /** `whole`: the replay was of all the room holds: the first here, or a room
+     *  that forgot everything (it expires when idle) */
+    onReady: (seen: Set<string>, seq: number, whole: boolean) => boolean
+    /** the relay has these edits */
+    onDelivered?: (ops: Op[]) => 'now' | 'soon' | void
     onRefused?: (code: RefusalCode, ops: Op[] | null) => void
+    /** access to this room was reset in this browser: no connection was tried */
+    onOldKeys?: () => void
   }
+  /** was there ever a connection? */
+  begun = false
   private auth?: AuthSpec
   private keyB64: string
 
@@ -370,7 +442,10 @@ export class OnlineTransport implements Transport {
     } else {
       this.url = `${room}?tok=${tok}`
     }
-    this.connect()
+    // Was access reset? Where the browser stores nothing only the windows that know can say so, and they answer this one's
+    // hello (as the kernel's).
+    if (!stores()) await new Promise((r) => setTimeout(r, WINDOWS_ANSWER_MS))
+    if (!this.ws) this.connect() // (offline mode switched off meanwhile connects too)
   }
 
   private setStatus(s: OnlineStatus) {
@@ -378,44 +453,66 @@ export class OnlineTransport implements Transport {
     this.onStatus?.(s)
   }
 
-  private connect() {
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  /** ends this connection now, as a lost one; null while there is none */
+  private hangUp: (() => void) | null = null
+  /** Offline mode was switched, here or in another tab. On: hang up at once, so that nobody is told they
+   *  are live meanwhile. Off: connect again. */
+  private readonly unSwitch = onOfflineSwitch((offline) => {
     if (this.closed) return
+    if (offline) { this.hangUp?.(); this.setStatus('closed') }
+    else if (!this.ws && this.url) { this.backoff = 800; this.connect() }
+  })
+
+  private connect() {
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
+    if (this.closed) return
+    if (wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
+    // (nothing is connecting, and nothing tries, until the switch is off again)
+    if (offlineEnabled()) { this.setStatus('closed'); return }
     this.setStatus('connecting')
     let ws: WebSocket
     try {
       ws = netWebSocket(`${this.url}&since=${this.seq}`)
     } catch {
-      // Offline is a decision, not an outage: retrying would spin until the
-      // switch flips, and net.ts has closed anything already open anyway.
-      if (!offlineEnabled()) this.retry()
+      this.retry()
       return
     }
     this.ws = ws
+    this.begun = true
     ws.onopen = () => {
       this.backoff = 800
       this.inReplay = true
       this.replaySeen = new Set()
-      // Acks do not survive the socket: whatever was un-acked is unknowable
-      // now, and a stale entry would mis-name a later refusal. Delivery of
-      // those ops is the log's job anyway (session.onRelayReady re-sends).
-      this.awaitingAck = []
+      // Acks do not survive the socket: whether an un-acked frame landed is
+      // unknowable now. The session sends what the room lacks at `ready`.
+      this.stopAckWait()
+      if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = null }
+      this.paused = false
+      this.inFlight = null
+      if (this.job && !this.job.ops) this.job.at = 0; else this.job = null
+      this.edits.clear()
       this.setStatus('open')
-      for (const out of this.queue.splice(0)) this.write(out)
       this.startHeartbeat(ws)
       this.hooks.onOpen()
     }
     ws.onmessage = (ev) => {
       const data = String(ev.data)
       if (data === 'pong') { this.awaitingPong = false; return }
-      void this.onEnvelope(data).catch(() => {})
+      // IN ORDER: decrypting is asynchronous and a small frame overtakes a large
+      // one, so `ready` was handled before the snapshot it follows, and a
+      // snapshot could claim to cover edits this copy had not applied yet.
+      this.inbound = this.inbound.then(() => this.onEnvelope(data, ws)).catch(() => {})
     }
     const drop = () => {
       if (this.ws !== ws) return
       this.stopHeartbeat()
       this.ws = null
+      this.hangUp = null
       this.setStatus('closed')
       this.retry()
     }
+    this.hangUp = () => { try { ws.close() } catch { /* already gone */ } drop() }
     ws.onclose = drop
     ws.onerror = drop
   }
@@ -442,8 +539,9 @@ export class OnlineTransport implements Transport {
   }
 
   private retry() {
-    if (this.closed) return
-    setTimeout(() => this.connect(), this.backoff)
+    if (this.closed || offlineEnabled()) return
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = setTimeout(() => this.connect(), this.backoff)
     this.backoff = Math.min(this.backoff * 1.8, 30000)
   }
 
@@ -460,85 +558,205 @@ export class OnlineTransport implements Transport {
       console.warn('[bento-sync] relay refused a snapshot ahead of the room’s seq — nothing lost', env)
       return
     }
+    const out = this.inFlight
+    // named, or the only stored frame there is; a refused snapshot carries no name
+    const mine = out && (env.k ? env.k === out.id : env.code !== 'too-large' || env.got === out.text.length) ? out : null
     if (env.code === 'rate-limited') {
-      this.throttle(typeof env.retryInMs === 'number' ? env.retryInMs : 10_000)
+      this.pause(typeof env.retryInMs === 'number' ? env.retryInMs : 10_000, env.k ? mine : out)
       return
     }
-    if (env.code !== 'too-large' && env.code !== 'storage-failed' && env.code !== 'room-full') {
-      // a code from a newer relay: no recovery we can invent is better than
-      // leaving the op in the log, where the next catch-up retries it honestly
-      console.warn('[bento-sync] relay refused a frame:', env.code)
-      return
-    }
-    const culprit = this.matchRefused(env)
-    if (culprit) this.awaitingAck = this.awaitingAck.filter((o) => o !== culprit)
     console.warn(`[bento-sync] relay refused a frame (${env.code})`, env)
-    this.hooks.onRefused?.(env.code, culprit?.ops ?? null)
+    if (!mine) return
+    if (env.code === 'too-large') {
+      // a relay with a smaller limit than ours: the same again, in smaller pieces
+      const max = typeof env.max === 'number' && env.max > 0 ? env.max : mine.text.length >> 1
+      this.relayMax = Math.min(this.relayMax, max, mine.text.length - 1)
+      this.stopAckWait()
+      this.inFlight = null
+      if (this.job) { this.job = { ...this.job, id: nextFrameId(), at: 0, parts: 0 } }
+      else this.edits = new Map([...mine.ops!.map((o) => [`${o.a}:${o.s}`, o] as const), ...this.edits])
+      if (this.partSize() >= 1000) { this.pump(); return }
+      const ops = this.job ? this.job.ops : mine.ops // nothing goes through this relay
+      this.giveUp(ops)
+      return
+    }
+    // room-full, storage-failed, or a code from a newer relay: it may take the
+    // same frame later, so nothing is given up and it is tried again: soon, then less and less often.
+    this.pause(Math.min(OnlineTransport.REFUSED_MS * 2 ** this.refusals++, OnlineTransport.REFUSED_MAX_MS), mine)
+    if (env.code === 'room-full' || env.code === 'storage-failed') this.hooks.onRefused?.(env.code, null)
   }
 
-  /**
-   * Which frame does this refusal name? Exact when the relay echoed our id;
-   * otherwise the head of the ack queue CONFIRMED against the size it
-   * reported. Ambiguity → null → the ops stay in the log, because a wrong drop
-   * is silent permanent divergence.
-   */
-  private matchRefused(env: RefusedEnv): Outbound | null {
-    if (env.k) return this.awaitingAck.find((o) => o.id === env.k) ?? null
-    const byText = typeof env.got === 'number'
-    const want = byText ? env.got! : typeof env.bytes === 'number' ? env.bytes : null
-    const size = (o: Outbound) => (byText ? o.text.length : o.bytes)
-    const head = this.awaitingAck[0] ?? null
-    if (want === null) return head // room-full carries no size — order is all we have
-    if (head && size(head) === want) return head
-    return this.awaitingAck.find((o) => size(o) === want) ?? null
+  /** Edits no frame of this relay's can carry: the session tells its author. */
+  private giveUp(ops: Op[] | null) {
+    this.job = null
+    for (const o of ops ?? []) this.edits.delete(`${o.a}:${o.s}`)
+    this.hooks.onRefused?.('too-large', ops)
+    this.pump()
   }
 
-  /** Rate limited: hold everything for the window, then replay what we sent
-   *  into it. Re-sending is safe (the CRDT dedups by actor:seq); losing them
-   *  silently is not. */
-  private throttle(ms: number) {
-    const wait = Math.min(Math.max(ms, 1000), 60_000)
-    const retryable = this.awaitingAck.filter((o) => ++o.tries <= OnlineTransport.MAX_RETRIES)
-    this.awaitingAck = []
-    this.queue = [...retryable, ...this.queue]
-    if (this.pauseTimer) clearTimeout(this.pauseTimer)
+  private refusals = 0
+  /** Hold everything for a while, then send `again` once more: it did not land. */
+  private pause(ms: number, again: Outbound | null) {
     this.paused = true
+    this.stopAckWait()
+    if (this.pauseTimer) clearTimeout(this.pauseTimer)
     this.pauseTimer = setTimeout(() => {
       this.pauseTimer = null
       this.paused = false
-      for (const out of this.queue.splice(0)) this.write(out)
-    }, wait)
-    const now = Date.now()
-    if (now - this.lastLimitNotice > 60_000) {
-      this.lastLimitNotice = now
-      this.hooks.onRefused?.('rate-limited', null)
-    }
+      if (again && again === this.inFlight) this.put(again)
+      else if (this.inFlight) this.waitForAck(this.inFlight)
+      this.pump()
+    }, Math.min(Math.max(ms, Math.min(1000, OnlineTransport.REFUSED_MS)), 60_000))
   }
 
-  /** write now, or park it (disconnected, or inside a rate-limit backoff) */
-  private write(out: Outbound) {
-    if (!this.paused && this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(out.text)
-      } catch {
-        this.park(out) // send threw → onclose will reconnect and flush
-        return
-      }
-      if (out.ops) {
-        this.awaitingAck.push(out)
-        if (this.awaitingAck.length > OnlineTransport.ACK_WINDOW) this.awaitingAck.shift()
-      }
+  private stopAckWait() {
+    if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null }
+  }
+  private waitForAck(out: Outbound) {
+    this.stopAckWait()
+    this.ackTimer = setTimeout(() => this.stall(), OnlineTransport.ACK_WAIT_MS + out.text.length / 20)
+  }
+
+  /** No ack: the relay dropped the frame, or the connection is dead. A new
+   *  connection sends what the room lacks, and no late ack can be mistaken for
+   *  another frame's. After a few in a row, wait for the next reconnect. */
+  private stall() {
+    this.stopAckWait()
+    if (this.stalls++ < OnlineTransport.MAX_STALLS) this.ws?.close()
+  }
+
+  private put(out: Outbound) {
+    this.inFlight = out
+    this.nextAt = Date.now() + Math.max(OnlineTransport.GAP_MS, out.text.length / OnlineTransport.CHARS_PER_MS)
+    this.waitForAck(out)
+    try { this.ws!.send(out.text) } catch { /* onclose reconnects, and `ready` sends it again */ }
+  }
+
+  /** bytes of a large edit that go in one part */
+  private partSize(): number {
+    const max = Math.min(this.relayMax, OnlineTransport.PART_FRAME)
+    return Math.floor((max - 260) * 3 / 4) - 16 - 120 // …and the part's own header
+  }
+
+  /** Send the next stored frame, if nothing is in its way. */
+  private pump() {
+    const ws = this.ws
+    if (this.closed || this.building || this.inFlight || this.paused || this.inReplay || this.pumpTimer) return
+    if (!this.key || ws?.readyState !== WebSocket.OPEN) return
+    if (this.signedRoom && !this.signKey) { this.edits.clear(); this.large = []; return } // a reader: the relay takes nothing from it
+    if (!this.job && !this.edits.size && !this.large.length) return
+    const wait = this.nextAt - Date.now()
+    if (wait > 0) {
+      this.pumpTimer = setTimeout(() => { this.pumpTimer = null; this.pump() }, wait)
       return
     }
-    this.park(out)
+    this.building = true
+    void this.build().catch(() => null).then((out) => {
+      this.building = false
+      if (!out) { if (this.job || this.edits.size || this.large.length) { this.nextAt = Date.now() + 1000; this.pump() } return }
+      // anything that changed meanwhile starts over: nothing has left `edits` yet
+      if (this.ws !== ws || this.paused || this.inReplay || this.closed) { this.pump(); return }
+      if (out === 'again') { this.pump(); return }
+      for (const o of out.ops ?? []) this.edits.delete(`${o.a}:${o.s}`)
+      this.put(out)
+    })
   }
 
-  private park(out: Outbound) {
-    this.queue.push(out)
-    if (this.queue.length > 500) this.queue.shift()
+  private async build(): Promise<Outbound | 'again' | null> {
+    const utf8 = (x: unknown) => new TextEncoder().encode(JSON.stringify(x))
+    if (!this.job && this.edits.size) {
+      // as many edits as fit one frame comfortably; one that does not goes alone
+      const ops: Op[] = []
+      const most = Math.min(this.relayMax, OnlineTransport.EDIT_FRAME)
+      let size = 0
+      for (const op of this.edits.values()) {
+        const n = utf8(op).length + 1
+        if (ops.length && framed(size + n + 80) > most) break
+        ops.push(op)
+        size += n
+      }
+      const bytes = utf8({ t: 'ops', ...this.head, ops })
+      if (framed(bytes.length) <= this.relayMax) return this.seal(bytes, ops, false)
+      if (bytes.length > MAX_EDIT) { this.giveUp(ops); return 'again' }
+      for (const o of ops) this.edits.delete(`${o.a}:${o.s}`)
+      this.job = { id: nextFrameId(), bytes, at: 0, parts: 0, ops }
+    }
+    if (!this.job) {
+      const bytes = utf8(this.large.shift())
+      if (bytes.length > MAX_EDIT) return 'again'
+      this.job = { id: nextFrameId(), bytes, at: 0, parts: 0, ops: null }
+    }
+    const job = this.job, step = this.partSize()
+    job.parts ||= Math.ceil(job.bytes.length / step)
+    const head = new TextEncoder().encode(`#${JSON.stringify({ a: this.head.a, id: job.id, i: job.at, n: job.parts, pv: this.head.pv })}\n`)
+    const body = job.bytes.subarray(job.at * step, (job.at + 1) * step)
+    const bytes = new Uint8Array(head.length + body.length)
+    bytes.set(head); bytes.set(body, head.length)
+    return this.seal(bytes, null, true)
   }
 
-  private async onEnvelope(text: string) {
+  private async seal(bytes: Uint8Array, ops: Op[] | null, part: boolean): Promise<Outbound | null> {
+    const enc = await this.encrypt(bytes)
+    if (!enc) return null
+    const id = nextFrameId()
+    const env: Record<string, unknown> = { k: id, p: 1, ...enc }
+    // sign the CIPHERTEXT so the relay verifies authorship while blind
+    if (this.signKey) env.g = await signFrame(this.signKey, enc.i, enc.d)
+    return { id, text: JSON.stringify(env), ops, part }
+  }
+
+  private acked() {
+    const out = this.inFlight
+    this.stopAckWait()
+    this.inFlight = null
+    this.stalls = 0
+    this.refusals = 0
+    if (!out) return
+    if (out.ops) this.snapSoon(this.hooks.onDelivered?.(out.ops))
+    if (out.part && this.job && ++this.job.at >= this.job.parts) {
+      if (this.job.ops) this.snapSoon(this.hooks.onDelivered?.(this.job.ops))
+      else this.snapNext = true // the room can have it as its snapshot now
+      this.job = null
+    }
+  }
+
+  /**
+   * One part of something too large for a frame: `#{a,id,i,n}\n` and the bytes.
+   * Parts of one thing arrive in order, so one that does not continue what is
+   * held here means a piece was lost: it is dropped, and the sender sends the
+   * whole again when it learns that this copy, or the room, lacks it.
+   */
+  private takePart(pt: Uint8Array): Uint8Array | null {
+    const nl = pt.indexOf(10)
+    if (nl < 0 || nl > 400) return null
+    const h = JSON.parse(new TextDecoder().decode(pt.subarray(1, nl))) as { a?: unknown; id?: unknown; i?: unknown; n?: unknown }
+    if (!isActor(h.a) || typeof h.id !== 'string' || !Number.isInteger(h.i) || !Number.isInteger(h.n)) return null
+    const a = h.a as string, i = h.i as number, n = h.n as number, body = pt.slice(nl + 1)
+    if (i < 0 || i >= n || n > 100_000) return null
+    let x = this.incoming.get(a)
+    if (i === 0) {
+      if (!x && this.incoming.size >= MAX_SENDERS) this.incoming.delete(this.incoming.keys().next().value!)
+      x = { id: h.id, parts: n, got: [], size: 0, at: 0 }
+      this.incoming.set(a, x)
+    }
+    if (!x || x.id !== h.id || x.parts !== n || x.got.length !== i || x.size + body.length > MAX_INCOMING) { this.incoming.delete(a); return null }
+    x.got.push(body); x.size += body.length; x.at = Date.now()
+    if (x.got.length < n) return null
+    this.incoming.delete(a)
+    const all = new Uint8Array(x.size)
+    let at = 0
+    for (const b of x.got) { all.set(b, at); at += b.length }
+    return all
+  }
+
+  /** Is something half here, or half sent? A snapshot now would let the relay
+   *  delete the first parts of an edit the snapshot does not hold. */
+  private halfWay(): boolean {
+    for (const [a, x] of this.incoming) if (Date.now() - x.at > PART_WAIT_MS) this.incoming.delete(a)
+    return this.incoming.size > 0 || !!this.job
+  }
+
+  private async onEnvelope(text: string, ws: WebSocket | null = this.ws) {
     let env: {
       i?: string; d?: string; q?: number; snap?: number; ctl?: string; p?: string
       /** the writer signature the relay VERIFIED before fanning this out */
@@ -573,15 +791,18 @@ export class OnlineTransport implements Transport {
       this.resolveWriteReady()
       return
     }
+    if (env.ctl && ws !== this.ws) return // from a connection that is gone
     if (env.ctl === 'refused') {
       this.handleRefusal(env)
       return
     }
     if (env.ctl === 'ack' || env.ctl === 'ready') {
-      if (env.ctl === 'ack') this.awaitingAck.shift()
+      if (env.ctl === 'ack') this.acked()
+      const reset = env.ctl === 'ready' && typeof env.q === 'number' && env.q < this.seq
+      if (reset) this.seq = env.q!
       if (typeof env.q === 'number') {
         if (env.q > this.seq) this.seq = env.q
-        this.maybeSnapshot(env.q)
+        if (this.snapNext) { this.snapNext = false; void this.uploadSnapshot(env.q) } else this.maybeSnapshot(env.q)
       }
       if (env.ctl === 'ready') {
         // `c` is the relay's possession challenge. Answer it and the ticket
@@ -593,12 +814,14 @@ export class OnlineTransport implements Transport {
           this.resolveWriteReady()
         }
         this.inReplay = false
-        const wantSnap = this.hooks.onReady(this.replaySeen, env.q ?? 0)
+        const wantSnap = this.hooks.onReady(this.replaySeen, env.q ?? 0, reset || !this.wasReady)
+        this.wasReady = true
         this.replaySeen = new Set()
         // fresh rooms and just-merged forks get a snapshot immediately so late
         // joiners converge without needing the full op log
         if (wantSnap || env.q === 0) void this.uploadSnapshot(env.q ?? 0)
       }
+      this.pump()
       return
     }
     if (!env.i || !env.d || !this.key) return
@@ -609,10 +832,18 @@ export class OnlineTransport implements Transport {
         this.key,
         b64u.dec(env.d) as BufferSource,
       )
-      payload = JSON.parse(new TextDecoder().decode(pt))
+      let bytes: Uint8Array | null = new Uint8Array(pt)
+      if (bytes[0] === PART_MARK) {
+        if (typeof env.q === 'number' && env.q > this.seq) this.seq = env.q
+        bytes = this.vouched(env) && !this.closed ? this.takePart(bytes) : null
+        if (!bytes) return
+      }
+      payload = JSON.parse(new TextDecoder().decode(bytes))
     } catch {
       return // wrong key / corrupted — ignore
     }
+    // hung up while it was being decrypted: another workbook may be open now
+    if (this.closed) return
     if (typeof env.q === 'number' && env.q > this.seq) this.seq = env.q
     if (env.snap === 1) {
       if (!this.vouched(env)) return
@@ -624,7 +855,7 @@ export class OnlineTransport implements Transport {
     // Decrypting proves the sender holds the READ key, which every copy does.
     // Authorship is the relay's to vouch for; refuse content frames without
     // its stamp. Same rule and same reasons as the kernel transport.
-    if ((frame.t === 'ops' || frame.t === 'snap') && !this.vouched(env)) return
+    if ((frame.t === 'ops' || frame.t === 'snap' || frame.t === 'give') && !this.vouched(env)) return
     if (this.inReplay && frame.t === 'ops') {
       for (const op of frame.ops) this.replaySeen.add(`${op.a}:${op.s}`)
     }
@@ -652,65 +883,101 @@ export class OnlineTransport implements Transport {
     }
   }
 
+  /** A new snapshot now, or, when there was one just before, a little later for all that has come meanwhile. */
+  private snapSoon(when: 'now' | 'soon' | void) {
+    if (!when) return
+    const wait = when === 'now' ? 0 : this.soonAt + SNAP_GATHER_MS - Date.now()
+    if (wait <= 0) { this.soonAt = Date.now(); this.snapNext = true; return }
+    this.snapLater(wait)
+  }
+  private snapLater(wait: number) {
+    this.soonTimer ??= setTimeout(() => {
+      this.soonTimer = null
+      this.soonAt = Date.now()
+      // (after what is being read: a snapshot says up to which edit it goes)
+      this.inbound = this.inbound.then(() => { if (this.closed) return; if (this.snapInFlight || this.halfWay()) this.snapNext = true; else void this.uploadSnapshot(this.seq) })
+    }, wait)
+  }
+  private soonAt = 0
+  private soonTimer: ReturnType<typeof setTimeout> | null = null
+
   /** every SNAP_EVERY persisted ops, upload a fresh encrypted snapshot */
   private maybeSnapshot(q: number) {
-    if (q === 0 || q % SNAP_EVERY !== 0) return
+    if (q === 0 || q % SNAP_EVERY !== 0 || q < this.snapNotBefore) return
     void this.uploadSnapshot(q)
   }
 
-  /** encrypt + store the current (doc, state) as the room's snapshot */
+  /**
+   * Encrypt + store the current (doc, state) as the room's snapshot.
+   *
+   * One frame is all the relay takes, so a large workbook has none: the room then
+   * keeps every edit instead.
+   */
   async uploadSnapshot(q: number) {
-    if (this.snapInFlight) return
+    if (this.snapInFlight || this.halfWay()) return
     this.snapInFlight = true
     try {
       const snap = this.hooks.getSnapshot()
-      const text = await this.encrypt(JSON.stringify(snap))
-      if (text && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (!snap) { this.snapLater(SNAP_GATHER_MS); return }
+      const text = await this.encrypt(new TextEncoder().encode(JSON.stringify(snap)))
+      if (!text) return
+      if (text.d.length + 260 > this.relayMax) {
+        this.snapNotBefore = q + 20 * SNAP_EVERY
+        return
+      }
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         const env: Record<string, unknown> = { snap: 1, q, i: text.i, d: text.d }
         if (this.signKey) env.g = await signFrame(this.signKey, text.i, text.d)
-        this.ws.send(JSON.stringify(env))
+        this.ws?.send(JSON.stringify(env))
       }
     } finally {
       this.snapInFlight = false
     }
   }
 
-  private async encrypt(plain: string): Promise<{ i: string; d: string } | null> {
+  private async encrypt(plain: Uint8Array): Promise<{ i: string; d: string } | null> {
     if (!this.key) return null
     const iv = new Uint8Array(12)
     crypto.getRandomValues(iv)
-    const ct = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv: iv as BufferSource },
-      this.key,
-      new TextEncoder().encode(plain),
-    )
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, this.key, plain as BufferSource)
     return { i: b64u.enc(iv), d: b64u.enc(new Uint8Array(ct)) }
   }
 
-  send(frame: Frame) {
+  send(frame: Frame, must: boolean | 'fits' = false) {
+    this.head = { a: frame.a, pv: frame.pv }
+    if (frame.t === 'ops') {
+      for (const o of frame.ops) this.edits.set(`${o.a}:${o.s}`, o)
+      this.pump()
+      return
+    }
+    // Everything else is about NOW: presence, a greeting, a question. Nothing is
+    // kept for later, and `ready` asks and greets again.
+    if (this.paused || this.ws?.readyState !== WebSocket.OPEN) return
     void (async () => {
-      const enc = await this.encrypt(JSON.stringify(frame))
+      // STORED, whatever its size: the room itself is what lacks this, and it drops
+      // a snapshot that claims no more than the one it has.
+      if (must === true) { this.large = [frame]; this.pump(); return }
+      const bytes = new TextEncoder().encode(JSON.stringify(frame))
+      if (framed(bytes.length) > this.relayMax) { if (must) { this.large = [frame]; this.pump() } return }
+      const enc = await this.encrypt(bytes)
       if (!enc) return
-      let env: Record<string, unknown> = enc
-      let ops: Op[] | null = null
-      const id = nextFrameId()
-      if (frame.t === 'ops') {
-        env = { k: id, p: 1, ...enc }
-        // sign the CIPHERTEXT so the relay verifies authorship while blind
-        if (this.signKey) env.g = await signFrame(this.signKey, enc.i, enc.d)
-        ops = frame.ops
-      } else if (frame.t === 'snap' && this.signKey) {
-        // the fork snapshot is ephemeral but replaces what every peer holds;
-        // sign it so the relay can vouch for it (peers refuse an unstamped one)
-        env = { ...enc, g: await signFrame(this.signKey, enc.i, enc.d) }
-      }
-      this.write({ id, text: JSON.stringify(env), ops, bytes: enc.i.length + enc.d.length, tries: 0 })
+      // the fork snapshot is ephemeral but replaces what every peer holds; sign
+      // it so the relay can vouch for it (peers refuse an unstamped one)
+      const g = (frame.t === 'snap' || frame.t === 'give') && this.signKey ? { g: await signFrame(this.signKey, enc.i, enc.d) } : {}
+      try { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ k: nextFrameId(), ...enc, ...g })) } catch { /* reconnects */ }
     })()
   }
 
   close() {
     this.closed = true
+    this.unSwitch()
+    this.hangUp = null
+    if (this.soonTimer) { clearTimeout(this.soonTimer); this.soonTimer = null }
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = null }
+    if (this.pumpTimer) { clearTimeout(this.pumpTimer); this.pumpTimer = null }
+    this.stopAckWait()
+    this.incoming.clear()
     this.stopHeartbeat()
     this.ws?.close()
     this.ws = null
@@ -749,55 +1016,95 @@ export function sharingOn(store: Store): boolean {
   return !!c?.room && !!c.key && c.on !== false
 }
 
+function transportFor(session: SyncSession, collab: CollabBlock, docId: string, onFrame: (f: Frame) => void): OnlineTransport {
+  let auth: AuthSpec | undefined
+  if (copyCanWrite(collab)) {
+    if (collab.v === 2 && collab.owner && collab.ownerPriv) {
+      auth = { kind: 'direct', pub: collab.owner, priv: collab.ownerPriv }
+    } else if (collab.v === 2 && collab.owner && collab.invite) {
+      auth = { kind: 'chain', owner: collab.owner, invite: collab.invite, docId }
+    } else if (collab.writerPub) {
+      auth = { kind: 'direct', pub: collab.writerPub, priv: collab.writerPriv }
+    }
+  }
+  return new OnlineTransport(collab.room, collab.key, docId, onFrame, {
+    onSnap: (doc, state) => session.applySnapshot(doc, state, true),
+    getSnapshot: () => (session.waitsForSheet ? null : session.snapshot()),
+    onOpen: () => session.announce(),
+    onReady: (seen, _q, whole) => session.onRelayReady(seen, whole),
+    onDelivered: (ops) => session.delivered(ops),
+    onRefused: (code, ops) => session.refused(code, ops),
+    onOldKeys: () => session.staysOff(),
+  }, auth)
+}
+
+/** A connection of its own, as `joinFromDoc` makes it, for a rig that runs
+ *  several windows in one process (scripts/lib/dash-live-room.ts). */
+export function connect(session: SyncSession, store: Store): OnlineTransport {
+  return session.addTransport((docId, onFrame) => transportFor(session, collabOf(store.doc)!, docId, onFrame)) as OnlineTransport
+}
+
 /** connect the session to the relay in doc.collab (no-op unless sharing is on) */
 export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport | null {
   if (offlineEnabled()) return null // the hard no-network switch wins over everything
   if (active) return active
-  if (!sharingOn(store)) return null
+  if (!sharingOn(store) || session.staysOff()) return null
   session.addTransport((docId, onFrame) => {
     // re-invoked whenever the session re-keys (doc replaced): consult the
     // CURRENT document — its collab config may differ or be off
     const collab = collabOf(store.doc)
-    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId) {
+    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId || hasOldKeys(collab)) {
       active = null
+      if (hasOldKeys(collab)) queueMicrotask(() => session.staysOff())
       return new NullTransport()
     }
     active?.close()
-    let auth: AuthSpec | undefined
-    if (copyCanWrite(collab)) {
-      if (collab.v === 2 && collab.owner && collab.ownerPriv) {
-        auth = { kind: 'direct', pub: collab.owner, priv: collab.ownerPriv }
-      } else if (collab.v === 2 && collab.owner && collab.invite) {
-        auth = { kind: 'chain', owner: collab.owner, invite: collab.invite, docId }
-      } else if (collab.writerPub) {
-        auth = { kind: 'direct', pub: collab.writerPub, priv: collab.writerPriv }
-      }
-    }
-    active = new OnlineTransport(collab.room, collab.key, docId, onFrame, {
-      onSnap: (doc, state) => session.applySnapshot(doc, state),
-      getSnapshot: () => session.snapshot(),
-      onOpen: () => session.hello(),
-      onReady: (seen) => session.onRelayReady(seen),
-      onRefused: (code, ops) => session.refused(code, ops),
-    }, auth)
+    active = transportFor(session, collab, docId, onFrame)
     return active
   })
   return active
 }
 
-/** flip sharing on and connect — the "Start live session" action. Credentials
- *  already exist (minted at creation); this only arms them. */
+/** Was access to this copy's room reset from this browser? Then it stays off. Reset access gives this copy keys of its own. */
+export const resetHere = (store: Store): boolean => hasOldKeys(collabOf(store.doc))
+
+/** Has nobody shared this workbook yet? (One that is off for another reason was, and copies may be out there.) */
+export const neverShared = (store: Store): boolean => neverSharedYet(collabOf(store.doc))
+
+/** flip sharing on and connect — the "Start live session" action. The one place where a workbook is shared for the
+ *  first time, and gets its keys then (the kernel's `nextKeys`). Every share route comes through here BEFORE it
+ *  writes a copy, and reads `doc.collab` again afterwards. */
 export async function startSharing(session: SyncSession, store: Store): Promise<OnlineTransport | null> {
   if (offlineEnabled()) return null
-  if (active) return active
-  const doc = store.doc as DashDoc & { collab?: CollabBlock }
-  if (!doc.collab) doc.collab = await mintCollab()
-  const was = doc.collab.on
-  doc.collab.on = true
-  // the file has to learn it is shared, or a copy saved from it never joins
+  if (!store.doc.collab) {
+    const creds = await mintCollab()
+    store.doc.collab ??= creds // the session may have minted while we did
+  }
+  const { docId } = store.doc
+  let next: NextKeys | null = null, first = false
+  for (;;) {
+    const old = collabOf(store.doc)
+    next = await nextKeys(old)
+    // another workbook was opened, or offline mode switched on: nobody shared that
+    if (store.doc.docId !== docId || offlineEnabled()) return null
+    const c = collabOf(store.doc)
+    if (!c) return null
+    first = !!next && neverShared(store) && c.room === next.sealed.room
+    // (loaded again meanwhile, never shared and with other keys: those are not its keys either)
+    if (first || c === old || !neverShared(store) || !c.ownerPriv) break
+  }
+  if (session.staysOff()) return null // nothing is switched on, and no copy may be written
+  if (first) session.takeKeys(next!)
+  const collab = collabOf(store.doc)!
+  const was = collab.on
+  collab.on = true
+  delete collab.shared
+  if (was !== true) session.keepBack()
+  // the file has to learn it is shared, or a copy saved from it never joins. Until it is written, closing asks.
   if (was !== true) store.markUnsaved()
   session.enableSharing()
-  return joinFromDoc(session, store)
+  if (was !== true) session.announceSharing(collab.room)
+  return active ?? joinFromDoc(session, store)
 }
 
 /**
@@ -814,23 +1121,48 @@ export function disconnectOnline(session: SyncSession) {
 /** flip sharing off and disconnect. Credentials stay — copies saved during the
  *  session can rejoin if sharing is turned back on. */
 export function stopSharing(session: SyncSession, store: Store) {
+  session.declineSharing()
+  switchOff(session, store)
+}
+
+/** Off and disconnected, without a person having said so here. `dirty`: the file has to learn it. */
+export function switchOff(session: SyncSession, store: Store, dirty = true) {
   if (active) {
     session.removeTransport(active)
     active = null
   }
   const c = collabOf(store.doc)
-  if (c && c.on !== false) { c.on = false; store.markUnsaved() }
+  if (c && c.on !== false) { c.on = false; delete c.shared; if (dirty) store.markUnsaved() }
 }
 
 /** revocation: mint a fresh room + key. Every previously sent copy loses
  *  access; only copies saved AFTER this can join future sessions. */
 export async function rotateKeys(session: SyncSession, store: Store) {
+  // New keys are not a decision to share, or to stop: a workbook that was
+  // shared stays so under its new room, and one that was not stays off.
+  const shared = sharingOn(store), old = collabOf(store.doc)
+  // (an invited copy that takes new keys says nothing about its owner's room)
+  if (old && !neverShared(store) && ownCopy(old)) {
+    // this browser's other windows and older files stay off from here on (`resetHere`)
+    noteReset(old.room)
+    session.announceReset(old.room)
+  }
   stopSharing(session, store)
-  const fresh = await mintCollab()
+  const minted = await mintCollab(), fresh: CollabBlock = { ...minted, on: shared }
+  if (old && neverShared(store)) {
+    // (a file from before the first share: it was shared from here under other keys, and those are reset)
+    const had = await keptKeys(old)
+    if (had) { noteReset(had.creds.room); session.announceReset(had.creds.room) }
+    // nobody has any of these, so the other windows go on with the same new ones
+    const { shared: _s, ...creds } = minted
+    session.announceReset(old.room, await seal(old, creds))
+  }
+  if (old && old.shared !== false) delete fresh.shared
   const doc = store.doc as DashDoc & { collab?: CollabBlock }
   // fresh keys = the revocation; carry the rotate-survivors (sync, links) from
   // the old block (kernel/src/docfields.ts COLLAB_ROTATE_KEEP)
   doc.collab = carryThroughRotation(fresh, doc.collab)
+  session.forgetRoom()
   // revocation is only real once the FILE holds the new keys
   store.markUnsaved()
 }

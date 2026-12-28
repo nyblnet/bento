@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: MIT */
+/* Data ▸ Remove duplicates — the column list scrolls; the card does not grow past the screen. */
+.dx-dedupe-cols {
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 4px;
+}
+.dx-dedupe-err { color: var(--err-ink); }

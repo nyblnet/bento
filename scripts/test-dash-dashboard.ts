@@ -461,7 +461,10 @@ console.log('\nthe layout travels in the file, additively')
 
 console.log('\na workbook with no dashboard gets a sensible one, and it is ephemeral')
 {
+  // The starter's sheets WITHOUT the dashboard it now ships (test-dash-starter
+  // pins that one): this block is about a workbook nobody arranged a view for.
   const doc = starterDoc()
+  delete (doc as { views?: unknown }).views
   const v = defaultDashboard(doc)
   ok(!!v && v.tiles.length >= 4, 'the starter workbook mints a dashboard with KPIs, a chart and a table')
   if (v) {
@@ -472,8 +475,8 @@ console.log('\na workbook with no dashboard gets a sensible one, and it is ephem
     ok(v.tiles.every((tile) => !tile.bind || doc.sheets.some((s) => s.id === tile.bind!.sheet)),
       'every tile names a sheet that exists')
     const kpi = deriveTile(doc, v.tiles[0], null)
-    ok(kpi.kind === 'kpi' && kpi.value === 97050,
-      'and it derives: the starter pipeline totals £97,050')
+    ok(kpi.kind === 'kpi' && kpi.value === 285800,
+      'and it derives: the starter pipeline totals £285,800')
   }
   ok(viewsOf(doc).length === 0,
     'minting it did NOT write it into the document — a dashboard nobody arranged must not dirty a file just for being looked at')

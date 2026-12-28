@@ -513,5 +513,14 @@ ok(ms < 10_000, `the build is a wait, not a hang (${ms}ms)`)
 ok(hugeOut.pages > 100 && Number.isFinite(hugeOut.pages),
   'the page estimate is a finite number the dialog can warn with')
 
+{
+  const two = { id: 'w', name: 'Lines', kind: 'canvas', cells: { A1: { v: 'one\ntwo', wrap: true, note: 'n' }, B1: { v: 'one\ntwo' }, C1: { v: 'm1\nm2', wrap: true } }, rows: { 1: 45 }, merges: [{ r0: 0, c0: 2, r1: 2, c1: 2 }] } as unknown as CanvasSheet
+  const tds = [...buildPrintable(wb([two]), [view(two as never)], opts()).html.matchAll(/<td style="([^"]*)"[^>]*>(.*?)<\/td>/gs)].slice(0, 3)
+  ok(/•<\/span><\/div>$/.test(tds[0][2]), 'its note is a mark in it, and makes the row no higher')
+  ok(!/max-height/.test(tds[2][2]) && tds[2][2].includes('m2'), 'a merged cell keeps all its lines, in one')
+  ok(/white-space:pre-wrap/.test(tds[0][1]) && tds[0][2].includes('one\ntwo') && /max-height:\d/.test(tds[0][2]), 'a text of several lines is printed in lines, no higher than its row')
+  ok(!/pre-wrap/.test(tds[1][1]), 'and one that is not wrapped in one line, as on the screen')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

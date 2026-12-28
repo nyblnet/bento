@@ -49,11 +49,12 @@
 // `buildSheetPreview`, which is the only function the kernel calls.
 
 import { isBodySealed } from '../../kernel/src/save.ts'
-import { formatValue, alignFor, TYPE_LABEL } from './format.ts'
+import { averaged, Total, formatValue, alignFor, TYPE_LABEL } from './format.ts'
 import { readCell } from './store.ts'
 import { hiddenSet } from './rowcol.ts'
 import { colToLetters } from './a1.ts'
-import { recalc, isErr, type Vec } from './formula.ts'
+import { isErr, type Vec } from './formula.ts'
+import { computedColumns } from './links.ts'
 import { FORMAT } from './model.ts'
 import { safeColor } from './color.ts'
 import type {
@@ -189,19 +190,19 @@ function firstRids(sheet: TableSheet, n: number): number[] {
 
 /** Formula columns, computed, when that is cheap enough to be free. Never
  *  throws: a preview is a nicety and a broken expression is not its business. */
-function computeFormulas(sheet: TableSheet): Map<string, Vec> | null {
-  if (!sheet.columns.some((c) => c.formula)) return null
+function computeFormulas(doc: DashDoc, sheet: TableSheet): Map<string, Vec> | null {
+  if (!sheet.columns.some((c) => c.formula || c.kind) && !Object.keys(sheet.cells ?? {}).length) return null
   if (rowsOf(sheet) > RECALC_ROWS) return null
   try {
-    return recalc(sheet).values
+    return computedColumns(doc, sheet)
   } catch {
     return null
   }
 }
 
 /**
- * One cell, in the grid's own precedence order (grid.ts `valueAt`): a computed
- * column beats a hand override, which beats the stored value. Per-cell formulas
+ * One cell, in the grid's own precedence order (grid.ts `valueAt`): a hand
+ * override beats a computed column, which beats the stored value. Per-cell formulas
  * (`cells["<col>:<rid>"].f`) are deliberately NOT evaluated — they need the
  * whole cell-formula graph, and an unevaluated one draws blank, which is the
  * honest answer under rule (1).
@@ -209,10 +210,10 @@ function computeFormulas(sheet: TableSheet): Map<string, Vec> | null {
 function cellValue(
   sheet: TableSheet, col: Column, rid: number, row: number, computed: Map<string, Vec> | null,
 ): unknown {
-  const comp = computed?.get(col.id)
-  if (comp) return comp[row] ?? null
   const over = sheet.cells?.[`${col.id}:${rid}`]
   if (over && 'v' in over) return over.v
+  const comp = computed?.get(col.id)
+  if (comp) return comp[row] ?? null
   return readCell(sheet.data[col.id], row)
 }
 
@@ -226,6 +227,7 @@ function text(v: unknown, col: Pick<Column, 'type' | 'format'>): string {
 const AGG_LABEL: Record<string, string> = {
   sum: 'SUM', avg: 'AVG', count: 'COUNT', min: 'MIN', max: 'MAX',
 }
+Object.setPrototypeOf(AGG_LABEL, null) // (a word of the document is looked up in it)
 
 /**
  * The totals row, or null.
@@ -248,20 +250,21 @@ function totalsRow(
     if (typeof spec !== 'string') return { label: 'ƒ', value: '' }
     const comp = computed?.get(col.id)
     const data = sheet.data[col.id]
-    let sum = 0, count = 0, min = Infinity, max = -Infinity
+    const total = new Total()
+    let count = 0, min = Infinity, max = -Infinity
     for (let r = 0; r < n; r++) {
       const raw = comp ? comp[r] : readCell(data, r)
       if (raw == null || raw === '' || isErr(raw)) continue
       const num = typeof raw === 'number' ? raw : Number(raw)
       if (!Number.isFinite(num)) { count++; continue }
-      sum += num; count++
+      total.add(num); count++
       if (num < min) min = num
       if (num > max) max = num
     }
     const value = spec === 'count' ? String(count)
       : count === 0 ? ''
-        : spec === 'sum' ? formatValue(sum, col)
-          : spec === 'avg' ? formatValue(sum / count, col)
+        : spec === 'sum' ? formatValue(total.sum, col)
+          : spec === 'avg' ? formatValue(total.sum / count, averaged(col, spec))
             : spec === 'min' ? formatValue(min, col)
               : spec === 'max' ? formatValue(max, col)
                 : ''
@@ -370,7 +373,7 @@ function tableMarkup(
   const columns = all.slice(0, tier.cols)
   const total = rowsOf(sheet)
   const rids = firstRids(sheet, tier.rows)
-  const computed = computeFormulas(sheet)
+  const computed = computeFormulas(doc, sheet)
 
   // +EDGE for the collapsed outer border: measured at 914px the table's own
   // scrollWidth was 915, so the scale was computed from a width one pixel
