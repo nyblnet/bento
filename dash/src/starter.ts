@@ -379,7 +379,7 @@ export function starterDoc(): DashDoc {
     version: FORMAT_VERSION,
     policy: 'bento-dash-1',
     docId: uid('doc'),
-    title: 'Untitled workbook',
+    title: t('Untitled workbook'),
     // Pipeline FIRST: it is what the file-manager thumbnail renders (preview.ts
     // draws page one). Welcome is the tab right beside it.
     sheets: [starterSheet(w), starterScratch(w), starterPivot(w)],

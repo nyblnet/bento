@@ -817,11 +817,12 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
   // would group every row under one "(blank)", which looks like a pivot and is
   // a pivot of nothing; grouping silently by the remaining fields would change
   // every number on screen without saying so.
-  const keep = (ids: string[], where: string): string[] => ids.filter((id) => {
+  const keep = (ids: string[], where: 'row' | 'column'): string[] => ids.filter((id) => {
     if (has(id)) return true
     findings.push({
       kind: 'missing-column',
-      detail: `the ${where} field "${nameOf(id)}" names a column this sheet no longer has, so it is not being grouped by`,
+      detail: where === 'row' ? t('The row field “{field}” names a column this sheet no longer has, so the pivot is not grouped by it.', { field: nameOf(id) })
+        : t('The column field “{field}” names a column this sheet no longer has, so the pivot is not grouped by it.', { field: nameOf(id) }),
     })
     return false
   })
@@ -832,7 +833,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     if (!has(v.col)) {
       findings.push({
         kind: 'missing-column',
-        detail: `the value "${nameOf(v.col)}" names a column this sheet no longer has`,
+        detail: t('The value “{field}” names a column this sheet no longer has.', { field: nameOf(v.col) }),
       })
       return false
     }
@@ -842,16 +843,16 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
       // perform is the "unresolved" failure model.ts:174 exists to prevent.
       findings.push({
         kind: 'unknown-agg',
-        detail: `"${String(v.fn)}" is not an aggregation this build knows, so ${nameOf(v.col)} is not summarised`,
+        detail: t('“{name}” is not a calculation this version knows, so {field} is not summarised.', { name: String(v.fn), field: nameOf(v.col) }),
       })
       return false
     }
     return true
   })
   if (!values.length) {
-    findings.push({ kind: 'no-values', detail: 'this pivot has nothing to summarise yet' })
+    findings.push({ kind: 'no-values', detail: t('This pivot has nothing to summarise yet.') })
   }
-  if (!n) findings.push({ kind: 'empty-source', detail: 'the source sheet has no rows' })
+  if (!n) findings.push({ kind: 'empty-source', detail: t('The source sheet has no rows.') })
 
   const col = (id: string): ColumnData | undefined => sheet.data[id]
   const comp = (id: string): unknown[] | undefined => opts.computed?.get(id)
@@ -893,7 +894,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
   for (const [id, k] of notDates) {
     findings.push({
       kind: 'not-dates',
-      detail: `${k} value(s) in ${nameOf(id)} are not dates, so they are grouped as (blank)`,
+      detail: t('Values in {field} that are not dates, grouped as (blank): {n}.', { field: nameOf(id), n: k }),
     })
   }
 
@@ -907,7 +908,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     if (has(f.col)) return true
     findings.push({
       kind: 'missing-column',
-      detail: `the filter field "${nameOf(f.col)}" names a column this sheet no longer has, so it is not filtering`,
+      detail: t('The filter field “{field}” names a column this sheet no longer has, so it does not filter.', { field: nameOf(f.col) }),
     })
     return false
   })
@@ -1019,14 +1020,15 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
    *  that names no value (its aggregate changed, or it left Values, on a peer
    *  or in a file the editor did not write) is REPORTED and does nothing — the
    *  sort or Top N it drove is not quietly re-pointed at some other number. */
-  const refIndex = (by: unknown, what: string, field: string): number => {
+  const refIndex = (by: unknown, what: 'sort' | 'Top N', field: string): number => {
     const vi = resolveValueRef(values, by)
     if (vi < 0 && values.length) {
       const b = isObj(by) ? by : {}
-      const named = valueName({ col: String(b.col), fn: b.fn as AggFn }, nameOf)
+      const named = valueName({ col: String(b.col), fn: b.fn as AggFn, ...(typeof b.showAs === 'string' ? { showAs: { mode: b.showAs as ShowAs } } : {}) }, nameOf)
       findings.push({
         kind: 'missing-value',
-        detail: `the ${what} of ${nameOf(field)} is by ${named}${typeof b.showAs === 'string' ? ` (${b.showAs})` : ''}, which is not in Values any more, so it is not applied`,
+        detail: what === 'sort' ? t('{field} is sorted by {value}, which is no longer in Values, so the sort is not applied.', { field: nameOf(field), value: named })
+          : t('The Top N of {field} goes by {value}, which is no longer in Values, so it is not applied.', { field: nameOf(field), value: named }),
       })
     }
     return vi
@@ -1137,7 +1139,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     if (!isObj(sa) || !SHOW_AS.includes(sa.mode as ShowAs)) {
       findings.push({
         kind: 'unknown-show-as',
-        detail: `"${String(isObj(sa) ? sa.mode : sa)}" is not a Show Values As this build knows, so ${valueName(v, nameOf)} shows the plain value`,
+        detail: t('“{name}” is not a way of showing values this version knows, so {value} shows the plain value.', { name: String(isObj(sa) ? sa.mode : sa), value: valueName(v, nameOf) }),
       })
       return null
     }

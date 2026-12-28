@@ -21,7 +21,7 @@
 
 import { pivotsMoved } from './pivotcells.ts'
 import { chartsOn } from './sheetchart.ts'
-import { isSystemDate, readHours, averaged, formatValue, generalText, Total, totalOfAll, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
+import { isSystemDate, readHours, averaged, formatValue, generalText, Total, totalOfAll, codeColor, alignFor, typeLabel, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
 import { needsWorkbook, seenColumns } from './seencolumns.ts'
@@ -4912,7 +4912,7 @@ export class Grid {
           : formatValue(v, ph.part === 'totals' ? averaged(col, ph.judged.table.totals?.[col.id]) : col)
     const fit: ReturnType<typeof inRoom> = ph.part === 'header' || !col || isErr(v) ? { text: shown } : inRoom(this.table, v, col, shown, w - (cf?.icon ? 14 : 0), ph.part === 'totals' || cf?.bold === true)
     const idx = ptText.length
-    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: t('Type: {type}. Click to change it.', { type: TYPE_LABEL[col.type] ?? col.type }) } : { v: cfIconOnly(cf) && !isErr(v) ? '' : oneLine(fit.text) })
+    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: t('Type: {type}. Click to change it.', { type: t(typeLabel({ type: col.type })) }) } : { v: cfIconOnly(cf) && !isErr(v) ? '' : oneLine(fit.text) })
     const why = ph.part === 'row' && col && !col.formula ? mistypedWhy(col, v) : null
     const text = ph.part === 'row' && col ? uncountedWhy(col, v) : null
     const lone = ph.part === 'row' && col?.formula !== undefined && overOwnsValue(ph.judged.table.cells?.[`${col.id}:${ridForDataRow(ph.judged.table, ph.ri)}`])

@@ -312,6 +312,8 @@ export function openAbout(hooks: AboutHooks): void {
   // Save ▾ is where both apps keep those. About keeps what the workbook IS.
   card.append(note(t('Copies, version history and the document as JSON: the ▾ beside Save.')))
 
+  card.append(note(t('bento/dash is MIT-licensed; some of its icons are from Lucide. The full notices travel in this file’s source.')))
+
   // --- the footer -----------------------------------------------------------
   // The way ACROSS, beside the way out. About and Settings are two halves of
   // one question people ask in one breath ("what is this thing / how do I make

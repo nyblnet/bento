@@ -74,7 +74,7 @@ export function tableBox(doc: DashDoc, cv: CanvasSheet, b: CellBox): CellBox | n
  */
 export function commitFormatAsTable(store: Store, gridId: string, box: CellBox, header: boolean | 'auto', freeze = false):
   { ok: true; id: string; name: string; findings: PromoteFinding[] } | { ok: false; code: TableizeRefusal | 'read-only'; message: string; cells?: string[] } {
-  if (store.readOnly) return { ok: false, code: 'read-only', message: 'This workbook is open read-only.' }
+  if (store.readOnly) return { ok: false, code: 'read-only', message: t('This workbook is open read-only.') }
   const doc = store.doc
   const name = newTableName(doc)
   const r = formatAsTable(doc, gridId, box, { sheetId: mintSheetId(doc), name, header, freeze })
@@ -149,11 +149,11 @@ export function formatOrInsertTable(host: TableizeHost): void {
 /** Commit Convert to range for table `ref` (its id or name). Never asks. */
 export function commitConvertToRange(store: Store, ref: string):
   { ok: true; findings: PromoteFinding[] } | { ok: false; message: string } {
-  if (store.readOnly) return { ok: false, message: 'This workbook is open read-only.' }
+  if (store.readOnly) return { ok: false, message: t('This workbook is open read-only.') }
   const doc = store.doc
   const lower = ref.toLowerCase()
   const s = doc.sheets.find((x) => x.id === ref) ?? doc.sheets.find((x) => x.name.toLowerCase() === lower)
-  if (!s) return { ok: false, message: 'That is not a table.' }
+  if (!s) return { ok: false, message: t('That is not a table.') }
   const r = convertToRange(doc, s.id)
   if (!r.ok) return r
   const own = s.kind === 'table' ? s as TableSheet : null, on = own && doc.sheets.flatMap((h) => (h.kind === 'canvas' ? placedOn(doc, h.id).filter((j) => j.table.id === own.id).map((j) => ({ id: h.id, r: j.rect.r0, c: j.rect.c0 })) : []))[0]
@@ -189,15 +189,15 @@ export function askConvertToRange(host: TableizeHost, tableId: string): void {
 export function scriptFormatAsTable(store: Store, grid: Grid, args: { range?: string; header?: boolean; freeze?: boolean } = {}):
   ReturnType<typeof commitFormatAsTable> {
   const cv = grid.canvas
-  if (!cv) return { ok: false, code: 'not-grid', message: 'Only a range on a sheet can become a table.' }
+  if (!cv) return { ok: false, code: 'not-grid', message: t('Only a range on a sheet can become a table.') }
   let b: CellBox = grid.sel.bounds()
   if (args.range !== undefined) {
     const one = parseRef(args.range)
     const p = parseRange(args.range) ?? (one ? { from: one, to: one } : null)
-    if (!p) return { ok: false, code: 'empty', message: 'Not a range.' }
+    if (!p) return { ok: false, code: 'empty', message: t('Not a range.') }
     b = { top: Math.min(p.from.row, p.to.row), bottom: Math.max(p.from.row, p.to.row), left: Math.min(p.from.col, p.to.col), right: Math.max(p.from.col, p.to.col) }
   }
   const box = tableBox(store.doc, cv, b)
-  if (!box) return { ok: false, code: 'empty', message: 'There is nothing there to make a table of.' }
+  if (!box) return { ok: false, code: 'empty', message: t('There is nothing there to make a table of.') }
   return commitFormatAsTable(store, cv.id, box, args.header ?? 'auto', args.freeze === true)
 }
