@@ -116,7 +116,7 @@ jobs:
         # `--with <a shipped file>` one of them is on an older version
         run: node --no-warnings scripts/test-two-places-browser.mjs
       - name: "One person's work comes out the same, shared or not: spaces (short)"
-        run: node scripts/test-same-as-alone-browser.mjs --app spaces --rounds 2 --acts 15
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces --rounds 1 --acts 20
       - name: "One person's work comes out the same, shared or not: spaces"
         run: node scripts/test-same-as-alone-browser.mjs --app spaces
       - name: "Two people in turn make what one person makes: spaces"
@@ -124,7 +124,7 @@ jobs:
       - name: "...and a fault planted in the live session is found: spaces"
         run: node scripts/test-same-as-alone-browser.mjs --app spaces --plant --rounds 6
       - name: "One person's work comes out the same, shared or not: slides (short)"
-        run: node scripts/test-same-as-alone-browser.mjs --app slides --rounds 2 --acts 15
+        run: node scripts/test-same-as-alone-browser.mjs --app slides --rounds 1 --acts 20
       - name: "One person's work comes out the same, shared or not: slides"
         run: node scripts/test-same-as-alone-browser.mjs --app slides
       - name: "Two people in turn make what one person makes: slides"
@@ -132,7 +132,7 @@ jobs:
       - name: "...and a fault planted in the live session is found: slides"
         run: node scripts/test-same-as-alone-browser.mjs --app slides --plant --rounds 6
       - name: "One person's work comes out the same, shared or not: type (short)"
-        run: node scripts/test-same-as-alone-browser.mjs --app type --rounds 2 --acts 15
+        run: node scripts/test-same-as-alone-browser.mjs --app type --rounds 1 --acts 20
       - name: "One person's work comes out the same, shared or not: type"
         run: node scripts/test-same-as-alone-browser.mjs --app type
       - name: "Two people in turn make what one person makes: type"

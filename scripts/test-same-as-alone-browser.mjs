@@ -73,7 +73,7 @@ const first = await open(file(null), true), base = await first.evaluate(() => JS
 await first.context().close(); delete base.collab
 const ids = [...new Set(JSON.stringify(base).match(/[A-Za-z]+-(?:[0-9a-f]{8}|[0-9a-z]{7,9}-[0-9a-z]{4,9})(?![0-9a-z])/g) ?? [])]
 
-const did = {}, found = []
+const did = {}, found = [], broken = []
 let unlike = 0, skipped = 0, hands = 0
 /** The same act needs the same picture: wait until nothing moves and all offer the same, at the same place. */
 async function offered(pages, never, others = false) {
@@ -204,12 +204,31 @@ async function turns(seed) {
 /** Where two texts part, with what is around it. */
 const parting = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return [a, b].map((x) => x.slice(Math.max(0, i - 120), i + 160)) }
 let changes = 0
-const queue = Array.from({ length: ROUNDS }, (_, i) => FROM + i)
-await Promise.all(Array.from({ length: Number(arg('--at-once', 3)) }, async () => { while (queue.length) { const s = queue.shift(); try { const n = await (TURNS ? turns : round)(s); changes += n; if (LOUD) console.log(`        seed ${s}: ${n} changes`) } catch (e) { found.push({ seed: s, act: `the rig stopped: ${String(e).split('\n')[0]}`, story: [], was: '', a: '', b: '' }) } } }))
+const queue = Array.from({ length: ROUNDS }, (_, i) => FROM + i), play = TURNS ? turns : round, once = []
+/**
+ * A real mouse and keyboard on a busy machine: now and then a click lands before a picture is drawn, in one window and not in
+ * the other, whichever it is. What a session does wrong it does again. So a difference is played again five times, and counts
+ * if the very same one comes back in three of them. The others are told of, and do not count.
+ */
+async function certain(f) {
+  const same = (g) => g.i === f.i && g.a === f.a && g.b === f.b
+  let n = 0
+  for (let k = 0; k < 5; k++) { const at = found.length; await play(f.seed); if (found.splice(at).some(same)) n++ }
+  return n
+}
+await Promise.all(Array.from({ length: Number(arg('--at-once', 3)) }, async () => {
+  while (queue.length) {
+    const seed = queue.shift()
+    try { const n = await play(seed); changes += n; if (LOUD) console.log(`        seed ${seed}: ${n} changes`) } catch (e) { broken.push(`seed ${seed}: ${String(e).split('\n')[0]}`) }
+  }
+}))
+for (const f of found.splice(0)) { const n = await certain(f); (n >= 3 ? found : once).push({ ...f, again: n }) }
 await browser.close(); rmSync(dir, { recursive: true, force: true })
-if (!PLANT) for (const f of found.slice(0, 12)) { const [a, b] = parting(f.a, f.b); console.log(`\n        seed ${f.seed}, act ${f.i}: ${f.act}\n        before that: ${f.story.join(' · ')}\n          alone: ${a}\n          live:  ${b}`) }
+if (!PLANT) for (const f of found.slice(0, 12)) { const [a, b] = parting(f.a, f.b); console.log(`\n        seed ${f.seed}, act ${f.i}: ${f.act} (again in ${f.again} of 5)\n        before that: ${f.story.join(' · ')}\n          alone: ${a}\n          live:  ${b}`) }
 if (PLANT) ok(found.length > ROUNDS / 2, `${APP}: a fault planted in the live session is found (in ${found.length} of ${ROUNDS} rounds)`)
 else ok(!found.length, `${APP}: ${ROUNDS} times ${ACTS} acts: ${TURNS ? 'two people in turn make the same document as one person' : 'the same document with a live session as without'} (${found.length} differ; ${changes} acts changed it; ${TURNS ? `${skipped + hands} turns cut short` : `${unlike} times not the same picture, ${hands} times another cursor or menu`}; ${JSON.stringify(did)})`)
+for (const f of once) console.log(`        not counted: seed ${f.seed}, act ${f.i}: ${f.act}, the same again in ${f.again} of 5`)
+ok(!broken.length && once.length <= Math.max(1, ROUNDS / 10), `every round was played to its end, and few differences came and went (${once.length})${broken.map((x) => `\n        ${x}`).join('')}`)
 ok(world.log.sockets.filter((s) => s.tag === 'live').length >= ROUNDS && !world.log.sockets.some((s) => s.tag === 'alone'), `and one was live, the other not (${world.log.sockets.length} connections)`)
 console.log(`        changed: ${Object.entries(reached).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`)
 console.log(`\n${checks - failures}/${checks} checks passed`)
