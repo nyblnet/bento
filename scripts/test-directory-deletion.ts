@@ -83,7 +83,7 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
   const objs = new Map<string, { obj: Obj; store: Map<string, unknown>; alarm: number | null; gate: Gate }>()
   const ns = {
     objs,
-    idFromName: (n: string) => n,
+    jurisdiction() { return this }, idFromName: (n: string) => n,
     get(id: string) {
       if (!objs.has(id)) {
         const store = new Map<string, unknown>()
@@ -738,7 +738,7 @@ function hangFirstRemove() {
   const reachedP = new Promise<void>((r) => { reachedIt = r })
   let armed = true
   env.OBINDEX = {
-    idFromName: (n: string) => n,
+    jurisdiction() { return this }, idFromName: (n: string) => n,
     get(id: string) {
       const st = realOb.get(id)
       return { fetch: (u: string, init?: RequestInit) => outgoing(async () => {
@@ -933,7 +933,7 @@ for (const lapsed of [false, true]) {
   now += DELETE_WAIT_MS + MIN
   const realOb = env.OBINDEX as typeof OBX
   let failNext = true
-  env.OBINDEX = { idFromName: (n: string) => n, get(id: string) { const st = realOb.get(id); return { fetch: async (u: string, init?: RequestInit) => {
+  env.OBINDEX = { jurisdiction() { return this }, idFromName: (n: string) => n, get(id: string) { const st = realOb.get(id); return { fetch: async (u: string, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? '{}'))
     if (failNext && body.op === 'remove') { failNext = false; return new Response('{"error":"down"}', { status: 500 }) }
     return st.fetch(u, init)
@@ -970,7 +970,7 @@ for (const lapsed of [false, true]) {
   let release: () => void = () => {}
   let armed = true
   // (not through outgoing(): an abandoned call that later re-entered the object's gate would deadlock the rig's model)
-  env.OBINDEX = { idFromName: (n: string) => n, get(id: string) { const st = realOb.get(id); return { fetch: async (u: string, init?: RequestInit) => {
+  env.OBINDEX = { jurisdiction() { return this }, idFromName: (n: string) => n, get(id: string) { const st = realOb.get(id); return { fetch: async (u: string, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? '{}'))
     if (armed && body.op === 'remove') { armed = false; await new Promise<void>((r) => { release = r }) } // never settles until released
     return st.fetch(u, init)
