@@ -1353,21 +1353,35 @@ export class SyncEngine {
       sOld--
       sNew--
     }
-    const del = vis.slice(p, sOld).map((t) => t.id)
-    const insToks = newT.slice(p, sNew)
-    const op: TxtOp = {
-      a: this.actor, s: this.seq + 1, l: ++this.lamport, // its tokens use the clock, so it moves now
-      op: 'txt',
-      el,
-      sd: st.sd,
-      ...(had ? {} : { base: oldHtml }),
-      ...(del.length ? { del } : {}),
-      ...(insToks.length ? { ins: [{ at: p > 0 ? vis[p - 1].id : '^', toks: insToks }] } : {}),
+    // What stays between two changes stays: deleted and written anew, it would be there twice
+    // as soon as somebody else does the same (two people format the same words), and what is
+    // typed into it meanwhile would land behind it.
+    const del: string[] = []
+    const ins: NonNullable<TxtOp['ins']> = [] // each goes as an op of its own: token ids count from the op
+    let o = p
+    let n = p
+    for (const [ko, kn, len] of [...keptRuns(oldT.slice(p, sOld), newT.slice(p, sNew)), [sOld - p, sNew - p, 0]]) {
+      for (const t of vis.slice(o, p + ko)) del.push(t.id)
+      if (p + kn > n) ins.push({ at: o > 0 ? vis[o - 1].id : '^', toks: newT.slice(n, p + kn) })
+      o = p + ko + len
+      n = p + kn + len
     }
-    const ops = this.splitText(op)
-    if (!ops) {
-      delete this.txt[el]
-      return null // one piece no frame can carry: never send only the others
+    const ops: TxtOp[] = []
+    for (let i = 0; i < Math.max(1, ins.length); i++) {
+      const part = this.splitText({
+        a: this.actor, s: this.seq + ops.length + 1, l: ++this.lamport, // its tokens use the clock, so it moves now
+        op: 'txt',
+        el,
+        sd: st.sd,
+        ...(had || i ? {} : { base: oldHtml }),
+        ...(del.length && !i ? { del } : {}),
+        ...(ins[i] ? { ins: [ins[i]] } : {}),
+      })
+      if (!part) {
+        delete this.txt[el]
+        return null // one piece no frame can carry: never send only the others
+      }
+      ops.push(...part)
     }
     for (const o of ops) applyTxtToState(st, o)
     if (materialize(st) !== newHtml) {
@@ -2504,6 +2518,29 @@ function tokCmp(x: string, y: string): number {
   if (lx !== ly) return lx - ly
   if (px[1] !== py[1]) return px[1] < py[1] ? -1 : 1
   return parseInt(px[2], 10) - parseInt(py[2], 10)
+}
+
+/** What is in both, in order: runs of [from in a, from in b, length]. Nothing for a large change
+ *  (that one goes as a whole, as every change did): the table is a × b. */
+function keptRuns(a: string[], b: string[]): Array<[number, number, number]> {
+  const w = b.length + 1
+  if (!a.length || !b.length || a.length * w > 4_000_000) return []
+  const t = new Uint32Array((a.length + 1) * w)
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i * w + j] = a[i] === b[j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1])
+  const out: Array<[number, number, number]> = []
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i] !== b[j]) { if (t[(i + 1) * w + j] >= t[i * w + j + 1]) i++; else j++; continue }
+    let len = 1
+    while (i + len < a.length && j + len < b.length && a[i + len] === b[j + len]) len++
+    out.push([i, j, len])
+    i += len
+    j += len
+  }
+  // a word written over another shares letters with it by chance: single ones count only where they are most
+  // of the shorter text, and each run is one more op
+  const kept = out.reduce((n, r) => n + r[2], 0)
+  const some = kept * 2 > Math.min(a.length, b.length) && out.length <= 16 ? out : out.filter((r) => r[2] > 3)
+  return some.length > 16 ? [] : some
 }
 
 function applyTxtToState(st: TxtState, op: TxtOp): boolean {
