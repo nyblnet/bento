@@ -8,6 +8,7 @@
 //   ONLY='DU/XEDU' node scripts/test-dash-value-age.ts
 //
 // Counted, not drawn: two people, one row of a dataset, and every short sequence of what they can do to it.
+//   V edit the row's cell in the column whose type T changes (only where that is what is counted, below)
 //   D delete the row   U undo   E edit the row's cell (in the new column, if there is one)   X add a column
 //   C take a column out   T make a column of numbers text, or numbers again   I put the row in, as the first act of the one: then nobody else has heard of it
 // `AB/CD` are the acts of the one and of the other, apart; `=`, `>` and `<` between two such pairs: both, the second, the
@@ -25,6 +26,25 @@ F.sheets = F.sheets.filter((s: any) => s.id === 't')
 /** …the same without the row, for `I` */
 const BARE = copy(F)
 { const t = BARE.sheets[0]; t.rids = [[1, 1], [3, 2]]; for (const d of Object.values(t.data) as any[]) (d.idx ?? d.v).splice(1, 1) }
+/** What each type keeps in the file, and how somebody writes such a thing while the column is text. `bool:…` begins with the
+ *  column of that type, `~bool:…` with the same column as text. */
+const TYPES: Record<string, { v: unknown[]; put: unknown; says: string; is: unknown }> = {
+  number: { v: [1, 2, 3, 4], put: 9, says: '1,200.5', is: 1200.5 },
+  money: { v: [5, 2.5, 3, 4], put: 9.99, says: '$7.50', is: 7.5 },
+  percent: { v: [0.12, 0.5, 1, 0.07], put: 0.33, says: '12.5%', is: 0.125 },
+  bool: { v: [true, false, true, false], put: true, says: 'no', is: false },
+  date: { v: ['2024-03-01', '2024-03-02', '2024-12-31', '2025-01-01'], put: '2024-06-07', says: '2024-05-06', is: '2024-05-06' },
+  enum: { v: ['1', 'true', '2024-01-02', 'No'], put: '7', says: 'yes', is: 'yes' },
+}
+let type = 'number', asText = false
+function based(l: any): any {
+  if (type === 'number' && !asText) return l
+  const f = copy(l), t = f.sheets[0], v = TYPES[type].v.filter((_, i) => t.rids.length === 1 || i !== 1)
+  t.columns[1].type = asText ? 'text' : type
+  t.data.b = { enc: 'raw', v: asText ? v.map(String) : v }
+  return f
+}
+const typeOf = (t: any, c: string): string => t.columns.find((x: any) => x.id === c)?.type
 const table = (w: any): any => w.doc.sheets.find((s: any) => s.id === 't')
 const rids = (w: any): number[] => table(w).rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, i) => a + i))
 const own = (w: any): any[] => copy(w.session.log.filter((o: any) => o.a === w.session.actor))
@@ -49,10 +69,11 @@ function act(w: any, a: string, n: { x: number }): boolean {
   const t = table(w), here = rids(w).includes(ROW), x = t.columns.find((c: any) => c.id[0] === 'x')
   if (a === 'U') return w.did > 0 && (w.did--, w.store.undo(), true)
   if (a === 'D' && here) w.commit({ op: 'deleteRows', sheet: 't', rids: [ROW] })
-  else if (a === 'I' && !here && !w.did) { const at = Object.fromEntries(t.columns.map((c: any) => [c.id, [c.type === 'number' ? 9 : `i${c.id}`]])); w.commit({ op: 'insertRows', sheet: 't', rids: [ROW], at: [1], values: at }) }
+  else if (a === 'I' && !here && !w.did) { const at = Object.fromEntries(t.columns.map((c: any) => [c.id, [c.id !== 'b' ? `i${c.id}` : c.type === 'text' ? String(TYPES[type].put) : TYPES[type].put]])); w.commit({ op: 'insertRows', sheet: 't', rids: [ROW], at: [1], values: at }) }
+  else if (here && (a === 'V' ? typeOf(t, 'b') : a === 'E' && !x && t.columns.at(-1).id === 'b')) w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' ? TYPES[type].says : TYPES[type].is] })
   else if (a === 'E' && here) w.commit({ op: 'setCells', sheet: 't', col: (x ?? t.columns.at(-1)).id, rids: [ROW], v: [`e${w.who}${++n.x}`] })
   else if (a === 'X' && !x) w.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: `x${w.who}`, name: `x${w.who}`, type: 'text' }, data: { enc: 'raw', v: rids(w).map((r) => `x${w.who}${r}`) } })
-  else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: t.columns.find((c: any) => c.id === 'b').type === 'text' ? 'number' : 'text' } })
+  else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: typeOf(t, 'b') === 'text' ? type : 'text' } })
   else if (a === 'C' && t.columns.length > 2) w.commit({ op: 'removeColumn', sheet: 't', col: (x ?? t.columns.at(-1)).id })
   else return false
   w.did++
@@ -64,9 +85,17 @@ const ages = new Ages()
 let first = 'p'
 const chance = Math.random
 const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.random = () => ((who === first ? 0.1 : 0.7) + (++k % 7) / 100); const w: any = new Win(copy(base)); Math.random = chance; w.who = who; w.did = 0; return w })
+/** Every value of the column is as its type keeps it: no 'true' among checkboxes, no '0.12' among percents. */
+function asKept(w: any): string | null {
+  const t = table(w), as = typeOf(t, 'b'), d = t.data.b
+  if (!as) return null
+  const good = (v: unknown): boolean => v === null || typeof v === (as === 'bool' ? 'boolean' : ['number', 'money', 'percent'].includes(as) ? 'number' : 'string') && (as !== 'date' || /^\d{4}-\d\d-\d\d$/.test(v as string))
+  const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v))
+  return bad === undefined ? null : `${JSON.stringify(bad)} in a column of the type ${as}`
+}
 /** lives the acts; null when one of them cannot be done */
 function live(name: string, ahead: string): any[] | null {
-  const [A, B] = people(name[0] === 'I' ? BARE : F), n = { x: 0 }, sentTo = new Map([[A, 0], [B, 0]])
+  const [A, B] = people(based(name[0] === 'I' ? BARE : F)), n = { x: 0 }, sentTo = new Map([[A, 0], [B, 0]])
   if (ahead) (ahead === 'p' ? A : B).session.state.lamport += 10 // (has done other things before)
   const give = (from: any, to: any): void => { const l = own(from); to.session.applyRemote(copy(l.slice(sentTo.get(from)))); sentTo.set(from, l.length) }
   for (const part of name.split(/([=<>])/)) {
@@ -84,6 +113,7 @@ function* orders<T>(a: T[], b: T[]): Iterable<T[]> {
   for (const r of orders(a, b.slice(1))) yield [b[0], ...r]
 }
 
+const label = (): string => (type === 'number' && !asText ? '' : `${asText ? '~' : ''}${type}:`)
 let tried = 0, ways = 0, failures = 0
 const wrong: string[] = [], kinds = new Map<string, number>()
 function check(name: string, names = ACTS > 2 ? ['p', 'q'] : ['p']): void {
@@ -99,14 +129,14 @@ function one(name: string, ahead: string): boolean {
   const all: Array<[string, any]> = []
   let broke = ''
   const look = (w: any, on: string): void => { const x = broke ? null : ages.wrong(w); if (x) broke = `after ${on}: ${x}` }
-  const base = name[0] === 'I' ? BARE : F, fresh = (f: any = base): any => new Win(copy(f)), edits = (w: any, l: any[]): any => { for (const o of l) { w.session.applyRemote([copy(o)]); look(w, 'an edit') } return w }
+  const base = based(name[0] === 'I' ? BARE : F), fresh = (f: any = base): any => new Win(copy(f)), edits = (w: any, l: any[]): any => { for (const o of l) { w.session.applyRemote([copy(o)]); look(w, 'an edit') } return w }
   const merge = (w: any, i: number): any => { w.session.state.mergeSnapshot(w.doc, copy(snap[i]).doc, copy(snap[i]).state); look(w, 'a state') ; return w }, take = (w: any, i: number): any => { const z = copy(snap[i]); w.session.applySnapshot(z.doc, z.state); look(w, 'a state taken over'); return w }
   // (a column and its values are two edits and come together, as they were sent)
   const acts = (l: any[]): any[][] => l.reduce((o: any[][], x) => (x.op === 'cell' && o.at(-1)?.at(-1)?.op === 'ins' ? o.at(-1)!.push(x) : o.push([x]), o), [])
   for (const x of acts(b)) { A.session.applyRemote(copy(x)); look(A, 'an act of the other') }
   for (const x of acts(a)) { B.session.applyRemote(copy(x)); look(B, 'an act of the other') }
   // (as each of them is then, when the other never hears of it)
-  const texts = (w: any, on: string): void => { const x = broke ? null : ages.textAmongNumbers(w); if (x) broke = `${on}: ${x}` }
+  const texts = (w: any, on: string): void => { const x = broke ? null : asKept(w); if (x) broke = `${on}: ${x}` }
   for (const w of [A, B]) texts(w, `${w.who} has heard the other`)
   const left = [A, B].map((w, i) => ({ told: told(w), more: own(w).slice([a, b][i].length), asks: w.session.state.wants.length }))
   // (who brings a row back writes into it what another wrote meanwhile: that goes round too)
@@ -135,7 +165,7 @@ function one(name: string, ahead: string): boolean {
       failures++
       const kind = `${when}: ${how.replace(/^edits [pq]\d.*/, 'edits').replace(/\b[pq]\b/g, '_')}`
       kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
-      if (kinds.get(kind)! <= 3) wrong.push(`${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${when}, ${how}:\n        ${got}\n        ${want} (${l[0][0]})`)
+      if (kinds.get(kind)! <= 3) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${when}, ${how}:\n        ${got}\n        ${want} (${l[0][0]})`)
       return false
     }
     return true
@@ -147,7 +177,7 @@ function one(name: string, ahead: string): boolean {
     for (const [how, z] of [['edits', w], ['edits one by one', edits(fresh(), [...a, ...b, ...x.more])], ['edits, and that one’s echo by itself', once(once(fresh(), [...a, ...b]), x.more)], ['the file of the other, then edits', v]] as Array<[string, any]>) {
       ways++
       const got = told(z), kind = `when _ has closed: ${how}`
-      if (got !== x.told && !z.session.state.wants.length) { failures++; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); if (kinds.get(kind)! <= 3) wrong.push(`${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], when ${'pq'[1 - i]} has closed, ${how}:\n        ${got}\n        ${x.told} (${'pq'[i]})`) }
+      if (got !== x.told && !z.session.state.wants.length) { failures++; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); if (kinds.get(kind)! <= 3) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], when ${'pq'[1 - i]} has closed, ${how}:\n        ${got}\n        ${x.told} (${'pq'[i]})`) }
       z.close()
     }
   }
@@ -164,24 +194,33 @@ function one(name: string, ahead: string): boolean {
   }
   asked()
   if (same('at first', all.slice(2))) { for (const [, w] of all.slice(2)) edits(w, rest); asked(); same('in the end', all); for (const [how, w] of all) texts(w, how) }
-  if (broke) { failures++; kinds.set('an age without its value', (kinds.get('an age without its value') ?? 0) + 1); if (kinds.get('an age without its value')! <= 6) wrong.push(`${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${broke}`) }
+  if (broke) { failures++; kinds.set('an age without its value', (kinds.get('an age without its value') ?? 0) + 1); if (kinds.get('an age without its value')! <= 6) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${broke}`) }
   for (const [, w] of all) w.close()
   return true
 }
 
-function* words(n: number): Iterable<string> { yield ''; if (n) for (const c of 'DUEXCT') for (const r of words(n - 1)) yield c + r }
+function* words(n: number, of: string): Iterable<string> { yield ''; if (n) for (const c of of) for (const r of words(n - 1, of)) yield c + r }
 const warn = console.warn; console.warn = () => {}
-if (ONLY) check(ONLY, ['p', 'q'])
+/** every sequence of so many of these acts */
+function count(n: number, of: string): void {
+  const by = (k: number): string[] => [...words(k, of)]
+  // apart all the time
+  const l = by(n)
+  for (const a of l) for (const b of l) if (a.length + b.length <= n && b) { if (a.length > b.length || (a.length === b.length && a <= b)) check(`${a}/${b}`); else if (a.length + b.length < n) check(`I${a}/${b}`) }
+  // …and with something heard in between
+  const s = by(n - 1)
+  for (const a of s) for (const b of s) if (a.length + b.length && a.length + b.length < n) for (const how of '=><') for (const c of s) for (const d of s) if (c.length + d.length && a.length + b.length + c.length + d.length <= n && (how !== '>' || a) && (how !== '<' || b)) check(`${a}/${b}${how}${c}/${d}`)
+}
+if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
   for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U']) check(name, ['p', 'q'])
-  const by = (n: number): string[] => [...words(n)]
-  // apart all the time
-  const l = by(ACTS)
-  for (const a of l) for (const b of l) if (a.length + b.length <= ACTS && b) { if (a.length > b.length || (a.length === b.length && a <= b)) check(`${a}/${b}`); else if (a.length + b.length < ACTS) check(`I${a}/${b}`) }
-  // …and with something heard in between
-  const s = by(ACTS - 1)
-  for (const a of s) for (const b of s) if (a.length + b.length && a.length + b.length < ACTS) for (const how of '=><') for (const c of s) for (const d of s) if (c.length + d.length && a.length + b.length + c.length + d.length <= ACTS && (how !== '>' || a) && (how !== '<' || b)) check(`${a}/${b}${how}${c}/${d}`)
+  count(ACTS, 'DUEXCT')
+  // …and a column of each type made text and back, or text made one and back, while the other writes into it, or its row comes back
+  for (type of Object.keys(TYPES)) for (asText of [false, true]) {
+    for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U']) check(name, ACTS > 2 || type === 'bool' ? ['p', 'q'] : ['p'])
+    if (ACTS > 2) count(ACTS, 'DUVT')
+  }
 }
 console.warn = warn
 for (const w of wrong) console.log(`  FAIL  ${w}`)

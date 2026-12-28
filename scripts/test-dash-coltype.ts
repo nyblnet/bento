@@ -179,5 +179,19 @@ console.log('\n5 · a refusal is REPORTED, and both call sites report it')
     'and the panel rebuilds on refusal, so the dropdown cannot keep showing a type the column does not have')
 }
 
+console.log('\n6 · what each type keeps comes back from its own text, by the one function that both a change of type and sync use')
+{
+  const { readBack } = await import('../dash/src/import.ts') as any, { setColumnType } = await import('../dash/src/store.ts')
+  const kept: Record<string, unknown[]> = { number: [0, -7, 1.234, 1e-7, 1e21, 1234567.89], money: [9.99, -5], percent: [0.12, 1], bool: [true, false], date: ['2024-03-01', '2024-03-01 14:00'], text: ['007', '1,200.5', 'yes'], enum: ['1', 'true'] }
+  for (const [type, l] of Object.entries(kept)) ok(l.every((v) => readBack(readBack(v, 'text'), type) === v), `${type}: made text and back, each value is what it was`)
+  const says: Array<[string, string, unknown]> = [['1,200.5', 'number', 1200.5], ['$7.50', 'money', 7.5], ['12.5%', 'percent', 0.125], ['no', 'bool', false], ['✓', 'bool', true], ['31/1/2024', 'date', '2024-01-31']]
+  ok(says.every(([v, type, is]) => readBack(v, type) === is), 'what somebody types while the column is text is read')
+  ok([['1,234', 'number'], ['1/2/2024', 'date'], ['maybe', 'bool'], ['abc', 'number']].every(([v, type]) => readBack(v, type) === v), 'and what cannot be read, or could be two things, stays the text it is')
+  const s = new Store(mk(['0.0000001', '5'])); (s.doc.sheets[0] as any).data.amt = { enc: 'raw', v: ['1e-7', '5'] }
+  ok(setColumnType(s, 's1', 'amt', 'number', () => {}) && JSON.stringify((s.doc.sheets[0] as any).data.amt.v) === '[1e-7,5]', 'a change of type reads 1e-7 as well')
+  const c = new Store(mk(['✓', '✗']))
+  ok(setColumnType(c, 's1', 'amt', 'bool', () => {}) && JSON.stringify((c.doc.sheets[0] as any).data.amt.v) === '[true,false]', '✓ is a yes')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

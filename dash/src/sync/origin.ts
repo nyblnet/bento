@@ -8,6 +8,7 @@
 // document and carries `collab` along as it found it, so a state is saved with a
 // hash of the content it describes and is ignored beside any other.
 
+import { mayRead } from '../import.ts'
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet, Sheet } from '../model.ts'
 import { readLines } from './lines.ts'
@@ -113,6 +114,7 @@ export function readState(j: unknown): SavedSync | null {
     && each(s.rnamed, (l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))
     && each(s.base, rle)
     && each(s.gaps, (n) => each(n, reg))
+    && each(s.asTyped, (n) => each(n, (e) => obj(e) && reg(e.r) && mayRead(e.v)))
     && each(s.stash, (n) => each(n, (e) => obj(e) && reg(e.r)))
     && each(s.born, (b) => obj(b) && reg(b.r) && rle(b.rids) && Array.isArray(b.cols) && b.cols.every((c) => typeof c === 'string'))
     && each(s.pending, (p) => p !== undefined && ops(p))

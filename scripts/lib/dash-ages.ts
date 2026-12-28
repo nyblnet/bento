@@ -4,10 +4,13 @@
 //
 // The rig hears every edit that any window makes, and so knows which value belongs to which age. `wrong(w)` looks at one
 // window, whenever it is asked: each cell of a dataset that is shown, of which an age is noted, holds the value of that
-// age, unless it is known to be missing (`gaps`) and asked for. Compared as text: a column's type may have been changed since.
+// age, unless it is known to be missing (`gaps`) and asked for. Compared as text, and as what the text says: a column's type may have been changed since.
 
 import { SyncSession } from './dash-live-room.ts'
 
+// (a text that was written before the column's type was changed is read by the new one; a build from before that has no such function)
+const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/import.ts') as any
+const READ_AS = ['number', 'percent', 'bool', 'date']
 const NS = '\u001f'
 type Reg = [number, string]
 const newer = (x: Reg, y: Reg | undefined): boolean => !y || x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
@@ -45,17 +48,9 @@ export class Ages {
           const id = this.at(t.id, rid, c.id, age)
           if (!this.said.has(id)) continue
           const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, want = this.said.get(id) ?? null
-          if (String(v) !== String(want)) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
+          if (String(v) !== String(want) && !READ_AS.some((k) => String(readBack(want, k)) === String(v))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }
       }
-    }
-    return null
-  }
-  /** a text that spells a number in a column of numbers. (Only for a rig that never writes one there itself.) */
-  textAmongNumbers(w: any): string | null {
-    for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) {
-      const d = t.data[c.id], bad = ['number', 'money', 'percent'].includes(c.type) ? (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: unknown) => typeof v === 'string' && v !== '' && String(Number(v)) === v) : undefined
-      if (bad !== undefined) return `${c.id}: the text ${JSON.stringify(bad)} in a column of numbers`
     }
     return null
   }

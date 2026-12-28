@@ -25266,11 +25266,21 @@ Guarded by `scripts/test-directory-stores.ts`.
   that was put in once costs nothing. The lack of this rule was mended in three places before it was written down.
 - **The note of an age and the value go together.** At equal age a value beats a missing one, and what stands in place of a missing value is
   not kept as that value. The rigs look at it in every copy after every step (`scripts/lib/dash-ages.ts`).
-- **A value is what it was in the column it was written into.** Text that spells a number says into which column it was written
-  (`in`: since which insert of it), and where the column has another type by now it is read by that one (`readBy`), as the change of type
-  read the others. When somebody made a column text and took that back while another window wrote its values down again, they
-  stood as text in a column of numbers, a whole column of them, and every sum was without them. A column of text may still
-  hold real numbers, and a text in a column of numbers stays one until somebody gives the column another type.
+- **A value is what it was in the column it was written into.** When somebody made a column text and took that back while another
+  window wrote its values down again, they stood as text in a column of numbers, a whole column of them, and every sum was
+  without them. The same went for every type with a stored form of its own: `'true'` among checkboxes, `'0.12'` among percents, `'9.99'`
+  among prices; and the other way round for a number in a column that is text by now. (A date is kept as its text.) So an edit says
+  into which column it was written, where that column was ever put in anew (`in`: since which insert of it), and where the column is a
+  newer one by now the value is read by the type it has (`readBy`).
+  **One function reads,** `readValue` in `import.ts`: the change of a column's type and sync both go through it, and what a type keeps
+  comes back from its own text as it was. Sync has one value and not the column to go by (`readBack`), so what could be two things
+  (1/2/2024, `1,234`) stays the text it is, as does what cannot be read.
+  **What was typed is kept beside what it was read as** (`asTyped`), until the cell is written again: `1,200.5`, in a column that was one of
+  numbers for a moment, came back as `1200.5` where that had been heard, and as typed elsewhere. An undo of an edit from before
+  somebody else's change of type writes the value as the column holds it now.
+  A column of text may still hold real numbers, and a text typed into a column of numbers stays one.
+- **Lists of choices** keep their options as a list and change by another way (`kindPatches`), at which everybody ends with the same. One that is
+  written while a colleague makes the column plain, or the other way round, is shown the same, for each shape is read everywhere.
 - **A deleted tab keeps its place** in a window that takes over a state which has never heard of it.
 - **An edit that waits for a column** is made when a state brings the column, as one that waits for a row was.
 - **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of

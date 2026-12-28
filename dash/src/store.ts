@@ -40,7 +40,7 @@ import { moveRecords } from './sheetfilter.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
-import { coerce, encodeColumn, inferColumn } from './import.ts'
+import { encodeColumn, inferColumn, readValue } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
@@ -886,8 +886,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         for (let i = 0; i < n; i++) {
           const w = rawText[i]
           if (w.trim() === '') { out.push(null); continue }
-          // (`coerce` calls every word that is no yes a no: Kim, Bo and Al were FALSE, FALSE, FALSE)
-          const c = nextType === 'bool' && !/^(?:true|yes|y|t|1|false|no|n|f|0|✓|✗)$/i.test(w.trim()) ? null : coerce(w, inf)
+          const c = readValue(w, nextType, inf)
           if (c === null) { lost++; if (!firstLost) firstLost = w }
           out.push(c)
         }

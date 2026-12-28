@@ -457,7 +457,7 @@ export function coerce(raw: string, inf: Inference): unknown {
     }
     case 'bool': {
       const t = s.toLowerCase()
-      return t === 'true' || t === 'yes' || t === 'y' || t === 't' || t === '1'
+      return t === 'true' || t === 'yes' || t === 'y' || t === 't' || t === '1' || t === '✓'
     }
     case 'date': {
       if (inf.parsed === 'iso') return s.slice(0, 10)
@@ -472,6 +472,31 @@ export function coerce(raw: string, inf: Inference): unknown {
     default:
       return raw
   }
+}
+
+const NUMERIC = new Set<ColumnType | undefined>(['number', 'money', 'percent'])
+/** One text as a value of that type, or null when it cannot be read as one: what a change of a column's type does to each of its values. */
+export function readValue(w: string, type: ColumnType, inf: Inference): unknown {
+  // (`coerce` calls every word that is no yes a no: Kim, Bo and Al were FALSE, FALSE, FALSE)
+  if (type === 'bool' && !/^(?:true|yes|y|t|1|false|no|n|f|0|✓|✗)$/i.test(w.trim())) return null
+  // (0.0000001 is `1e-7` as text, and no file's numbers are written so)
+  return coerce(w, { ...inf, type }) ?? (NUMERIC.has(type) && String(Number(w)) === w && Number.isFinite(Number(w)) ? Number(w) : null)
+}
+/** Could it be something else in some column at all? (Asked of every value that is typed, so of a text it only looks for a digit or a yes.) */
+export const mayRead = (v: unknown): v is string | number | boolean => typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' && /\d|^\s*(?:true|yes|y|t|false|no|n|f|✓|✗)\s*$/i.test(v)
+/**
+ * A value that was written into a column while it had another type, in a column of this one: read as the change of type reads
+ * the others, by way of its text, and what a column of this type keeps comes back from its own text as it was (`true`, 0.12,
+ * a day). It has to decide from the one value, the same for everybody: what cannot be read, and what could be two things
+ * (1/2/2024, `1,234`), stays what it is.
+ */
+export function readBack(v: unknown, type: ColumnType | undefined): unknown {
+  if (!mayRead(v) || !type || (typeof v === 'number' && NUMERIC.has(type)) || (typeof v === 'boolean' && type === 'bool')) return v
+  const w = String(v)
+  if (type === 'text' || type === 'enum') return w
+  if (type === 'date' && /^\s*\d{4}-\d\d-\d\d/.test(w)) return v // (kept as this text, and with its time)
+  const inf = inferColumn([w]), dot = readNumber(w, '.'), comma = readNumber(w, ',')
+  return inf.ambiguous || (String(dot) !== w && dot !== null && comma !== null && dot !== comma) ? v : readValue(w, type, inf) ?? v
 }
 
 /**
