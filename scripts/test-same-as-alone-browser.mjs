@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { relayWorld } from './lib/relay-route.mjs'
-import { NEVER, chooser, listTargets, nextAct, perform, readDoc, readHands } from './lib/same-acts.mjs'
+import { NEVER, chooser, commandsOf, listTargets, nextAct, perform, readDoc, readHands } from './lib/same-acts.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { register } = await import('node:module')
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
@@ -70,7 +70,9 @@ async function open(url, alone) {
   return p
 }
 const first = await open(file(null), true), base = await first.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))
+const commands = await commandsOf(first, APP)
 await first.context().close(); delete base.collab
+if (LOUD) console.log(`        ${commands.length} commands: ${commands.join(', ')}`)
 const ids = [...new Set(JSON.stringify(base).match(/[A-Za-z]+-(?:[0-9a-f]{8}|[0-9a-z]{7,9}-[0-9a-z]{4,9})(?![0-9a-z])/g) ?? [])]
 
 const did = {}, found = [], broken = []
@@ -120,14 +122,15 @@ const failed = (seed, i, act, story, was, a, b) => found.push({ seed, i, act, st
 /** One person, alone and with a live session. */
 async function round(seed) {
   const pages = await Promise.all([open(file(base), true), open(await shared(), false)]), choose = chooser(seed), story = []
-  let was = (await docs(pages))[0], changes = 0
+  let was = (await docs(pages))[0], changes = 0, runs = 0
   try {
     for (let i = 0; i < ACTS; i++) {
       const { lists, same } = await offered(pages, NEVER)
       if (!same) unlike++
-      const act = nextAct(choose, lists)
+      const act = nextAct(choose, lists, { commands, turn: seed * 9 + runs })
+      if (act.do === 'command') runs++
       story.push(act.what); did[act.do] = (did[act.do] ?? 0) + 1
-      await Promise.all(pages.map((p, n) => perform(p, act, n)))
+      await Promise.all(pages.map((p, n) => perform(p, act, n, APP)))
       const [a, b] = await agreed(pages, 2500)
       if (a !== b) { failed(seed, i, act.what, story, was, a, b); break }
       if (a !== was) { changes++; tally(was, a) }
@@ -168,7 +171,7 @@ async function begin(pages, where) {
 }
 async function turns(seed) {
   const url = await shared(), pages = await Promise.all([open(file(base), true), open(url, false), open(url, false)]), choose = chooser(seed), story = []
-  let was = (await docs(pages))[0], changes = 0
+  let was = (await docs(pages))[0], changes = 0, runs = 0
   try {
     for (let i = 0, t = 0; i < ACTS && t < ACTS; t++) {
       const who = 1 + choose.rnd(2), two = [pages[0], pages[who]], where = choose.rnd(997)
@@ -181,9 +184,10 @@ async function turns(seed) {
         let h, k
         for (let t = 0; t < 8; t++) { if (t) await wait(80); [h, k] = await Promise.all(two.map((p) => p.evaluate(readHands))); if (h === k) break }
         if (h !== k) { hands++; if (LOUD && hands < 12) console.log(`        seed ${seed}, act ${i}: hands ${parting(h, k).map((x) => x.slice(60, 230)).join('  ##  ')} after ${story.slice(-2).join(' · ')}`); break }
-        const act = nextAct(choose, lists, { undo: false })
+        const act = nextAct(choose, lists, { undo: false, commands, turn: seed * 6 + runs })
+        if (act.do === 'command') runs++
         i++; story.push(act.what); did[act.do] = (did[act.do] ?? 0) + 1
-        await Promise.all(two.map((p, n) => perform(p, act, n)))
+        await Promise.all(two.map((p, n) => perform(p, act, n, APP)))
         const [a, b] = await agreed(two, 2500)
         if (a !== b) { failed(seed, i, `${'XY'[who - 1]}: ${act.what}`, story, was, a, b); return changes }
         if (a !== was) { changes++; tally(was, a) }
@@ -224,11 +228,12 @@ await Promise.all(Array.from({ length: Number(arg('--at-once', 3)) }, async () =
 }))
 for (const f of found.splice(0)) { const n = await certain(f); (n >= 3 ? found : once).push({ ...f, again: n }) }
 await browser.close(); rmSync(dir, { recursive: true, force: true })
-if (!PLANT) for (const f of found.slice(0, 12)) { const [a, b] = parting(f.a, f.b); console.log(`\n        seed ${f.seed}, act ${f.i}: ${f.act} (again in ${f.again} of 5)\n        before that: ${f.story.join(' · ')}\n          alone: ${a}\n          live:  ${b}`) }
+const tell = (f, how) => { const [a, b] = parting(f.a, f.b); console.log(`\n        seed ${f.seed}, act ${f.i}: ${f.act} (${how}; again in ${f.again} of 5)\n        before that: ${f.story.join(' · ')}\n          alone: ${a}\n          live:  ${b}`) }
+if (!PLANT) for (const f of found.slice(0, 12)) tell(f, 'COUNTED')
 if (PLANT) ok(found.length > ROUNDS / 2, `${APP}: a fault planted in the live session is found (in ${found.length} of ${ROUNDS} rounds)`)
 else ok(!found.length, `${APP}: ${ROUNDS} times ${ACTS} acts: ${TURNS ? 'two people in turn make the same document as one person' : 'the same document with a live session as without'} (${found.length} differ; ${changes} acts changed it; ${TURNS ? `${skipped + hands} turns cut short` : `${unlike} times not the same picture, ${hands} times another cursor or menu`}; ${JSON.stringify(did)})`)
-for (const f of once) console.log(`        not counted: seed ${f.seed}, act ${f.i}: ${f.act}, the same again in ${f.again} of 5`)
-ok(!broken.length && once.length <= Math.max(1, ROUNDS / 10), `every round was played to its end, and few differences came and went (${once.length})${broken.map((x) => `\n        ${x}`).join('')}`)
+for (const f of once.slice(0, 6)) tell(f, 'NOT COUNTED')
+if (!PLANT) ok(!broken.length && once.length <= Math.max(1, ROUNDS / 10), `every round was played to its end, and few differences came and went (${once.length})${broken.map((x) => `\n        ${x}`).join('')}`)
 ok(world.log.sockets.filter((s) => s.tag === 'live').length >= ROUNDS && !world.log.sockets.some((s) => s.tag === 'alone'), `and one was live, the other not (${world.log.sockets.length} connections)`)
 console.log(`        changed: ${Object.entries(reached).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`)
 console.log(`\n${checks - failures}/${checks} checks passed`)
