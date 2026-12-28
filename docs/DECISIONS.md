@@ -25203,15 +25203,25 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
 ## 2026-12-28 — dash: sync version 7, and what a window takes along when it rebuilds itself
 
 - **A window that takes over the room's state keeps, of a sheet that is deleted there, all it knew of it.** What is deleted is in no state
-  that leaves a window, so the window has it from itself alone. It took the sheet, the stamps of its cells and the places of its rows, but
-  not where a dataset's columns stand, which rows and columns in it are deleted, which values are still to be asked for, and edits that
-  wait for a column. A table with its columns moved, deleted by one person while another was away, and brought back with an undo, then
-  had its columns in another order for that other person, for good. An edit that had come before its column was lost.
-  **The rule: what `withoutSheets` leaves out by node, `succeed` takes along.** Whoever adds a map to the state adds it to both.
-- **Sync version 7,** though the format is as it was: a version 6 window can get into that condition and hand it on. Files of
-  versions 3 to 6 are read. One that a version 6 build saved in that condition keeps the order that it has.
-- **The random lives compare the newer of the two stamps** that a copy may know of a value it has not got: that there was one
-  (`gaps`), and an older edit that came late. The copies agreed; the comparison took the older one.
-- Spaces and slides have no such step: the kernel merges a state into what is there, and its states keep the positions of what is deleted.
+  that leaves a window, so the window has it from itself alone. It forgot where a dataset's columns stand, which rows and columns in it
+  are deleted, which values are still to be asked for, edits that wait for a column, and the notes of a cut and paste. A table with its
+  columns moved, deleted by one person while another was away, and brought back with an undo, then could have its columns in
+  another order for that other person, and an edit that had come before its column was lost.
+  **The rule: `KINDS` names every kind of state,** and `withoutSheets` and `succeed` go by it. A new kind does not compile until it is there.
+- **An edit that waits for a row or column of a spreadsheet** goes from files and the room's state with its sheet, like the rest of it. So do
+  the notes of how old a dataset's values are: they name its columns.
+- **The last sheets, each deleted by somebody else:** the one deleted last stays, as before, and a window that has only another one asks for
+  it, and for every other one that was deleted later than its own. It used to show its own for good.
+- **A row that is put in overrides older values only in the columns that it names,** also when a state is merged. The merge noted the stamp
+  of such a value and stopped asking for it, without writing it.
+- **A row's key has the row's number in it,** when it is put in by itself. Two that one person put in at one spot, the first deleted in
+  between, had the same key, and a row put in between them later stood elsewhere for everybody else. Many rows at once take a gap
+  that no row has used.
+- **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of
+  versions 3 to 6 are read. One that a version 6 build saved in such a condition keeps the order that it has.
+- **The random lives end with everything deleted shown again,** and compare once more; they compare where columns stand; and of the two
+  stamps that a copy may know of a value it has not got they take the newer (the copies agreed; the comparison took the older).
+- Spaces and slides have no such step (tried with a page and a slide): the kernel merges a state into what is there, and its states
+  keep the positions of what is deleted.
 
 Guarded by `scripts/test-dash-sync-apart.ts`.

@@ -1036,7 +1036,8 @@ export class SyncSession {
 
   /** The last sheet, deleted by two people together, stays: who may write says so to the others. */
   private keepOne() {
-    if (!copyCanWrite(collabOf(this.store.doc))) return
+    // (not while one that is there is asked for: the one that is shown until then is deleted)
+    if (!copyCanWrite(collabOf(this.store.doc)) || this.state.lacking.length) return
     const ops = this.state.rescue(this.store.doc)
     if (ops.length) { this.remember(ops); this.broadcast({ t: 'ops', a: this.actor, ops }) }
   }

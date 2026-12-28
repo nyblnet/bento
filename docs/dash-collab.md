@@ -260,9 +260,18 @@ snapshot (`delivered`, `snapSoon`; one at once, then one for all that come withi
 Whoever shows a sheet again gives the room a new snapshot at once. A window that waits for a sheet of which it has nothing
 uploads none, since the room may still hold the edits that made it, until it has asked in vain (`waitsForSheet`). A sheet that a window had
 and that is not in the state it takes over stays with it, its formulas in the places of now (`leaving`, `succeed`), and with it
-all that is known of it by node: whatever `withoutSheets` leaves out of a state, `succeed` has to take along. Until version 7 four
-kinds were forgotten: where a dataset's columns stand (they then stood by their ids, and differed from everybody else's for good),
-which of its rows and columns are deleted, which values are still to be asked for, and edits that wait for a column.
+all that is known of it. `KINDS` (crdt.ts) names every kind of state there is and what becomes of it; `withoutSheets` and `succeed` both
+go by it, and it does not compile with one missing. Until version 7 some were forgotten: where a dataset's columns stand (they then
+stood by their ids until somebody answered who knew better), which of its rows and columns are deleted, which values are still to be
+asked for, edits that wait for a column, and where cells were cut and pasted. What it takes along replaces what this state had noted
+of the sheet: that came from making the window's own edits again on a sheet that was not there.
+
+When every sheet is deleted, the one deleted last stays (`spare`). A window that has not got that one shows another until it comes,
+asks for it, and does not say to the others that its own stays (`staying`, `keepOne`).
+
+One thing is not kept: a file leaves out which columns of a deleted sheet were deleted, since a column's id may be made from its name.
+If nobody has the sheet any more, copies may know different things about it, and nothing of it shows. When somebody brings it back
+with an old file, such a column may be there again for a copy that did not know, until one that does answers its question.
 
 Limits. A room of a workbook too large for a snapshot keeps its edits, a deleted sheet's too. Files saved
 before stay as they are until dash saves them again. When everybody who was there at the delete has closed the

@@ -1020,7 +1020,21 @@ export class DashSync {
   /** sheets that somebody has shown again and that are not here: a file may leave out what is deleted */
   get lacking(): string[] {
     const asked = Object.keys(this.pending).filter((n) => n[0] === 's' && !this.hidden(nodeSheet(n)) && !!(this.pos[n] || this.tombs[n] || this.births[n]) && this.pending[n].some((o) => o.op === 'und')).map(nodeSheet)
-    return [...asked, ...[...this.thin].filter((id) => !this.hidden(id) && !asked.includes(id))]
+    return [...new Set([...asked, ...[...this.thin].filter((id) => !this.hidden(id)), ...this.staying()])]
+  }
+  /** Every sheet is deleted, and one that stays before the one that is shown here (`spare`) is not here: a file had left it out.
+   *  All of those that were deleted later, since nobody may have the last. */
+  private staying(): string[] {
+    const here = this.spare(), out: string[] = []
+    if (here === null) return out
+    const t = this.tombs[shNode(here)]
+    for (const n of Object.keys(this.tombs)) {
+      if (n[0] !== 's') continue
+      const id = nodeSheet(n), c = cmpReg(this.tombs[n], t)
+      if (!this.deleted(id)) return []
+      if (id !== here && (c > 0 || (c === 0 && id > here)) && !this.attic[id] && !this.doc.sheets.some((s) => s.id === id)) out.push(id)
+    }
+    return out
   }
   /** …of which nothing at all is here */
   get missing(): string[] { return this.lacking.filter((id) => !this.doc.sheets.some((s) => s.id === id)) }
@@ -2035,9 +2049,11 @@ export class DashSync {
             let m = n
             while (m + 1 < order.length && order[m + 1].at === order[m].at + 1 && !hadKey(order[m + 1].rid)) m++
             const run = m - n + 1
-            if (run > 8) { const gap = keyBetween(lo, hi); for (let x = n; x <= m; x++) shared.set(order[x].rid, gap + evenKey(x - n, run) + this.keySuffix) }
+            // …and so do two of one replica, when the first was deleted in between: that one may be put back. Hence the row in the key of
+            // a single one (V, so that no key is another with a 0 behind it), and a gap that no row has used for many.
+            if (run > 8) { const used = new Set(Object.values(this.rpos)), of = (g: string, x: number): string => g + evenKey(x - n, run) + this.keySuffix; let gap = keyBetween(lo, hi); while (order.slice(n, m + 1).some((_, x) => used.has(of(gap, n + x)))) gap = keyBetween(of(gap, m), hi); for (let x = n; x <= m; x++) shared.set(order[x].rid, of(gap, x)) }
           }
-          const key = shared.get(rid) ?? (had > lo && (!hi || had < hi) ? had : keyBetween(lo, hi) + this.keySuffix)
+          const key = shared.get(rid) ?? (had > lo && (!hi || had < hi) ? had : `${keyBetween(lo, hi)}${this.keySuffix}${rid.toString(36)}V`)
           ord[i] = key
           this.rpos[rowNode(p.sheet, rid)] = key
           flat.splice(pos, 0, rid)
@@ -4528,7 +4544,8 @@ export class DashSync {
         this.setReg(node, key, clone(rr))
         if (node !== DOC_NODE) {
           const b = this.births[node]
-          if (b && !regNewer(rr, b)) continue // superseded by a whole-node assignment
+          // superseded by a whole-node assignment (a row that is put in says nothing of a column that it does not name)
+          if (b && !regNewer(rr, b) && !(node[0] === 'r' && isVKey(key) && !this.rowNames(node, keyCol(key)))) continue
           const sb = node[0] === 'c' && !isCmNode(node) ? this.births[shNode(nodeSheet(node))] : undefined
           if (sb && !regNewer(rr, sb)) continue // …and a column of a sheet that was put in again (`applySet`)
         }
@@ -4725,7 +4742,8 @@ export class DashSync {
     const rsheet = tableOf(rdoc, sh)
     const rAt = rsheet ? rleIndex(rsheet.rids, rid) : -1
     // (a value from before the sheet or the column was put in again is not in it, as for an edit that arrives: `applyCell`)
-    for (const n of [shNode(sh), colNode(sh, col), node]) { const b = this.births[n]; if (b && !regNewer(rr, b)) return }
+    // (…and a row that was put in, only of the columns that it names)
+    for (const n of [shNode(sh), colNode(sh, col), ...(isVKey(key) && !this.rowNames(node, col) ? [] : [node])]) { const b = this.births[n]; if (b && !regNewer(rr, b)) return }
     const value = isVKey(key)
       ? (rAt >= 0 && rsheet ? readCell(rsheet.data[col], rAt) : rstate.stash?.[node]?.[key]?.v)
       : (theirs.value(node, key) ?? rstate.stash?.[node]?.[key]?.v)
@@ -5241,17 +5259,23 @@ export class DashSync {
     // (their formulas say places as they were there: here others may have moved since)
     const from = kept && new Theirs(kept.doc, kept.state), there = from?.inFrameOf(this, this.names())
     for (const id of kept?.state.less ?? []) {
-      const n = shNode(id), sheet = there?.sheets.find((s) => s.id === id)
+      const sheet = there?.sheets.find((s) => s.id === id)
       if (!from || !sheet) continue
       this.attic[id] = sheet
       from.takeSheet(this, id)
       if (news || was.thin.has(id)) this.thin.add(id); else this.thin.delete(id)
-      const mine = (node: string): boolean => node === n || nodeSheet(node) === id
-      // (all that `withoutSheets` leaves out by node: without `pos` its columns would stand by their ids)
-      for (const f of ['stash', 'births', 'tombs', 'regs', 'rpos', 'rnamed', 'pos', 'gaps', 'pending'] as const) for (const [node, x] of Object.entries(was[f])) if (mine(node)) (this[f] as Record<string, unknown>)[node] ??= x
+      // As it was: this state has made the edits of this window again on a sheet that was not there, and noted them as waiting or as deleted.
+      for (const f of INSIDE) {
+        const to = this[f] as Record<string, unknown>
+        for (const [node, x] of Object.entries(to)) if (insideOf(f, node, x) === id) delete to[node]
+        for (const [node, x] of Object.entries(was[f])) if (insideOf(f, node, x) === id) to[node] = x
+      }
       if (was.base[id]) this.base[id] ??= was.base[id]
       if (was.born[id]) this.born[id] ??= was.born[id]
     }
+    // (what was cut there and pasted: an undo follows it)
+    const moves = kept ? was.mvs.filter((o) => o.s <= (this.vv[o.a] ?? 0) && !this.mvs.some((x) => x.a === o.a && x.s === o.s)) : []
+    if (moves.length) this.mvs = [...moves, ...this.mvs].sort((x, y) => cmpReg([x.l, x.a], [y.l, y.a])).slice(-MOVES_KEPT)
     // …and what was written in lines that are deleted, on sheets that are there
     const res: ApplyResult = { changed: false, structure: false }
     this.whole(doc, () => {
@@ -7099,6 +7123,26 @@ function opOf(n: string, k: string, v: unknown, r: Reg): Op | null {
   return (k[0] === 'g' || k[0] === 'p' ? { ...o, op: 'cvc', sh, keys: [cvAddr(k)], v: [v], m: [k[0] === 'g' ? 1 : 2] } : { ...o, op: 'cvz', sh, keys: [k[0] + cvAddr(k)], v: [v] }) as Op
 }
 
+/**
+ * Every kind of state there is, and what becomes of it when a deleted sheet is left out (`withoutSheets`) and when a window
+ * that has the sheet takes over a state without it (`DashSync.succeed`). Both go by this list, and it does not compile
+ * with a kind missing: one that `succeed` had forgotten put columns in another order.
+ *   inside: by node. Left out, and taken along. (`tombs` and `pos` of the sheet itself stay: that it is deleted, and where it stood)
+ *   sheet:  left out and taken along too, each in its own way, in those two
+ *   stays:  says nothing of what was in the sheet, and is in the state that takes over
+ */
+const KINDS: Record<keyof SyncStateJSON, 'inside' | 'sheet' | 'stays'> = {
+  regs: 'inside', births: 'inside', tombs: 'inside', pos: 'inside', rpos: 'inside', rnamed: 'inside', stash: 'inside', gaps: 'inside', pending: 'inside',
+  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', ages: 'sheet', thin: 'sheet', less: 'sheet',
+  v: 'stays', lamport: 'stays', vv: 'stays', o: 'stays', cut: 'stays', want: 'stays', backs: 'stays', hid: 'stays',
+}
+type Inside = 'regs' | 'births' | 'tombs' | 'pos' | 'rpos' | 'rnamed' | 'stash' | 'gaps' | 'pending'
+const INSIDE = Object.keys(KINDS).filter((k) => KINDS[k as keyof SyncStateJSON] === 'inside') as Inside[]
+/** the sheet that an entry of such a kind is about, or none, when it is about the sheet itself and stays */
+const insideOf = (f: Inside, node: string, x: unknown): string | undefined => (node[0] === 's' && (f === 'tombs' || f === 'pos') ? undefined
+  // (an edit that waits for a line of a spreadsheet waits under the line)
+  : node[0] === 'l' ? sheetOf((x as Op[])[0] ?? ({} as Op)) : nodeSheet(node))
+
 /** A state without these deleted sheets, and without what is known of them. Whoever undoes the
  *  delete has the sheet, and a copy that lacks it asks for it (session.ts `ask`). */
 export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
@@ -7110,11 +7154,10 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   for (const id of ids) { const l = (attic?.[id] as CanvasSheet | undefined)?.lines; if (l) lines[id] = l as LinesJSON[string] }
   // (a move from or to one of them says nothing to anybody)
   const mvs = s.mvs?.filter((o) => !gone.has(o.sh) && !ids.some((id) => o.mv?.some((c) => c.f?.includes(JSON.stringify(id)))))
-  return { ...rest, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), regs: not(s.regs), births: not(s.births), rpos: not(s.rpos), rnamed: not(s.rnamed), stash: not(s.stash), ...(s.gaps ? { gaps: not(s.gaps) } : {}), base: not(s.base, same),
-    tombs: Object.fromEntries(Object.entries(s.tombs).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),
-    // (a column's id may be made from its name)
-    pos: Object.fromEntries(Object.entries(s.pos).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),
-    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(s.pending ? { pending: not(s.pending) } : {}), ...(mvs ? { mvs } : {}) } as unknown as T
+  // (a column's id may be made from its name: where it stood, and that it is deleted, go too)
+  const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, Object.fromEntries(Object.entries(s[f]!).filter(([n, x]) => { const id = insideOf(f, n, x); return id === undefined || !gone.has(id) }))]))
+  return { ...rest, ...inside, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), base: not(s.base, same),
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}) } as unknown as T
 }
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.
