@@ -13,7 +13,8 @@
 //   node server/directory/pqkeys.mjs pin --key <offline path>/pq-key.json
 //       prints the kid, the public key and the pin line again, from the file
 //   node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY
-//       writes the seed alone to stdout, for the directory's secret
+//       writes the seed alone to stdout, for the directory's secret (a later
+//       replacement; the first deploy takes the file itself: preflight.mjs)
 //
 // The seed is the whole private key: 32 bytes, base64url. Never the release
 // key, never DIR_KEY_JWK, never kept online anywhere but the directory's
@@ -46,7 +47,7 @@ async function check(seed) {
 const pinLines = (kid, pub) => [
   `DIR_PQ_KID = "${kid}"   (server/directory/wrangler.toml)`,
   `public key (${PQ_ALG}, raw, base64url): ${pub}`,
-  'kernel/src/directory-keys.ts:',
+  'kernel/src/directory-keys.ts, LATER: pinning it makes seals REQUIRED (README, "The post-quantum seals"):',
   `export const DIRECTORY_PQ_KEYS = ${JSON.stringify({ [kid]: { alg: PQ_ALG, pub } })}`,
 ]
 

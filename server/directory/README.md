@@ -118,19 +118,114 @@ otherwise mean one mailbox on one host and another elsewhere.
 
 ## Deploying is the maintainer's
 
-It needs the `id.bento.page` DNS, an Amazon SES account in an EU region, and
-SPF/DKIM/DMARC on a dedicated sending subdomain, all first (the mail
-settings and AWS setup are under "Mail", below). Then:
+### The first deploy
+
+In this order. Nearly every value below fails **closed**: a directory deployed
+without one answers, and nobody can sign in. So step 4 checks all of them, and
+wrangler refuses a deploy while a secret is missing (`[secrets]` in
+`wrangler.toml`). Node 24.7 or later (`.nvmrc`), from the repository's root.
+
+Some of it can never be changed afterwards: the log's name and its two keys,
+`MIN_COUNTERSIGN_AT`, the Worker's name and account (its storage belongs to
+them), where its Durable Objects live, and every host name a passkey or a leaf
+carries. Settle those first.
+
+**1. Outside, all first.** The `bento.page` zone on the Cloudflare account that
+deploys (the custom domain makes its own DNS record and certificate). Amazon
+SES in an EU region, out of its sandbox (AWS answers the request within days,
+not minutes), with SPF, DKIM and DMARC on a dedicated sending subdomain. In
+AWS, everything under "Mail" below except the topic's subscription, which is
+step 7. At least one roster-log witness off this Cloudflare account.
+
+**2. Mint the keys, on an offline machine.** Five files, each mode 0600, never
+written over; every command prints only what is public:
+
+```sh
+node server/directory/dirkey.mjs  keygen --out <offline path>/dir-key-2.json --kid dir-2   # the next key: it stays offline
+node server/directory/dirkey.mjs  keygen --out <offline path>/dir-key.json --next <offline path>/dir-key-2.json   # DIR_KID, DIR_PUBKEYS, the kernel's pin: use THESE lines, they carry both keys
+node server/directory/logkeys.mjs keygen --out <offline path>/log-keys.json   # the log's vkey, the VRF public key
+node server/directory/pqkeys.mjs  keygen --out <offline path>/pq-key.json     # DIR_PQ_KID, its public key and pin
+node server/directory/lever.mjs   keygen --out <offline path>/lever-key.jwk   # LEVER_PUBKEY
+```
+
+`dir-2` is pinned from the start and used for nothing, so that `dir-1` can be
+replaced one day without waiting for everyone to have a newer build. Keep two
+copies of all five. Cloudflare never shows a secret again, and the
+log's two keys cannot be replaced: losing them means a new log.
+
+**3. Fill in `[vars]` in `wrangler.toml`** and commit it. Every value is a
+quoted string: `DIR_PUBKEYS` and `LEVER_PUBKEY` as printed in step 2,
+`SES_REGION`, `MAIL_FROM`, `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN`,
+`LOG_WITNESSES`, and `MIN_COUNTERSIGN_AT`, the launch day's midnight (UTC),
+which must not be in the future at the deploy:
+
+```sh
+node -p 'Date.parse("<YYYY-MM-DD>T00:00:00Z")'   # epoch milliseconds, 13 digits
+```
+
+**4. Make the secrets file and check everything.** `secrets` puts the minted
+keys and a fresh `CHALLENGE_KEY` into one file; put the two SES values into it
+by hand. Keep it off the disk of an online machine (an encrypted stick), never
+in the repository:
+
+```sh
+node server/directory/preflight.mjs secrets --dir-key <offline path>/dir-key.json \
+  --log-keys <offline path>/log-keys.json --pq-key <offline path>/pq-key.json --out <offline path>/secrets.json
+node server/directory/preflight.mjs check --secrets <offline path>/secrets.json
+```
+
+Go on only when it ends `every needed value is there and reads`. `DO NOT
+DEPLOY` names each value that is missing or wrong. Read the `WARN` lines too:
+no witness, or no lever, works but is not a launch.
+
+**5. Deploy**, code and secrets together, so no version ever runs without them:
 
 ```sh
 cd server/directory
-npx wrangler secret put CHALLENGE_KEY # 32+ random characters: seals the single-use challenges
-npx wrangler secret put DIR_KEY_JWK   # the directory's ONLINE P-256 signing key (private JWK): the countersign; DIR_KID names it
-npx wrangler deploy
+npx wrangler deploy --secrets-file <offline path>/secrets.json
 ```
 
-Without `DIR_KEY_JWK` nothing can be set up or take effect: every link is
-countersigned before it is stored, so a missing key stores nothing.
+It lists the four Durable Objects and the `[vars]`, and ends with
+`id.bento.page (custom domain)`. (`wrangler secret put` before the first deploy
+is not the way: the Worker does not exist yet.) A later deploy is
+`node preflight.mjs check` (exit 3: the secrets are not looked at) and
+`npx wrangler deploy`, which keeps the secrets.
+
+**6. Look at it.** The first line writes the log's genesis leaf, for good (as
+any request to the log does, from anyone, once the directory is up):
+
+```sh
+curl https://id.bento.page/v1/log/info         # 200: origin, logKey, vrfPub, minCountersignAt, witnesses: compare each with steps 2 and 3
+curl https://id.bento.page/v1/log/checkpoint   # 200 within a minute or two: a signed note of size 1, and a line per witness
+curl https://id.bento.page/v1/keys             # 200: DIR_PUBKEYS
+curl -X POST -d '{"email":"nobody@example.com"}' https://id.bento.page/v1/roster/challenge   # 200 {"challenge": …}
+```
+
+`{"error":"log"}` or `{"error":"internal"}` (500) means a value does not read;
+`npx wrangler tail` names it. `{"error":"log"}` with `the configuration no
+longer matches the genesis leaf` means one of the permanent values was changed.
+`setup/start` answers 202 even when no mail can be sent, so it proves nothing:
+step 8 does.
+
+**7. Subscribe the SNS topic** to `https://id.bento.page/v1/mail/events`
+(HTTPS, raw message delivery off). The directory confirms it by itself; the
+subscription reads `Confirmed` within a minute. If it stays pending, the
+topic's `SignatureVersion` is not 2 ("Mail"), or its ARN is not the one in
+`[vars]`: mend it, and ask for the confirmation again.
+
+**8. The other hosts, in this order.**
+
+1. The sign-in host: `server/signin/README.md`, "Deploy". Then ask for a setup
+   link at `https://signin.id.bento.page/account` for an address of your own:
+   the mail arrives, its link makes an account, and the setup's own notice
+   follows. That proves mail, the log, the countersign and the passkey.
+2. `kernel/src/directory-keys.ts` gets the `DIRECTORY_KEYS` line of step 2 (a
+   kernel change of its own; the file does not exist before it). **Not**
+   `DIRECTORY_PQ_KEYS`: see "The post-quantum seals".
+3. bento/home: `home/web/README.md`, "The first deploy". A browser signed in
+   there makes the first check-in, which proves the seals.
+4. `node scripts/check-id-hosting.mjs --live --zone <the zone's records>`: exit
+   0, no row failed and none NOT RUN.
 
 **The minimum countersign date.** `MIN_COUNTERSIGN_AT` (epoch ms, a `[vars]`
 value set once at launch) is the earliest time anything the directory signs
@@ -171,23 +266,35 @@ compatibility flag (set in `wrangler.toml`):
 
 ```sh
 node server/directory/pqkeys.mjs keygen --out <offline path>/pq-key.json   # prints DIR_PQ_KID, the public key and the kernel's pin line
-node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY
+node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY   # a later replacement, from server/directory
 ```
 
-Seals are made only while `PQ_SEALS` is exactly `"on"` (it ships `"off"`). An
-identity proof that carries seals is refused outright by an agent built
-before the kernel accepted the field, so the switch stays off until every
-host that resolves proofs runs that kernel. While it is on, a seal key that
-is missing or does not import fails the check-in closed. The order, all the
-maintainer's: deploy the directory with the key and `PQ_SEALS = "on"`; wait
-24 hours, so every live browser has checked in and every live chain and
-certificate carries seals (that is the re-attestation: seals are made at each
-check-in, never stored); then deploy the agents that REQUIRE seals, which pin
-the public key in `kernel/src/directory-keys.ts`.
+Seals are made only while `PQ_SEALS` is exactly `"on"`, and it ships `"on"`
+from day one: no client older than the kernel's room for seals exists at
+launch. While it is on, a seal key that is missing or does not import fails the
+check-in closed.
+
+**Making seals is not requiring them.** An agent requires them once it pins the
+public key (`DIRECTORY_PQ_KEYS` in `kernel/src/directory-keys.ts`). The rule,
+for the maintainer: **agents that require seals are deployed only once every
+host that resolves proofs, the native apps included, can make or accept them.**
+A peer that requires seals refuses every proof without them, and today only
+bento/home's check-in seals: a native app's certificate (`dev2.`) carries none,
+so its owner would vanish for everyone on the new build. So "on from day one"
+does not pin anything. The order:
+
+1. the directory, with the key and `PQ_SEALS = "on"` (the first deploy);
+2. native apps get a check-in that seals, and every host that resolves proofs
+   runs a kernel that accepts a proof with seals;
+3. at least 24 hours after both, so every live browser has checked in and every
+   live chain and certificate carries seals (that is the re-attestation: seals
+   are made at each check-in, never stored);
+4. the pin, and the agents built with it.
 
 ## Testing
 
 ```sh
+node scripts/test-directory-preflight.ts # the first deploy's tools: preflight.mjs, dirkey.mjs, wrangler.toml's list of secrets
 node scripts/test-directory.ts          # the retired routes, the address normal form, limits
 node scripts/test-directory-roster.ts   # the passkey roster, setup links, the void, the reset, mail, headers
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation
@@ -259,22 +366,27 @@ How an address leaves the stop list, and how long a record is kept, are the
 maintainer's (no expiry and no way out are built).
 
 **What the maintainer sets** (nothing here works until then; every send is
-refused and every event answered 503 while a setting is empty):
-
-```sh
-npx wrangler secret put SES_ACCESS_KEY_ID      # an IAM user's key, allowed ses:SendEmail only
-npx wrangler secret put SES_SECRET_ACCESS_KEY  # its secret
-```
-
-and in `wrangler.toml` `[vars]`: `SES_REGION` (an EU region, e.g. `eu-west-1`),
+refused and every event answered 503 while a setting is empty): the two secrets
+`SES_ACCESS_KEY_ID` (an IAM user's key, allowed `ses:SendEmail` only) and
+`SES_SECRET_ACCESS_KEY` (in the first deploy's secrets file; replaced later with
+`npx wrangler secret put <NAME>`), and in `wrangler.toml` `[vars]`: `SES_REGION` (an EU region, e.g. `eu-west-1`),
 `MAIL_FROM` (the verified sending address on the mail subdomain, optionally
 `Name <address>`), `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN`
 (`arn:aws:sns:<SES_REGION>:<account>:<topic>`). `MAILER = "ses"` is already set.
 In AWS: the configuration set with **SES-side suppression turned off** (its
 suppression options list no reasons; otherwise SES answers 200 and drops the
 mail, and "accepted" no longer means sent); an event destination for Bounce
-and Complaint to the SNS topic; the topic's HTTPS subscription to
-`https://id.bento.page/v1/mail/events`; and an IAM policy limited to
+and Complaint to the SNS topic, a standard topic with **`SignatureVersion` set
+to 2** (a topic starts at 1, and the directory refuses 1, the subscription's
+own confirmation included):
+
+```sh
+aws sns set-topic-attributes --topic-arn <SES_EVENTS_TOPIC_ARN> --attribute-name SignatureVersion --attribute-value 2
+```
+
+the topic's HTTPS subscription to `https://id.bento.page/v1/mail/events`, raw
+message delivery off, made once the directory is deployed (it has to answer the
+confirmation); and an IAM policy limited to
 `ses:SendEmail` on the sending identity and that configuration set.
 
 **Testing:** `node scripts/test-directory-ses.ts` drives the real worker and
@@ -690,13 +802,18 @@ anything. Start a local directory with TEST keys first (from
 
 ```sh
 node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk   # fresh test keys; refuses to overwrite either file
-npx wrangler dev --port 8787 --ip 127.0.0.1                                  # reads .dev.vars (git ignores it)
+npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1                      # reads .dev.vars (git ignores it)
 node lever.mjs --drill --directory http://127.0.0.1:8787 --key <scratch path>/drill-key.jwk
 ```
 
+(`--var DEV:1` too: wrangler takes from `.dev.vars` only names `wrangler.toml`
+knows, and `DEV` is deliberately not one of them. It warns that the two SES
+secrets are missing: a local directory logs its mail.)
+
 `.dev.vars` holds `DEV=1`, `MAILER=log`, a test `DIR_KEY_JWK` with its
-`DIR_KID` (`dev-1`) and `DIR_PUBKEYS`, a `CHALLENGE_KEY`, and the drill key's
-`LEVER_PUBKEY`. Without `DIR_KEY_JWK` and `DIR_KID` nothing can be enrolled or
+`DIR_KID` (`dev-1`) and `DIR_PUBKEYS`, a `CHALLENGE_KEY`, a test `DIR_PQ_KEY`,
+the roster log's two test keys, `MIN_COUNTERSIGN_AT` (2026-01-01), and the
+drill key's `LEVER_PUBKEY`. Without `DIR_KEY_JWK` and `DIR_KID` nothing can be enrolled or
 countersigned, and without `DIR_PUBKEYS` the drill cannot check the record's
 signature. None of these are real keys; never reuse them.
 

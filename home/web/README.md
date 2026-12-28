@@ -67,12 +67,11 @@ What "only verified code" and "no network" cover, exactly:
 - **The document** in the frame runs only its verified release's code, but its
   own content may still load `https:` images, media and embeds, exactly as it
   does opened from disk. Its scripts can reach only the release channel.
-- **There is no security floor yet.** A file whose release has a known script
-  bug runs that release, bug included, inside the opaque frame, where it has no
-  storage, keys or handles to reach. A signed mark for such releases is a
-  stage-2 gate. Since stage 2 such a file can also be saved in place: its saves
-  carry only data into its own verified code, so the code on disk never
-  changes, but the data that release wrote does.
+- **The security floor knows only what is marked.** A release with a known
+  script bug that no signed history marks yet runs, bug included, inside the
+  opaque frame, where it has no storage, keys or handles to reach. Such a file
+  can also be saved in place: its saves carry only data into its own verified
+  code, so the code on disk never changes, but the data that release wrote does.
 - **A live document is shown as it was last saved.** Its session does not
   connect here, and the page says so.
 
@@ -295,6 +294,39 @@ the very first release passes `--home-web-first`, and a missing list without
 it (or `--home-web-first` over a published one) is refused before anything is
 signed. Publish the site, and so the list, BEFORE deploying the build: a
 deploy the list does not yet hold warns every extension.
+
+### The first deploy
+
+The maintainer's, with bento/id, after the directory and the sign-in host are
+up (`server/directory/README.md`, "The first deploy", step 8):
+
+1. **Choose the frame site's domain**: another registrable domain than
+   `bento.page`, serving this one page and nothing else. It is built into the
+   library, so a later change is a new release of both.
+2. **Pin the directory's keys**: `kernel/src/directory-keys.ts` with the
+   `DIRECTORY_KEYS` line `dirkey.mjs keygen` printed, both keys, merged as a
+   kernel change of its own. No `DIRECTORY_PQ_KEYS` in it: that would make
+   seals required (`server/directory/README.md`, "The post-quantum seals").
+3. **Install what the build bundles**: `npm ci --prefix slides` and `npm ci
+   --prefix home/web` (without the second the build is refused:
+   `@noble/post-quantum … is not installed`).
+4. **Release an app** as usual, with `--home-web --home-web-first
+   --home-web-identity --home-web-live --frame-origin <url>` added. bento/home
+   is only ever built with an app's release. It refuses before it signs
+   anything when step 2 or 3 is missing. `--home-web-first` is for this once.
+5. **Check the built folder**: `node scripts/check-home-web-hosting.mjs
+   <site>.home-web` says `ok: bento/home hosting rules`.
+6. **Publish the site**, which now carries `releases/home-web/served.json`.
+7. **Deploy `<site>.home-web/frame`, then `<site>.home-web/library`.** In the
+   other order every open fails until the frame is there.
+8. **Sign and publish the first status**: `node scripts/sign-home-status.mjs
+   --served <the published served.json> --first --out <file>`, published as
+   `releases/home/status.json`. Until then its 404 counts as "nothing
+   withdrawn", so it blocks nothing; without a first one, an emergency has to
+   make it.
+9. **Look**: `node scripts/check-id-hosting.mjs --live --zone <file>` (rows
+   `home-404`, `home-coop`, `no-framing`), then sign in with a real passkey and
+   open a deck.
 
 **Publish order, every release.** Two signed files withdraw a build, and they
 must agree: the release list (`served.json`, by release `at`) and the kill
@@ -601,9 +633,9 @@ code.
   line is text only.
 
 Still to come before production identity can deploy: the kernel's pinned
-directory keys (`kernel/src/directory-keys.ts`, after the directory key
-ceremony); and the device runs (iOS popups, a backgrounded tab, a Safari
-restart, the installed app).
+directory keys (`kernel/src/directory-keys.ts`, which does not exist yet; the
+directory's first deploy prints its line); and the device runs (iOS popups, a
+backgrounded tab, a Safari restart, the installed app).
 
 bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 

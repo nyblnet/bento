@@ -184,8 +184,21 @@ exist.
 The host is deployed with **its own credentials**, which can change nothing
 else: not bento.page, not bento/home, not the directory. On Cloudflare,
 Workers permissions are per account, so this means a separate account.
-Attaching its hostname (a delegated zone for the name, or another host that can
-set these headers) is a DNS decision for the maintainer.
+
+**Settle first how that account gets the hostname.** `wrangler.toml` asks for
+`signin.id.bento.page` as a custom domain, which works only in the account that
+holds the `bento.page` zone, so in a separate account the deploy as written
+fails at that step. Giving the other account a zone of its own for the name
+(a subdomain zone) needs Cloudflare's Enterprise plan. Without it: another host
+that can set these headers, reached by a DNS record; or Cloudflare for SaaS (a
+custom hostname on a domain the second account owns, a CNAME in `bento.page`),
+with the route in `wrangler.toml` changed to match. Neither has been tried
+here: try it on a throwaway name first. Whoever can edit the `bento.page` zone
+can still point the name elsewhere, so that login needs the same care.
+
+**Order.** The directory is deployed first (`server/directory/README.md`, "The
+first deploy"): these pages do nothing without it, and the check below asks it
+for `/.well-known/webauthn`. bento/home comes after this host.
 
 ```sh
 cd server/signin
@@ -201,7 +214,9 @@ cuts the opener (here: none or `unsafe-none`; on bento/home: at most
 `same-origin-allow-popups`); no `/.well-known/webauthn` on this host or on
 `id.bento.page`; only the host's own paths; `worker-src 'none'` stated, not
 left to fall back to `script-src 'self'`; Trusted Types with no policy; and that there is no wildcard name under
-`signin.id.bento.page` or `id.bento.page`. It exits non-zero on any failure.
+`signin.id.bento.page` or `id.bento.page`. It exits non-zero on any failure, and ends with `N/N hosting rows
+passed`. A certificate for a new name can take some minutes: `no answer` right
+after the first deploy is that; run it again.
 
 **By hand, every deploy:** DNS cannot list explicit names (there is no zone
 transfer), so the check above catches a wildcard but not, say, a forgotten
@@ -235,11 +250,10 @@ process instead.
 - `node scripts/test-signin-host-coop.mjs [--chrome]`: which COOP values keep
   the protocol alive, in Chromium, Chrome and WebKit.
 - `node scripts/test-signin-host-pages.mjs [--chrome | --webkit]`: the host's own
-  pages against the real directory (and the stub for the routes it lacks), a
+  pages against the real directory, a
   CDP virtual authenticator in Chromium and Chrome; WebKit runs the rows that
   need no passkey.
 
 Not covered yet: Safari on a device (popups open as tabs there; whether a
 mailed link opened in Mail's in-app browser can make a passkey), real
-authenticators, the redirect variant (not designed), and the directory routes
-for sign-in and sign-out (stubbed).
+authenticators, and the redirect variant (not designed).

@@ -1,19 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # bento/id directory — id.bento.page (layer 1 of bento/id).
-# Deploy is the MAINTAINER's (needs the id.bento.page DNS and the SES account first):
-#   npx wrangler secret put DIR_KEY_JWK   # the directory's ONLINE P-256 signing key (JWK, private), for the countersign once it lands — never the release key
-#   npx wrangler secret put CHALLENGE_KEY # 32+ random characters: seals the single-use roster challenges
-#   npx wrangler secret put SES_ACCESS_KEY_ID     # an IAM key allowed ses:SendEmail on the sending identity and configuration set only
-#   npx wrangler secret put SES_SECRET_ACCESS_KEY # its secret
-#   (and set SES_REGION, MAIL_FROM, SES_CONFIGURATION_SET, SES_EVENTS_TOPIC_ARN below; README "Mail")
-#   npx wrangler secret put LOG_KEY_JWK   # the roster log's Ed25519 checkpoint key (private JWK), minted offline with logkeys.mjs; never the release key nor DIR_KEY_JWK
-#   npx wrangler secret put VRF_KEY       # the roster log's VRF secret (32-byte P-256 scalar, base64url), minted with logkeys.mjs
-#   npx wrangler secret put DIR_PQ_KEY    # the directory's post-quantum seal key: a 32-byte ML-DSA-65 seed (base64url), minted OFFLINE; never the release key nor DIR_KEY_JWK (src/pqseal.js)
-#   (and set MIN_COUNTERSIGN_AT and LOG_WITNESSES below: the log and every countersign fail closed until they read)
-#   npx wrangler deploy
-# Rotating DIR_KEY_JWK: first add the old key's public point to DIR_RETIRED_KEYS ({"<old kid>": "<raw point b64u>"}, README).
-# Local:
-#   npx wrangler dev --var DEV:1 --var MAILER:log --var DIR_KID:dev-1 --var DIR_KEY_JWK:"$(cat dev-key.jwk)" --var CHALLENGE_KEY:"$(openssl rand -hex 32)"
+# Deploy is the MAINTAINER's. README, "The first deploy", has every step in
+# order; `node preflight.mjs check --secrets <file>` names whatever is missing
+# below or in the secrets file before anything goes out. Do not deploy past it:
+# nearly every value fails closed, so the directory would answer and nobody
+# could sign in.
+# Rotating DIR_KEY_JWK: first add the old key's public point to DIR_RETIRED_KEYS ('{"<old kid>": "<raw point b64u>"}', README).
+# Local (fresh TEST keys, mail to the log):
+#   node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk
+#   npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1
 name = "bento-id-directory"
 main = "src/worker.js"
 compatibility_date = "2026-07-01"
@@ -21,7 +16,22 @@ compatibility_date = "2026-07-01"
 # algorithm ("Unrecognized key generation algorithm").
 compatibility_flags = ["webcrypto_modern_algorithms"]
 
+# One name only: no *.workers.dev copy of the directory and no preview URLs.
+workers_dev = false
+preview_urls = false
+
 routes = [{ pattern = "id.bento.page", custom_domain = true }]
+
+# Wrangler refuses a deploy while one of these is missing:
+#   CHALLENGE_KEY          32+ random characters: seals the single-use challenges
+#   DIR_KEY_JWK            the directory's ONLINE P-256 signing key (private JWK, dirkey.mjs); DIR_KID names it
+#   DIR_PQ_KEY             the post-quantum seal key (32-byte ML-DSA-65 seed, pqkeys.mjs); DIR_PQ_KID names it
+#   LOG_KEY_JWK, VRF_KEY   the roster log's checkpoint key and VRF secret (logkeys.mjs): PERMANENT
+#   SES_ACCESS_KEY_ID, SES_SECRET_ACCESS_KEY   an IAM key allowed ses:SendEmail only
+# None is ever the release key, and none does another's work. In `wrangler dev`
+# a .dev.vars entry counts only if it is named here or in [vars].
+[secrets]
+required = ["CHALLENGE_KEY", "DIR_KEY_JWK", "DIR_PQ_KEY", "LOG_KEY_JWK", "VRF_KEY", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"]
 
 [vars]
 # Amazon SES (ses.js) and its bounce/complaint events (sns.js). Empty = every
@@ -37,10 +47,16 @@ DIR_KID = "dir-1"
 # (maintainer ruling, 2026-12-12: no legacy clients exist at initial launch, so
 # every check-in is sealed from the start). Only the exact string "on" enables
 # seals; while on, a missing or malformed DIR_PQ_KEY fails closed.
+# MAKING seals is not REQUIRING them. An agent that requires them (it pins the
+# public key in kernel/src/directory-keys.ts, DIRECTORY_PQ_KEYS) is deployed
+# only once EVERY host that resolves proofs, the native apps included, can make
+# or accept them, and no sooner than 24 hours after this switch went on. Today
+# a native app's certificate carries no seal, so nothing pins that key yet.
 PQ_SEALS = "on"
 DIR_PQ_KID = "pq-1"
 # The public halves of the current and next directory keys, for /v1/keys
 # (diagnosis only: clients trust the list shipped in the signed release).
+# dirkey.mjs keygen prints the line: '[{"kid":"dir-1","pub":"<raw point b64u>"}]'
 DIR_PUBKEYS = "[]"
 MAILER = "ses"
 # Incident records published by hand, [{"id","from","to"}] (ms; "to" null while
@@ -62,8 +78,10 @@ LOG_ORIGIN = "id.bento.page/roster-log/v1"
 LOG_KEY_NAME = "id.bento.page/roster-log/v1"
 # The minimum countersign date, epoch ms: nothing the directory signs or logs
 # may carry an earlier time. Empty: the log answers 500 (fail closed). Set once
-# at launch by the maintainer; it is written into the genesis leaf for good,
-# never lowered, and a raise means a new log.
+# at launch by the maintainer, as a QUOTED string, and never in the future
+# (nothing could be signed until then). The first request that reaches the log,
+# anyone's GET /v1/log/info included, writes it into the genesis leaf for good:
+# it is never lowered, and a raise means a new log.
 MIN_COUNTERSIGN_AT = ""
 # Cosigning witnesses, [{"name","vkey","url"}]: a C2SP tlog-witness each, its
 # vkey a cosignature/v1 (type 0x04) verifier key, its url the submission

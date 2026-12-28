@@ -23992,3 +23992,16 @@ Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
   - `INCIDENT_ENROL = 'refuse'`, `MAIL_STOP_APPLIES = 'budget'`, ASCII-only email addresses in Phase 1, and one-visit held histories in `home/web` are confirmed.
   - `PQ_SEALS = "on"` ships enabled from day 1 in `server/directory/wrangler.toml` (no legacy clients exist at initial launch; `DIR_PQ_KEY` is required alongside `DIR_KEY_JWK`).
   - `site-src/id-privacy.html` drops stale `Planned` badges on browser sign-in, sign-out-everywhere, and sign-in host pages (keeping the 5 post-launch planned items: annual confirmation and deletion without a passkey).
+
+## 2026-12-28 — bento/id directory: the first deploy is checked before it, and sealing is not requiring
+
+- **A missing value stops the deploy, not the sign-in.** Almost every setting of the directory fails closed, so a deploy that
+  lacked one looked fine and nobody could sign in. `wrangler.toml` now lists every secret under `[secrets] required`, so wrangler
+  itself refuses; `server/directory/preflight.mjs` runs the worker's own readers over the `[vars]` and the secrets file and names what
+  is missing. The first deploy takes code and secrets in one step (`--secrets-file`). `scripts/test-directory-preflight.ts` holds the
+  three lists of secrets to each other.
+- **`DEV` is not a name `wrangler.toml` knows,** so a local directory is started with `--var DEV:1` even with a `.dev.vars`.
+- **The countersign key has a tool** (`dirkey.mjs`), and its successor is minted and pinned with it (`--next`), and stays offline.
+- **Making seals and requiring them are two steps.** `PQ_SEALS` is on from day one. An agent that REQUIRES seals (it pins
+  `DIRECTORY_PQ_KEYS`) is deployed only once every host that resolves proofs, the native apps included, can make or accept them, and
+  no sooner than 24 hours after sealing began. A native app's certificate carries no seal today, so nothing pins that key yet.

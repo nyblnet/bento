@@ -192,6 +192,8 @@ jobs:
           node-version: 24
       - name: bento/id directory mail through SES, and SNS bounce events
         run: node scripts/test-directory-ses.ts
+      - name: bento/id directory, the first deploy's preflight and key tools
+        run: node scripts/test-directory-preflight.ts
 
   share-home-web-live:
     needs: share-gate

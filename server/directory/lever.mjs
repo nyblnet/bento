@@ -27,7 +27,7 @@
 // test keys, from server/directory:
 //
 //   node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk
-//   npx wrangler dev --port 8787 --ip 127.0.0.1
+//   npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1
 //
 // (`devvars` writes DEV=1, MAILER=log, MIN_COUNTERSIGN_AT, test roster-log keys, a fresh test DIR_KEY_JWK with its
 // DIR_KID and DIR_PUBKEYS, a CHALLENGE_KEY, and LEVER_PUBKEY for the drill key
@@ -91,7 +91,10 @@ export async function main(argv, io = {}) {
   if (o._[0] === 'keygen') {
     if (!o.out) { say('keygen needs --out <path>'); return { code: 2 } }
     const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
-    await io.writeFile(o.out, JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)), { mode: 0o600 })
+    try { await io.writeFile(o.out, JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)), { mode: 0o600, flag: 'wx' }) } catch (e) {
+      if (e?.code !== 'EEXIST') throw e
+      say(`${o.out} exists: refusing to write over a key`); return { code: 2 }
+    }
     say(`wrote ${o.out}; LEVER_PUBKEY = ${b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)))}`)
     return { code: 0 }
   }
@@ -130,7 +133,7 @@ export async function main(argv, io = {}) {
       if (e?.code !== 'EEXIST') throw e
       say(`devvars refuses to write over ${e.path ?? 'an existing file'}: it appeared while devvars ran`); return { code: 2 }
     }
-    say(`wrote ${o.out} (test keys, local only) and the drill key ${o.key}`)
+    say(`wrote ${o.out} (test keys, local only) and the drill key ${o.key}; start with: npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1`)
     return { code: 0 }
   }
 
