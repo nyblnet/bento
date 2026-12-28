@@ -43,8 +43,7 @@ and a sheet is one of three kinds:
   pivot, a rollup and a total are calculated when the file is opened.
 - **A column is stored as one block**, with a dictionary where values repeat. Row
   ids are ranges, so that a row nobody touched costs nothing.
-- **An error is never a number.** What cannot be calculated shows an error with a
-  reason, and what cannot be read from a file is left out and named.
+- **An error is never a number.** What cannot be calculated shows an error.
 
 ## Where things are
 
@@ -72,7 +71,7 @@ change reaches.
 - **No network needed to open, edit, read or save.** Two things use it when it is
   there: the update check of a saved workbook, which can be turned off, and the
   live session, which a workbook joins only after somebody shared it. Offline
-  mode, in Settings, stops both.
+  mode (the bento/dash mark, then Settings) stops both.
 - **Untrusted documents.** Whatever comes from a file, a paste or a colleague is
   shown as text.
 - **Nine languages**, all inside the file; `scripts/test-dash-i18n.ts` fails on a
@@ -82,5 +81,7 @@ change reaches.
 
 - Find on spreadsheets; pictures in cells; links to other workbooks.
 - Pivots as pivots in Excel files: they go out as the values they show.
-- Translated reasons for formula and SQL errors.
+- The reason of an error, shown at its cell (the engine knows it, in English), and SQL
+  messages in other languages.
+- Function names and separators of other languages in formulas; attachments.
 - Language packs beyond the nine (`packs: false` in `scripts/apps.mjs`).

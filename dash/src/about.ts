@@ -348,7 +348,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
   const whose = store.doc.docId
   void listVersions(whose).then((list) => {
     if (!list.length) {
-      versions.replaceChildren(note(t('No versions kept yet — they accumulate as you edit.')))
+      versions.replaceChildren(note(isBodySealed() ? t('A workbook with a password keeps no versions in this browser.') : t('No versions kept yet — they accumulate as you edit.')))
       return
     }
     versions.replaceChildren(...list.map((snap, i) => {

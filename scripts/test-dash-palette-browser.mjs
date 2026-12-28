@@ -32,6 +32,7 @@
 //      menu has no Go live row, and the palette greys it with the menu's
 //      reason; Enter on it neither arms the live session nor changes the
 //      workbook.
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -44,7 +45,7 @@ const SHELL = process.env.DASH_SHELL
   ? new URL(`file://${process.env.DASH_SHELL}`).href
   : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 
 async function fresh({ lang, offline } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })

@@ -254,5 +254,15 @@ console.log('\nthe author')
   eq([a({ ...blank, meta: { author: 'Bo' } }, 'Ada'), a(doc([grid({ A1: { v: 1 } })]), 'Ada')], [[undefined, ['author']], [undefined, ['author']]], 'one with an author or sheets of its own does not, and says that')
 }
 
+console.log('\nwhat has words in it and stays behind')
+{
+  const note = { id: 'c', author: 'a', at: '2026-01-01', text: 'look here', anchor: { kind: 'sheet' } }
+  const { x } = await out(doc([grid({ A1: { v: 1 } }, { comments: [note, { ...note, id: 'd' }] })], { story: { steps: [{ id: 's', title: 'One' }] } }))
+  eq(x.findings.map((f: Any) => f.message), ['The story is not in the export.', 'Comments are not in the export: 2. Notes on cells are.'], 'the comments and the story are named before an export')
+  const z = await readZip((await out(doc([grid({ A1: { v: 1 } })]))).x.bytes), enc = new TextEncoder()
+  const r = await importXlsx(await writeZip([...[...z].map(([name, data]) => ({ name, data })), { name: 'xl/drawings/drawing1.xml', data: enc.encode('<xdr:wsDr><xdr:twoCellAnchor><xdr:sp macro=""><xdr:spPr/><xdr:txBody>words</xdr:txBody></xdr:sp></xdr:twoCellAnchor></xdr:wsDr>') }]), { layout: 'grid' } as Any) as Any
+  eq(r.findings.filter((f: Any) => f.code === 'part-dropped').map((f: Any) => f.message), ['Shapes and text boxes do not come along, nor what is written in them: 1.'], 'and a text box on import')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

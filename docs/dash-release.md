@@ -25,19 +25,21 @@ list of August is done but for the points below; it is in this file's history.
 - **`releaseFileHandle()` is missing in the kernel** (`kernel/src/save.ts`). Four places
   in dash pass `null as never` to `adoptFileHandle` instead. It works; the
   name belongs in the kernel.
-- **Reasons of errors in formulas and SQL are English** in every language.
+- **The reason of an error is not shown** at its cell; the engine has one, in English. SQL
+  messages are English in every language.
 - **Find does not search spreadsheets.** It says so.
 - The shared packer drops `viewport-fit=cover` from the page's viewport line, so an
   iPhone held sideways leaves a margin.
 - Four rules in `panels.css` style nothing (`.dp-left`, `.dp-sheet`, `.dp-add`, `.dp-icon`).
 
-Every limit a user should know is in the changelog; the long list is in the
+The limits of everyday use are in the changelog; the long list is in the
 description of #1391.
 
 ## To try by hand
 
 The file is `dash/dist-single/Bento_Dash.bento.html` after `npm run build:single`
-in `dash/`. Each takes about two minutes.
+in `dash/`. Each takes about two minutes. In a narrow window the buttons at the top
+are icons only; point at one and it says its name.
 
 1. **Chrome or Edge, the first look.** Open the file. You see "Pipeline" with 24 deals
    and three tabs below. Change an amount: the total below the column and the tab
@@ -66,5 +68,6 @@ in `dash/`. Each takes about two minutes.
 9. **A screen reader** (VoiceOver: ⌘F5; NVDA on Windows). Open the file, press Tab until the
    sheet is reached, and use the arrow keys. It says the column, the row and the value.
    Open the Save menu with the keyboard, and leave it with Escape.
-10. **Offline.** Settings → Offline mode. Share says that nothing leaves this computer.
+10. **Offline.** Click the bento/dash mark at the top left, then Settings, and tick
+    Offline mode. Share says that nothing leaves this computer.
     Turn it off again.

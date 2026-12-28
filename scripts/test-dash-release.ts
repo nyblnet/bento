@@ -47,8 +47,8 @@ const heads = [...section.matchAll(/^- \*\*(.+?)\*\*/gms)].map((m) => m[1].repla
 ok(heads.length >= 6 && heads.slice(0, 6).every((h) => h.length <= 90 && !/^Fixed/.test(h)), `the update dialog has six short lead-ins to show (${heads.length} in the section)`)
 
 const open = readdirSync(new URL('.', import.meta.url)).filter((f) => /^test-dash-.*-browser\.mjs$/.test(f))
-  .filter((f) => !/args: NO_NET|route\(|offline: true/.test(read(`scripts/${f}`)))
-ok(!open.length, `every browser rig of dash refuses the network${open.length ? `: not ${open.join(', ')}` : ''}`)
+  .filter((f) => !/args: NO_NET|route\(/.test(read(`scripts/${f}`)))
+ok(!open.length, `every browser rig of dash has its requests refused${open.length ? `: not ${open.join(', ')}` : ''}`)
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
