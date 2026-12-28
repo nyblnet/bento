@@ -22,7 +22,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { KINDS, PAGES, SHOWN, SLIDES_PAGES, SRC, STATES, buildSite, readSuite, sitemap } from './build-site.mjs'
+import { KINDS, PAGES, SAY, SHOWN, SLIDES_PAGES, SRC, STATES, buildSite, readSuite, sitemap } from './build-site.mjs'
 import { STAND_INS, builtSite } from './lib/site-served.mjs'
 import { workersHeaders } from './site-routing.mjs'
 
@@ -128,10 +128,12 @@ console.log('\n── every app in every state')
     if (s.home !== 'out' && Object.values(b.pages).some((h) => h.includes('href="https://home.bento.page'))) wrong.push(`bento/home is offered: ${name}`)
     b.done(); return b.pages
   }
-  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps'].map((k) => [k, 'later'])); let n = 0
+  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash'].map((k) => [k, 'later'])); let n = 0
   for (const a of state) for (const b of state) for (const c of state) { await tryOut({ ...base, slides: 'out', spaces: a, dash: b, id: c, home: c }); n++ }
   await tryOut(Object.fromEntries(Object.keys(base).map((k) => [k, 'out']))); n++
   ok(!wrong.length, `${n} suites build, and none offers what is not out`, wrong)
+  const seen = (sp, da) => SAY.seen({ id_in_spaces: sp, id_in_dash: da })
+  ok(/bento\/spaces and bento\/dash do not show it yet/.test(seen('later', 'later')) && /in bento\/slides and bento\/spaces,.*bento\/dash does not show it yet/.test(seen('out', 'next')) && !/not show/.test(seen('out', 'out')), 'the page of bento/id says which apps show its ✓, and which do not yet')
   // the real tree: a line that says "out" is not enough, the release must be there
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os'), dir = mkdtempSync(join(tmpdir(), 'bento-tree-'))
   let refused = ''; try { await buildSite({ out: dir, suite: { ...base, slides: 'out' } }) } catch (e) { refused = e.message }

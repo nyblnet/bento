@@ -13,7 +13,8 @@
 //     --only <page>       one page of site-src/ and nothing else
 //
 // WHAT IS OUT is held in ONE place, site-src/suite.json: one line per app, "out",
-// "next" or "later". Every page takes its words, its links and its buttons from
+// "next" or "later" (id_in_spaces, id_in_dash: does that app show the ✓ of bento/id).
+// Every page takes its words, its links and its buttons from
 // there, so an app is announced by changing its line and building again. In the real
 // tree an app is only shown as out once <dir>/releases/ holds its release: until then
 // its pages say "coming next", whatever the line says.
@@ -74,7 +75,7 @@ export function sitemap(pages = PAGES) {
 
 export function readSuite(text = readFileSync(join(SRC, 'suite.json'), 'utf8')) {
   const suite = JSON.parse(text)
-  const known = [...KINDS, 'id', 'home', 'homeapps']
+  const known = [...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash']
   for (const k of known) if (!(suite[k] in STATES)) throw new Error(`suite.json: ${k} must be one of ${Object.keys(STATES).join(', ')}`)
   for (const k of Object.keys(suite)) if (!known.includes(k)) throw new Error(`suite.json: unknown ${k}`)
   if (suite.slides !== 'out') throw new Error('suite.json: slides is released, and the pages offer its file')
@@ -123,6 +124,12 @@ export const SAY = {
     const n = (s) => KINDS.filter((k) => suite[k] === s).length, are = (k) => (k === 1 ? 'is' : 'are')
     const bits = [`${NUMBER[n('out')]} ${n('out') === 1 ? 'app' : 'apps'} ${are(n('out'))} out.`, n('next') && `${NUMBER[n('next')]} ${are(n('next'))} next.`, n('later') && `${NUMBER[n('later')]} more ${n('later') === 1 ? 'comes' : 'come'} later.`]
     return bits.filter(Boolean).map(cap).join(' ')
+  },
+  /** Where the ✓ of bento/id can be seen. */
+  seen(suite) {
+    const yes = ['spaces', 'dash'].filter((k) => suite[`id_in_${k}`] === 'out'), no = ['spaces', 'dash'].filter((k) => !yes.includes(k)), b = (k) => `bento/${k}`
+    const where = `You see it in ${list(['slides', ...yes].map(b))}, in the People list of a shared ${yes.length ? 'document' : 'deck'}.`
+    return no.length ? `${where} ${list(no.map(b))} ${no.length > 1 ? 'do' : 'does'} not show it yet.` : where
   },
 }
 

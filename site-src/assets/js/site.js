@@ -50,6 +50,8 @@
     v.onplaying = () => { d.classList.add('on', 'run'); say('Pause') }; v.onpause = () => { d.classList.remove('run'); say(v.ended ? 'Play again' : 'Play') }
     b.onclick = () => { v.paused ? start() : v.pause() }
     if (!calm) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); start() } }, { threshold: .6 }).observe(d)
+    // out of sight it stops, and goes on when it is seen again; one that somebody stopped stays as it is
+    let left = false; new IntersectionObserver((e) => { const seen = e.at(-1).isIntersecting; if (!seen && !v.paused) { left = true; v.pause() } else if (seen && left) { left = false; start() } }).observe(d)
     // the one with a handle: it goes along while the film plays, and the film goes along when it is pulled
     const r = $('input[type=range]', d); if (!r) return
     const [a, b1, c, e1] = d.dataset.stops.split(' ').map(Number), even = (u, k) => u < .5 ? (2 * u) ** k / 2 : 1 - (2 - 2 * u) ** k / 2, part = (t, x, y) => even(Math.min(1, Math.max(0, (t - x) / (y - x))), 1 / .6)

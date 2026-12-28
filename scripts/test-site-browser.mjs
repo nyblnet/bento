@@ -150,7 +150,8 @@ await run('[pull] the film with a handle', async () => {
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(900); const two = await at(); ok(Math.abs(two[0] - stops[2]) < .05 && two[2] === 'Slide 2', `ten steps back from slide 3 the film stands on slide 2 (${two.join(', ')})`)
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(500); const one = await at(); ok(Math.abs(one[0] - stops[0]) < .05 && one[2] === 'Slide 1', `ten more, and it stands on slide 1 (${one.join(', ')})`)
   const long = await page.evaluate(() => document.querySelector('.demo:has(.pull) video').duration); ok(stops[3] < long && long - stops[3] < 1.2, `the stops written in the page are inside the film (${stops.join(' ')} of ${long.toFixed(2)})`)
-  await page.locator('.pull .again').click(); await page.waitForTimeout(900); const on = await at(); ok(on[0] > one[0] + .3, 'the button plays on from there'); await page.context().close()
+  await page.locator('.pull .again').click(); await page.waitForTimeout(900); const on = await at(); ok(on[0] > one[0] + .3, 'the button plays on from there')
+  const still = () => page.evaluate(() => document.querySelector('.demo:has(.pull) video').paused); await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(400); const away = await still(); await page.locator('.pull').scrollIntoViewIfNeeded(); await page.waitForTimeout(400); ok(away && !(await still()), 'out of sight it stops, and goes on when it is seen again'); await page.context().close()
 })
 
 await run('[calm] reduced motion', async () => {
