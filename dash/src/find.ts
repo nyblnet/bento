@@ -885,6 +885,8 @@ class FindBar implements FindUI {
     // and what was said of it is no longer true.
     this.then = null
     this.noteEl.dataset.sticky = ''
+    this.noteEl.hidden = true
+    this.countEl.textContent = this.q.value === '' ? '' : '…'
     if (now) { this.run(); return }
     this.timer = setTimeout(() => this.run(), DEBOUNCE_MS)
   }
