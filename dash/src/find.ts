@@ -67,6 +67,7 @@ import './find.css'
 import { formatValue } from './format.ts'
 import { calculated } from './calc.ts'
 import { datasetEntered } from './cellprops.ts'
+import { formatDuration } from './kinds.ts'
 import { columnRule, violationOf } from './datavalid.ts'
 import { replacedCell, walkCells, type ReadCell } from './findcells.ts'
 import { judgePlacements } from './placement.ts'
@@ -169,6 +170,7 @@ export interface SearchColumn {
   name: string
   type: ColumnType
   format?: string
+  kind?: Column['kind']
   /** a COMPUTED column: its cells are derived and Replace refuses them */
   formula?: string
 }
@@ -216,7 +218,7 @@ export interface Hit {
   /** the text that matched, for a preview line */
   text: string
   /** absent = Replace may rewrite this cell */
-  locked?: Locked
+  locked?: Locked | 'refused'
   /** rewrite the OVERRIDE rather than the column: that is the layer on screen */
   viaOverride?: boolean
   /** on a spreadsheet: the cell (`B7`), where it is one of the spreadsheet's own */
@@ -248,11 +250,21 @@ export function displayOf(v: unknown, col: SearchColumn): string {
   // formatValue builds an Intl.NumberFormat per call — 30,000 of them on a
   // 5,000-row sheet. Skipping the ones that cannot differ from the raw string
   // is most of the search's budget on a typical wide sheet.
-  if (col.type === 'text' || col.type === 'enum' || col.type === 'date') return String(v)
-  return formatValue(v, col as Pick<Column, 'type' | 'format'>)
+  if (!Array.isArray(v) && (col.type === 'text' || col.type === 'enum' || col.type === 'date')) return String(v)
+  return formatValue(v, col as Pick<Column, 'type' | 'format' | 'kind'>)
 }
 
-const rawText = (v: unknown): string => (v == null ? '' : String(v))
+/**
+ * What stands in the bar, or in the cell when it is edited, for a value of this column: `$1200.00`,
+ * `50%`, `1:30:00`, in the viewer's own way of writing numbers. Never the number underneath, which
+ * nobody sees (5400 seconds, a half with a point): changed and read again it was another one.
+ * Of a link, which holds the numbers of records, there is nothing.
+ */
+export function barText(v: unknown, col: SearchColumn): string {
+  if (v == null || col.kind === 'link') return ''
+  if (Array.isArray(v)) return v.filter((x) => x != null).map(String).join(', ')
+  return typeof v === 'number' && col.kind === 'duration' ? formatDuration(v) : datasetEntered(v, col)
+}
 
 /**
  * Every match in one sheet, in the order the reader would walk them:
@@ -288,33 +300,31 @@ export function* walkTarget(target: SearchTarget, q: FindQuery, w: Walk): Genera
         // cell that is not a formula, which is most of them.
         const hay = src !== undefined ? src
           : col.formula ? `= ${col.formula}`
-            : rawText(hasOverrideValue ? over!.v : stored)
+            : barText(hasOverrideValue ? over!.v : stored, col)
         if (!matchText(hay, q)) continue
         out.push({
           sheetId: target.sheetId, sheetName: target.sheetName,
           row: vis, col: ci, colId: col.id, canonRow: canon,
           rid: target.ridAt(vis), text: hay,
-          ...lockOf(col, src, hasOverrideValue, true),
+          ...lockOf(col, src, hasOverrideValue, false),
         })
         continue
       }
 
       const shown = target.valueAt(col.id, canon)
       const display = displayOf(shown, col)
-      // The stored text is the second haystack, and it is what Replace can
-      // actually rewrite — so which one matched is recorded, not just that one
-      // did.
-      const under = rawText(hasOverrideValue ? over!.v : stored)
+      // What stands in the bar is the second haystack, and it is what Replace
+      // can actually rewrite — so which one matched is recorded, not just that
+      // one did.
+      const under = barText(hasOverrideValue ? over!.v : stored, col)
       const inStored = matchText(under, q)
       const inDisplay = under === display ? inStored : matchText(display, q)
       if (!inStored && !inDisplay) continue
-      // (`50%` stands in the bar for 0.5, and can be typed over there)
-      const inBar = inStored || matchText(datasetEntered(hasOverrideValue ? over!.v : stored, col), q)
       out.push({
         sheetId: target.sheetId, sheetName: target.sheetName,
         row: vis, col: ci, colId: col.id, canonRow: canon,
         rid: target.ridAt(vis), text: display || under,
-        ...lockOf(col, src, hasOverrideValue, !inBar),
+        ...lockOf(col, src, hasOverrideValue, !inStored),
       })
     }
   }
@@ -322,8 +332,10 @@ export function* walkTarget(target: SearchTarget, q: FindQuery, w: Walk): Genera
 
 function lockOf(
   col: SearchColumn, src: string | undefined, viaOverride: boolean, displayOnly: boolean,
-): { locked?: Locked; viaOverride?: boolean } {
-  if (col.formula) return { locked: 'computed' }
+): { locked?: Hit['locked']; viaOverride?: boolean } {
+  if (col.formula || col.kind === 'lookup' || col.kind === 'rollup') return { locked: 'computed' }
+  // (the name of a record is changed where the record is)
+  if (col.kind === 'link' || col.kind === 'attachment') return { locked: 'refused' }
   if (src !== undefined) return { locked: 'formula' }
   if (displayOnly) return { locked: 'display-only' }
   return viaOverride ? { viaOverride: true } : {}
@@ -376,7 +388,7 @@ export function buildTarget(
     sheetId: sheet.id,
     sheetName: sheet.name,
     columns: visible.map((c) => ({
-      id: c.id, name: c.name, type: c.type, format: c.format, formula: c.formula,
+      id: c.id, name: c.name, type: c.type, format: c.format, formula: c.formula, kind: c.kind,
     })),
     order,
     rows,
@@ -464,7 +476,8 @@ export function planReplace(
       if (!g || !how) continue
       const r = replacedCell(g.sheet, h, q, repl, how.read, how.wrong)
       if (r === 'refused') { skipped.refused++; continue }
-      if (r === 'same') { skipped['display-only']++; continue }
+      if (r === 'same') continue
+      if (r === 'shown') { skipped['display-only']++; continue }
       done++
       let cells = byGrid.get(h.sheetId)
       if (!cells) byGrid.set(h.sheetId, cells = {})
@@ -492,12 +505,22 @@ export function planReplace(
     const before = h.viaOverride && existing && 'v' in existing
       ? existing.v
       : readCell(sheet.data[h.colId], h.canonRow)
-    // (what stands in the bar, where the words are in there: `50%` made `60%` is 0.6)
-    const bar = how ? datasetEntered(before, col) : '', text = bar && matchText(bar, q) ? bar : rawText(before)
-    const next = replaceIn(text, q.query, repl, q.caseSensitive === true, q.wholeCell === true)
-    if (next === text) continue
-    const value = how ? how.value(next, col) : coerce(next, col.type)
-    if (how && value === before) { skipped['display-only']++; continue }
+    const put = (x: string): string => replaceIn(x, q.query, repl, q.caseSensitive === true, q.wholeCell === true)
+    let value: unknown
+    if (Array.isArray(before)) {
+      // (choices: each by itself, and one that is emptied goes)
+      if (before.some((x) => typeof x !== 'string')) { skipped.refused++; continue }
+      value = q.wholeCell && before.length > 1 ? null : before.map(put).filter((x, i, l) => x.trim() !== '' && l.indexOf(x) === i)
+      if (value === null) { skipped.refused++; continue }
+      if (JSON.stringify(value) === JSON.stringify(before)) continue
+    } else {
+      const text = barText(before, col), next = put(text)
+      if (next === text) continue
+      value = how ? how.value(next, col) : coerce(next, col.type)
+      if (how && value === before) { skipped['display-only']++; continue }
+      // (`faalse` is no yes and no no)
+      if (how && col.type === 'bool' && typeof value !== 'boolean' && value !== null) { skipped.refused++; continue }
+    }
     const rule = how ? columnRule(col) : null
     if (rule?.on === 'reject' && violationOf(rule, value ?? '') !== null) { skipped.refused++; continue }
     done++
@@ -635,9 +658,16 @@ class FindBar implements FindUI {
     // selection at rows that have moved.
     const refresh = () => {
       if (!this.open_) return
+      // What was under way looked at another document: its rows are not those of this one.
+      const cut = !!this.job, leads = cut && this.leads
       this.stale = true
-      // (a search that takes its time waits until whoever types has stopped)
-      if (this.lastMs > 60) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(false), DEBOUNCE_MS) } else this.run(false)
+      this.job = null
+      clearTimeout(this.timer); clearTimeout(this.going)
+      // (the grid has not been told yet that its sheet is gone; and a search that takes its time
+      // waits until whoever types has stopped)
+      const gone = !this.store.doc.sheets.some((s) => s.id === this.grid.showingId())
+      if (gone || cut || this.lastMs > 60) this.timer = setTimeout(() => this.run(leads, true), gone ? 0 : DEBOUNCE_MS)
+      else this.run(false, true)
     }
     this.offDoc = this.store.on('doc', refresh)
     this.offView = this.store.on('view', refresh)
@@ -836,12 +866,17 @@ class FindBar implements FindUI {
     if (this.jumping || !this.open_) return
     this.at = -1
     this.landed = null
+    if (this.scope === 'sheet') this.noteEl.dataset.sticky = ''
     // (somebody has opened a tab, to see it where they left it)
-    this.run(false)
+    this.run(false, this.scope === 'book')
   }
 
   private schedule(now: boolean): void {
     clearTimeout(this.timer)
+    // Another search: what was asked of the one before, and was waiting for it, is not asked of this one,
+    // and what was said of it is no longer true.
+    this.then = null
+    this.noteEl.dataset.sticky = ''
     if (now) { this.run(); return }
     this.timer = setTimeout(() => this.run(), DEBOUNCE_MS)
   }
@@ -879,12 +914,16 @@ class FindBar implements FindUI {
   private began = 0
   /** may the search take the reader to its first match? Not when it is done again because of an edit */
   private leads = true
+  /** where the cursor was when it began */
+  private start: Spot | null = null
 
-  private run(leads = true): void {
+  /** `same`: the search that was, done again; what waits for it still does */
+  private run(leads = true, same = false): void {
     if (!this.open_) return
     clearTimeout(this.timer); clearTimeout(this.going)
     this.job = null
     this.stale = false
+    if (!same) this.then = null
     const q = this.opts
     this.ranSig = this.sig()
     if (q.query === '') {
@@ -894,6 +933,7 @@ class FindBar implements FindUI {
       return
     }
     this.leads = leads
+    if (!same) this.start = this.spot()
     this.began = performance.now()
     this.job = this.search(q, this.walk = { hits: [], hidden: 0 })
     this.pump(AT_ONCE)
@@ -912,8 +952,9 @@ class FindBar implements FindUI {
 
   /** `do` once the results are there and are those of the document as it is */
   private when(act: () => void): void {
+    clearTimeout(this.timer)
     this.then = act
-    if (this.stale || this.ranSig !== this.sig()) { this.run(false); return }
+    if (this.stale || this.ranSig !== this.sig()) { this.run(false, true); return }
     if (!this.job) { this.then = null; act() }
   }
 
@@ -933,8 +974,9 @@ class FindBar implements FindUI {
     // first one FROM THE CURSOR ON, as in Excel; and while somebody goes on
     // typing, from where the cursor was before the search moved it. An edit
     // moves nobody: whoever types in the sheet has the cursor.
-    if (this.at < 0 && this.hits.length && this.leads && !then) {
-      const on = this.spot()
+    // Nor does a search that ends late: whoever has gone elsewhere meanwhile types there.
+    const on = this.spot(), typing = document.activeElement?.closest?.('.dg-editing')
+    if (this.at < 0 && this.hits.length && this.leads && !then && !typing && this.start && sameSpot(on, this.start)) {
       if (!this.landed || !sameSpot(on, this.landed)) this.from = on
       this.at = Math.max(0, this.after(this.from ?? on, false, true))
       this.jumpTo(this.at)
@@ -1057,23 +1099,26 @@ class FindBar implements FindUI {
   private replaceCurrent(): void {
     if (this.store.readOnly) return
     if (this.opts.query !== this.q.value) this.opts = { ...this.opts, query: this.q.value }
+    const repl = this.r?.value ?? ''
     this.when(() => {
       const cur = this.at >= 0 ? this.hits[this.at] : null
       if (!cur || !sameSpot(this.spot(), { sheet: cur.sheetId, row: cur.row, col: cur.col })) { this.step(false); return }
-      this.apply([cur], true)
+      this.apply([cur], true, repl)
     })
   }
 
   private replaceAll(): void {
     if (this.store.readOnly) return
     if (this.opts.query !== this.q.value) this.opts = { ...this.opts, query: this.q.value }
-    this.when(() => { if (this.hits.length) this.apply(this.hits, false); else this.paintCount() })
+    // (what stands there when it is asked for, and not when a long search has ended)
+    const repl = this.r?.value ?? ''
+    this.when(() => this.apply(this.hits, false, repl))
   }
 
-  private apply(hits: Hit[], single: boolean): void {
+  private apply(hits: Hit[], single: boolean, repl: string): void {
     const sheets = new Map<string, TableSheet>()
     for (const s of this.store.doc.sheets) if (s.kind === 'table') sheets.set(s.id, s)
-    const plan = planReplace(hits, sheets, this.opts, this.r?.value ?? '', this.coerce, { doc: this.store.doc, ...this.how })
+    const plan = planReplace(hits, sheets, this.opts, repl, this.coerce, { doc: this.store.doc, ...this.how })
     if (plan.patches.length) {
       const n = this.store.revision
       this.store.commit(plan.patches)

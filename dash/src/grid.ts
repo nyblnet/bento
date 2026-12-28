@@ -725,8 +725,7 @@ export class Grid {
       store: this.store, grid: this, el: this.host, coerce: coerceForColumn,
       how: {
         value: (text, col) => typedValue(this.asDay(text, col), col),
-        // (what a formula gives is read off the sheet on screen; on another one it gets no format of its own)
-        read: (sheet, had, text) => (sheet.id === this.sheetId ? this.keyedCell(had, text) : coerceInput(had, isFormula(text.trim()) || !typedAsDay(had) ? text : typedDay(text, this.dayOrder()))),
+        read: (sheet, had, text) => this.keyedCell(had, text, sheet.id === this.sheetId),
         wrong: (f) => formulaRefusal(f) !== null,
       },
     })
@@ -5301,13 +5300,13 @@ export class Grid {
   private typedFor = (text: string, type: ColumnType): unknown => coerceForColumn(type === 'date' ? typedDay(text, this.dayOrder()) : text, type)
   private asDay(text: string, col: Pick<Column, 'type'> | null | undefined): string { return col?.type === 'date' ? typedDay(text, this.dayOrder()) : text }
   /** What is TYPED in a cell of a spreadsheet, where it means more than the same text pasted: a day (typeddays.ts), and hours past one day. */
-  private keyedCell(had: CanvasCell | undefined, text: string): CanvasCell | null {
+  private keyedCell(had: CanvasCell | undefined, text: string, here = true): CanvasCell | null {
     const plain = !had?.format
     if (plain) {
       const n = readHours(text)
       if (n !== null && n >= 1) return { ...coerceInput(had, text), v: n, format: /:\d+:/.test(text) ? '[h]:mm:ss' : '[h]:mm' } as CanvasCell
     }
-    return this.typedCell(had, typedAsDay(had) ? typedDay(text, this.dayOrder()) : text)
+    return this.typedCell(had, typedAsDay(had) ? typedDay(text, this.dayOrder()) : text, here)
   }
   private askCells(text: string, keys: readonly string[]): void {
     const id = this.sheetId, cv = this.canvas
@@ -5331,11 +5330,12 @@ export class Grid {
     })
   }
 
-  private typedCell(had: CanvasCell | undefined, text: string): CanvasCell | null {
+  /** (`here`: it is on the sheet that is shown. A formula is read off that one: on another it gets no format of its own) */
+  private typedCell(had: CanvasCell | undefined, text: string, here = true): CanvasCell | null {
     let next = canvasCellEdit(had, text)
     // (several lines are shown as such, as in Excel)
     if (typeof next?.v === 'string' && next.v.includes('\n') && !next.wrap) next = { ...next, wrap: true }
-    const cv = this.canvas
+    const cv = here ? this.canvas : null
     if (!next?.f || next.format || !cv) return next
     const doc = this.store.doc, read = workbookReader(doc, { id: cv.id, value: (r, c) => this.cellValue(r, c) })
     const on = (name: string | undefined) => read(name === undefined ? cv.id : doc.sheets.find((s) => s.name.toLowerCase() === name.toLowerCase())?.id ?? '')

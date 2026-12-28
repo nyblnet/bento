@@ -19,6 +19,8 @@ const { coerceInput } = await import('../dash/src/cellprops.ts')
 const { parseDoc } = await import('../dash/src/model.ts')
 const { Store } = await import('../dash/src/store.ts')
 const { installGuard } = await import('../dash/src/protect.ts')
+const { parseDuration } = await import('../dash/src/kinds.ts')
+const { setViewerLocale } = await import('../dash/src/format.ts')
 type Any = any
 
 let checks = 0, failures = 0
@@ -37,7 +39,7 @@ const look = (store: Any, q: Any, id = 'g'): { hits: Any[]; hidden: number } => 
 }
 const at = (h: Any): string => `${String.fromCharCode(65 + h.col)}${h.row + 1}`
 const found = (store: Any, q: Any): string => { const w = look(store, q); return w.hits.map((h) => at(h) + (h.locked ? `(${h.locked})` : '')).join(' ') + (w.hidden ? ` +${w.hidden}` : '') }
-const how = (doc: Any): Any => ({ doc, value: (x: string, c: Any) => coerceForColumn(x, c.type), read: (_s: Any, had: Any, x: string) => coerceInput(had, x), wrong: (f: string) => formulaRefusal(f) !== null })
+const how = (doc: Any): Any => ({ doc, value: (x: string, c: Any) => (c.kind === 'duration' ? parseDuration(x) : null) ?? coerceForColumn(x, c.type), read: (_s: Any, had: Any, x: string) => coerceInput(had, x), wrong: (f: string) => formulaRefusal(f) !== null })
 const replace = (store: Any, q: Any, repl: string): Any => {
   const doc = store.doc, tables = new Map(doc.sheets.filter((s: Any) => s.kind === 'table').map((s: Any) => [s.id, s])) as Any
   const plan = planReplace(look(store, q).hits, tables, q, repl, coerceForColumn as Any, how(doc))
@@ -123,6 +125,23 @@ console.log('\n-- what is written --')
   const s = open([grid({ A1: { v: 'a' }, A2: { v: 'ab' }, A3: { v: 'A' } })])
   const q = { query: 'a' }, plan = planReplace(look(s, q).hits, new Map(), q, 'a', coerceForColumn as Any, how(s.doc)) as Any
   eq(plan.patches.flatMap((p: Any) => Object.keys(p.cells)), ['A3'], 'only the cells that change are written, so that a colleague\'s others stay')
+}
+{ // what stands in the bar is what is changed, and never the number under it, which nobody sees
+  const set = (): Any => open([grid({ F9: { v: 3 } }), { id: 'c', name: 'Folk', kind: 'table', rids: [[1, 2]], nextRid: 3, columns: [{ id: 'n', name: 'Name', type: 'text' }], data: { n: { enc: 'raw', v: ['Rob', 'Ann'] } } }, table({
+    totals: {}, columns: [{ id: 'd', name: 'Time', type: 'number', kind: 'duration' }, { id: 'l', name: 'Who', type: 'text', kind: 'link', to: 'c' }, { id: 'y', name: 'Done', type: 'bool' }, { id: 'm', name: 'Marks', type: 'text', kind: 'multi' }, { id: 'e', name: 'Sum', type: 'number', format: '0.00' }],
+    data: { d: { enc: 'raw', v: [5400, 60, null] }, l: { enc: 'raw', v: [[1], [2], null] }, y: { enc: 'raw', v: [false, true, null] }, m: { enc: 'raw', v: [['red', 'blue'], ['red'], null] }, e: { enc: 'raw', v: [12.5, 1.085, 3] } },
+  })])
+  const s = set(), data = (k: string): Any => s.doc.sheets.find((x: Any) => x.id === 't').data[k].v
+  eq([found(s, { query: '54' }), found(s, { query: '1:30:' }), replace(s, { query: '1:30' }, '2:30'), data('d')[0]], ['', 'B3', { done: 1 }, 9000], 'a duration as it shows')
+  eq([found(s, { query: 'Rob' }), replace(s, { query: 'Rob' }, 'Bob'), replace(s, { query: '1', wholeCell: true }, '2'), data('l')[0]], ['C3(refused)', { done: 0, refused: 1 }, { done: 0 }, [1]], 'a link is its name, and stays')
+  eq([replace(s, { query: 'als' }, 'aals'), data('y')[0], replace(s, { query: 'false' }, 'true'), data('y')[0]], [{ done: 0, refused: 1 }, false, { done: 1 }, true], 'a yes or no stays one')
+  eq([replace(s, { query: 'red' }, 'blue'), data('m')[0], data('m')[1]], [{ done: 2 }, ['blue'], ['blue']], 'choices, each by itself')
+  eq([replace(s, { query: '3', look: 'formulas', wholeCell: true }, '9'), data('e')[2], cell(s, 'F9').v], [{ done: 2 }, 9, 9], 'in "Formulas" what somebody typed is replaced too')
+  eq(replace(s, { query: 'blue' }, 'blue'), { done: 0 }, 'the same text for itself is nothing')
+  setViewerLocale('de-DE')
+  const g = set(), nums = (): Any => g.doc.sheets.find((x: Any) => x.id === 't').data.e.v.slice()
+  eq([replace(g, { query: '.' }, ''), nums(), replace(g, { query: '1,0' }, '1,1'), nums()[1]], [{ done: 0 }, [12.5, 1.085, 3], { done: 1 }, 1.185], 'a German reader\'s comma')
+  setViewerLocale('en-US')
 }
 {
   eq([matchText('İstanbul', { query: 'stan' }), replaceIn('İİ stan', 'STAN', 'x')], [true, 'İİ x'], 'letters that grow when they are made small move nothing')

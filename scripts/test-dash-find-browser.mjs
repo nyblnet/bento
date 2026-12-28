@@ -99,6 +99,42 @@ await page.waitForFunction(() => /^100000 replaced/.test(document.querySelector(
 console.log(`        (all 100,000 replaced: ${Date.now() - t1} ms)`)
 eq([await cell('A1'), await cell('A100000')], ['Item 1', 'Item 100000'], 'all of them replaced')
 
+console.log('while a long search is under way')
+const long = async () => {
+  await page.evaluate(() => {
+    const doc = JSON.parse(JSON.stringify(window.bento.doc)), c = {}, v = []
+    for (let r = 1; r <= 60000; r++) { c[`A${r}`] = { v: `Ware ${r}` }; c[`B${r}`] = { v: r * 1.5, format: '#,##0.00' }; v.push(`ware ${r}`) }
+    window.bento.loadDoc(JSON.stringify({ ...doc, sheets: [{ id: 'one', name: 'One', kind: 'canvas', cells: c }, { id: 'two', name: 'Two', kind: 'canvas', cells: { A1: { v: 'Ware on two' }, C3: { v: '25:30 h' } } }, { id: 'set', name: 'Set', kind: 'table', rids: [[1, 60000]], nextRid: 60001, columns: [{ id: 'a', name: 'Ware', type: 'text' }], data: { a: { enc: 'raw', v } } }] }))
+  })
+  await wait(900); await page.locator('.dx-tab').first().click(); await wait(300); await click('A1'); await press('Control+h')
+  await page.selectOption('.dx-find-scope', 'sheet')
+}
+/** all in one go, so that the search has no time to end */
+const now = (f, arg) => page.evaluate(f, arg)
+const done = () => page.waitForFunction(() => /\d|No/.test(document.querySelector('.dx-find-count').textContent), null, { timeout: 20000 }).then(() => wait(400))
+await long()
+await now(() => { const q = document.querySelector('.dx-find-q'), r = document.querySelector('.dx-find-r'); r.value = 'Item'; q.value = 'ware'; q.dispatchEvent(new Event('input')); document.querySelector('.dx-find-ra').click(); [...document.querySelectorAll('.dx-tab')][1].dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+await done()
+eq([await cell('A1', 0), await cell('A1', 1)], ['Ware 1', 'Ware on two'], 'another tab opened: what was asked of the first sheet is not done to the second')
+await long()
+await now(() => { const q = document.querySelector('.dx-find-q'), r = document.querySelector('.dx-find-r'); r.value = 'Item'; q.value = 'ware 5999'; q.dispatchEvent(new Event('input')); document.querySelector('.dx-find-ra').click(); q.value = 'W'; q.dispatchEvent(new Event('input')) })
+await done()
+eq([await cell('A1', 0), await cell('A5999', 0)], ['Ware 1', 'Ware 5999'], 'another word typed: nor to that')
+await now(() => { const q = document.querySelector('.dx-find-q'); q.value = 'ware 3'; q.dispatchEvent(new Event('input')) }); await wait(135)
+await click('E8'); await done(); await wait(400)
+eq(await page.evaluate(() => document.querySelector('.dg-cursor')?.dataset.key), 'E8', 'whoever has gone to another cell meanwhile stays there')
+await page.locator('.dx-tab').nth(2).click(); await wait(600); await press('Control+h'); await type('ware'); await done()
+const twice = await now(() => new Promise((ok) => {
+  const q = document.querySelector('.dx-find-q'); document.querySelector('.dx-find-r').value = 'item'; q.value = 'ware '; q.dispatchEvent(new Event('input')); document.querySelector('.dx-find-ra').click()
+  setTimeout(() => { try { window.__sync.store.commit({ op: 'insertRows', sheet: 'set', rids: [60001], at: [0], values: { a: ['new'] } }); ok('put in') } catch (e) { ok(String(e)) } }, 20)
+})).catch((e) => String(e))
+await wait(1500); await done()
+eq(await page.evaluate(() => { const s = window.bento.doc.sheets[2], v = s.data.a.v; let n = 0; s.rids.forEach(([a, k]) => { for (let i = 0; i < k; i++, n++) if (a + i <= 60000 && v[n] !== `item${a + i}` && v[n] !== `ware ${a + i}`) window.__bad = (window.__bad ?? 0) + 1 }); return [window.__bad ?? 0, s.rids.length > 1, v[0]] }), [0, true, 'new'], `a row put in meanwhile: every value stays with its record (${twice})`)
+await page.locator('.dx-tab').first().click(); await wait(400); await press('Control+h'); await page.selectOption('.dx-find-scope', 'book'); await type(' h'); await page.locator('.dx-find-r').fill(''); await page.locator('.dx-find-ra').click(); await wait(900)
+eq(await page.evaluate(() => { const c = window.bento.doc.sheets[1].cells.C3; return [c.v, c.format] }), [1.0625, '[h]:mm'], 'a text on a sheet that is not shown is read as on the one that is')
+await type('nothing at all'); await page.locator('.dx-find-ra').click(); await wait(500)
+eq((await on())[2], '0 replaced', 'nothing found, nothing replaced, and that is said')
+
 eq(errors, [], 'no error on the page')
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)

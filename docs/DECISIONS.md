@@ -25098,5 +25098,9 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **A replaced text is read as if it were typed**, from what stands in the bar. A text that only looks like a number or a day stays a text, as its apostrophe
   says. In "Formulas" a formula is changed too, unless it could not be read then.
 - **Left alone and counted:** answers, protected cells (with "warn" as well: nobody is asked there), what a rule of the cell refuses, and digits that are only shown.
+- **Only what stands in the bar is changed**, in the reader's own way of writing it (`1:30:00`, `12,50`): the number underneath, which nobody sees, is
+  neither found nor changed. A link stays, since its name is the other record's.
+- **"Replace all" is for the search it was pressed for.** Another word, option or tab before a long search has ended, and it is not done; an edit meanwhile,
+  and the search is done again first.
 - **A large sheet is searched in pieces**, so that the page goes on; writing many cells is one step, and that one does stop it (100,000 cells: about 3 s).
 - **Left:** `*` and `?` stand for themselves; a selection is not searched by itself; pivots are not searched, and that is said.

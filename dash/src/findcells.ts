@@ -114,15 +114,16 @@ export function* walkCells(
 /** Read a text as if it were typed into this cell. */
 export type ReadCell = (sheet: CanvasSheet, had: CanvasCell | undefined, text: string) => CanvasCell | null
 
-/** What a cell of a spreadsheet is after the replacement; `same`: as before; `refused`: it would not be taken there. */
+/** What a cell of a spreadsheet is after the replacement; `same`: the text is as before; `shown`: only what is shown would be another;
+ *  `refused`: it would not be taken there. */
 export function replacedCell(
   sheet: CanvasSheet, h: Hit, q: FindQuery, repl: string, read: ReadCell, wrong: (formula: string) => boolean,
-): { cell: CanvasCell | null } | 'same' | 'refused' {
+): { cell: CanvasCell | null } | 'same' | 'shown' | 'refused' {
   const had = sheet.cells[h.cell!], bar = typeof had?.f === 'string' ? { text: had.f, kept: false } : inBar(had)
   const next = replaceIn(bar.text, q.query, repl, q.caseSensitive === true, q.wholeCell === true)
   if (!had || next === bar.text) return 'same'
   const cell = read(sheet, had, bar.kept && next.trim() !== '' ? `'${next}` : next)
-  if (cell && cell.f === had.f && cell.v === had.v && cell.format === had.format) return 'same'
+  if (cell && cell.f === had.f && cell.v === had.v && cell.format === had.format) return 'shown'
   if (typeof cell?.f === 'string') return wrong(cell.f) ? 'refused' : { cell }
   if (isCheckCell(had) && typeof cell?.v !== 'boolean') return 'refused'
   const at = parseRef(h.cell!), rule = at ? canvasRuleAt(canvasRules(sheet), at.row, at.col) : null
