@@ -107,7 +107,7 @@ import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
 import { leftSaid } from './sound.ts'
-import { Unseen, readAway, saidIn, writeAway, type Mine } from './lostwords.ts'
+import { Unseen, saidIn, takeAway, type Mine } from './lostwords.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
@@ -1153,10 +1153,8 @@ export class Editor {
     session.onPeers(() => { this.collab?.onPeersChanged(); look() })
     const look = (): void => this.unseen?.peers(session.peers(), session.clock(), Date.now())
     setInterval(() => { if (sharingOn(this.store)) look() }, 2500)
-    this.unseen = new Unseen(session.actor, session.clock(), readAway(this.store.doc.docId))
-    const keepAway = (): void => { const u = this.unseen; if (u && sharingOn(this.store)) writeAway(this.store.doc.docId, u.keep(session.clock(), Date.now())) }
-    addEventListener('pagehide', keepAway)
-    this.store.on('doc', keepAway)
+    this.unseen = new Unseen(session.actor, session.clock(), takeAway(this.store.doc))
+    session.away = () => (sharingOn(this.store) ? this.unseen?.keep(session.clock(), Date.now()) ?? [] : [])
     this.pres().attachSession(session)
     // The relay refuses things the user can act on — too large, room full. For
     // the permanent codes their change stays in this copy and reaches nobody,

@@ -17,8 +17,8 @@
 // Every letter has its writer and the engine's clock. `since` answers from which
 // clock on my words may be unknown to whoever sent a change:
 //   · I was not connected: from where I lost the connection. What an earlier
-//     window wrote offline into this file counts too: that window left its name
-//     and clock in the browser (never a word: the file may have a password).
+//     window wrote offline into this file counts too: the file says which
+//     writer, from which clock on.
 //   · they were not here: from where they left, or from the start.
 //   · both here: the last seconds.
 
@@ -86,15 +86,18 @@ export class Unseen {
   }
 }
 
-const KEY = 'bento-spaces-away:'
-export function readAway(docId: string): Since[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(KEY + docId) ?? '[]')
-    return Array.isArray(v) ? v.filter((x): x is Since => typeof x?.a === 'string' && typeof x.c === 'number').slice(-20) : []
-  } catch { return [] }
+/** The mark in the file, beside the sync state it belongs to: `collab.away`. A copy for somebody else never has it: the kernel's
+ *  copy table takes over only what it knows of `collab`. */
+export function takeAway(doc: { collab?: unknown }): Since[] {
+  const c = doc.collab as { away?: unknown } | undefined
+  const v = c?.away
+  if (c) delete c.away
+  return Array.isArray(v) ? v.filter((x): x is Since => typeof x?.a === 'string' && typeof x.c === 'number').slice(-20).map((x) => ({ a: x.a, c: x.c })) : []
 }
-export function writeAway(docId: string, list: Since[]): void {
-  try { if (list.length) localStorage.setItem(KEY + docId, JSON.stringify(list)); else localStorage.removeItem(KEY + docId) } catch { /* no storage: only this window knows */ }
+export function putAway(doc: { collab?: unknown }, list: Since[]): void {
+  const c = doc.collab as { away?: Since[] } | undefined
+  if (!c) return
+  if (list.length) c.away = list; else delete c.away
 }
 
 /** A line of mine as it was just before a change arrived. */

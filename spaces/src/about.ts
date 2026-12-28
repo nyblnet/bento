@@ -28,10 +28,11 @@
 //     be made to by raising its own z-index.
 
 import {
-  checkForUpdates, applyUpdate, canUpdateInPlace,
+  checkForUpdates, canUpdateInPlace,
   autoCheckEnabled, setAutoCheck, compareVersions,
   APP_VERSION, type ReleaseInfo, type UpdateCheck, type InPlaceOutcome,
 } from '../../kernel/src/update.ts'
+import { applyUpdate } from './save.ts'
 import {
   canWriteInPlace, openedFileName,
 } from '../../kernel/src/save.ts'

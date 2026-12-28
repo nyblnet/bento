@@ -7,6 +7,11 @@ it. What a reader gets is in [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+- **A picture you delete leaves the file.** It used to stay inside, unseen, and
+  go out with every save and every copy you sent. Now only what the space still
+  shows is written. A deleted picture stays in your own file, and in a copy from
+  Invite to edit, as long as the Trash or Version history can still show it. A
+  view-only copy or an export never has it. Undo still brings a picture back.
 - **The recovery copy in this browser is more dependable.** When the browser had
   closed its store, or could not open it, no copy was kept until you reopened the
   space. Now one is kept again soon after. If the space is too large for a

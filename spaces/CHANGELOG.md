@@ -79,12 +79,13 @@ Good to know before you rely on it:
   and deleted again in that time. Save, close and open the file first if that
   matters. Versions kept in the file hold deleted text as well.
 - **Everybody you invite to edit can edit everything.** For somebody who should
-  only read there is a reading copy, or a view-only copy that follows live.
+  only read there is a reading copy, or a view-only copy that follows live. The
+  Trash is in neither file, but whoever follows live is sent the whole space.
 - **A lost password cannot be recovered.** Nobody can open the file then. A space
   with a password also keeps no crash-recovery copy, so save often.
 - **Saving into the same file needs Chrome or Edge.** Other browsers download a
   new copy each time.
-- **The file grows with its pictures and clips.** An empty space is about 650 KB.
+- **The file grows with its pictures and clips.** An empty space is about 660 KB.
   A very large one may be too big for a crash-recovery copy; you are told if so.
 - **A damaged file opens without the damaged value.** You are told which one it is,
   and saving asks before it writes over the file.

@@ -67,7 +67,7 @@ async function pair() {
   await c0.close()
   const [ca, cb] = [await context('a'), await context('b')], A = await open(ca, url), B = await open(cb, url)
   await wait(1000)
-  return { A, B, cb, close: async () => { await ca.close(); await cb.close() } }
+  return { A, B, cb, url, close: async () => { await ca.close(); await cb.close() } }
 }
 async function row(name, fn) {
   console.log(`\n${name}\n`)
@@ -122,7 +122,8 @@ try {
     ok(/MINE/.test(said) && /MORE/.test(said), `what the earlier window wrote is known, too (${said.slice(0, 120)})`)
     await press(again, 'Put my words back'); await wait(1300)
     ok((await html(A)).join('|') === (await html(again)).join('|') && (await html(A)).includes('MINE') && (await html(A)).includes('MORE'), 'and comes back')
-    ok(!(await again.evaluate(() => Object.entries(localStorage).some(([, v]) => /MINE|MORE/.test(v)))), 'no word of it is kept in the browser\'s storage')
+    const left = (await now(again)).collab.away
+    ok(Array.isArray(left) && left.length === 2 && !/MINE|MORE/.test(JSON.stringify(left)), `a file saved now still says who wrote here offline, and no word (${JSON.stringify(left)})`)
   })
   await row('the one who deletes was offline', async ({ A, B }) => {
     cut('a'); await del(A, 'b2'); await wait(300)
@@ -130,6 +131,31 @@ try {
     ok(/MINE/.test(await bar(B)) && !(await bar(A)), 'the writer, who never was offline, is told as well')
     await press(B, 'Let them go'); await wait(300)
     ok(!(await bar(B)) && !(await html(B)).some((h) => /MINE/.test(h)), 'and may let them go')
+  })
+  await row('a whole page deleted for good', async ({ A, B }) => {
+    const go = (p, id) => p.evaluate((id) => { location.hash = `#p/${id}` }, id)
+    await go(B, 'q'); await wait(400); cut('b')
+    await write(B, 'q1', ' MINE'); await go(B, 'pg'); await wait(400); await write(B, 'b0', '')
+    await A.evaluate(() => { window.bento.trashPage('q'); window.bento.purgePage('q') }); await wait(750)
+    ok(!(await html(A)).includes('other'), 'the page is gone for the one who deleted it')
+    await together(A, B)
+    ok(/MINE/.test(await bar(B)), `the writer is told (${(await bar(B)).slice(0, 100)})`)
+    await press(B, 'Put my words back'); await wait(1300)
+    const page = await A.evaluate(() => window.bento.doc.pages.find((x) => x.blocks.some((b) => /MINE/.test(b.html ?? '')))?.title)
+    ok(page === 'Other' && (await html(A)).join('|') === (await html(B)).join('|'), `they come back on a page of that name, for both (${page})`)
+  })
+  await row('three people: one deletes, two had written in it', async ({ A, B, url }) => {
+    const cc = await context('c'), C = await open(cc, url); await wait(1200)
+    cut('b'); cut('c')
+    await write(B, 'b2', ' BEA'); await write(B, 'b0', ''); await write(C, 'b2', ' CLEO'); await write(C, 'b0', '')
+    await del(A, 'b2'); await together(A, B); await C.evaluate(() => dispatchEvent(new Event('online'))); await together(B, C)
+    const [b, c] = [await bar(B), await bar(C)]
+    ok(/BEA/.test(b) && !/CLEO/.test(b) && /CLEO/.test(c) && !/BEA/.test(c) && !(await bar(A)), 'each is shown their own words, and nobody the other\'s')
+    await press(B, 'Put my words back'); await press(C, 'Put my words back'); await wait(1800); await together(A, C)
+    const all = await Promise.all([A, B, C].map(html))
+    ok(all[0].filter((h) => h === 'BEA').length === 1 && all[0].filter((h) => h === 'CLEO').length === 1 && all.every((x) => x.join('|') === all[0].join('|')), `both are back, once, for all three (${all[0].slice(0, 5).join(' | ')})`)
+    if (C.errors.length) ok(false, C.errors[0])
+    await cc.close()
   })
   await row('what needs no question', async ({ A, B }) => {
     await write(B, 'b2', ' SEEN'); await write(B, 'b0', ''); await wait(24_000)

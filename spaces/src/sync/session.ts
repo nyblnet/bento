@@ -19,7 +19,7 @@ import { SyncSession as KernelSession, type SyncHost } from '../../../kernel/src
 import type { Op } from '../../../kernel/src/sync/crdt.ts'
 import { elKey, SyncState } from './crdt.ts'
 import type { Letter } from '../remotetext.ts'
-import type { Since } from '../lostwords.ts'
+import { putAway, type Since } from '../lostwords.ts'
 import { homePage, type Block, type Page } from '../model.ts'
 import type { Store } from '../store.ts'
 import { keepFields } from '../fields.ts'
@@ -350,7 +350,9 @@ export class SyncSession extends KernelSession {
   }
   override snapshot(): ReturnType<KernelSession['snapshot']> { this.takeIn(); return super.snapshot() }
   override unplaced(): Op[] { this.takeIn(); return super.unplaced() }
-  override stampInto(doc: Parameters<KernelSession['stampInto']>[0]): void { this.takeIn(); super.stampInto(doc) }
+  override stampInto(doc: Parameters<KernelSession['stampInto']>[0]): void { this.takeIn(); super.stampInto(doc); putAway(doc, this.away()) }
+  /** What was written here while others may not have heard of it (lostwords.ts): the saved file says so. */
+  away: () => Since[] = () => []
 
   /** The letters of a block as the engine keeps them, for a caret that has to
    *  stay beside one of them (remotetext.ts). */

@@ -24015,6 +24015,41 @@ What the entry of 2026-12-22 left open.
 Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/test-blobcache.ts` and, in the built apps,
 `scripts/test-recovery-notice-browser.mjs`.
 
+## 2026-12-25 — bento/spaces and bento/draw: a file holds only the pictures something in it names
+
+Deleting an item takes away its mention of a picture, not the picture. It stayed in `assets`, and went out with every save and copy.
+slides has had the rule since #442.
+
+- **Left out of the file, never of the open document** (`withoutUnusedAssets`, `withoutUnusedPictures`), at the moment of writing: save,
+  copies, invite, view-only, duplicate, export, password, update, and the preview inside. So undo has the bytes, the next file has
+  them again, and it is no edit: nothing goes to colleagues. draw used to take them out of the open drawing before a save, and that went
+  out as a delete: somebody deleted a picture, another saved, the first undid, and the picture was gone for both.
+- **A name anywhere counts,** not a list of fields: at any depth, in html (also written as entities or as part of an address), in a
+  document kept as text inside this one, in an asset that is not a picture, in a field this version does not know. In doubt it stays. A
+  file of a newer format, or with another policy, is written whole. The sync state is no mention: it knows every key there ever was.
+- **spaces keeps what its Trash and its version history show,** in the person's own file and in an invite to edit, as they are there to
+  bring it back (the maintainer's answer, 2026-12-28). It goes when they are cleared, and with an invite that leaves the history out.
+  **A view-only copy and an export never have it:** they have no history, and a picture that only a page in the Trash shows stays behind.
+  Such a page itself is still in a live view-only copy and in the JSON, as before. Whoever follows live gets everything that is
+  in the room, the Trash and its pictures too, but their file leaves those out again when they save it. A key written by hand
+  that is also a word in the text counts as named.
+- **A restore adds pictures, and takes none away** (`replaceDoc`): the recovery copy, a version or pasted JSON may lack one that the
+  history here, undo or a colleague still names. draw has no history, and undo ends there, so it does so only in a shared drawing.
+  No file gets anything unused by it. As with every deleted picture, somebody who joins while the document is still open gets it.
+- **A reference whose bytes are on their way** (`blobs`) goes by the same rule: named, it stays.
+- **A recovery copy still has the unused pictures.** Compared with the file it counts as the same, or every deleted picture would be
+  offered as unsaved work. A picture only the history shows counts as unused there: the file may have been written after the history was
+  cleared or shortened.
+- When somebody uses a picture again that a saved file lacks, it is sent again (“a picture that is used again is there for
+  everybody”), or asked for. Two cases are left:
+  - Somebody used it in a second place while it was deleted and saved here. Only the mention arrives, as it was in use there all the time.
+    It is missing here until somebody who has it is in the room.
+  - A large one, whose bytes the relay has dropped after its 30 idle days: the reference comes back with the undo and points to nothing,
+    and nobody asks, as a reference counts as there. Whoever closed the document in between does not get it back; the others have it.
+- **Open:** in slides, updating the app inside a file writes the unused pictures too.
+
+Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.
+
 ## 2026-12-25 — bento/spaces: what the first release says about itself
 
 - **`spaces/CHANGELOG.md` holds what a reader gets, one section per release.** The notes of the time before the first release
@@ -24051,7 +24086,8 @@ Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/t
 - **Words in a line somebody deleted who may not have seen them** (`lostwords.ts`): with the caret in the line they are kept as before
   (2026-12-25). Else the deletion stands and the writer is shown the words, with one button that puts them back as lines of their own.
   What the other had seen is not in what they send, so it errs on the side of asking: since the connection was lost, since the
-  other one left or came, or in the last 10 s. A window closed offline leaves its name and clock in the browser, never a word.
+  other one left or came, or in the last 10 s. A file saved offline says which writer it was and from which clock on (`collab.away`, additive: `[{ a, c }]`, no words; read and
+  taken out at open, not in any copy for others).
 - **Known, not cured:** of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
   while one is offline, each writes them anew: they are there twice, never gone.
 
