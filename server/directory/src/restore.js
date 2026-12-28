@@ -4,9 +4,9 @@
 // THE WAY BACK IN: backup.mjs restore writes a backup into an EMPTY directory
 // (README, "Restore"). This is the only route that writes whole accounts, so:
 //
-// - It exists only while [vars] RESTORE holds a restore number. Then the
-//   directory answers 503 "restoring" to everything else: a stranger's first
-//   request would otherwise start a new roster log. While RESTORE is empty the
+// - It exists only while [vars] CLOSED holds a restore number (closed.js). Then
+//   the directory answers 503 "closed" to everything else: a stranger's first
+//   request would otherwise start a new roster log. While CLOSED is empty the
 //   path answers as any unknown one does (worker.js never comes here).
 // - Every body is signed by the OFFLINE restore key (RESTORE_PUBKEY is its
 //   public half) over this directory's origin, the restore number, what it is
@@ -14,8 +14,8 @@
 // - It writes only into an object that holds nothing, or that this very body
 //   already went into (a restore that was interrupted goes on).
 //
-// Alarms wait too (`restoring`): nothing takes effect before the directory is
-// open again.
+// Alarms wait too: nothing takes effect before the directory is open again, and
+// what was waiting then waits longer (closed.js).
 //
 // What backup.mjs decided comes with the data; what only the directory can do
 // is done here: a link that was on its way to the backup before it was
@@ -33,6 +33,7 @@ import { b64uDec, b64uEnc, sha256b64u } from '../../../kernel/src/statements.ts'
 import { parseRos, verifyRosterChain } from '../../../kernel/src/roster.ts'
 import { addressKey } from './address.js'
 import { NOT_SAVED } from './backup.js'
+import { stretched } from './closed.js'
 import { chainOpts } from './consent.js'
 import { indexOb } from './obindex.js'
 import { DIRECTORY_ORIGIN, SIGNIN_ORIGIN } from './passkey.js'
@@ -40,20 +41,18 @@ import { objectIn } from './stores.js'
 
 export const RESTORE_PATH = '/v1/restore'
 export const RESTORE_HEADER = 'x-bento-restore'
-export const RESTORE_NO = /^[a-z0-9][a-z0-9-]{7,39}$/
-/** Is the directory closed for a restore? Anything in RESTORE closes it, a number that does not read too. */
-export const restoring = (env) => typeof env.RESTORE === 'string' && env.RESTORE !== ''
+export const RESTORE_NO = /^restore-[a-z0-9-]{4,32}$/
 
 /** What the offline key signs for one body. */
 export const restoreText = async (no, kind, id, body) => `brst.v1.${DIRECTORY_ORIGIN}.${no}.${kind}.${id}.${await sha256b64u(body)}`
 const ID = { log: /^\d{1,12}$/, logend: /^end$/, incidents: /^all$/, account: /^[0-9a-f]{64}$/, numbers: /^all$/ }
 
-/** Every request while restoring. `json` answers with this path's headers. */
+/** Every request while the directory is closed. `json` answers with this path's headers. */
 export async function restoreRoute(req, env, path, json) {
-  if (path !== RESTORE_PATH || req.method !== 'POST') return json(503, { error: 'restoring' })
-  const no = env.RESTORE, head = req.headers.get(RESTORE_HEADER) ?? '', m = /^([a-z]+)\.([0-9a-z]+)\.([A-Za-z0-9_-]{86})$/.exec(head)
+  if (path !== RESTORE_PATH || req.method !== 'POST') return json(503, { error: 'closed' })
+  const no = env.CLOSED, head = req.headers.get(RESTORE_HEADER) ?? '', m = /^([a-z]+)\.([0-9a-z]+)\.([A-Za-z0-9_-]{86})$/.exec(head)
   const pub = typeof env.RESTORE_PUBKEY === 'string' ? b64uDec(env.RESTORE_PUBKEY) : null
-  if (!RESTORE_NO.test(no) || !pub || pub.length !== 32) return json(503, { error: 'restoring' })
+  if (!RESTORE_NO.test(no) || !pub || pub.length !== 32) return json(503, { error: 'closed' })
   const body = await req.text()
   if (!m || !Object.hasOwn(ID, m[1]) || !ID[m[1]].test(m[2])) return json(403, { error: 'signature' })
   const [, kind, id, sig] = m
@@ -79,12 +78,13 @@ export const restored = (s, a) => s.put('rst', { no: a.no, hash: a.hash, done: t
 
 /**
  * One account, in its Roster object. `sign` countersigns a rip., `signRdel` a
- * deletion record (roster.js). data: { key, n, state, locked }.
+ * deletion record (roster.js). data: { key, n, at, state, locked }, `at` when
+ * the copy was made.
  */
 export async function restoreAccount(obj, a, now, { sign, signRdel }) {
   const s = obj.state.storage, d = a.data
   const no = (error) => [400, { error }]
-  if (!d || d.key !== a.id || !Number.isSafeInteger(d.n) || d.n < 1 || !d.state || typeof d.state !== 'object') return no('data')
+  if (!d || d.key !== a.id || !Number.isSafeInteger(d.n) || d.n < 1 || !Number.isSafeInteger(d.at) || !d.state || typeof d.state !== 'object') return no('data')
   const st = new Map(Object.entries(d.state))
   if ([...st.keys()].some((k) => NOT_SAVED.test(k)) || (d.locked !== null && !(Number.isSafeInteger(d.locked?.from) && Array.isArray(d.locked.later)))) return no('data')
   const head = st.get('head')
@@ -107,6 +107,7 @@ export async function restoreAccount(obj, a, now, { sign, signRdel }) {
   for (const [k, r] of st) if (k.startsWith('wd:') && !r.revokedAt) st.set(k, { ...r, revokedAt: now, revokedBy: 'signout' })
   if (head) st.set('signoutAt', Math.max(now, st.get('signoutAt') ?? 0))
   if (d.locked) { st.delete('pend'); st.set('locked', { from: d.locked.from, later: d.locked.later.filter(Number.isSafeInteger).slice(-20), told: false }) }
+  if (st.has('pend')) st.set('pend', stretched(st.get('pend'), d.at))
   for (const [k, x] of st) await s.put(k, x)
   await s.put('bk', { key: a.id, n: d.n, late: false })
   for (const k of st.keys()) if (k.startsWith('obday:')) await indexOb(obj.env, Date.parse(`${k.slice(6)}T00:00:00Z`), a.id)

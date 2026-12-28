@@ -83,7 +83,7 @@ async function run(seed: number) {
   b.objects.clear(); for (const [k, v] of inBucket) b.objects.set(k, v)
 
   const bucket = await readBucket(reader(vars, b.read, b.fetch), K.offline.signers), p = await plan(bucket, priv, K.offline.signers, { seen: cp })
-  const n: W = await directoryWorld({ now, keys: w.keys, vars: { ...vars, RESTORE: NO }, bucket: b })
+  const n: W = await directoryWorld({ now, keys: w.keys, vars: { ...vars, CLOSED: NO }, bucket: b })
   await send(p, K.offline.restore, NO, 'https://id.bento.page', (u: string, i: RequestInit) => n.raw(u, i))
   const got = new Map(await Promise.all(people.map(async (q) => [q.email, new Map(await n.store(q.email))] as [string, Map<string, unknown>])))
 
@@ -92,6 +92,10 @@ async function run(seed: number) {
   const shown = (m: Map<string, unknown>) => [...m].filter(([k]) => !NOT_SAVED.test(k) && k !== 'signoutAt').map(([k, v]) => {
     if (k.startsWith('wd:')) { const { revokedAt: _a, revokedBy: _b, renewedAt: _c, ...rest } = v as Wd & { revokedBy?: string }; return [k, rest] } // signed out by the restore
     if (k.startsWith('pk:')) { const { signCount: _s, ...rest } = v as { signCount?: number }; return [k, rest] } // counters are not saved each time
+    if (k === 'pend') { // it waits on for what was left when the copy was made (closed.js)
+      const one = (p: Record<string, unknown>) => { const { left: _l, asked: _a, ...rest } = p; return rest }, p = one(v as Record<string, unknown>)
+      return [k, p.parked ? { ...p, parked: one(p.parked as Record<string, unknown>) } : p]
+    }
     return [k, v]
   }).sort(([x], [y]) => (x! < y! ? -1 : 1)) as [string, unknown][]
   const states = new Map(p.report.map((r: { address?: string, state: string }) => [r.address, r.state]))
@@ -118,7 +122,7 @@ async function run(seed: number) {
   ok(!kinds.LOCKED && !kinds['NOT RESTORED'], `seed ${seed}: nobody is locked: the newest copy is as new as the log (${JSON.stringify(kinds)})`)
   const z = p.log.published
   ok(isDeepStrictEqual(n.leaves().slice(0, z), leaves.slice(0, z)) && z === Number(cp.split('\n')[1]), `seed ${seed}: every published line is in its place (${z} of ${leaves.length}, ${p.log.added} put back)`)
-  n.env.RESTORE = ''
+  n.env.CLOSED = ''
   await n.pass(5 * MIN)
   let chains = 0, signins = 0, tried = 0
   for (const q of people) {
@@ -130,7 +134,7 @@ async function run(seed: number) {
     if (k) { tried++; if ((await n.signin(q.email, k)).status === 200) signins++ }
   }
   ok(signins === tried && tried > 20 && chains >= tried, `seed ${seed}: everybody signs in with a passkey of theirs (${signins} of ${tried})`)
-  await n.pass(200 * n.HOUR)
+  await n.pass(300 * n.HOUR)
   const left = (await Promise.all(people.map(async (q) => ((await n.store(q.email)).get('pend') ? q.email : '')))).filter(Boolean)
   ok(left.length === 0 && n.owed().length === 0, `seed ${seed}: what was waiting took effect or ran out, and nothing is owed (${left})`)
   const again = checkRows(await readBucket(reader(vars, b.read, b.fetch), K.offline.signers), n.now).filter((r: { state: string }) => r.state === 'FAIL')

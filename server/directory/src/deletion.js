@@ -209,7 +209,7 @@ export async function deletionOp(obj, a, now, h) {
     }
     if (!(await ours())) return out(409, { error: 'superseded' })
     await s.put('pend', { ...p, mailed: true })
-    await obj.schedule(p.ripensAt)
+    await obj.waitFor(p.ripensAt)
     await obj.log({ k: 'delete-request', at: now, seq: cur.seq, op: 'delete', pub: member.pub, by: member.pub, os: h.origin, rq: '', co })
     return out(202, { requestedAt: now, ripensAt: p.ripensAt })
   }

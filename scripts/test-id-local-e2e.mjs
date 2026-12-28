@@ -763,9 +763,9 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       const skew = dir.skew, off = join(work, 'backup-offline.json'), read = join(work, 'read-key.json'), no = 'restore-e2e-1'
       writeFileSync(off, JSON.stringify(backupKeys.offline)); writeFileSync(read, JSON.stringify(bucket.read))
       await stopDirectory()
-      await startDirectory(skew, { state: 'restored-state', vars: { RESTORE: no } })
+      await startDirectory(skew, { state: 'restored-state', vars: { CLOSED: no } })
       const shut = await (await fetch(`http://127.0.0.1:${dir.port}/v1/log/info`)).json()
-      ok(shut.error === 'restoring', `the empty directory is closed (${JSON.stringify(shut)})`)
+      ok(shut.error === 'closed', `the empty directory is closed (${JSON.stringify(shut)})`)
       const said = [], run = (...more) => backupTool(['restore', '--offline', off, '--read', read, '--number', no, '--unseen', '--to', `http://127.0.0.1:${dir.port}`, ...more], (x) => said.push(x), { vars: { ...BACKUP_VARS, DEV: '1', MAILER: 'log' } })
       const dry = await run(), gone = await run('--go')
       note(said.join(' / '))

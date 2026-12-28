@@ -14,6 +14,8 @@
 //   R5  the way in: closed, signed, for one restore and one object, into an empty directory only
 //   R6  check: what is missing, broken, old, late or not the directory's
 //   R7  the numbers go on above the highest
+//   R9  time while the directory is closed does not count (src/closed.js): what was waiting waits on, with a link that
+//       works, after a restore and after a pause
 //   R8  what other people see: the kernel's own resolver, over a restore to an older day and the reset after it
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
@@ -61,11 +63,17 @@ async function restore(b: Bucket, to: W | null, more: string[] = [], offline = '
   return { code, out: out.join('\n'), rows, state: (e: string) => rows.filter((r) => r.address === e).map((r) => r.state).join() }
 }
 /** A new, empty directory with the same keys, closed for the restore; then what is in the bucket goes in and it opens. */
-async function empty(w: W, b: Bucket) { return directoryWorld({ now: w.now, keys: w.keys, vars: { ...varsFor(b), RESTORE: NO }, bucket: b }) }
-async function open(w: W) { w.env.RESTORE = ''; await w.pass(2 * MIN) }
+async function empty(w: W, b: Bucket) { return directoryWorld({ now: w.now, keys: w.keys, vars: { ...varsFor(b), CLOSED: NO }, bucket: b }) }
+async function open(w: W) { w.env.CLOSED = ''; await w.pass(2 * MIN) }
 async function intoNew(w: W, b: Bucket, more: string[] = []) { const n = await empty(w, b); const r = await restore(b, n, ['--go', ...more]); await open(n); return { n, r } }
-const MOVED = /^(signoutAt|wd:.*|locked|log:.*|logN|ended)$/
-const plain = async (w: W, e: string) => Object.fromEntries([...await w.store(e)].filter(([k]) => !NOT_SAVED.test(k) && !MOVED.test(k)).sort(([a], [b]) => (a < b ? -1 : 1)))
+/** The same account; a waiting change has its new time, link and notes (R9). */
+const MOVED = /^(voidOld|signoutAt|wd:.*|locked|log:.*|logN|ended)$/
+const plain = async (w: W, e: string) => Object.fromEntries([...await w.store(e)].filter(([k]) => !NOT_SAVED.test(k) && !MOVED.test(k)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => {
+  if (k !== 'pend') return [k, v]
+  const one = (p: Record<string, unknown>) => { const { left: _l, asked: _a, ripensAt: _r, voidTok: _v, tries: _t, tellAt: _u, ...rest } = p; return rest }
+  const p = one(v as Record<string, unknown>)
+  return [k, p.parked ? { ...p, parked: one(p.parked as Record<string, unknown>) } : p]
+}))
 const size = async (w: W) => Number((await w.api('GET', '/v1/log/checkpoint')).text.split('\n')[1])
 
 // --- R1 ---
@@ -128,7 +136,8 @@ const at = (n: string) => `${n}@example.com`
   const dead = await n.head(at('gone'))
   ok([404, 410].includes(dead.status) && (await n.store(at('gone'))).get('rdel') && (await n.signin(at('gone'), keys.get('gone')![0])).status === 403, `R1 the deleted account is still deleted (${dead.status} ${dead.j.error})`)
   const h = await n.head(at('adding'))
-  ok(h.j.pending?.ripensAt === (was.get('adding')!.pend as { ripensAt: number }).ripensAt, 'R1 a waiting change waits until the same time')
+  const askedAt = h.j.pending?.requestedAt
+  ok(h.j.pending?.ripensAt >= n.now + 60 * n.HOUR && askedAt < n.now, 'R1 a waiting change is still waiting, for no less than what was left of it')
   ok((await n.void(at('undo'), 'undo', undoLink)).status === 200 && (await n.head(at('undo'))).head.members.every((m: { quarantined: boolean }) => !m.quarantined), 'R1 the link in a mail from before the restore still works')
   await n.pass(74 * n.HOUR)
   ok((await n.head(at('adding'))).head.members.length === 2 && (await n.head(at('suspended'))).head.members.length === 1 && (await n.head(at('resetting'))).head.members[0].pub === keys.get('resetting')![1].pub && !(await n.store(at('leaving'))).get('head'),
@@ -216,7 +225,9 @@ const at = (n: string) => `${n}@example.com`
   ok(done.length === 1 && /never took/.test(done[0].why!) && x.state(e) === 'restored', `R3 and once the log was published without it, that copy is passed over: the account as it was, not locked (${done.map((q) => q.why)})`)
   const { n } = await intoNew(w, b)
   await n.pass(3 * MIN)
-  ok((await n.head(e)).head.members.length === 2 && (await n.signin(e, a)).status === 200, 'R3 its change is still waiting there, due, and takes effect')
+  const still = (await n.head(e)).j.pending
+  await n.pass(73 * n.HOUR) // what was left when that older copy was made
+  ok(still && (await n.head(e)).head.members.length === 2 && (await n.signin(e, a)).status === 200, 'R3 its change is still waiting there, and takes effect')
 }
 {
   // the log took the line, and the object stopped before storing
@@ -231,7 +242,7 @@ const at = (n: string) => `${n}@example.com`
   ok(w.leaves().length === before + 1 && (await w.store(e)).get('pend'), 'R3 rig: the log has the line of a change that is still waiting')
   await w.objects.BACKUPS.get('backup')!.fire(); await w.objects.ROSTER_LOG.get('log')!.fire()
   const { n, r } = await intoNew(w, b)
-  await n.pass(5 * MIN)
+  await n.pass(25 * n.HOUR)
   ok(r.state(e) === 'restored' && (await n.head(e)).head.members.length === 2, 'R3 the log had taken its line, the account had not: not locked, and the change takes effect once')
 
 }
@@ -279,6 +290,62 @@ const at = (n: string) => `${n}@example.com`
   ok(sameCalm?.email === other, 'R8 an account that did not change since the copy reads verified everywhere')
 }
 
+// --- R9 ---
+{
+  const kinds: [string, (w: W, e: string, a: Passkey, c: Passkey) => Promise<{ status: number }>, (w: W, e: string, c: Passkey) => Promise<boolean>][] = [
+    ['a reset', (w, e, _a, c) => w.reset(e, c), async (w, e, c) => (await w.head(e)).head.members[0].pub === c.pub],
+    ['a deletion', (w, e, a) => w.remove(e, a), async (w, e) => !(await w.store(e)).get('head')],
+    ['an addition', (w, e, a, c) => w.change(e, a, { add: c }), async (w, e) => (await w.head(e)).head.members.length === 2],
+  ]
+  for (const how of ['restore', 'pause'] as const) {
+    const { b, w } = await start(), all: { what: string, e: string, stop: string, c: Passkey, done: typeof kinds[0][2], link: { token: string } }[] = []
+    for (const [what, ask, done] of kinds) for (const stop of ['new link', 'old link', 'no']) {
+      const e = at(`${what.split(' ')[1]}-${stop.split(' ')[0]}`), a = await Passkey.make(), c = await Passkey.make()
+      await w.setup(e, a); const r = await ask(w, e, a, c); if (r.status !== 202) throw new Error('rig: R9')
+      all.push({ what, e, stop, c, done, link: w.voidLink(e) })
+    }
+    await w.pass(71 * w.HOUR) // one hour left
+    let n = w
+    if (how === 'restore') { n = await empty(w, b); await restore(b, n, ['--go']) } else w.env.CLOSED = 'pause-2027'
+    await n.pass(3 * DAY)
+    const shut = await n.api('POST', '/v1/void', { email: all[0].e, token: all[0].link.token, choice: 'cancel' })
+    ok(shut.status === 503 && shut.j.error === 'closed', `R9 ${how}: closed for three days, no link can stop anything`)
+    const mails = n.mails.length, opened = n.now
+    n.env.CLOSED = ''
+    const early = await Promise.all(all.map(async (x) => !(await x.done(n, x.e, x.c)))), pub = (await n.head(all[0].e)).j.pending
+    ok(early.every(Boolean) && pub.ripensAt >= opened + 24 * n.HOUR, `R9 ${how}: opened, nothing has taken effect, and the public answer names a time a day or more away`)
+    await n.pass(6 * MIN)
+    const told = n.mails.slice(mails).filter((m: { subject: string }) => /waits longer/.test(m.subject))
+    ok(told.length === all.length && told.every((m: { body: string, to: string }) => /could not take a "stop"/.test(m.body) && n.voidLink(m.to)), `R9 ${how}: everybody with something waiting is mailed, with a link (${told.length})`)
+    for (const x of all) if (x.stop !== 'no') {
+      const r = await n.void(x.e, 'cancel', x.stop === 'new link' ? n.voidLink(x.e) : x.link)
+      const again = await n.void(x.e, 'cancel', x.stop === 'new link' ? x.link : n.voidLink(x.e))
+      ok(r.status === 200 && !(await n.head(x.e)).j.pending && again.status === 409 && again.j.error === 'used', `R9 ${how}: ${x.what} with one hour left is stopped by its ${x.stop}, and the other link says so (${r.status}, ${again.j.error})`)
+    }
+    const when = (await n.head(all.at(-1)!.e)).j.pending.ripensAt
+    await n.pass(when - n.now - 5 * MIN)
+    const before = await Promise.all(all.filter((x) => x.stop === 'no').map((x) => x.done(n, x.e, x.c)))
+    await n.pass(20 * MIN)
+    const after = await Promise.all(all.map((x) => x.done(n, x.e, x.c).then((d) => d === (x.stop === 'no'))))
+    ok(when - opened >= 24 * n.HOUR && !before.some(Boolean) && after.every(Boolean), `R9 ${how}: what nobody stopped takes effect at the new time and not before, what was stopped never does`)
+  }
+  // no mail, no effect; and a second closure before that
+  const { w } = await start(), e = at('nomail'), a = await Passkey.make()
+  await w.setup(e, a); await w.change(e, a, { add: await Passkey.make() }); await w.pass(60 * w.HOUR)
+  w.env.CLOSED = 'pause-2027'; await w.pass(5 * w.HOUR); w.env.CLOSED = ''; w.mailDown = true
+  await w.pass(100 * w.HOUR)
+  ok((await w.head(e)).head.members.length === 1 && (await w.head(e)).j.pending, 'R9 the mail about it cannot be sent: the change waits on, however long')
+  w.mailDown = false; await w.pass(10 * w.HOUR)
+  const t = (await w.head(e)).j.pending.ripensAt
+  ok(t > w.now + 13 * w.HOUR, 'R9 and once it is sent, the time begins')
+  await w.pass(2 * w.HOUR); w.env.CLOSED = 'pause-2028'; await w.pass(30 * w.HOUR); w.env.CLOSED = ''; await w.pass(10 * MIN)
+  ok((await w.head(e)).j.pending.ripensAt >= w.now + 23 * w.HOUR && (await w.void(e, 'cancel')).status === 200, 'R9 closed a second time: the same again')
+  // an account where nothing waits notices nothing
+  const f1 = at('quiet'); await w.setup(f1, a); const m = w.mails.length
+  w.env.CLOSED = 'pause-2029'; await w.pass(30 * w.HOUR); w.env.CLOSED = ''; await w.pass(w.HOUR)
+  ok(w.mails.length === m && (await w.signin(f1, a)).status === 200, 'R9 where nothing waits, a pause changes nothing and mails nobody')
+}
+
 // --- R4 ---
 {
   const { b, w } = await start()
@@ -308,32 +375,32 @@ const at = (n: string) => `${n}@example.com`
   const { b, w } = await start(), a = await Passkey.make(), e = at('r5')
   await w.setup(e, a); await w.pass(2 * w.HOUR)
   const unknown = await w.api('POST', '/v1/nothing', { a: 1 }), off = await w.api('POST', '/v1/restore', { a: 1 }), offGet = await w.api('GET', '/v1/restore')
-  ok(off.status === unknown.status && off.text === unknown.text && offGet.text === (await w.api('GET', '/v1/nothing')).text, `R5 while RESTORE is empty the path answers as any unknown one (${off.status} ${off.text})`)
+  ok(off.status === unknown.status && off.text === unknown.text && offGet.text === (await w.api('GET', '/v1/nothing')).text, `R5 while CLOSED is empty the path answers as any unknown one (${off.status} ${off.text})`)
   const parts: { u: string, i: RequestInit }[] = []
   const n = await empty(w, b)
   const real = n.raw; n.raw = async (u: string, i: RequestInit) => { parts.push({ u, i }); return real(u, i) }
   const shut = await Promise.all([n.api('GET', '/v1/log/info'), n.api('GET', `/v1/roster?e=${e}`), n.api('POST', '/v1/roster/setup/start', { email: e }), n.api('GET', '/v1/restore'), n.api('POST', '/v1/roster/challenge', { email: e })])
-  ok(shut.every((r) => r.status === 503 && r.j.error === 'restoring') && Object.values(n.objects).every((m) => (m as Map<string, unknown>).size === 0), 'R5 closed: 503 to everything, and no log starts')
+  ok(shut.every((r) => r.status === 503 && r.j.error === 'closed') && Object.values(n.objects).every((m) => (m as Map<string, unknown>).size === 0), 'R5 closed: 503 to everything, and no log starts')
   await restore(b, n, ['--go'])
   n.raw = real
   const acc = parts.find((p) => String((p.i.headers as Record<string, string>)['x-bento-restore']).startsWith('account.'))!, sigOf = (h: string) => ({ ...(acc.i.headers as Record<string, string>), 'x-bento-restore': h }), H = (acc.i.headers as Record<string, string>)['x-bento-restore']
-  const fresh = async (vars = {}) => { const x = await directoryWorld({ now: w.now, keys: w.keys, vars: { ...varsFor(b), RESTORE: NO, ...vars }, bucket: b }); return x }
+  const fresh = async (vars = {}) => { const x = await directoryWorld({ now: w.now, keys: w.keys, vars: { ...varsFor(b), CLOSED: NO, ...vars }, bucket: b }); return x }
   const tryIt = async (x: W, i: RequestInit) => { const r = await x.raw(acc.u, i); return `${r.status} ${(await r.json()).error ?? 'ok'}` }
   ok(await tryIt(await fresh(), acc.i) === '200 ok', 'R5 control: the same part goes into another empty directory of this restore')
-  ok(await tryIt(await fresh({ RESTORE: 'restore-2027-02' }), acc.i) === '403 signature', 'R5 but counts for nothing under another restore number')
+  ok(await tryIt(await fresh({ CLOSED: 'restore-2027-02' }), acc.i) === '403 signature', 'R5 but counts for nothing under another restore number')
   const changed = { ...acc.i, body: String(acc.i.body).replace('"locked":null', '"locked":null ') }
   ok(await tryIt(await fresh(), changed) === '403 signature', 'R5 nor with one byte more')
   const otherId = 'a'.repeat(64)
   ok(await tryIt(await fresh(), { ...acc.i, headers: sigOf(H.replace(/^account\.[0-9a-f]{64}/, `account.${otherId}`)) }) === '403 signature', 'R5 nor for another object')
-  ok(await tryIt(await fresh({ RESTORE_PUBKEY: (await mintBackupKeys()).vars.RESTORE_PUBKEY }), acc.i) === '403 signature' && await tryIt(await fresh({ RESTORE_PUBKEY: '' }), acc.i) === '503 restoring', 'R5 nor by another key, nor without one')
-  ok(await tryIt(await fresh({ RESTORE: '' }), acc.i) === '404 not-found', 'R5 nor once the directory is open')
-  const lived = await fresh({ RESTORE: '' }); await lived.setup(e, await Passkey.make()); lived.env.RESTORE = NO
+  ok(await tryIt(await fresh({ RESTORE_PUBKEY: (await mintBackupKeys()).vars.RESTORE_PUBKEY }), acc.i) === '403 signature' && await tryIt(await fresh({ RESTORE_PUBKEY: '' }), acc.i) === '503 closed', 'R5 nor by another key, nor without one')
+  ok(await tryIt(await fresh({ CLOSED: '' }), acc.i) === '404 not-found', 'R5 nor once the directory is open')
+  const lived = await fresh({ CLOSED: '' }); await lived.setup(e, await Passkey.make()); lived.env.CLOSED = NO
   const into = await restore(b, lived, ['--go'])
   ok(into.code === 2 && /It is not empty/.test(into.out) && (await lived.store(e)).get('head'), 'R5 a directory that has lived is refused, at its log')
   ok(await tryIt(lived, acc.i) === '409 not-empty', 'R5 and so is an account that is there')
   // half a log, opened by mistake
   const half = await fresh(), first = parts.find((p) => String((p.i.headers as Record<string, string>)['x-bento-restore']).startsWith('log.'))!
-  await half.raw(first.u, first.i); half.env.RESTORE = ''
+  await half.raw(first.u, first.i); half.env.CLOSED = ''
   const hs = await half.setup(at('x'), await Passkey.make())
   ok((await half.api('GET', '/v1/log/info')).status === 500 && hs.status >= 500, 'R5 opened after half a log: the log refuses to go on, and nobody can set up')
 }
@@ -365,6 +432,8 @@ const at = (n: string) => `${n}@example.com`
   ok(c.code === 1 && /as new as the list says, but not:/.test(c.bad), 'R6 only an old version is left: named')
   back(); { const vs = b.objects.get(acc); b.store(acc, vs[0].bytes) } c = await check()
   ok(c.code === 1 && /keeps for good is the newest one, but not of:/.test(c.bad), 'R6 an old write arrived last: named')
+  back(); { const S = await signingKeys(K.online.BACKUP_SIGN_KEY, K.online.BACKUP_NAME_KEY), top = await openObject(b.objects.get(acc).at(-1).bytes, K.offline.signers[0].pub, acc.slice(3), priv); b.objects.get(acc).splice(-1, 0); const x = await sealObject(await backupKey(K.vars.BACKUP_KEY), S, { name: acc.slice(3), n: top.n + 7, at: w.now - 9 * w.HOUR }, top.value); b.store(acc, x, w.now - 9 * w.HOUR) } c = await check()
+  ok(c.code === 1 && /no newer than the directory wrote it, but:/.test(c.bad), 'R6 a number above the list, there since before the list: named')
   back(); { const n0 = names.find((x) => x.kind === 'list')?.k ?? names[0].k; void n0; await w.pass(0); b.objects.get(acc).at(-1).at -= 3 * DAY } c = await check()
   ok(c.code === 0 && /clock and the provider's agree to a day, but not for:/.test(c.bad), 'R6 the two clocks differ by more than a day: said')
   for (const v of b.objects.get(acc)) v.at = Math.max(v.at, w.now - 2 * DAY)

@@ -25400,8 +25400,10 @@ Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `
 - **Names in the bucket have a key of their own.** It is never changed for a bucket: objects under old names would stay for good.
 - **The owed list holds the platform's object ids,** not the hash of the address, and strikes a deleted account 31 days after its record.
 - **`src/stores.js` finds an object by the platform's id too** (`objectById`), still only in the EU jurisdiction.
+- **Time while the directory is closed does not count** (`CLOSED`, `src/closed.js`; for a restore and for any pause). What was waiting gets
+  what was left, at least 24 hours, counted from an accepted mail with a link that works. For this a waiting change wakes every hour.
 - **A restore goes into an empty, closed directory under a new Worker name,** the log first and only if it gives every checkpoint known.
-  The route exists only while `RESTORE` is set; each part is signed offline for the origin, the restore number and its object.
+  The route exists only while `CLOSED` holds a restore number; each part is signed offline for the origin, the restore number and its object.
 
 Guarded by `scripts/test-directory-backup.ts`, `scripts/test-directory-backup-writes.ts`, `scripts/test-directory-restore.ts` and the end of
 `scripts/test-id-local-e2e.mjs`.

@@ -393,7 +393,8 @@ do not save or paste it.
 
 | what is wrong | the move | what people see | back |
 |---|---|---|---|
-| anything, all of it | OWNER: in Cloudflare, take `id.bento.page` off the Worker (Settings, Domains & Routes) | no sign-in, no change; browsers' certificates run out within 24 hours; documents open and save as ever | deploy again: the storage was not touched |
+| anything, all of it | OWNER: `CLOSED = "pause-<date>"` in `wrangler.toml`, `preflight.mjs check --closed`, `npx wrangler deploy` | no sign-in, no change, and nothing that waits goes on; browsers' certificates run out within 24 hours; documents open and save as ever | `CLOSED = ""` and deploy: what was waiting waits at least 24 hours more, and everybody it concerns is mailed |
+| the same, and no computer with this repository at hand | OWNER: in Cloudflare, take `id.bento.page` off the Worker (Settings, Domains & Routes). **Then, within the hour, the line above:** without its name the Worker goes on running, changes that wait take effect, and nobody can stop them | as above, but what waits goes on | deploy again: the storage was not touched |
 | the sign-in host | take its name off its host | no new sign-in, no account change | put it back |
 | a bad bento/home build | withdraw it: the list, then the status (`home/web/README.md`, "Publish order") | the page stops itself on its next load | release a good one |
 | bento/home may have been hostile for a while | the incident lever (README) | affected browsers signed out, people mailed | it has its own steps |
@@ -434,13 +435,14 @@ person's change. The owner decides, and does what needs the offline key alone,
 on a computer that may read it; a session never sees that file. Accounts go
 back to the newest copy: usually nothing is missing.
 
-1. **OWNER · Stop the old one.** Take `id.bento.page` off the old Worker, and
+1. **OWNER · Stop the old one.** `CLOSED = "pause-<date>"` on it, if it still
+   takes a deploy; take `id.bento.page` off it, and
    make its **writing key inactive at the provider**: a Worker without a name
-   still runs, and would write over what you are about to read. Leave the old
+   goes on running, and would write over what you are about to read. Leave the old
    Worker and its storage as they are; that is the way back.
 2. **LOCAL · Look at the bucket:** `backup.mjs check`. It says what is wrong
    there; a restore goes round what is broken.
-3. **OWNER · Try it.** The number is any new word, `restore-<date>`:
+3. **OWNER · Try it.** The number is a new one each time, `restore-<YYYY-MM-DD>`:
 
    ```sh
    node server/directory/backup.mjs restore --offline <backup-offline.json> --read <reading key file> --number <restore number> --seen <checkpoint file> --report <a new file>
@@ -452,17 +454,24 @@ back to the newest copy: usually nothing is missing.
    a reset. *Shows:* the counts. `STOP` means what it says: README, "When the
    log is lost".
 4. **CLOUD · A new, closed directory**, as a pull request: in `wrangler.toml`,
-   `name = "bento-id-directory-r2"` (the next free number) and `RESTORE =
-   "<restore number>"`. `preflight.mjs check --restore`.
+   `name = "bento-id-directory-r2"` (the next free number) and `CLOSED =
+   "<restore number>"`. `preflight.mjs check --closed`.
 5. **OWNER · Deploy it** as in C4, with a secrets file made as in C3 and a **new**
    writing key. *Shows:* `curl https://id.bento.page/v1/log/info` answers
-   `{"error":"restoring"}`.
+   `{"error":"closed"}`.
 6. **OWNER · Write it:** the command of step 3 with `--go`. *Shows:* `written: …
    parts`. If it breaks off, the same command goes on.
-7. **OWNER · Open it:** `RESTORE = ""`, `preflight.mjs check`, deploy. *Shows:*
+7. **OWNER · Open it:** `CLOSED = ""`, `preflight.mjs check`, deploy. *Shows:*
    sign in yourself; `where.mjs --log`; the log has at least the lines it had.
    Every browser has to sign in again, and locked accounts have their mail.
    Erase the report: it holds addresses.
+8. **The mails.** Within minutes of the opening one mail goes to each LOCKED
+   account and to each with something waiting; step 3 counts the locked ones.
+   SES refuses what is over its rate per second or its daily quota (`aws sesv2
+   get-account`): those are tried again after 10 to 15 minutes, then ever more
+   rarely, so nothing is lost, but it can take days. With more locked accounts
+   than a fifth of the daily quota, ask AWS for more before step 7: setups and
+   resets need the same quota.
 
 *Undo*, until step 7: the old Worker gets its name and its writing key back.
 After it, never: two directories with one log are worse than either.

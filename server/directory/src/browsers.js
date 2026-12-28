@@ -110,7 +110,7 @@
 // key in the same request as a new ceremony (bento/home retires it by its own
 // request instead, retire.js); the mail for a new browser.
 
-import { COUNT_ONLY } from './backup.js'
+import { COUNT_ONLY, oweFirst } from './backup.js'
 import { parseDeviceCert, buildWatt, verifyWren, CEREMONY_CAP_MS, WATT_MAX_MS } from '../../../kernel/src/devices.ts'
 import { b64uDec, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { parseRos, verifyRosterChain, verifyWout } from '../../../kernel/src/roster.ts'
@@ -524,6 +524,7 @@ async function liveMember(s, head, credId) {
 async function signOutAll(obj, head, { signedAt, now, by, origin, co }, h) {
   const s = obj.state.storage
   const at = now // the cut-off is when the sign-out is accepted (security's D3 on #953)
+  await oweFirst(obj)
   await s.put('signoutAt', Math.max(at, (await s.get('signoutAt')) ?? 0))
   let n = 0
   for (const [key, rec] of await s.list({ prefix: 'wd:' })) {
@@ -622,6 +623,7 @@ export async function browserOp(obj, a, now, h) {
     if (!v.ok) return out(403, { error: 'assertion' })
     const certHash = await sha256b64u(a.text)
     const ob = a.rq === HOME_ORIGIN ? 1 : 0
+    await oweFirst(obj) // the backup's list, best effort: a sign-in never waits for it
     // the countersign first: without the key nothing is stored, the counter included
     const w = await countersign(obj.env, { certHash, ob, mb: await mailbox(s), ceremonyAt: c.ceremonyAt, now })
     if (!rec || !(await storeCount(s, pub, rec.signCount, v.value.signCount))) return out(403, { error: 'assertion' })

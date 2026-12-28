@@ -82,13 +82,16 @@ export function checkRows(bucket, now) {
   const parts = [...bucket.values()].flatMap((e) => (e.good[0]?.open ? [{ v: e.good[0], c: readOpen(e.good[0].bytes, e.good[0].h) }] : []))
   const newest = Math.max(...parts.map((p) => p.v.n)), list = parts.filter((p) => p.v.n === newest)
   if (!list.length || list.length !== list[0].c.parts) { add('FAIL', 'there is no whole list of what there should be'); return rows }
-  const at = list[0].v.at, lost = [], old = []
+  const at = list[0].v.at, lost = [], old = [], above = []
   for (const [name, n] of list.flatMap((p) => p.c.objects)) {
     const e = bucket.get(name)
     if (!e?.good.length) lost.push(name.slice(0, 8)); else if (e.good[0].n < n) old.push(name.slice(0, 8))
+    // newer than the list, yet there before it was made; or far above it: the directory did not write that
+    else if (e.good[0].n > n && (e.good[0].arrived < at - 3_600_000 || e.good[0].n - n > JUMP)) above.push(`${name.slice(0, 8)} (${e.good[0].n}, the list says ${n})`)
   }
   add(lost.length ? 'FAIL' : 'ok', `every object of the directory's list is there (${list.flatMap((p) => p.c.objects).length}, list of ${iso(at)})${lost.length ? `, but not: ${some(lost)}` : ''}`)
   add(old.length ? 'FAIL' : 'ok', `and as new as the list says${old.length ? `, but not: ${some(old)}` : ''}`)
+  add(above.length ? 'FAIL' : 'ok', `and no newer than the directory wrote it${above.length ? `, but: ${some(above)}. Somebody else may hold the writing and signing keys` : ''}`)
   add(now - at > 2 * DAY ? 'FAIL' : 'ok', `the list is at most two days old (${iso(at)})`)
   return rows
 }
@@ -185,9 +188,9 @@ export async function judge(state, lines, { published, publishedAt }) {
   if (pend && later.length === 0) {
     const q = ['member', 'reset', 'removal', 'revert'].map((w) => `${w}.${pend.hash}`).concat(pend.kind === 'deletion' ? [`deletion.${pend.headHash}`] : [])
     let found = false
-    for (const p of q) if (has(await own('q', pend.requestedAt, pend.ripensAt, p))) found = true
+    for (const p of q) if (has(await own('q', pend.requestedAt, pend.asked ?? pend.ripensAt, p))) found = true
     if (!found) {
-      if (fresh(pend.requestedAt)) add.push(await own('q', pend.requestedAt, pend.ripensAt, pend.kind === 'deletion' ? `deletion.${pend.headHash}` : `${pend.kind === 'member' ? 'member' : pend.kind}.${pend.hash}`))
+      if (fresh(pend.requestedAt)) add.push(await own('q', pend.requestedAt, pend.asked ?? pend.ripensAt, pend.kind === 'deletion' ? `deletion.${pend.headHash}` : `${pend.kind === 'member' ? 'member' : pend.kind}.${pend.hash}`))
       else pend = null
     }
   }
@@ -236,7 +239,7 @@ export async function plan(bucket, priv, signers, { day = Infinity, seen = null 
     if (j.dropped || (state.pend && state.pend.mailed !== true)) delete state.pend
     extra.push(...j.add)
     const address = state.head ? (await parseRos(state.head.ros)).value.address : null
-    accounts.push({ key, n: newest.n, state, locked: j.locked ? { from: v.at, later: j.locked } : null })
+    accounts.push({ key, n: newest.n, at: v.at, state, locked: j.locked ? { from: v.at, later: j.locked } : null })
     report.push({ key, address, state: j.locked ? 'LOCKED' : state.head ? 'restored' : state.rdel ? 'deleted' : 'mail stop', from: v.at, ...(j.dropped ? { why: 'its waiting change is dropped' } : {}) })
   }
   const inc = top('incidents')[0], records = inc?.value.records ?? [], vars = inc?.value.vars ?? []

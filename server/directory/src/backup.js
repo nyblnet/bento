@@ -37,6 +37,7 @@
 import { b64uEnc } from '../../../kernel/src/statements.ts'
 import { sealObject, signOpen } from './backupseal.js'
 import { BackupError, backupConfig, backupMode, putObject } from './backupstore.js'
+import { isClosed } from './closed.js'
 import { devClock, platformTime } from './devclock.js'
 import { objectById, objectIn } from './stores.js'
 
@@ -78,9 +79,9 @@ export const BACKUP_LIMITS = {
  * What an account's storage holds that is not saved: single-use challenges,
  * the links for a setup or reset not used yet (a day at most: ask again), how
  * often a setup link was mailed, a hold on a press under way, and this file's
- * own notes and the restore's.
+ * own notes, the restore's and closed.js's.
  */
-export const NOT_SAVED = /^(?:spent:.*|setupTok|resetTok|hold|mail|logged|bk|bkOwe|rst)$/
+export const NOT_SAVED = /^(?:spent:.*|setupTok|resetTok|hold|mail|logged|bk|bkOwe|rst|seen|shut)$/
 /** Third argument of a put that only moves a counter or a renewal time: not worth a write to the backup of its own. */
 export const COUNT_ONLY = Object.freeze({ countOnly: true })
 const KEY = /^[0-9a-f]{64}$/
@@ -91,7 +92,13 @@ export const savedState = (entries) => Object.fromEntries([...entries].filter(([
 /** `state` with every write to its storage noted on `obj.unsaved`. */
 export function tracked(state, obj) {
   const s = () => state.storage
-  const note = (keys) => { if ([].concat(keys).some((k) => !NOT_SAVED.test(k))) obj.unsaved = true }
+  // the first write of an op stores `bkOwe` with it, in the same turn, so either both are kept or neither: an object
+  // that stops before the op is noted as owed (settle) finds it at its next request or alarm
+  const note = (keys) => {
+    if (![].concat(keys).some((k) => !NOT_SAVED.test(k))) return
+    if (!obj.unsaved) Promise.resolve(s().put('bkOwe', 1)).catch(() => {}) // fails only with the object, and so does what follows
+    obj.unsaved = true
+  }
   const storage = {
     get: (...a) => s().get(...a), list: (...a) => s().list(...a),
     put(k, v, how) { if (how !== COUNT_ONLY) note(k); return s().put(k, v) },
@@ -211,17 +218,17 @@ export async function settle(obj, hint = null) {
   const s = obj.state.storage
   try {
     const key = await keyOf(obj, hint)
-    if (!key) return // nothing is stored for good under an address nobody has set up
+    if (!key) return void (await s.delete('bkOwe')) // nothing is stored for good under an address nobody has set up
     if (!(await s.get('bk'))) await s.put('bk', { key, n: 0, late: false }) // the name outlives the head (a deletion)
     await owe(obj.env, idOf(obj))
-    if (await s.get('bkOwe')) await s.delete('bkOwe')
+    if (!obj.unsaved && (await s.get('bkOwe'))) await s.delete('bkOwe')
   } catch (e) {
     console.log(`roster: ${e && e.message}`)
     await s.put('bkOwe', 1)
     await obj.schedule(Date.now() + BACKUP_LIMITS.EVERY_MS)
   }
 }
-/** At the start of the alarm: what an earlier op could not note is noted now. */
+/** At the start of an op or an alarm: what an earlier one stored and could not note is noted at the end of this one. */
 export async function settleOwed(obj) { if (await obj.state.storage.get('bkOwe')) obj.unsaved = true }
 
 /** The Backup object asks: write this account as it is stored. `last`: a day after a write that might still arrive. */
@@ -326,8 +333,8 @@ export class Backup {
     const s = this.state.storage
     let next = BACKUP_LIMITS.EVERY_MS
     try {
-      // closed for a restore (restore.js): nothing is written before the directory is open again
-      if (typeof this.env.RESTORE === 'string' && this.env.RESTORE !== '') next = BACKUP_LIMITS.EVERY_MS
+      // closed (closed.js): nothing is written before the directory is open again
+      if (isClosed(this.env)) next = BACKUP_LIMITS.EVERY_MS
       else if (this.mode() === 'on') next = await this.run(Date.now())
       else next = BACKUP_LIMITS.OFF_LOOK_MS
     } catch (e) { await this.failed(e) }

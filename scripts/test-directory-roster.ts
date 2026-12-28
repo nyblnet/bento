@@ -584,8 +584,8 @@ let addAt = 0
   const asked = now
   // one alarm, two users: the request's spent challenge is swept first, and the 72 hours never push that back
   ok(o.alarm !== null && o.alarm > asked && o.alarm <= asked + ROSTER_LIMITS.spentKeepMs, `the first alarm is the spent challenge's sweep, not pushed back by the 72-hour wait (${o.alarm === null ? 'none' : (o.alarm - asked) / MIN + ' min'})`)
-  // the platform runs each alarm when it is due; earlier ones may still be set from older spends
-  for (let i = 0; i < 10 && o.alarm !== null && o.alarm < asked + ROSTER_WAIT_MS; i++) { now = Math.max(now, o.alarm); await fire(o) }
+  // the platform runs each alarm when it is due; earlier ones may still be set from older spends, and a waiting change wakes every hour (closed.js)
+  for (let i = 0; i < 100 && o.alarm !== null && o.alarm < asked + ROSTER_WAIT_MS; i++) { now = Math.max(now, o.alarm); await fire(o) }
   ok(![...o.store.keys()].some((k) => k.startsWith('spent:')) && (o.store.get('head') as { seq: number } | undefined)?.seq === 1, 'that alarm sweeps the spent challenges and ripens nothing early')
   ok(o.alarm === asked + ROSTER_WAIT_MS, 'and sets the next alarm for the ripening time')
   now = o.alarm ?? now
@@ -1007,15 +1007,14 @@ let addAt = 0
   const o = await rosterObj(kit)
   ok((await request(kit, K1, { add: K2 })).status === 202, 'kit queues a change')
   const ripens = now + ROSTER_WAIT_MS
-  for (let i = 0; i < 10 && o.alarm !== null && o.alarm < ripens; i++) { now = Math.max(now, o.alarm); await fire(o) }
-  ok(o.alarm === ripens, 'once its spent keys are swept, the alarm sits at the ripening, 72 hours out')
-  now += HOUR
+  for (let i = 0; i < 100 && o.alarm !== null && o.alarm < ripens - 3 * HOUR; i++) { now = Math.max(now, o.alarm); await fire(o) }
+  ok(o.alarm === now + HOUR && ripens - now > 2 * HOUR, 'once its spent keys are swept, the alarm sits an hour out, and never later than the ripening')
   const c = await challenge(kit)
   await api('POST', '/v1/roster/request', { email: kit, ros: `ros.x.1.y.z.${c}.0` }) // a stranger's spend
   ok(o.alarm !== null && o.alarm > now && o.alarm <= now + ROSTER_LIMITS.spentKeepMs, `a stranger's spend then brings it forward to its own sweep (${o.alarm === null ? 'none' : (o.alarm - now) / MIN + ' min'})`)
   now = o.alarm ?? now
   await fire(o)
-  ok(![...o.store.keys()].some((k) => k.startsWith('spent:')) && o.alarm === ripens && (await current(kit)).head?.seq === 0, 'which sweeps it and puts the ripening back, nothing ripened early')
+  ok(![...o.store.keys()].some((k) => k.startsWith('spent:')) && o.alarm === Math.min(ripens, now + HOUR) && (await current(kit)).head?.seq === 0, 'which sweeps it and puts the hour back, nothing ripened early')
 }
 
 // =====================================================================
@@ -2340,7 +2339,7 @@ async function p4reset(e: string) {
   const o = await rosterObj(e)
   now += ROSTER_LIMITS.spentKeepMs + MIN
   await fire(o) // the spent-challenge sweep runs; the alarm re-arms
-  ok(o.alarm === ra, `X12: before the stop the alarm is set for the reset's time (got ${o.alarm === null ? 'none' : `${(o.alarm - ra) / 1000} s from it`})`)
+  ok(o.alarm === Math.min(ra, now + HOUR), `X12: before the stop the alarm wakes for the reset within the hour (got ${o.alarm === null ? 'none' : `${(o.alarm - ra) / 1000} s from it`})`)
   now = removesAt + HOUR
   const rc = await voidPost(e, voidIn(mail)?.token ?? '', 'cancel')
   ok(rc.j.done === 'cancelled' && rc.j.removesAt === now, `X12: the reset is stopped after the removal's time (got ${JSON.stringify(rc.j)})`)

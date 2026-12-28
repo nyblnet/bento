@@ -55,7 +55,7 @@ const FAILED = {
   'superseded': 'Another change to this account came first. Nothing changed by this. Look at your passkeys and try again.',
   'mail': 'We could not send the email about this, and without it nothing is changed. Try again in a few minutes.',
   'locked': 'bento/id was restored from a backup, and this account was changed after that copy was made. So that nobody can use an old passkey, none works here until the account is reset: go back, and ask for a reset link. It takes effect 72 hours later. Nothing changed.',
-  'restoring': 'bento/id is being restored from its backup and answers nothing until that is done. Nothing changed. Try again later.',
+  'closed': 'bento/id is closed for a while, to repair something. Nothing changed, and what is waiting does not go on meanwhile: once it is open again you have at least a day to stop it, and an email tells you.',
   'backup': 'bento/id cannot save changes safely right now, so it refused this one. Nothing changed, and nothing is waiting because of it. Your passkeys keep working, and you can still stop what is waiting. Try again in a few minutes.',
   'no-answer': 'bento/id did not answer, so this may have gone through or not. Look at your account and your email before you try again, and delete no passkey until you know.',
   'old-browser': 'This browser is too old to add a passkey here. Nothing changed. Update it, or use another one.',

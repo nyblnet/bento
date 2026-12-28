@@ -19,7 +19,7 @@
 //       wrangler itself refuses a deploy while one of [secrets] required is missing)
 //
 //   check --open            before strangers may come (RUNBOOK, D1): BACKUP "off" is a FAIL
-//   check --restore         for the deploy that takes a restore (README, "Restore"): RESTORE has to be a number
+//   check --closed          for a deploy that closes the directory (RUNBOOK, part E): CLOSED has to be a word that reads
 //
 //   exit 0: every row held; 1: a row failed, do not deploy; 3: none failed but
 //   the secrets were not checked; 2: a usage error.
@@ -41,7 +41,7 @@ import { ourTopic } from './src/sns.js'
 import { JURISDICTION } from './src/stores.js'
 import { backupKey, signingKeys } from './src/backupseal.js'
 import { backupMode, storeConfig } from './src/backupstore.js'
-import { RESTORE_NO } from './src/restore.js'
+import { CLOSED_RE } from './src/closed.js'
 import { tomlProblems } from './tomlrules.mjs'
 
 /** Every secret the directory needs; wrangler.toml's [secrets] required is the same list. */
@@ -71,7 +71,7 @@ export function tomlVars(text) {
 }
 
 /** The rows for one configuration: [{ state: 'ok' | 'FAIL' | 'WARN' | 'NOT RUN', text }]. `secrets` null: not given. */
-export async function checkRows({ toml, secrets = null, now = Date.now(), open = false, restore = false }) {
+export async function checkRows({ toml, secrets = null, now = Date.now(), open = false, closed = false }) {
   const rows = []
   const add = (state, text) => rows.push({ state, text })
   const { vars, bad } = tomlVars(toml)
@@ -137,10 +137,10 @@ export async function checkRows({ toml, secrets = null, now = Date.now(), open =
     await reads('the bucket: BACKUP_ENDPOINT, BACKUP_REGION, BACKUP_BUCKET', () => storeConfig({ ...env, BACKUP_ACCESS_KEY_ID: 'stand-in', BACKUP_SECRET_ACCESS_KEY: 'stand-in-stand-in' }), true)
   }
 
-  const no = env.RESTORE ?? ''
-  if (restore) add(RESTORE_NO.test(no) ? 'ok' : 'FAIL', 'RESTORE is a restore number (8 to 40 of a-z, 0-9 and -): the directory answers only the restore')
-  else add(no === '' ? 'ok' : 'FAIL', 'RESTORE is empty: anything in it closes the directory (--restore for a restore)')
-  if (mode === 'on' || restore) await reads('RESTORE_PUBKEY is the offline restore key\'s public half', () => { if (b64uDec(env.RESTORE_PUBKEY)?.length !== 32) throw new Error() })
+  const word = env.CLOSED ?? ''
+  if (closed) add(CLOSED_RE.test(word) ? 'ok' : 'FAIL', 'CLOSED is "pause-…" or "restore-…" (4 to 32 more of a-z, 0-9 and -): the directory answers nothing, or only the restore')
+  else add(word === '' ? 'ok' : 'FAIL', 'CLOSED is empty: anything in it closes the directory (--closed if that is meant)')
+  if (mode === 'on' || word.startsWith('restore-')) await reads('RESTORE_PUBKEY is the offline restore key\'s public half', () => { if (b64uDec(env.RESTORE_PUBKEY)?.length !== 32) throw new Error() })
 
   // --- secrets ---
   if (!secrets) { add('NOT RUN', `the secrets (${SECRETS.join(', ')}): pass --secrets <file>`); return rows }
@@ -216,8 +216,8 @@ export async function main(argv, log = console.log) {
       log(`wrote ${out} (mode 0600). It holds every private key of the directory: fill in the empty values (SES's two, the bucket's two), and never put it in the repository`)
       return 0
     }
-    if (argv[0] !== 'check' || (argv.includes('--secrets') && !opt('--secrets'))) { log('usage: preflight.mjs check [--open] [--restore] [--secrets <file>] [--toml <file>] | secrets …'); return 2 }
-    const rows = await checkRows({ toml, secrets: opt('--secrets') ? readSecrets(opt('--secrets')) : null, open: argv.includes('--open'), restore: argv.includes('--restore') })
+    if (argv[0] !== 'check' || (argv.includes('--secrets') && !opt('--secrets'))) { log('usage: preflight.mjs check [--open] [--closed] [--secrets <file>] [--toml <file>] | secrets …'); return 2 }
+    const rows = await checkRows({ toml, secrets: opt('--secrets') ? readSecrets(opt('--secrets')) : null, open: argv.includes('--open'), closed: argv.includes('--closed') })
     for (const r of rows) log(`  ${r.state.padEnd(7)}  ${r.text}`)
     const n = (s) => rows.filter((r) => r.state === s).length
     if (n('FAIL')) { log(`\nDO NOT DEPLOY: ${n('FAIL')} value(s) missing or wrong (${n('WARN')} warnings)`); return 1 }

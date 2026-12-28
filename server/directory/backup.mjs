@@ -251,7 +251,7 @@ export async function main(argv, log = console.log, io = {}) {
       if (opt('--report')) { writeFileSync(opt('--report'), JSON.stringify(p.report, null, 1) + '\n', { mode: 0o600, flag: 'wx' }); log(`wrote ${opt('--report')} (mode 0600): it holds addresses`) }
       if (!argv.includes('--go')) { log('\nnothing was sent. The same command with --go writes this into the directory'); return 0 }
       const sent = await send(p, off.restore, no, to ?? DIRECTORY_ORIGIN, io.sendFetch ?? fetch)
-      log(`\nwritten: ${sent} parts. Now empty RESTORE in wrangler.toml and deploy: README, "Restore"`)
+      log(`\nwritten: ${sent} parts. Now empty CLOSED in wrangler.toml and deploy: README, "Restore"`)
       return 0
     }
     return usage()

@@ -52,6 +52,7 @@ import { devClock } from './devclock.js'
 import { objectIn } from './stores.js'
 import { owe, writeObject, BACKUP_LIMITS } from './backup.js'
 import { BackupError, backupMode } from './backupstore.js'
+import { isClosed } from './closed.js'
 
 const MIN = 60_000, HOUR = 60 * MIN
 export const LOG_LIMITS = {
@@ -463,7 +464,7 @@ export class RosterLog {
   async alarm() {
     let cfg
     try { cfg = await this.config() } catch (e) { console.log(`roster log: ${e && e.message}`); return }
-    if (typeof this.env.RESTORE === 'string' && this.env.RESTORE !== '') return this.state.storage.setAlarm(Date.now() + BACKUP_LIMITS.EVERY_MS) // closed for a restore
+    if (isClosed(this.env)) return this.state.storage.setAlarm(Date.now() + BACKUP_LIMITS.EVERY_MS) // closed.js
     if (!(await this.boot(cfg))) return
     try { await this.checkpoint(cfg) } catch (e) {
       if (!(e instanceof BackupError)) throw e

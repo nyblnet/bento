@@ -103,7 +103,8 @@
 
 import { COUNT_ONLY, oweFirst, saveAhead, settle, settleOwed, tracked, writeAccount } from './backup.js'
 import { BackupError } from './backupstore.js'
-import { lockedMail, restoreAccount, restoring } from './restore.js'
+import { lockedMail, restoreAccount } from './restore.js'
+import { currentLink, heldUp, isClosed, tryAgainIn, wakeFor, whileClosed } from './closed.js'
 import { mailEnv, putMailStop } from './mail.js' // the address's stop list (SES bounces and complaints)
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { buildRip, buildRos, parseRos, verifyResetStop, verifyRosterChain, ROSTER_WAIT_MS } from '../../../kernel/src/roster.ts'
@@ -383,7 +384,7 @@ export class Roster {
   async alarm() {
     const s = this.state.storage
     const now = Date.now()
-    if (restoring(this.env)) return s.setAlarm(now + 60_000) // nothing takes effect before the directory is open again (restore.js)
+    if (isClosed(this.env)) return whileClosed(this, now) // nothing takes effect before the directory is open again (closed.js)
     if (await s.get('rst')) await s.delete('rst')
     await settleOwed(this)
     await this.ripen(now, true)
@@ -394,18 +395,29 @@ export class Roster {
     const lock = await s.get('locked')
     if (lock && !lock.told) {
       const [subject, lines] = lockedMail(lock, when)
-      if (await notify(this.env, (await parseRos((await s.get('head')).ros)).value.address, subject, lines)) await s.put('locked', { ...lock, told: true })
-      else next.push(now + 600_000)
+      if (now < (lock.tellAt ?? 0)) next.push(lock.tellAt)
+      else if (await notify(this.env, (await parseRos((await s.get('head')).ros)).value.address, subject, lines)) await s.put('locked', { ...lock, told: true })
+      else {
+        const tellAt = now + tryAgainIn(lock.tries ?? 0)
+        await s.put('locked', { ...lock, tries: (lock.tries ?? 0) + 1, tellAt })
+        next.push(tellAt)
+      }
     }
     const p = await s.get('pend')
     // a held change comes due again once the hold is off (released early, a later run of ripen does it)
     const h = await this.held(now)
     // while a deletion run is under way its hold has no end: keep the run's own retry instead, a minute on
-    if (p && p.mailed === true) next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))
+    if (p && p.mailed === true) {
+      await s.put('seen', now) // the directory is open: closed.js
+      next.push(this.deleting ? now + 60_000 : p.left !== undefined ? Math.max(p.tellAt ?? 0, now + 60_000) : wakeFor(Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0), now))
+    }
     for (const k of (await s.list({ prefix: 'spent:', limit: 1 })).keys()) next.push(spentUntil(k))
     if (next.length) await s.setAlarm(Math.max(Math.min(...next), now + 1000)) // never a past time: it would fire in a loop
     await settle(this)
   }
+
+  /** The alarm for a waiting change due at `t`; it wakes at least every hour (closed.js). */
+  async waitFor(t) { return this.schedule(wakeFor(t, Date.now())) }
 
   /** Bring the alarm forward to `t` if it is set later or not at all; never push it back. */
   async schedule(t) {
@@ -466,6 +478,7 @@ export class Roster {
       if (now - p.requestedAt >= ROSTER_LIMITS.unsentDropMs) await s.delete('pend')
       return
     }
+    if (await heldUp(this, p, now, fromAlarm, { notify, when, voidLines, parseRos, mintToken })) return
     if (now < p.ripensAt) return
     // F1: a Remove or a reset pressed before the deadline holds the change while
     // its mail goes; the change must not take effect under it
@@ -530,8 +543,11 @@ export class Roster {
     if (typeof h !== 'string') return
     const s = this.state.storage
     await s.delete('logged') // the change is over, so the ripening time kept for its retry (link) is too
-    const list = ((await s.get('ended')) || []).filter((e) => e.h !== h)
-    list.push({ h, why, at, ...(by ? { by } : {}) })
+    // the links a longer wait replaced end with it (closed.js)
+    const old = await s.get('voidOld'), all = old?.to === h ? [...old.old, h] : [h]
+    if (old?.to === h) await s.delete('voidOld')
+    const list = ((await s.get('ended')) || []).filter((e) => !all.includes(e.h))
+    for (const x of all) list.push({ h: x, why, at, ...(by ? { by } : {}) })
     await s.put('ended', list.slice(-ROSTER_LIMITS.endedKeep))
     await this.schedule(at + ROSTER_LIMITS.endedKeepMs) // retention: purge deletes it then
   }
@@ -606,7 +622,7 @@ export class Roster {
     const back = p.parked ?? null
     if (back) {
       await s.put('pend', back)
-      await this.schedule(back.ripensAt)
+      await this.waitFor(back.ripensAt)
     }
     await this.ended(p.voidTok, why, now)
     return back
@@ -756,6 +772,7 @@ export class Roster {
       return out(status, body)
     }
     const hint = typeof a.key === 'string' ? a.key : null
+    await settleOwed(this)
     try { return await this.op(req, a, out) } catch (e) {
       // a change that waits for the backup and did not get it: nothing changed
       if (!(e instanceof BackupError)) throw e
@@ -819,7 +836,7 @@ export class Roster {
       const createdAt = await this.createdAt(head)
       return out(200, {
         ros: head.ros, seq: head.seq, createdAt, newAccount: now - createdAt < ROSTER_LIMITS.newAccountMs,
-        pending: p && p.mailed === true ? { kind: p.kind ?? 'member', ros: p.ros, requestedAt: p.requestedAt, ripensAt: p.ripensAt } : null,
+        pending: p && p.mailed === true ? { kind: p.kind ?? 'member', ros: p.ros, requestedAt: p.requestedAt, ripensAt: p.left !== undefined ? now + p.left : p.ripensAt } : null,
         ...(deleted ? { deleted } : {}),
       })
     }
@@ -1106,7 +1123,7 @@ export class Roster {
       // person got a notice for a change that will not happen: the safe side)
       if (!(await ours())) return out(409, { error: 'superseded' })
       await s.put('pend', { ...p, mailed: true })
-      await this.schedule(p.ripensAt)
+      await this.waitFor(p.ripensAt)
       if (reg) await this.log({ k: 'reg', at: now, seq: next.seq, pub: change.pub, by: signer.pub, os: origin, rq: p.rq, co: reg.origin })
       await this.log({ k: 'request', at: now, seq: next.seq, op: change.op, pub: change.pub, by: signer.pub, os: origin, rq: p.rq, co: p.co, ...consentLog(p) })
       return out(202, { ros: a.ros, requestedAt: now, ripensAt: p.ripensAt })
@@ -1120,7 +1137,7 @@ export class Roster {
       if (typeof a.token !== 'string' || !['cancel', 'remove', 'undo', 'revert'].includes(a.choice)) return out(400, { error: 'invalid' })
       await this.ripen(now) // a change already in effect can no longer be stopped
       const p = await s.get('pend')
-      const th = await tokenHash('void', a.token)
+      const th = await currentLink(s, await tokenHash('void', a.token))
       // the account was deleted: any link minted before it says so (the deletion's own link by its ended entry)
       if (!(await s.get('head'))) {
         const gone = await s.get('rdel')
@@ -1156,7 +1173,7 @@ export class Roster {
         const back = kind === 'reset' && p.parked ? p.parked : null
         if (back) {
           await s.put('pend', back)
-          await this.schedule(back.ripensAt)
+          await this.waitFor(back.ripensAt)
         }
         await this.ended(p.voidTok, 'used', now)
         // G4b; for a deletion whatever the asker's kind (D-A1)
@@ -1214,8 +1231,8 @@ export class Roster {
           resetAt = again.resetAt
           const { parked: _set, ...reset } = p
           // C4′: the re-ask keeps the reset's FIRST request time, which a member's stop judges the account's age by
-          await s.put('pend', { ...reset, ros: again.ros, hash: again.hash, requestedAt: now, ripensAt: resetAt, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
-          await this.schedule(resetAt)
+          await s.put('pend', { ...reset, ros: again.ros, hash: again.hash, requestedAt: now, ripensAt: resetAt, left: undefined, asked: undefined, tellAt: undefined, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
+          await this.waitFor(resetAt)
         } else {
           await s.delete('pend')
         }
@@ -1287,7 +1304,7 @@ export class Roster {
       })
       await this.ended(p.voidTok, 'used', now)
       await this.dropHold(hold)
-      await this.schedule(removesAt)
+      await this.waitFor(removesAt)
       await this.log({ k: 'void', at: now, seq: cur.seq + 1, op: p.change.op, pub: p.change.pub, by: target, choice: 'remove', os: origin })
       await this.log({ k: 'quarantine', at: now, seq: cur.seq + 1, pub: target, os: origin })
       return out(200, { done: 'suspended', removesAt })
@@ -1400,7 +1417,7 @@ export class Roster {
       await s.put('pend', queued) // `there` is still `waiting` (compared above)
       await s.delete('resetTok') // a reset under way ends every reset link: each is single use
       await this.dropHold(hold)
-      await this.schedule(resetAt)
+      await this.waitFor(resetAt)
       await this.log({ k: 'reg', at: now, seq: cur.seq + 1, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
       await this.log({ k: 'reset-request', at: now, seq: cur.seq + 1, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
       return out(202, { ros, requestedAt: now, ripensAt: resetAt })

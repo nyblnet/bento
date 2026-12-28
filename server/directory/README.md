@@ -897,13 +897,31 @@ against it.
   can read what is there until those versions are gone; and another names' key
   and bucket are not needed.
 
+### Closing the directory (`CLOSED`, `src/closed.js`)
+
+While `CLOSED` in `[vars]` holds a word, `pause-<date>` or `restore-<date>`,
+every request answers 503 `closed` and every alarm only looks again later:
+nothing takes effect, nothing is published, nothing is written to the backup.
+Taking the Worker's name away does **not** do that: without a name it goes on
+running, changes that wait take effect, and nobody can stop them, because the
+links in the mails answer nothing.
+
+**Time while it is closed does not count.** Whatever was waiting then waits at
+least as long as was left when it closed (for a restore: when the copy was
+made), and never less than 24 hours. That begins only once a mail that says so,
+with a link that works, was accepted; until then it waits, and the mail is tried
+again after 10 to 15 minutes, then more and more rarely, up to 6 to 9 hours
+apart. The links from before keep working too. An account notices within an hour
+that the directory was closed: a shorter closure can pass unnoticed, and then
+the time counts.
+
 ### Restore
 
 Into an **empty** directory, from the owner's computer. RUNBOOK.md, "Restore",
 has the steps. `backup.mjs restore` reads the bucket, opens it with the offline
 key and says what it would write; with `--go` it writes it, each part signed for
 this origin, this restore number and this one object. The directory takes it
-only while `RESTORE` holds that number, answers 503 to everything else
+only while `CLOSED` holds that number, answers 503 to everything else
 meanwhile, and takes nothing into an object that holds something already.
 
 - **The log** comes back line by line and must give every checkpoint known, the
@@ -911,8 +929,8 @@ meanwhile, and takes nothing into an object that holds something already.
   goes on where it stood. Lines newer than the last checkpoint that were lost
   are put back from the accounts.
 - **Accounts** come back as they were in the newest copy (or on a chosen
-  `--day`), waiting changes with their times and their mailed links included.
-  Every browser is signed out.
+  `--day`), with what was waiting: it waits on ("Closing the directory" below),
+  and its mailed links still work. Every browser is signed out.
 - **Deleted accounts stay deleted**, whatever day is chosen.
 - **LOCKED**: the log knows a later change of the account than the copy has (an
   older day was chosen, or the newest copies are lost). A removed passkey could

@@ -112,11 +112,13 @@ BACKUP_KEY = ""
 # Any other text than the last one has everything written again, once (after a
 # lost bucket, or a writing key in wrong hands).
 BACKUP_EPOCH = "1"
-# Closed for a restore (README, "Restore"): while RESTORE holds a restore
-# number the directory answers 503 to everything but the restore itself. Empty
-# in every ordinary deploy; preflight refuses anything else without --restore.
+# Closed (src/closed.js): while CLOSED holds a word the directory answers 503 to
+# everything, and nothing that waits goes on: "pause-<date>" to stop everything
+# for a while (RUNBOOK, "Switch it off, fast"), "restore-<date>" for a restore,
+# which it then takes and nothing else. Empty in every ordinary deploy;
+# preflight refuses anything else without --closed.
 # RESTORE_PUBKEY is the public half of the offline restore key (backup.mjs keygen).
-RESTORE = ""
+CLOSED = ""
 RESTORE_PUBKEY = ""
 
 # Every object is made in the EU jurisdiction, in ONE place: src/stores.js. No

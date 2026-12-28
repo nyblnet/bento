@@ -77,7 +77,7 @@ try {
   const now = Date.now(), FLOOR = String(now - 3_600_000)
   // the values the maintainer fills in, taken out again: these rows hold before and after wrangler.toml is filled
   let empty = shipped
-  for (const k of ['SES_REGION', 'MAIL_FROM', 'SES_CONFIGURATION_SET', 'SES_EVENTS_TOPIC_ARN', 'MIN_COUNTERSIGN_AT', 'LEVER_PUBKEY', 'BACKUP_ENDPOINT', 'BACKUP_REGION', 'BACKUP_BUCKET', 'BACKUP_KEY', 'RESTORE', 'RESTORE_PUBKEY']) empty = set(empty, k, '""')
+  for (const k of ['SES_REGION', 'MAIL_FROM', 'SES_CONFIGURATION_SET', 'SES_EVENTS_TOPIC_ARN', 'MIN_COUNTERSIGN_AT', 'LEVER_PUBKEY', 'BACKUP_ENDPOINT', 'BACKUP_REGION', 'BACKUP_BUCKET', 'BACKUP_KEY', 'CLOSED', 'RESTORE_PUBKEY']) empty = set(empty, k, '""')
   empty = set(empty, 'BACKUP', '"off"')
   for (const k of ['DIR_PUBKEYS', 'LOG_WITNESSES']) empty = set(empty, k, '"[]"')
   let toml = empty
@@ -131,7 +131,7 @@ try {
     ['DIR_KID', '"dir-2"', 'another key than DIR_KEY_JWK'], ['LEVER_PUBKEY', '"AAAA"', 'not a point'], ['LOG_WITNESSES', '"[{}]"', 'an entry that does not read'], ['LEVER_PUBKEY', `"${b64u(offCurve)}"`, 'not on the curve'], ['LEVER_PUBKEY', `"${pins['dir-1']}"`, 'the directory\'s own key'],
     ['DIR_PUBKEYS', `'${JSON.stringify([{ kid: 'dir-1', pub: pins['dir-1'] }, { kid: 'dir-2', pub: 'AAAA' }])}'`, 'with a second key that is none'],
     ['LOG_ORIGIN', '"example.com/x"', 'another name'], ['LOG_KEY_NAME', '""', 'empty'], ['MAIL_FROM', '"x@mail.id.bento.page"', 'under the passkeys\' name'], ['INCIDENTS', '"x"', 'not a list'],
-    ['BACKUP', '""', 'empty'], ['BACKUP', '"On"', 'misspelled'], ['BACKUP_ENDPOINT', '"http://s3.example.eu"', 'not https'], ['BACKUP_REGION', '""', 'empty'], ['BACKUP_BUCKET', '""', 'empty'], ['BACKUP_KEY', '""', 'empty'], ['BACKUP_KEY', '"AAAA"', 'cut short'], ['RESTORE_PUBKEY', '""', 'empty'], ['RESTORE', '"restore-1"', 'left from a restore'],
+    ['BACKUP', '""', 'empty'], ['BACKUP', '"On"', 'misspelled'], ['BACKUP_ENDPOINT', '"http://s3.example.eu"', 'not https'], ['BACKUP_REGION', '""', 'empty'], ['BACKUP_BUCKET', '""', 'empty'], ['BACKUP_KEY', '""', 'empty'], ['BACKUP_KEY', '"AAAA"', 'cut short'], ['RESTORE_PUBKEY', '""', 'empty'], ['CLOSED', '"restore-2027"', 'left from a restore'],
   ]
   // what one value decides about another: the topic is in the region, the list names the key id
   const also: Record<string, string[]> = { SES_REGION: ['SES_EVENTS_TOPIC_ARN'], DIR_KID: ['DIR_PUBKEYS'], DIR_PQ_KID: ['DIR_PQ_KEY'] }
@@ -159,8 +159,8 @@ try {
   ok(!tester.some((r) => r.state === 'FAIL') && tester.some((r) => r.state === 'WARN' && /^BACKUP is "off"/.test(r.text)), 'P2 BACKUP "off" is a warning for the testers\' phase')
   ok(opened.filter((r) => r.state === 'FAIL').map((r) => r.text.slice(0, 15)).join() === 'BACKUP is "off"', 'P2 ... and a FAIL, the only one, with --open')
   ok(!(await checkRows({ toml, secrets: good, now, open: true }) as Row[]).some((r) => r.state === 'FAIL'), 'P2 with the backup on, --open passes')
-  const forRestore = async (v: string) => (await checkRows({ toml: set(toml, 'RESTORE', v), secrets: good, now, restore: true }) as Row[]).filter((r) => r.state === 'FAIL').map((r) => r.text.slice(0, 7)).join()
-  ok(await forRestore('"restore-2027"') === '' && await forRestore('""') === 'RESTORE' && await forRestore('"x"') === 'RESTORE', 'P2 --restore wants a restore number instead')
+  const forRestore = async (v: string) => (await checkRows({ toml: set(toml, 'CLOSED', v), secrets: good, now, closed: true }) as Row[]).filter((r) => r.state === 'FAIL').map((r) => r.text.slice(0, 7)).join()
+  ok(await forRestore('"restore-2027"') === '' && await forRestore('""') === 'CLOSED ' && await forRestore('"x"') === 'CLOSED ', 'P2 --closed wants a word that reads instead')
   writeFileSync(f('off.toml'), noBackup)
   ok((await run(preflight, ['check', '--open', '--toml', f('off.toml')])).code === 1 && (await run(preflight, ['check', '--toml', f('off.toml')])).code === 3, 'P2 the command says the same')
 
