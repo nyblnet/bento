@@ -63,6 +63,7 @@ const ALLOWED = [
   [/^bento\.page\/releases\/(slides|spaces|dash|type|talk)(\/(manifest|history)\.json)?$/, 'the signed release channel'],
   [/^sync\.bento\.page$/, 'the relay'],
   [/^(signin\.)?id\.bento\.page(\/l)?$/, 'the bento/id directory, its sign-in origin and its link page'],
+  [/^bento\.page\/spaces\/agents\.md$/, 'the guide for agents, named in the note at the top of the file (release.mjs publishes it)'],
   [/^bento\.page\/(help|agents\.md|llms\.txt|convert|import|slides|spaces|dash|type|schema\/[a-z]+\.json)$/, 'a hint link the person follows'],
 ]
 const HINT = /^bento\.page(\/(help|agents\.md|llms\.txt|convert|import|slides|spaces|dash|type|schema\/[a-z]+\.json))?$/
