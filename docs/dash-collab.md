@@ -553,7 +553,8 @@ after another, every range against two plain numbers: a new row has no name to b
 The newest of its own edits and of every insert of its row that named its column; nothing counts that is older than the column or the
 sheet as it is. It does not depend on what a copy heard first, or how. `births` and `rnamed` hold the newest insert of a row; what only
 another one named has that one's stamp as its register (`bornAgain`, for a state `bornApart`). An older insert that comes late is an
-edit of the columns that the newer one did not name. What a file left out has no register but a gap, and is asked for.
+edit of the columns that the newer one did not name. What a file left out has no register but a gap, and is asked for; what stands in
+its place is not parked with the row or the column (`notHere`), or it would be taken for the value when the real one comes.
 
 ### 6.9b What is deleted keeps its text: the rules
 

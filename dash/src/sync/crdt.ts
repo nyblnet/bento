@@ -1185,6 +1185,9 @@ export class DashSync {
     return { ...r, regs }
   }
 
+  /** Is what a cell held at that age known to be missing here (a file had left it out)? Then what stands there is not it. */
+  private notHere(node: string, key: string, r: Reg): boolean { const g = this.gaps[node]?.[key]; return !!g && !regNewer(r, g) }
+
   /** did the insert that created this row carry a value for `col`? */
   private rowNames(node: string, col: string): boolean {
     const l = this.rnamed[node]
@@ -3684,7 +3687,7 @@ export class DashSync {
       // never claimed that column made the stamp unrecognisable at the next
       // resurrection, and the value was quietly dropped on that replica alone.
       const r = this.cellAuth(sh, rid, k, !isVKey(k) || this.rowNames(node, keyCol(k)))
-      if (!r) continue
+      if (!r || this.notHere(node, k, r)) continue
       // (of a column that is deleted here: it waits with the column, `applyCell`)
       const c = keyCol(k), waits = sheet.columns.some((x) => x.id === c) ? undefined : this.pending[colNode(sh, c)]?.find((o): o is CellOp | OvrOp => o.l === r[0] && o.a === r[1] && (isVKey(k) ? o.op === 'cell' && o.rids.includes(rid) : o.op === 'ovr' && o.keys.includes(`${c}:${rid}`)))
       const v = waits ? waits.v[waits.op === 'cell' ? waits.rids.indexOf(rid) : waits.keys.indexOf(`${c}:${rid}`)] : isVKey(k) ? readCell(sheet.data[c], at) : this.kept(node, k, sheet.cells?.[`${c}:${rid}`])
@@ -3860,7 +3863,7 @@ export class DashSync {
     const okp = oPKey(col)
     const prefix = rowNode(sheet.id, 0).slice(0, -1) // `r␟<sheet>␟`
     const park = (node: string, k: string, v: unknown, r: Reg | undefined) => {
-      if (!r) return
+      if (!r || this.notHere(node, k, r)) return
       const st = (this.stash[node] ??= {})
       // Never clobber an entry that already holds this authority: it is the
       // one with the value, and ours may be the blank it is waiting to fill.
