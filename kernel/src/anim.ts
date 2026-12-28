@@ -65,7 +65,7 @@ const mixColor = (a: [number, number, number, number], b: [number, number, numbe
   )}, ${Math.round((a[3] + (b[3] - a[3]) * t) * 1000) / 1000})`
 
 /** value-pair → interpolator string|number */
-function lerper(from: unknown, to: unknown): (t: number) => string | number {
+export function lerper(from: unknown, to: unknown): (t: number) => string | number {
   if (typeof from === 'number' && typeof to === 'number') return (t) => from + (to - from) * t
   const fc = parseColor(String(from))
   const tc = parseColor(String(to))
@@ -431,6 +431,20 @@ export class Tween {
     return true
   }
 
+  /** Jump to t (0 = from, 1 = to), invoke onUpdate, and kill without firing onComplete. */
+  snap(t: 0 | 1): void {
+    if (this.dead) return
+    if (t === 0 && !this.started && !this.from) {
+      this.kill()
+      return
+    }
+    if (!this.started) this.start()
+    const eased = this.ease(t)
+    for (const a of this.applies) a(eased)
+    this.vars.onUpdate?.()
+    this.kill()
+  }
+
   kill() {
     if (this.dead) return
     this.dead = true
@@ -442,6 +456,7 @@ export class Tween {
 
 const live = new Set<Tween>()
 const byTarget = new Map<unknown, Set<Tween>>()
+const tickListeners = new Set<(dt: number) => void>()
 
 function register(tw: Tween) {
   live.add(tw)
@@ -479,7 +494,8 @@ function loop(now: number) {
   const dt = Math.min((now - last) / 1000, 0.25) * timeScale
   last = now
   for (const tw of [...live]) tw.tick(dt)
-  if (live.size) requestAnimationFrame(loop)
+  for (const fn of [...tickListeners]) fn(dt)
+  if (live.size || tickListeners.size) requestAnimationFrame(loop)
   else running = false
 }
 
@@ -503,6 +519,17 @@ export const anim = {
   killAll() {
     for (const tw of [...live]) tw.kill()
   },
+  /** Subscribe a per-frame callback to the shared ticker (honors manual/timeScale). */
+  onTick(fn: (dt: number) => void): () => void {
+    tickListeners.add(fn)
+    tickerOn()
+    return () => {
+      tickListeners.delete(fn)
+    }
+  },
+  get isManual(): boolean {
+    return manual
+  },
   /** global playback rate (diagnostics/tests) */
   setTimeScale(n: number) {
     timeScale = n
@@ -510,12 +537,14 @@ export const anim = {
   /** manual clock for tests: stop the rAF loop and drive time by hand */
   setManual(on: boolean) {
     manual = on
-    if (!on) tickerOn()
+    if (!on && (live.size || tickListeners.size)) tickerOn()
   },
   tick(seconds: number) {
-    for (const tw of [...live]) tw.tick(seconds * timeScale)
+    const dt = seconds * timeScale
+    for (const tw of [...live]) tw.tick(dt)
+    for (const fn of [...tickListeners]) fn(dt)
   },
   get activeCount() {
-    return live.size
+    return live.size + tickListeners.size
   },
 }
