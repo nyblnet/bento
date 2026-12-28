@@ -24085,9 +24085,11 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
   deleted and written anew. Two people who do that to the same words at once get them twice.
 - **Words in a line somebody deleted who may not have seen them** (`lostwords.ts`): with the caret in the line they are kept as before
   (2026-12-25). Else the deletion stands and the writer is shown the words, with one button that puts them back as lines of their own.
-  What the other had seen is not in what they send, so it errs on the side of asking: since the connection was lost, since the
-  other one left or came, or in the last 10 s. A file saved offline says which writer it was and from which clock on (`collab.away`, additive: `[{ a, c }]`, no words; read and
-  taken out at open, not in any copy for others).
+  What the other had seen is not in what they send, so it errs on the side of asking: about somebody who has just come or come back
+  (from where they left, and what was written in earlier windows of this file in the last two weeks), after a loss of the own connection,
+  and among people who are all there about the last 10 s. The saved file says which writers those were and from which clock on
+  (`collab.away`, additive: `[{ a, c, t }]`, no words; read and taken out at open, in no copy for others). The question stands until
+  it is answered or the words are back; closing the window then is asked about.
 - **Known, not cured:** of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
   while one is offline, each writes them anew: they are there twice, never gone.
 

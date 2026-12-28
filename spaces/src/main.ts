@@ -319,11 +319,10 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     editor.enterReadingCopy()
     banner(t('This is a reading copy. It opens for reading; nothing you do here changes the file.'))
   }
-  if (frozen) {
-    banner(frozen === 'version'
+  const frozenSaid = (): string => frozen === 'version'
       ? t('This file was written by a newer version of bento/spaces. It is open read-only so nothing is lost.')
-      : t('This file declares rules this build does not know. It is open read-only so nothing is lost.'))
-  }
+      : t('This file declares rules this build does not know. It is open read-only so nothing is lost.')
+  if (frozen) banner(frozenSaid())
   const damage = (): string => {
     const args = { n: left.length, what: left.slice(0, 8).map((l) => `${l.at} = “${l.was}”`).join(', ') + (left.length > 8 ? ' …' : '') }
     return held
@@ -348,7 +347,13 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     return !fileless
   }
   editor.ownFile = ownFile
+  /** Once a file has this space's identity, the template has to make another one. */
   async function writeSpace(snapshot: SpacesDoc): Promise<WriteResult> {
+    const r = await writeTo(snapshot)
+    if (r !== 'cancelled') forgetFrom()
+    return r
+  }
+  async function writeTo(snapshot: SpacesDoc): Promise<WriteResult> {
     if (ownFile() || !canWriteInPlace()) return saveFile(snapshot)
     const titled = suggestedFileName(snapshot)
     const ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
@@ -358,16 +363,15 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     if (!ok) return 'cancelled'
     if (!hasFileHandle()) return 'downloaded' // the browser blocked the dialog
     fileless = undefined
-    forgetFrom()
     return 'saved-as'
   }
 
   /** The file still has what was left out of it: what would write over it asks first. */
-  let ask = left.length > 0 && !template
+  let ask = (left.length > 0 || !!frozen) && !template
   const asks = (): boolean => {
     if (!ask || !canWriteInPlace()) return false // (a download leaves the file as it is)
     document.querySelector('.sp-banner[data-asks]')?.remove()
-    if (held || frozen) { banner(damage()).dataset.asks = ''; return true } // its keys would go, too
+    if (held || frozen) { banner(left.length ? damage() : frozenSaid()).dataset.asks = ''; return true } // its keys would go, too
     banner(t('Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.'), [
       [t('Save a copy…'), () => editor.onSaveAs?.('copy'), true, true],
       [t('Write over the file'), () => { ask = false; void doSave() }],
@@ -402,7 +406,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     const copy = projectForCopy(store.doc, SPACES_FIELDS, 'file')
     void serializeAuto(copy)
       .then((html) => writeUpdatedFileAs(html, copy, { suffix: suffix === 'copy' ? 'copy' : suffix }))
-      .then((ok) => { if (ok) editor.status(t('Copy saved — you are still editing the original')) })
+      .then((ok) => { if (ok) { forgetFrom(); editor.status(t('Copy saved — you are still editing the original')) } })
   }
   /**
    * Write a DIFFERENT document out as its own file — the page extract.
@@ -500,7 +504,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
    * when that snapshot is still the document on screen.
    */
   editor.onUpdateInPlace = async (rel) => {
-    if (asks()) return null
+    if (left.length && asks()) return null // (a later version's file, sound: the update is what it needs)
     // stamped and recorded in prepare, beside the snapshot, exactly as ⌘S is
     const saved = await saves.run(() => { store.endRun(); stampSync(store, session); recordOnSave(store) },
       (snapshot) => applyUpdateInPlace(rel, snapshot))

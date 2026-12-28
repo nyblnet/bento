@@ -57,9 +57,9 @@ const joinUp = async (p, id) => { await p.locator(`[data-edit="${id}"]`).click()
 const del = async (p, ...ids) => { await p.evaluate((ids) => window.bento.removeBlocks(ids), ids); await wait(750) }
 
 /** two people in one shared space of their own */
-async function pair() {
+async function pair(more = []) {
   const doc = { format: 'bento/spaces', version: 1, docId: `words-${process.pid}-${++n}`, title: 'Two', home: 'pg', theme: {}, pages: [
-    { id: 'pg', title: 'Page', blocks: [...[0, 1, 2, 3, 4].map((i) => ({ id: `b${i}`, type: 'p', html: `line ${i}` })), { id: 'tb', type: 'table', rows: [['x', 'y'], ['1', '2']], html: 'x y' }] }, { id: 'q', title: 'Other', blocks: [{ id: 'q1', type: 'p', html: 'other' }] }] }
+    { id: 'pg', title: 'Page', blocks: [...[0, 1, 2, 3, 4].map((i) => ({ id: `b${i}`, type: 'p', html: `line ${i}` })), { id: 'tb', type: 'table', rows: [['x', 'y'], ['1', '2']], html: 'x y' }, ...more] }, { id: 'q', title: 'Other', blocks: [{ id: 'q1', type: 'p', html: 'other' }] }] }
   const c0 = await context('first'), first = await open(c0, file(doc))
   await first.evaluate(() => { [...document.querySelectorAll('button')].find((b) => /^(Share|Not sharing yet)/.test(b.textContent.trim() || b.getAttribute('aria-label') || b.title))?.click() }); await wait(300)
   await first.evaluate(() => { [...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.trim().startsWith('Go live'))?.click() }); await wait(600)
@@ -69,10 +69,10 @@ async function pair() {
   await wait(1000)
   return { A, B, cb, url, close: async () => { await ca.close(); await cb.close() } }
 }
-async function row(name, fn) {
+async function row(name, fn, more) {
   console.log(`\n${name}\n`)
   let w
-  try { w = await pair(); await fn(w); const e = [...w.A.errors, ...w.B.errors]; if (e.length) ok(false, e[0]) } catch (e) { ok(false, `${name}: ${String(e?.message ?? e).split('\n')[0]}`) } finally { away.clear(); await w?.close() }
+  try { w = await pair(more); await fn(w); const e = [...w.A.errors, ...w.B.errors]; if (e.length) ok(false, e[0]) } catch (e) { ok(false, `${name}: ${String(e?.message ?? e).split('\n')[0]}`) } finally { away.clear(); await w?.close() }
 }
 
 try {
@@ -157,11 +157,60 @@ try {
     if (C.errors.length) ok(false, C.errors[0])
     await cc.close()
   })
+  await row('short words that stand elsewhere, too, a caption, a card and a remark', async ({ A, B }) => {
+    cut('b'); await write(B, 'b1', ' yes'); await write(B, 'b3', ' 25')
+    await B.evaluate(() => { window.bento.updateBlock('im', { caption: 'CAP' }); window.bento.updateBlock('lk', { desc: 'ABOUT' }); const d = window.bento.doc.pages[0].blocks.find((b) => b.id === 'b4'); d.comments = [{ id: 'c1', author: 'B', at: '2026-12-28T00:00:00Z', text: 'a < REMARK' }]; window.bento.updateBlock('b0', { done: true }) }); await wait(750)
+    await write(B, 'b0', '')
+    await del(A, 'b1', 'b3', 'b4', 'im', 'lk'); await together(A, B)
+    const said = await bar(B)
+    ok(['“yes”', '“25”', 'CAP', 'ABOUT', 'a < REMARK'].every((x) => said.includes(x)), `all are offered (${said.slice(0, 260)})`)
+    await press(B, 'Put my words back'); await wait(1300)
+    const l = await A.evaluate(() => window.bento.doc.pages[0].blocks)
+    ok(l.some((b) => b.html === 'yes') && l.some((b) => b.html === '25') && l.some((b) => b.caption === 'CAP' && b.src) && l.some((b) => b.desc === 'ABOUT' && b.url) && l.some((b) => b.comments?.[0].text === 'a < REMARK'), 'and all come back, for the other one as well')
+  }, [{ id: 'el', type: 'p', html: 'we met yesterday in 2025' }, { id: 'im', type: 'image', src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }, { id: 'lk', type: 'link', url: 'https://example.com/', title: 'A card', html: 'A card' }])
+  await row('a list inside a toggle', async ({ A, B }) => {
+    cut('b'); await write(B, 't0', ' T'); await write(B, 't1', ' ONE'); await write(B, 't2', ' TWO'); await write(B, 'b0', '')
+    await del(A, 't0'); await together(A, B); await press(B, 'Put my words back'); await wait(1300)
+    const l = await A.evaluate(() => window.bento.doc.pages[0].blocks.filter((b) => /^(T|ONE|TWO)$/.test(b.html)))
+    ok(l.length === 3 && !l[0].parent && l[1].parent === l[0].id && l[2].parent === l[1].id, `each is inside what it was inside (${l.map((b) => b.html)})`)
+  }, [{ id: 't0', type: 'toggle', html: 'fold', open: true }, { id: 't1', type: 'bullet', parent: 't0', html: 'one' }, { id: 't2', type: 'bullet', parent: 't1', html: 'two' }])
+  await row('the other one takes the deletion back while I am asked', async ({ A, B }) => {
+    await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await wait(1200)
+    await del(A, 'b2'); await wait(1500)
+    ok(/MINE/.test(await bar(B)), 'asked, seconds after it was written')
+    await A.evaluate(() => window.bento.undo()); await wait(1500)
+    ok(!(await bar(B)) && (await html(B)).filter((h) => /MINE/.test(h)).length === 1, 'the line is back: the question goes, and the words are there once')
+  })
+  await row('written, saved and closed while the one who deleted was away', async (w) => {
+    const { A, B, cb } = w
+    cut('a'); await del(A, 'b2'); await wait(9000)
+    await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await wait(21_000)
+    const saved = file(await now(B)); await B.close({ runBeforeUnload: false }); await wait(500)
+    const again = await open(cb, saved); w.B = again; await wait(1500); await together(A, again)
+    ok(/MINE/.test(await bar(again)), `the next window of the writer is told (${(await bar(again)).slice(0, 90)})`)
+  })
+  await row('three people: a whole copy comes from one, after an edit of another', async ({ A, B, url }) => {
+    const cc = await context('c'), first = await open(cc, url); await wait(1500)
+    const saved = file(await now(first)); away.add('c'); cut('c'); await first.close({ runBeforeUnload: false })
+    const C = await open(cc, saved); await wait(500); await del(C, 'b2')
+    const D = file(await now(C)); await C.close({ runBeforeUnload: false }); const again = await open(cc, D)
+    await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await wait(21_000); await write(A, 'b4', ' x'); await wait(1500)
+    await again.evaluate(() => 1); away.delete('c'); await again.evaluate(() => dispatchEvent(new Event('online'))); await together(A, B)
+    for (let i = 0; i < 40 && (await html(B)).some((h) => /MINE/.test(h)); i++) await wait(500)
+    await wait(1200)
+    ok(!(await html(B)).some((h) => /MINE/.test(h)) && /MINE/.test(await bar(B)), 'the writer is told')
+    await cc.close()
+  })
   await row('what needs no question', async ({ A, B }) => {
     await write(B, 'b2', ' SEEN'); await write(B, 'b0', ''); await wait(24_000)
     ok((await html(A))[2] === 'line 2 SEEN', 'both here, the words were seen')
     await del(A, 'b2'); await wait(1500)
     ok(!(await bar(B)) && !(await html(B)).some((h) => /SEEN/.test(h)), 'deleted long after: it is deleted, and nobody is asked')
+    const two = await open(await context('solo'), file({ format: 'bento/spaces', version: 1, docId: `solo-${n}`, title: 'S', home: 'p', theme: {}, pages: [{ id: 'p', title: 'P', blocks: ['s0', 's1', 's2'].map((id) => ({ id, type: 'p', html: id })) }] })), url2 = two.url(), other = await two.context().newPage()
+    await other.goto(url2); await other.waitForFunction(() => window.bento?.doc); await wait(1000)
+    await write(two, 's1', ' HERE'); await write(two, 's0', ''); await wait(12_000); await del(other, 's1'); await wait(1500)
+    ok(!(await html(two)).some((h) => /HERE/.test(h)) && !(await bar(two)), 'two windows of a file nobody shared: nothing asked')
+    await two.context().close()
     cut('b'); await write(B, 'b3', ' KEPT'); await del(A, 'b3'); await together(A, B)
     ok((await html(A)).filter((h) => /KEPT/.test(h)).length === 1 && !(await bar(B)), 'the caret still in the line: kept as before, without a question')
     cut('b'); await write(B, 'b4', ' STAYS'); await write(B, 'b0', ''); await together(A, B)

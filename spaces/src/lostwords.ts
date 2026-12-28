@@ -16,20 +16,24 @@
 //
 // Every letter has its writer and the engine's clock. `since` answers from which
 // clock on my words may be unknown to whoever sent a change:
-//   · I was not connected: from where I lost the connection. What an earlier
-//     window wrote offline into this file counts too: the file says which
-//     writer, from which clock on.
-//   · they were not here: from where they left, or from the start.
-//   · both here: the last seconds.
+//   · somebody who has been here all along: the last seconds;
+//   · somebody who just came, came back, or is not here at all (what the relay
+//     kept for me): from where they left, else all this window wrote, and what I
+//     wrote in earlier windows of this file in the last two weeks. They may have
+//     been on a plane while I wrote, saved and closed;
+//   · anybody, while I come back from being cut off myself: from there on.
 
-/** A writer, and the clock from which on their words count. */
-export interface Since { a: string; c: number }
+/** A writer, the clock from which on their words count, and when they last wrote (ms). */
+export interface Since { a: string; c: number; t?: number }
 
 /** How long after a return what arrives may still be from before it. */
 export const SETTLE_MS = 20_000
+/** …and how long somebody who came is new: what they did elsewhere is sent at once. */
+const FRESH_MS = 8000
 const RECENT_MS = 10_000
 const SILENT_MS = 8000
 const KEEP_MS = 100_000
+const REMEMBER_MS = 14 * 86_400_000
 
 export class Unseen {
   private away: number | null
@@ -67,22 +71,20 @@ export class Unseen {
     const last = this.marks[this.marks.length - 1]
     if (!last || t - last.t > 500) this.marks.push({ t, c: clock })
     while (this.marks.length > 1 && t - this.marks[0].t > KEEP_MS) this.marks.shift()
-    if (this.backAt && t - this.backAt > SETTLE_MS) { this.away = null; this.backAt = 0; this.old = [] }
+    if (this.backAt && t - this.backAt > SETTLE_MS) { this.away = null; this.backAt = 0 }
   }
   /** `by`: whose change arrives; none for a whole copy somebody brings. */
   since(by: string | undefined, clock: number, t: number): Since[] {
     this.tick(clock, t)
-    let c = this.marks.find((m) => t - m.t <= RECENT_MS)?.c ?? clock
+    const recent = this.marks.find((m) => t - m.t <= RECENT_MS)?.c ?? clock
     const p = by === undefined ? undefined : this.here.get(by)
-    if (!p) c = Math.min(c, (by !== undefined ? this.left.get(by) : undefined) ?? this.boot)
-    else if (t - p.at < SETTLE_MS) c = Math.min(c, p.c)
-    if (this.away !== null) c = Math.min(c, this.away)
+    if (p && t - p.at >= (this.backAt ? SETTLE_MS : FRESH_MS)) return [{ a: this.actor, c: recent }]
+    const c = Math.min(recent, p?.c ?? (by !== undefined ? this.left.get(by) : undefined) ?? this.boot, this.away ?? Infinity)
     return [{ a: this.actor, c }, ...this.old]
   }
-  /** What the next window of this file has to know: nothing, once all of it arrived. */
+  /** What the next window of this file has to know: who wrote here, from which clock on. */
   keep(clock: number, t: number): Since[] {
-    this.tick(clock, t)
-    return this.away === null ? [] : [...this.old, ...(clock > this.away ? [{ a: this.actor, c: this.away }] : [])].slice(-20)
+    return [...this.old.filter((x) => t - (x.t ?? t) < REMEMBER_MS), ...(clock > this.boot ? [{ a: this.actor, c: this.boot, t }] : [])].slice(-20)
   }
 }
 
@@ -92,7 +94,7 @@ export function takeAway(doc: { collab?: unknown }): Since[] {
   const c = doc.collab as { away?: unknown } | undefined
   const v = c?.away
   if (c) delete c.away
-  return Array.isArray(v) ? v.filter((x): x is Since => typeof x?.a === 'string' && typeof x.c === 'number').slice(-20).map((x) => ({ a: x.a, c: x.c })) : []
+  return Array.isArray(v) ? v.filter((x): x is Since => typeof x?.a === 'string' && typeof x.c === 'number').slice(-20).map((x) => ({ a: x.a, c: x.c, ...(typeof x.t === 'number' ? { t: x.t } : {}) })) : []
 }
 export function putAway(doc: { collab?: unknown }, list: Since[]): void {
   const c = doc.collab as { away?: Since[] } | undefined
@@ -106,15 +108,30 @@ export interface Mine {
   pageTitle: string
   id: string
   json: string
-  /** what I wrote in it, as inline html; null: the line as a whole is what I wrote (a new one, a table) */
+  /** what I wrote in it, as inline html; null: the line goes as a whole (a new one, a table, a picture, code) */
   words: string | null
   /** the lines above it, nearest first */
   prev: string[]
+  /** how often its words stood in the space before they went: as soon as they do again, there is nothing to offer */
+  need?: number
 }
 
-/** The words to look at: of a text its letters, of anything else what it says. */
-export function saidIn(m: Mine): string {
-  const b = JSON.parse(m.json) as { html?: unknown; rows?: unknown }
-  const html = m.words ?? (Array.isArray(b.rows) ? b.rows.flat().join(' ') : String(b.html ?? ''))
-  return html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+const plain = (html: string): string => html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+
+/** All that a line says: its text or cells, a caption or a card's words, the remarks on it. */
+export function sayOf(json: string): string {
+  const b = JSON.parse(json) as Record<string, unknown>
+  const own = Array.isArray(b.rows) ? b.rows.flat().map(String).join(' ') : String(b.html ?? '') || String(b.value ?? '')
+  const more = ['title', 'desc', 'caption', 'alt', 'url'].map((k) => b[k]).filter((x): x is string => typeof x === 'string' && x !== own)
+  const said = (Array.isArray(b.comments) ? b.comments : []).flatMap((c: { text?: unknown; replies?: Array<{ text?: unknown }> }) => [c?.text, ...(Array.isArray(c?.replies) ? c.replies.map((r) => r?.text) : [])]).filter((x): x is string => typeof x === 'string')
+  // remarks are plain text: a < in one is no tag
+  return [plain([own, ...more].join(' ')), ...said].join(' ').trim()
+}
+export const saidIn = (m: Mine): string => (m.words === null ? sayOf(m.json) : plain(m.words))
+
+/** How often `words` stands in these texts. */
+export function times(words: string, texts: readonly string[]): number {
+  let n = 0
+  if (words) for (const x of texts) for (let i = x.indexOf(words); i >= 0; i = x.indexOf(words, i + words.length)) n++
+  return n
 }

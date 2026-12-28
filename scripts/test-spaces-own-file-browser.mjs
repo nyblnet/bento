@@ -149,6 +149,22 @@ try {
     await w.pick('N'); await w.save(); await w.p.goto(`${ORIGIN}/T.bento.html`); await w.p.waitForFunction(() => window.bento?.doc)
     ok(await w.p.evaluate(() => window.bento.doc.docId) !== id, 'and once it is saved, the template makes another space')
   })
+  await row('two spaces from one template, in a browser that only downloads', ['T'], async (w) => {
+    const ids = [], ready = () => w.p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner'))
+    for (let i = 0; i < 2; i++) {
+      if (i) { await w.p.goto(`${ORIGIN}/T.bento.html`); await ready() }
+      await w.p.evaluate(() => { delete window.showSaveFilePicker })
+      await w.type('a', ` note ${i}`); await w.save(); ids.push(await w.p.evaluate(() => window.bento.doc.docId))
+    }
+    await w.p.goto(`${ORIGIN}/T.bento.html`); await ready(); await w.pick('C'); await w.menu('Save a copy'); ids.push(await w.p.evaluate(() => window.bento.doc.docId))
+    await w.p.goto(`${ORIGIN}/T.bento.html`); await ready(); ids.push(await w.p.evaluate(() => window.bento.doc.docId))
+    ok(new Set(ids).size === 4, `each is a space of its own (${ids})`)
+  })
+  for (const [what, more] of [['of a later version', { version: 99 }], ['with rules of a later build', { policy: 'later' }]]) await row(`a sound file ${what}`, ['L', { launch: true, files: { L: put(space('L', more)) } }], async (w) => {
+    const raw = () => w.p.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('L.bento.html')).getFile()).text()), was = await raw()
+    await w.save()
+    ok(await raw() === was && await w.p.evaluate(() => window.bento.readonly), 'it is open read-only, and ⌘S writes nothing over it')
+  })
   await row('a template, opened by a double click', ['T'], async (w) => {
     const was = JSON.stringify(await w.file('T'))
     await w.type('a', ', mine'); await w.save()

@@ -214,7 +214,7 @@ const SEP = elKey('', '')
 /** The name wroteSince gives a line. */
 export const blockKey = elKey
 /** what somebody writes in a line, besides its text */
-const WORDS = new Set(['html', 'rows', 'value', 'caption', 'alt', 'title', 'desc', 'url'])
+const WORDS = new Set(['html', 'rows', 'value', 'caption', 'alt', 'title', 'desc', 'url', 'comments', 'src'])
 
 /** The pages a batch of ops names. (One op may wait in the engine for another
  *  and land with a later batch: the page in view is always captured, so the
@@ -342,7 +342,8 @@ export class SyncSession extends KernelSession {
     this.whenFree(() => {
       this.touches.pages = pagesOf(ops)
       this.touches.by = ops.find((o) => typeof o?.a === 'string')?.a ?? ''
-      try { super.applyRemote(ops) } finally { this.touches.pages = null; this.space.arrival = null }
+      this.deletes = [...ops, ...super.unplaced()].some((o) => o?.op === 'del')
+      try { super.applyRemote(ops) } finally { this.touches.pages = null; this.touches.by = ''; this.deletes = true; this.space.arrival = null }
     })
   }
   override applySnapshot(...a: Parameters<KernelSession['applySnapshot']>): void {
@@ -362,6 +363,8 @@ export class SyncSession extends KernelSession {
 
   /** The engine's clock now: a letter written later has a later one. */
   clock(): number { return this.state.lamport }
+  /** May what is being taken in delete something? A whole copy may. */
+  deletes = true
   /** Whose change is being taken in, while it is; none for a whole copy. */
   get from(): string | undefined { return this.touches?.by || undefined }
 

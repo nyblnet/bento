@@ -107,7 +107,7 @@ import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
 import { leftSaid } from './sound.ts'
-import { Unseen, saidIn, takeAway, type Mine } from './lostwords.ts'
+import { Unseen, saidIn, sayOf, takeAway, times, type Mine } from './lostwords.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
@@ -1152,8 +1152,10 @@ export class Editor {
     })
     session.onPeers(() => { this.collab?.onPeersChanged(); look() })
     const look = (): void => this.unseen?.peers(session.peers(), session.clock(), Date.now())
-    setInterval(() => { if (sharingOn(this.store)) look() }, 2500)
+    setInterval(look, 2500)
     this.unseen = new Unseen(session.actor, session.clock(), takeAway(this.store.doc))
+    // the words are only here: closing the window would let them go
+    addEventListener('beforeunload', (e) => { if (this.lost.length) e.preventDefault() })
     session.away = () => (sharingOn(this.store) ? this.unseen?.keep(session.clock(), Date.now()) ?? [] : [])
     this.pres().attachSession(session)
     // The relay refuses things the user can act on — too large, room full. For
@@ -1871,38 +1873,56 @@ export class Editor {
   private mineBefore(): void {
     this.mine = null
     const u = this.unseen, session = this.session
-    if (!u || !session || this.store.readOnly) return
+    if (!u || !session || this.store.readOnly || !session.deletes) return
     const wrote = session.wroteSince(u.since(session.from, session.clock(), Date.now()))
     if (!wrote.size) return
     this.mine = new Map()
     for (const p of this.store.doc.pages) p.blocks.forEach((b, i) => {
       const words = wrote.get(blockKey(p.id, b.id))
-      if (words !== undefined) this.mine!.set(blockKey(p.id, b.id), { page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify(b), words, prev: p.blocks.slice(0, i).map((x) => x.id).reverse() })
+      // a part of a drawing, a formula or a program is none
+      if (words !== undefined) this.mine!.set(blockKey(p.id, b.id), { page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify(b), words: ['diagram', 'math', 'code'].includes(b.type) ? null : words, prev: p.blocks.slice(0, i).map((x) => x.id).reverse() })
     })
   }
+
+  /** What every line says, or these. */
+  private texts(blocks = this.store.doc.pages.flatMap((p) => p.blocks)): string[] { return blocks.map((b) => sayOf(JSON.stringify(b))) }
 
   /** …and after it: is one of those lines gone? */
   private wordsGone(a: Arrival): void {
     const mine = this.mine
     this.mine = null
+    if (this.lost.length) queueMicrotask(() => this.offerWords())
     if (!mine) return
-    const gone = new Set(a.gone)
-    for (const ch of a.pages) for (const b of ch.blocks) if (b.after === undefined) gone.add(blockKey(ch.id, b.id))
-    const lines = [...mine].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m).filter((m) => saidIn(m))
+    const gone = new Set(a.gone), before: string[] = [], after: string[] = []
+    for (const ch of a.pages) for (const b of ch.blocks) {
+      if (b.before !== undefined) before.push(sayOf(b.before))
+      if (b.after === undefined) gone.add(blockKey(ch.id, b.id)); else after.push(sayOf(b.after))
+    }
+    for (const p of a.added) after.push(...this.texts((JSON.parse(p.json) as Page).blocks))
+    const lines = [...mine].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m)
+    if (!lines.length) return
+    for (const m of lines) if (gone.has(m.page)) before.push(sayOf(m.json))
+    const now = this.texts()
+    for (const m of lines) { const w = saidIn(m); m.need = times(w, now) - times(w, after) + times(w, before) }
     // what is kept by itself is kept a moment later: the line with the caret in it, words that went along when lines were joined
-    if (lines.length) setTimeout(() => { this.lost.push(...lines); this.offerWords() }, 700)
+    setTimeout(() => { this.lost.push(...lines); this.offerWords() }, 700)
+  }
+
+  /** Of the lines that went, those that are still missing. */
+  private stillLost(): Mine[] {
+    const there = this.texts()
+    const wordless = (m: Mine): boolean => !!(JSON.parse(m.json) as Block).src && !this.store.block(m.id)
+    return this.lost.filter((m, i, l) => (saidIn(m) ? times(saidIn(m), there) < (m.need ?? 1) : wordless(m)) && l.findIndex((x) => x.id === m.id && x.page === m.page) === i)
   }
 
   private offerWords(): void {
-    const s = this.store
-    const there = s.doc.pages.map((p) => p.blocks.map((b) => saidIn({ json: JSON.stringify(b), words: null } as Mine)).join('\n')).join('\n')
-    this.lost = this.lost.filter((m, i, l) => !there.includes(saidIn(m)) && l.findIndex((x) => x.id === m.id && x.page === m.page) === i)
+    this.lost = this.stillLost()
     this.lostBar?.remove()
     this.lostBar = null
     if (!this.lost.length) return
     const bar = el('div', 'sp-banner sp-lostwords')
     const short = (w: string): string => (w.length > 80 ? w.slice(0, 80) + '…' : w)
-    const said = this.lost.slice(0, 6).map((m) => '“' + short(saidIn(m)) + '”').join(' ')
+    const said = this.lost.slice(0, 6).map((m) => '“' + short(saidIn(m) || t('Image')) + '”').join(' ')
     bar.append(el('span', '', t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') })))
     const button = (label: string, cls: string, run: () => void): void => {
       const b = el('button', cls, label) as HTMLButtonElement
@@ -1911,7 +1931,7 @@ export class Editor {
       bar.append(b)
     }
     const done = (): void => { bar.remove(); this.lostBar = null; this.lost = [] }
-    button(t('Put my words back'), 'sp-btn sp-primary', () => { const l = this.lost; done(); this.putWordsBack(l) })
+    button(t('Put my words back'), 'sp-btn sp-primary', () => { const l = this.stillLost(); done(); this.putWordsBack(l) })
     button(t('Let them go'), 'sp-btn', done)
     document.body.prepend(bar)
     this.lostBar = bar
@@ -1933,7 +1953,8 @@ export class Editor {
         }
         const was = JSON.parse(m.json) as Block, id = newBlock().id
         const back: Block = m.words === null ? { ...was, id } : { ...newBlock(was.type), id, html: sanitizeInline(m.words), ...(was.lang ? { lang: was.lang } : {}) }
-        if (was.parent && page.blocks.some((b) => b.id === was.parent)) back.parent = was.parent; else delete back.parent
+        const under = was.parent && (put.get(was.parent) ?? was.parent)
+        if (under && page.blocks.some((b) => b.id === under)) back.parent = under; else delete back.parent
         const above = m.prev.map((x) => put.get(x) ?? x).find((x) => page.blocks.some((b) => b.id === x))
         page.blocks.splice(above ? page.blocks.findIndex((b) => b.id === above) + 1 : 0, 0, back)
         put.set(m.id, id)
