@@ -1289,6 +1289,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-alone.ts
 
+    - name: what every choice of a type or a kind makes of a column (every pair, by hand)
+      shell: bento-step {0}
+      run: node scripts/test-dash-conversions.ts
+
     - name: a value of a dataset is read, written and parked in one way, with its edit and its column's type
       shell: bento-step {0}
       run: node scripts/test-dash-one-value.ts

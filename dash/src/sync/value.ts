@@ -31,13 +31,13 @@ export const noteIn = (o: { in?: Record<string, ColumnType>; names?: Record<stri
 
 /** (from one of these to the other no value is written anew, so none is read anew) */
 export const isText = (t: ColumnType | undefined): boolean => t === 'text' || t === 'enum'
-export const isList = (c: Pick<Column, 'kind'> | undefined): boolean => c?.kind === 'link' || c?.kind === 'multi'
+export const isList = (c: { kind?: Column['kind'] } | undefined): boolean => c?.kind === 'link' || c?.kind === 'multi'
 /** By what type a column reads its values. Among links and choices all is text, whatever type it was given: a number there would be a record */
 export const typeIn = (c: Pick<Column, 'type' | 'kind'> | undefined): ColumnType | undefined => (isList(c) ? 'text' : c?.type)
 /** Would a column of this type make something else of it, by its text? */
 export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayRead(v) && readBack(v, type) !== v
 
-/** What stands in the column as it is now. `gone`: was this record deleted, ever? Then it has no name. */
+/** What stands in the column as it is now. `gone`: was this record deleted since the edit? Then it has no name. */
 export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, gone: (to: string, rid: number) => boolean): unknown {
   if (x.v === null || x.v === undefined || !col) return x.v
   const type = typeIn(col)

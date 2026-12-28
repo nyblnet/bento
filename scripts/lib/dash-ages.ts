@@ -52,7 +52,7 @@ export class Ages {
           if (!this.said.has(id)) continue
           const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, want = this.said.get(id) ?? null
           // (a list in a column that is none by now: the choices, or what its records are called, without the ones that were deleted since)
-          const x: any = this.names.get(id), text = Array.isArray(want) && x ? (x.to === undefined ? want : want.flatMap((q: number) => (x.of?.[q] && !s.tombs[`s${NS}${x.to}`] && !s.tombs[`r${NS}${x.to}${NS}${q}`] ? [x.of[q]] : []))).join(', ') : undefined
+          const x: any = this.names.get(id), text = Array.isArray(want) && x ? (x.to === undefined ? want : want.flatMap((q: number) => (x.of?.[q] && ![`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`].some((m) => s.tombs[m] && newer(s.tombs[m], age)) ? [x.of[q]] : []))).join(', ') : undefined
           const is = (y: unknown): boolean => String(v) === String(y) || READ_AS.some((q) => String(readBack(y, q)) === String(v))
           if (!is(want) && !(text !== undefined && (text === '' ? v === null : is(text)))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }

@@ -2,71 +2,112 @@
 // Sync changes nothing for the person who works: what a workbook without sync shows after some acts, one with it shows too,
 // and so does a colleague who hears of them, and somebody who is given the state at the end.
 //
-//   node scripts/test-dash-alone.ts            (RUNS=n SEED=n ONLY=n ACTS=n)
+//   node scripts/test-dash-alone.ts            (RUNS=n SEED=n ONLY=n ACTS=n); at a release 75 times as many
 //
 // The rigs with several people ask whether all copies are the same. A column of links made one of choices was emptied, on every
 // copy, by the note that travels with a value: they agreed. So here the measure is the store alone, which knows no such note.
-// Random acts on one column: its type and its kind, links, choices, what is typed, rows and records deleted, the column itself,
-// undo and redo, saved and opened again.
+// Random acts, those of the menus: a column's type and kind, links from both sides, choices, what is typed, corrections and looks, rows
+// and records put in, deleted, sorted and moved, a formula, the column itself, undo and redo, saved and opened again. Compared after each
+// act: columns, values, what a link, a lookup and a rollup show, and every formula's result. What each conversion SHOULD give is
+// written by hand in test-dash-conversions.ts: a store without sync can be wrong too.
 
-import { Person, Store, copy, dice, failed, type Any } from './lib/dash-people.ts'
+import { Person, Store, applyPatch, copy, dice, failed, numbers, type Any } from './lib/dash-people.ts'
 const { kindPatches } = await import('../dash/src/kinds.ts') as Any
-const { setLinkPatches, linkCells } = await import('../dash/src/links.ts') as Any
-const RUNS = Number(process.env.RUNS ?? 3000), SEED = Number(process.env.SEED ?? 1), ACTS = Number(process.env.ACTS ?? 7), ONLY = Number(process.env.ONLY ?? 0)
+const { setLinkPatches, linkCells, derivedVectors } = await import('../dash/src/links.ts') as Any
+const RUNS = Number(process.env.RUNS ?? (process.env.BENTO_RELEASE_APP ? 30_000 : 400)), SEED = Number(process.env.SEED ?? 1), ACTS = Number(process.env.ACTS ?? 7), ONLY = Number(process.env.ONLY ?? 0)
 let checks = 0, failures = 0
 const ok = (cond: boolean, msg: string, more?: unknown): void => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok   ' : 'FAIL '} ${msg}${cond || more === undefined ? '' : `\n        ${typeof more === 'string' ? more : JSON.stringify(more)}`}`) }
 const warn = console.warn; console.warn = () => {}
 
 const NAMES = ['Ada', 'Bo', 'Cy'], ROWS = 4
+const ref = (id: string, name: string, formula: string, type = 'text'): Any => ({ id, name, type, formula })
 const book = (type: string, v: Any[], more: Any = {}): Any => ({ format: 'bento/dash', version: 1, docId: 'alone', title: 't', modified: '2026-01-01T00:00:00Z', sheets: [
-  { id: 'o', name: 'Orders', kind: 'table', columns: [{ id: 'n', name: 'N', type: 'text' }, { id: 'c', name: 'C', type, ...more }], rids: [[1, ROWS]], nextRid: ROWS + 1, steps: [], data: { n: { enc: 'raw', v: ['p', 'q', 'r', 's'] }, c: { enc: 'raw', v } } },
-  { id: 'cl', name: 'Clients', kind: 'table', columns: [{ id: 'nm', name: 'Name', type: 'text' }], rids: [[1, 3]], nextRid: 4, steps: [], data: { nm: { enc: 'raw', v: NAMES } } }] })
+  { id: 'o', name: 'Orders', kind: 'table', rids: [[1, ROWS]], nextRid: ROWS + 1, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }, { id: 'c', name: 'C', type, ...more }, { id: 'w', name: 'W', type: 'text', kind: 'link', to: 'cl' },
+    { id: 'lu', name: 'LU', type: 'text', kind: 'lookup', via: 'w', field: 'nm' }, { id: 'ro', name: 'RO', type: 'number', kind: 'rollup', via: 'c', field: 'a', agg: 'sum' }, ref('f', 'F', 'IFERROR(C&"!","?")'), ref('g', 'G', 'IFERROR(C*2,-1)', 'number')],
+    data: { n: { enc: 'raw', v: ['p', 'q', 'r', 's'] }, c: { enc: 'raw', v }, w: { enc: 'raw', v: [[1], [2, 3], null, [3]] } } },
+  { id: 'cl', name: 'Clients', kind: 'table', columns: [{ id: 'nm', name: 'Name', type: 'text' }, { id: 'a', name: 'Amount', type: 'number' }], rids: [[1, 3]], nextRid: 4, steps: [], data: { nm: { enc: 'raw', v: NAMES }, a: { enc: 'raw', v: [10, 20, 30] } } },
+  { id: 's', name: 'Sums', kind: 'canvas', cells: { A1: { f: '=SUM(Clients!B2:B9)' }, A2: { f: '=COUNTA(Clients!A2:A9)' } } }] })
 const START: Array<() => Any> = [
   () => book('text', ['Ada', 'Bo, Cy', 'x', null]), () => book('number', [2, 1, 5, null]), () => book('bool', [true, false, null, true]), () => book('percent', [0.12, 1, 0.5, null]), () => book('date', ['2024-05-06', '2024-05-06T10:30', null, '2025-01-01']),
   () => book('text', [[1], [2], [3, 1], null], { kind: 'link', to: 'cl' }), () => book('text', [['Ada'], ['Ada', 'Bo'], ['x'], null], { kind: 'multi', options: ['Ada', 'Bo', 'x'] }),
+  // (a text that stood among numbers when the file was opened: nobody knows any more how it was typed)
+  () => book('number', [2, '007', 5, 'x']), () => book('money', ['1,200.5', 4, '12%', null]), () => book('text', [5, true, 'Ada', '2024-05-06']), () => book('bool', ['maybe', true, false, 3]),
 ]
 const TYPED = ['Ada', 'Bo, Cy', '007', '1,200.5', '12%', '✓', 'yes', '2024-05-06', '1/2/2024', 'x', 5, 0.12, true, false, null, '7e1', '$7.50']
 /** what everybody sees: the columns, the values, and what a link names */
-const seen = (doc: Any): string => JSON.stringify(doc.sheets.map((t: Any) => [t.id, t.rids, t.columns, t.columns.map((c: Any) => { const d = t.data[c.id]; return d?.enc === 'dict' ? d.idx.map((i: number | null) => (i === null ? null : d.dict[i])) : d?.v }), t.columns.filter((c: Any) => c.kind === 'link').map((c: Any) => linkCells(doc, t, c))]), (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v))
+const sorted = (_k: string, v: Any): Any => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)
+const held = (t: Any, c: Any): Any[] | undefined => { const d = t.data[c.id]; return d?.enc === 'dict' ? d.idx.map((i: number | null) => (i === null ? null : d.dict[i])) : d?.v }
+// (a formula by what it gives: that its text follows a column that is renamed, moved or deleted is the engine's work, and test-dash-people.ts has it)
+const seen = (doc: Any): string => JSON.stringify([doc.sheets.map((t: Any) => (t.kind !== 'table' ? [t.id] : [t.id, t.rids, t.columns.map((c: Any) => (c.formula ? { ...c, formula: 'yes' } : c)), t.cells && Object.keys(t.cells).length ? t.cells : {}, t.columns.map((c: Any) => held(t, c)), t.columns.filter((c: Any) => c.kind === 'link').map((c: Any) => linkCells(doc, t, c)), [...derivedVectors(doc, t).vectors].map(([k, v]: Any) => [k, v])])), [...numbers(doc)]], sorted)
 
 type Act = { say: string; do: (s: Any) => Any[] | null } | { say: 'undo' | 'redo' | 'reopen' }
 const sheet = (s: Any, id: string): Any => s.doc.sheets.find((x: Any) => x.id === id), col = (s: Any): Any => sheet(s, 'o')?.columns.find((c: Any) => c.id === 'c')
 const rids = (t: Any): number[] => t.rids.flatMap(([a, n]: number[]) => Array.from({ length: n }, (_, i) => a + i))
-const kind = (k: string | null): Act => ({ say: `kind ${k}`, do: (s) => (col(s) ? kindPatches(s.doc, sheet(s, 'o'), col(s), k, { to: 'cl' }) : null) })
-const type = (t: string): Act => ({ say: `type ${t}`, do: (s) => (!col(s) ? null : [...(col(s).kind ? kindPatches(s.doc, sheet(s, 'o'), col(s), null) : []), { op: 'setColumn', sheet: 'o', col: 'c', patch: { type: t } }]) })
-const type_ = (at: number, v: Any, pick: number): Act => ({ say: `cell ${at} ${JSON.stringify(v)} ${pick}`, do: (s) => { const t = sheet(s, 'o'), c = col(s), l = t ? rids(t) : []; if (!c || !l.length) return null; const rid = l[at % l.length]; const cl = rids(sheet(s, 'cl'))
-  return c.kind === 'link' ? setLinkPatches(s.doc, t, c, rid, cl.filter((_, i) => pick >> i & 1)) : [{ op: 'setCells', sheet: 'o', col: 'c', rids: [rid], v: [c.kind === 'multi' ? [...'AB'].filter((_, i) => pick >> i & 1) : v] }] } })
+const VIA: Any = { to: 'cl', via: 'w', field: 'a', agg: 'sum' }
+const kind = (k: string | null): Act => ({ say: `kind ${k}`, do: (s) => (col(s) ? kindPatches(s.doc, sheet(s, 'o'), col(s), k, VIA) : null) })
+const type = (t: string): Act => ({ say: `type ${t}`, do: (s) => (!col(s) || (!col(s).kind && col(s).type === t) ? null : [...(col(s).kind ? kindPatches(s.doc, sheet(s, 'o'), col(s), null) : []), ...(col(s).type === t ? [] : [{ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: t } }])]) })
+const row = (s: Any, i: number, id = 'o'): number => { const l = rids(sheet(s, id)); return l[i % l.length] }
+const type_ = (at: number, v: Any, pick: number): Act => ({ say: `cell ${at} ${JSON.stringify(v)} ${pick}`, do: (s) => { const t = sheet(s, 'o'), c = col(s); if (!c || c.formula || c.kind === 'lookup' || c.kind === 'rollup') return null; const cl = rids(sheet(s, 'cl'))
+  return c.kind === 'link' ? setLinkPatches(s.doc, t, c, row(s, at), cl.filter((_, i) => pick >> i & 1)) : [{ op: 'setCells', sheet: 'o', col: 'c', rids: [row(s, at)], v: [c.kind === 'multi' ? ['Ada', 'B', 'x'].filter((_, i) => pick >> i & 1) : v] }] } })
+let fresh = 7000
 const act = (R: () => number): Act => {
-  const pick = <T,>(l: readonly T[]): T => l[Math.floor(R() * l.length)], x = R()
-  if (x < 0.24) return kind(pick([null, 'link', 'multi', 'url', 'rating', 'link', 'multi']))
-  if (x < 0.36) return type(pick(['text', 'number', 'money', 'percent', 'bool', 'date']))
-  if (x < 0.55) return type_(Math.floor(R() * 4), pick(TYPED), 1 + Math.floor(R() * 7))
-  if (x < 0.62) { const i = Math.floor(R() * 4); return { say: `row ${i} away`, do: (s) => { const l = rids(sheet(s, 'o')); return l.length > 1 ? [{ op: 'deleteRows', sheet: 'o', rids: [l[i % l.length]] }] : null } } }
-  if (x < 0.66) return { say: 'column away', do: (s) => (col(s) ? [{ op: 'removeColumn', sheet: 'o', col: 'c' }] : null) }
-  if (x < 0.68) return { say: 'a record renamed', do: (s) => { const l = rids(sheet(s, 'cl')); return [{ op: 'setCells', sheet: 'cl', col: 'nm', rids: [l[0]], v: ['Zoe'] }] } }
-  if (x < 0.91) return { say: 'undo' }
-  return { say: R() < 0.75 ? 'redo' : 'reopen' }
+  const pick = <T,>(l: readonly T[]): T => l[Math.floor(R() * l.length)], x = R(), i = Math.floor(R() * 4), n = ++fresh
+  if (x < 0.20) return kind(pick([null, 'link', 'multi', 'url', 'rating', 'link', 'multi', 'email', 'phone', 'duration', 'lookup', 'rollup']))
+  if (x < 0.30) return type(pick(['text', 'number', 'money', 'percent', 'bool', 'date']))
+  if (x < 0.45) return type_(i, pick(TYPED), Math.floor(R() * 8))
+  if (x < 0.50) return { say: `row ${i} away`, do: (s) => (rids(sheet(s, 'o')).length > 1 ? [{ op: 'deleteRows', sheet: 'o', rids: [row(s, i)] }] : null) }
+  if (x < 0.54) { const v = pick(TYPED); return { say: `a new row ${JSON.stringify(v)}`, do: (s) => { const c = col(s); return [{ op: 'insertRows', sheet: 'o', rids: [n], at: [Math.min(i, rids(sheet(s, 'o')).length)], values: { n: ['new'], ...(c && !c.formula && !c.kind ? { c: [v] } : {}) } }] } } }
+  if (x < 0.57) return { say: 'column away', do: (s) => (col(s) ? [{ op: 'removeColumn', sheet: 'o', col: 'c' }] : null) }
+  if (x < 0.59) return { say: 'a record renamed', do: (s) => [{ op: 'setCells', sheet: 'cl', col: 'nm', rids: [row(s, i, 'cl')], v: ['Zoe'] }] }
+  if (x < 0.61) return { say: `record ${i} away`, do: (s) => (rids(sheet(s, 'cl')).length > 1 ? [{ op: 'deleteRows', sheet: 'cl', rids: [row(s, i, 'cl')] }] : null) }
+  if (x < 0.63) { const p = Math.floor(R() * 8); return { say: `linked from the other side ${p}`, do: (s) => { const t = sheet(s, 'cl'), c = t.columns.find((y: Any) => y.inverseOf); return c ? setLinkPatches(s.doc, t, c, row(s, i, 'cl'), rids(sheet(s, 'o')).filter((_, j) => p >> j & 1)) : null } } }
+  if (x < 0.66) { const o = pick([{ v: 99, was: 5 }, { bold: true }, null, { v: 'word', was: 'x', bg: '#ff0000' }]); return { say: `corrected ${i} ${JSON.stringify(o)}`, do: (s) => (col(s) ? [{ op: 'setOverrides', sheet: 'o', keys: [`c:${row(s, i)}`], v: [o] }] : null) } }
+  if (x < 0.67) return { say: 'renamed', do: (s) => (col(s) ? [{ op: 'setColumn', sheet: 'o', col: 'c', patch: { name: `C${n}` } }] : null) }
+  if (x < 0.70) return { say: 'a formula', do: (s) => (col(s) ? [...(col(s).kind ? kindPatches(s.doc, sheet(s, 'o'), col(s), null) : []), { op: 'setColumn', sheet: 'o', col: 'c', patch: { formula: col(s).formula ? undefined : 'N&"?"' } }] : null) }
+  if (x < 0.72) return { say: 'columns moved', do: (s) => { const l = sheet(s, 'o').columns.map((c: Any) => c.id); return [{ op: 'reorderColumns', sheet: 'o', order: [...l.slice(1), l[0]] }] } }
+  if (x < 0.93) return { say: 'undo' }
+  return { say: R() < 0.8 ? 'redo' : 'reopen' }
 }
-/** null when all is well, or who saw what else, after which act */
-const run = (start: Any, acts: readonly Act[]): string | null => {
-  let bare = new Store(copy(start)), a = new Person('ann', copy(start)); const b = new Person('bob', copy(start)); let from = copy(start)
+/** One act in one store, as the app makes it: null, or why it was refused. (The app tries a step of several patches on a copy first.) */
+const go = (s: Any, x: Act): string | null => {
+  try {
+    if (x.say === 'undo') s.undo(); else if (x.say === 'redo') s.redo()
+    else if ('do' in x) { const l = x.do(s); if (!l?.length) return 'nothing to do'; const trial = copy(s.doc); for (const p of l) applyPatch(trial, copy(p)); s.commit(l) }
+    return null
+  } catch (e) { return String(e).slice(0, 80) }
+}
+const others = (is: string, want: string, who: string, acts: readonly Act[]): string | null => {
+  if (is === want) return null
+  let i = 0; while (is[i] === want[i]) i++
+  return `${who}, after ${acts.map((y) => y.say).join(' · ')}:\n          …${is.slice(Math.max(0, i - 160), i + 140)}…\n          instead of\n          …${want.slice(Math.max(0, i - 160), i + 140)}…`
+}
+let refused = 0
+/** null when all is well, or who saw what else, after which act. `turns`: two people, one after the other, each hearing the other in between. */
+const run = (start: Any, acts: readonly Act[], turns = false): string | null => {
+  let bare = new Store(copy(start)); const p = [new Person('ann', copy(start)), new Person('bob', copy(start))], did: number[] = [], back: number[] = []
   for (const [n, x] of acts.entries()) {
-    const go = (s: Any): string => { try { if (x.say === 'undo') s.undo(); else if (x.say === 'redo') s.redo(); else if ('do' in x) { const l = x.do(s); if (l?.length) s.commit(l) } return '' } catch (e) { return String(e).slice(0, 80) } }
-    if (x.say === 'reopen') { bare = new Store(copy(bare.doc)); b.hear(a.mail()); a = a.reopen(`ann${n}`); from = null as Any; continue }
-    // (a step that is refused: a store without sync has done half of it by then, and with sync it is tried on a copy first: nothing changes)
-    const f = go(a.store), e = f && x.say !== 'undo' && x.say !== 'redo' ? go(new Store(copy(bare.doc))) : go(bare), want = seen(bare.doc), last = `after ${acts.slice(0, n + 1).map((y) => y.say).join(' · ')}`
-    if (e !== f) return `${last}: alone “${e}”, with sync “${f}”`
-    if (seen(a.store.doc) !== want) return `the one who did it, ${last}:\n          ${seen(a.store.doc)}\n          instead of\n          ${want}`
-    b.hear(a.mail()); if (seen(b.store.doc) !== want) return `a colleague, ${last}:\n          ${seen(b.store.doc)}\n          instead of\n          ${want}`
+    const done = acts.slice(0, n + 1)
+    if (x.say === 'reopen') { bare = new Store(copy(bare.doc)); p[1].hear(p[0].mail()); p[0].hear(p[1].mail()); for (const i of turns ? [0, 1] : [0]) p[i] = p[i].reopen(`${'ab'[i]}${n}`); did.length = back.length = 0; continue }
+    // (whose act it was undoes it: that is what one person doing all of it would undo)
+    const i = x.say === 'undo' ? did.at(-1) : x.say === 'redo' ? back.at(-1) : turns ? n % 3 === 2 ? 0 : n % 2 : 0
+    if (i === undefined) continue
+    // (an undo of what somebody else has written in since is refused, and the app says so: nothing changes, and there the comparison ends)
+    const no = p[i].refusedN, stood = turns ? seen(p[i].store.doc) : '', f = go(p[i].store, x)
+    if (turns && (x.say === 'undo' || x.say === 'redo') && p[i].refusedN > no) { refused++; return others(seen(p[i].store.doc), stood, 'whoever was told that it cannot be undone', done) }
+    const e = go(bare, x)
+    if (e !== f) return `after ${done.map((y) => y.say).join(' · ')}: without sync “${e}”, with sync “${f}”`
+    if (e !== null) continue
+    if (x.say === 'undo') { did.pop(); back.push(i) } else if (x.say === 'redo') { back.pop(); did.push(i) } else { did.push(i); back.length = 0 }
+    const want = seen(bare.doc), how = others(seen(p[i].store.doc), want, 'whoever did it', done); if (how) return how
+    p[1 - i].hear(p[i].mail()); p[i].hear(p[1 - i].mail()); for (const q of [1 - i, i]) { const h = others(seen(p[q].store.doc), want, q === i ? 'whoever did it, once the other has heard' : 'a colleague', done); if (h) return h }
   }
-  const z = new Person('zed', copy(start)); z.merge(a); if (seen(z.store.doc) !== seen(bare.doc)) return `somebody who is given the state, after ${acts.map((y) => y.say).join(' · ')}:\n          ${seen(z.store.doc)}\n          instead of\n          ${seen(bare.doc)}`
-  return null
+  const z = new Person('zed', copy(start)); z.merge(p[0]); return others(seen(z.store.doc), seen(bare.doc), 'somebody who is given the state', acts)
 }
 
 console.log('One act after the other, by hand')
 const U: Act = { say: 'undo' }, RE: Act = { say: 'redo' }, OPEN: Act = { say: 'reopen' }
-const kinds = [null, 'link', 'multi', 'url', 'rating'] as const
-for (const [i, name] of ['text', 'numbers', 'checkboxes', 'percents', 'dates', 'links', 'choices'].entries()) {
+const kinds = [null, 'link', 'multi', 'url', 'rating', 'lookup'] as const
+for (const [i, name] of ['text', 'numbers', 'checkboxes', 'percents', 'dates', 'links', 'choices', 'numbers with a text among them', 'money with texts among it', 'text with real numbers in it', 'checkboxes with a word among them'].entries()) {
   const bad: string[] = []
   for (const k of kinds) for (const m of kinds) for (const l of [[kind(k), U, RE], [kind(k), OPEN, kind(m)], [kind(k), kind(m), U, U]]) { const how = run(START[i](), l); if (how) bad.push(how) }
   ok(!bad.length, `a column of ${name}, given every kind and then every other, undone and done again: as without sync`, bad[0])
@@ -91,6 +132,10 @@ console.log('\nTwo at one moment: what it should be, not only the same')
   two('names made links, and at that moment an address column by a colleague: whoever is later, the names or the links', START[0](), (a, b) => { does(a, kind('link')); does(b, kind('url')) }, { ann: ['Ada', 'Bo, Cy', 'x', null], bob: [[1], [2, 3], 'x', []] })
   two('numbers made links while a colleague makes them money: no record is linked', START[1](), (a, b) => { does(a, kind('link')); b.c({ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: 'money' } }) }, ['2', '1', '5', []])
   two('a row with choices deleted, the column made links by a colleague, and the row back: its text is there', START[6](), (a, b, say) => { a.c({ op: 'deleteRows', sheet: 'o', rids: [2] }); say(); does(b, kind('link')); say(); a.store.undo() }, [[1], [1, 2], 'x', []])
+  // (the records were deleted once and are back: they had their names when the edits were made)
+  const again = (p: Any): void => { p.c({ op: 'deleteRows', sheet: 'cl', rids: [1, 2] }); p.store.undo(); p.c({ op: 'setSheet', id: 'cl' }); p.store.undo() }
+  two('records deleted and back, then names made links and an address column at one moment: the names are kept', START[0](), (a, b, say) => { again(a); say(); late(b, 9); does(a, kind('link')); does(b, kind('url')) }, ['Ada', 'Bo, Cy', 'x', null])
+  two('records deleted and back, a row that links to one deleted, the column made plain by a colleague, the row back: with its name', START[5](), (a, b, say) => { again(a); say(); a.c({ op: 'deleteRows', sheet: 'o', rids: [2] }); say(); does(b, kind(null)); say(); a.store.undo() }, ['Ada', 'Bo', 'Cy, Ada', null])
 }
 { // (a real yes or no in a column of text; the later of the two edits is the one who deletes)
   const z = new Person('zed', START[0]()), b = new Person('bob', START[0]()); z.c({ op: 'setCells', sheet: 'o', col: 'c', rids: [2], v: [false] }); z.c({ op: 'deleteRows', sheet: 'o', rids: [2] }); const m = z.mail()
@@ -104,30 +149,33 @@ console.log('\nTwo at one moment: what it should be, not only the same')
 }
 
 console.log('\nAt random')
-{
-  const bad: string[] = []
-  for (let n = ONLY || SEED; n < (ONLY ? ONLY + 1 : SEED + RUNS); n++) {
-    const { R } = dice(n), i = Math.floor(R() * START.length); let acts = Array.from({ length: ACTS }, () => act(R)), how = run(START[i](), acts)
+for (const [turns, what] of [[false, 'by one person: with sync, for a colleague and by the state'], [true, 'by two who take turns: for both of them and by the state']] as Array<[boolean, string]>) {
+  refused = 0
+  const bad: string[] = [], N = turns ? Math.ceil(RUNS / 2) : RUNS, FROM = ONLY || (turns ? SEED + 2e8 : SEED)
+  for (let n = FROM; n < (ONLY ? ONLY + 1 : FROM + N); n++) {
+    const { R } = dice(n), i = Math.floor(R() * START.length); let acts = Array.from({ length: ACTS }, () => act(R)), how = run(START[i](), acts, turns)
     if (!how) continue
-    for (let k = 0; k < acts.length;) { const less = acts.filter((_, j) => j !== k), h = run(START[i](), less); if (h) { acts = less; how = h; k = 0 } else k++ }
-    bad.push(`${n}: ${how}`)
+    for (let k = 0; k < acts.length;) { const less = acts.filter((_, j) => j !== k), h = run(START[i](), less, turns); if (h) { acts = less; how = h; k = 0 } else k++ }
+    bad.push(`${n}: ${JSON.stringify(held(START[i]().sheets[0], { id: 'c' }))} ${how}`)
   }
-  ok(!bad.length, `${ONLY ? 1 : RUNS} runs of ${ACTS} acts: with sync, for a colleague and by the state it is what it is without (${bad.length} were not)`, bad.slice(0, Number(process.env.SHOW ?? 3)).join('\n        '))
+  ok(!bad.length, `${ONLY ? 1 : N} runs of ${ACTS} acts ${what} it is what it is without sync (${bad.length} were not${turns ? `; ${refused} ended with an undo that was refused, and said so` : ''})`, bad.slice(0, Number(process.env.SHOW ?? 3)).join('\n        '))
 }
 { // two people, apart, and then together: whatever they agree on, a column has what its kind can hold, and shows nobody else's
   const bad: string[] = [], pairs = Math.ceil(RUNS / 2)
-  const wrong = (p: Any, start: Any): string | null => {
+  const wrong = (p: Any, start: Any, keeps: boolean): string | null => {
     const t = p.sh('o'), c = t?.columns.find((x: Any) => x.id === 'c'); if (!c) return null
     const d = t.data.c, v: Any[] = !d ? [] : d.enc === 'dict' ? d.idx.map((i: number | null) => (i === null ? null : d.dict[i])) : d.v
     for (const x of v) { if (Array.isArray(x) && c.kind !== 'link' && c.kind !== 'multi') return `a list in a column of ${c.kind ?? c.type}: ${JSON.stringify(x)}`; if (Array.isArray(x) && x.some((y) => typeof y !== (c.kind === 'link' ? 'number' : 'string'))) return `in a column of ${c.kind}: ${JSON.stringify(x)}`; if (typeof x === 'number' && c.kind === 'link') return `a number among links: ${x}` }
-    void start; return null
+    // (nobody has cleared, deleted or written anything, only made another kind of column of it: no cell may be empty that was not)
+    if (keeps && c.kind !== 'lookup' && c.kind !== 'rollup' && !c.formula) { const was = start.sheets[0].data.c.v; for (const [i, x] of v.entries()) if (was[i] !== null && was[i] !== undefined && (x === null || x === '' || (Array.isArray(x) && !x.length))) return `${JSON.stringify(was[i])} is gone` }
+    return null
   }
   const apart = (start: Any, x: readonly Act[], y: readonly Act[], late: number, state: boolean): string | null => {
     const a = new Person('ann', copy(start)), b = new Person('bob', copy(start)); for (let i = 0; i < late; i++) b.c({ op: 'setTitle', title: `t${i}` })
-    for (const [p, l] of [[a, x], [b, y]] as Any) for (const z of l) { try { if (z.say === 'undo') p.store.undo(); else if (z.say === 'redo') p.store.redo(); else if ('do' in z) { const q = z.do(p.store); if (q?.length) p.c(q) } } catch { /* refused */ } }
+    for (const [p, l] of [[a, x], [b, y]] as Array<[Any, readonly Act[]]>) for (const z of l) if (z.say !== 'reopen') go(p.store, z)
     if (state) { const c = b.reopen('bob'); b.merge(a); a.merge(c) }
     for (let i = 0; i < 4; i++) { const m = a.mail(), n = b.mail(); a.hear(n); b.hear(m) }
-    const how = wrong(a, start) ?? wrong(b, start) ?? (seen(a.store.doc) === seen(b.store.doc) ? null : `not the same:\n          ${seen(a.store.doc)}\n          ${seen(b.store.doc)}`)
+    const keeps = [...x, ...y].every((z) => /^(kind (?!lookup|rollup)|type|undo|redo|renamed|columns moved|a record renamed)/.test(z.say)), how = wrong(a, start, keeps) ?? wrong(b, start, keeps) ?? (seen(a.store.doc) === seen(b.store.doc) ? null : `not the same:\n          ${seen(a.store.doc)}\n          ${seen(b.store.doc)}`)
     return how && `${x.map((z) => z.say).join(' · ')} | ${y.map((z) => z.say).join(' · ')} (${late}, ${state ? 'state' : 'edits'}): ${how}`
   }
   for (let n = SEED; n < SEED + pairs; n++) {

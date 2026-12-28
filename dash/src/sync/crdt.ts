@@ -131,7 +131,7 @@ import { applyCanvasShift, cutsOf, type CanvasShift } from '../gridshift.ts'
 import { applyPatch, readCell, type Patch } from '../store.ts'
 import { isKept, isList, isOdd, isText, noteIn, ofThese, readVal, recordsIn, typeIn, valOf, type Naming, type Note, type Val } from './value.ts'
 export type { Naming } from './value.ts'
-import { rowLabel } from '../links.ts'
+import { namesOf, rowLabel } from '../links.ts'
 import { applyHide, outlineOf } from '../outline.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
 import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
@@ -1237,14 +1237,15 @@ export class DashSync {
     return { to: to?.id ?? col.to ?? '', of: Object.fromEntries((to ? [...new Set(lists.flatMap(recordsIn))] : []).flatMap((x) => { const name = rowLabel(to!, x); return name ? [[x, name] as const] : [] })) } // (its table may be deleted)
   }
   /** …without the names of records that were deleted since, or that are in none of its rows: for what leaves this window */
-  private named_(x: Naming, v: readonly unknown[]): Naming { const l = ofThese(x, v.flatMap(recordsIn)); return l.of ? { ...l, of: Object.fromEntries(Object.entries(l.of).filter(([rid]) => !this.onceGone(x.to!, Number(rid)))) } : l }
+  private named_(x: Naming, v: readonly unknown[], at: Reg): Naming { const l = ofThese(x, v.flatMap(recordsIn)); return l.of ? { ...l, of: Object.fromEntries(Object.entries(l.of).filter(([rid]) => !this.goneSince(x.to!, Number(rid), at))) } : l }
   unnamed(o: Op): Op {
     if ((o.op !== 'cell' && o.op !== 'rins') || !o.names) return o
     const l = (c: string): readonly unknown[] => (o.op === 'cell' ? (c === o.col ? o.v : []) : o.vals?.[c] ?? [])
-    return { ...o, names: Object.fromEntries(Object.entries(o.names).map(([c, x]) => [c, this.named_(x, l(c))])) }
+    return { ...o, names: Object.fromEntries(Object.entries(o.names).map(([c, x]) => [c, this.named_(x, l(c), [o.l, o.a])])) }
   }
-  /** Was this record deleted, ever? Then it has no name, for good: also when it is back, or it would depend on who still knew it. */
-  private onceGone(to: string, rid: number): boolean { return !!this.tombs[shNode(to)] || !!this.tombs[rowNode(to, rid)] }
+  /** Was this record deleted since the edit that names it? Then it has no name there, for good: also when it is back, or it would depend on
+   *  who still knew it. (One that was deleted before and is back had its name when that edit was made.) */
+  private goneSince(to: string, rid: number, at: Reg): boolean { return [shNode(to), rowNode(to, rid)].some((n) => !!this.tombs[n] && regNewer(this.tombs[n], at)) }
   /** the columns that the edit at hand puts in, which the document has not got yet */
   private mints = new Map<string, Column>()
   /** …and what a column is at the end of the step at hand: a change of kind writes the values first, while it is still the other, and so does an undo */
@@ -1276,7 +1277,7 @@ export class DashSync {
   }
   /** …one of this window's own, as it was just written */
   private mine_(n: string, key: string, v: unknown, r: Reg): Val { return this.typedOf(n, key, r) ?? valOf(clone(v), r, {}) }
-  private readsAs(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined): unknown { return readVal(x, col, (to, rid) => this.onceGone(to, rid)) }
+  private readsAs(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined): unknown { return readVal(x, col, (to, rid) => this.goneSince(to, rid, x.r)) }
   /** what is written into the document for it. What was typed is kept, where that is not the same */
   private valShown(t: TableSheet, rid: number, col: string, x: Val, now = t.columns.find((c) => c.id === col)): unknown {
     const n = rowNode(t.id, rid), k = vKey(col), had = this.asTyped[n]?.[k]
@@ -1307,6 +1308,9 @@ export class DashSync {
    * (`mine`: a change that this window made. Its store has read the values, but not from what was typed.)
    */
   private restored = new Set<string>()
+  private kindOf_(node: string, was: { kind?: Column['kind'] } | undefined, is: { kind?: Column['kind'] } | undefined): void { if (isList(was) || isList(is)) this.rekinded.add(node) }
+  /** a column that is put in by somebody else, or again */
+  private anew_(node: string, was: Column | undefined, is: Column | undefined): void { this.restored.add(node); this.kindOf_(node, was, is) }
   private buriedNow = false
   private readAgain(doc: DashDoc, all = false, mine = false): void {
     if (this.buriedNow) { all = true; this.buriedNow = false } // (a record that is deleted has no name)
@@ -1368,7 +1372,7 @@ export class DashSync {
     // (which of what one person wrote another has written over: undo asks, `whose`)
     if (was && (byOf(was) === this.actor) !== (byOf(r) === this.actor)) (byOf(was) === this.actor ? this.over : this.under).set(`${node} ${key}`, Math.min(whenOf(was), this.lamport))
     regs[key] = r
-    if (node[0] === 'c' && (key === 'kind' || key === 'type')) (key === 'kind' ? this.rekinded : this.restored).add(node)
+    if (node[0] === 'c' && key === 'type') this.restored.add(node) // (its kind: `putKey`)
   }
   /** By `<node> <key>`: the latest of ours that somebody else wrote over, and the latest of somebody else's that we did. */
   private over = new Map<string, number>()
@@ -1430,7 +1434,7 @@ export class DashSync {
     }
     const typed = Object.fromEntries(Object.entries(j.asTyped ?? {}).flatMap(([n, m]) => {
       const t = tableOf(this.doc, nodeSheet(n)), l = t && !this.dead(n) && rleHas(t.rids, Number(nodeTail(n))) ? Object.entries(m).filter(([k]) => t.columns.some((c) => c.id === keyCol(k)) && !stash[n]?.[k]) : []
-      return l.length ? [[n, Object.fromEntries(l.map(([k, e]) => [k, e.as ? { ...e, as: this.named_(e.as, [e.v]) } : e]))] as const] : []
+      return l.length ? [[n, Object.fromEntries(l.map(([k, e]) => [k, e.as ? { ...e, as: this.named_(e.as, [e.v], e.r) } : e]))] as const] : []
     }))
     for (const [n, l] of Object.entries(pending)) pending[n] = l.map((o) => this.unnamed(o))
     const lost = j.lost && Object.fromEntries(Object.entries(j.lost).filter(([n]) => !this.dead(n)))
@@ -1513,7 +1517,7 @@ export class DashSync {
         ? isVKey(k) ? (() => { const t = tableOf(this.doc, nodeSheet(n)), i = t ? rleIndex(t.rids, Number(nodeTail(n))) : -1; return t && i >= 0 && t.data[keyCol(k)] ? this.standing(t, keyCol(k), i) : undefined })()
           : { r, v: isCmNode(n) ? remotePart(this.doc, this.stash, n, k, r).v : n[0] === 'c' ? this.kept(n, k, (localNode(this.doc, n) as Record<string, unknown> | undefined)?.[k])
             : (live ??= new Theirs(this.doc, this.toJSON(true))).value(n, k) } : undefined
-      const is = x?.v, as = x?.as && this.named_(x.as, [is])
+      const is = x?.v, as = x?.as && this.named_(x.as, [is], x.r)
       if (is !== undefined && is !== null) out.push([n, k, [r[0], r[1]], clone(is), ...(as ? [null, as] as const : x?.in ? [x.in] as const : [] as const)])
     }
     return out
@@ -1777,7 +1781,7 @@ export class DashSync {
     }
     this.free(doc, patches)
     this.ends = new Map()
-    for (const p of patches) if (p.op === 'setColumn') { const n = colNode(p.sheet, p.col); this.ends.set(n, { ...this.ends.get(n), ...p.patch as Partial<Column> }) }
+    for (const p of patches) if (p.op === 'setColumn') { const n = colNode(p.sheet, p.col); if ('kind' in p.patch) this.kindOf_(n, { ...tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col), ...this.ends.get(n) }, p.patch as Partial<Column>); this.ends.set(n, { ...this.ends.get(n), ...p.patch as Partial<Column> }) }
     const ops: Op[] = []
     // Every patch in the batch is minted against the PRE-batch doc, so the
     // sheet list is the one structure whose intermediate states matter here:
@@ -4114,7 +4118,7 @@ export class DashSync {
     }
     if (isSheet) this.version(nodeSheet(node))
     this.births[node] = stamp
-    if (node[0] === 'c') this.restored.add(node)
+    if (node[0] === 'c') this.anew_(node, tableOf(doc, nodeSheet(node))?.columns.find((c) => c.id === nodeTail(node)), op.node as Column)
     if (!this.pos[node] || regNewer(stamp, this.pos[node].r)) {
       this.pos[node] = { p: isSheet ? DOC_NODE : shNode(nodeSheet(node)), o: op.ord, r: stamp }
     }
@@ -4608,7 +4612,7 @@ export class DashSync {
       if (id[0] === 's' && !rdoc.sheets.some((s) => shNode(s.id) === id)) continue // (said of a sheet that did not come along)
       if (id[0] === 's') { this.version(nodeSheet(id)); this.supersede(doc, nodeSheet(id), r, res) }
       this.births[id] = clone(r)
-      if (id[0] === 'c') this.restored.add(id)
+      if (id[0] === 'c') this.anew_(id, tableOf(doc, nodeSheet(id))?.columns.find((c) => c.id === nodeTail(id)), tableOf(rdoc, nodeSheet(id))?.columns.find((c) => c.id === nodeTail(id)))
       rebirths.push(id)
       if (id[0] === 's') {
         const b = rstate.born?.[nodeSheet(id)]
@@ -5153,7 +5157,8 @@ export class DashSync {
   /** a field of a node, as somebody wrote it */
   private putKey(id: string, node: Record<string, unknown>, k: string, v: unknown): void {
     if (k === 'name' && id[0] === 's') delete this.want[nodeSheet(id)]
-    if (k === 'kind' && id[0] === 'c') this.rekinded.add(id) // (also one that waited, on a column that came back with its values)
+    // (from or to links or choices; another kind reads nothing otherwise: `007` that stands among numbers stays when they are made stars)
+    if (k === 'kind' && id[0] === 'c') this.kindOf_(id, node as Partial<Column>, { kind: v as Column['kind'] })
     writeKey(node, k, v)
   }
   /** the names this commit gives */
@@ -6446,8 +6451,9 @@ export class DashSync {
     const now = (sh: string, col: string, l: unknown[]): unknown[] => {
       const is = tableOf(doc, sh)?.columns.find((c) => c.id === col), was = m.tables?.get(sh)?.columns?.find((c) => c.id === col)
       if (!was?.type || !is || own.has(`${sh} ${col}`)) return l
-      const as = this.namingOf(doc, l, [was])
-      return l.map((v) => (Array.isArray(v) ? this.readsAs(valOf(v, [0, ''], { as }), is) : typeIn(was as Column) === typeIn(is) && isList(was as Column) === isList(is) ? v : this.readsAs(valOf(v, [0, ''], {}), is)))
+      // (records as they are called now: this is an edit of now)
+      const to = was.kind === 'link' && is.kind !== 'link' && was.to ? tableOf(doc, was.to) : undefined
+      return l.map((v) => (to && Array.isArray(v) && v.length ? namesOf(to, recordsIn(v)) || null : Array.isArray(v) ? this.readsAs(valOf(v, [0, ''], {}), is) : typeIn(was as Column) === typeIn(is) && isList(was as Column) === isList(is) ? v : this.readsAs(valOf(v, [0, ''], {}), is)))
     }
     return out.map((p) => (p.op === 'setCells' ? { ...p, v: now(p.sheet, p.col, p.v) }
       : p.op === 'insertRows' && p.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([c, l]) => [c, now(p.sheet, c, l)])) } : p))

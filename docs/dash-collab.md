@@ -567,7 +567,8 @@ The three are one record, `Val` (`value.ts`), wherever a value waits or comes fr
 is still of the one before, and no note is made from its type.
 Among links and choices everything is text, whatever type the column was given at that moment (`typeIn`): a number there would be a
 record. A list says itself what it is: numbers are records, text is a choice (`namingOf`); the kind of its column may change in the very
-step that writes it. A column that starts or stops to be one of links or choices reads its values again (`rekinded`).
+step that writes it. A column that starts or stops to be one of links or choices reads its values again (`rekinded`). Another kind (stars, an
+address) reads nothing again. A record has its name in every edit that was made after it was last deleted, and in none from before (`goneSince`).
 What stands for a value that is missing (`notHere`) is read like the others, but no note is kept of it.
 
 ### 6.9b What is deleted keeps its text: the rules

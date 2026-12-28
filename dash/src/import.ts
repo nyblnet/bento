@@ -460,7 +460,7 @@ export function coerce(raw: string, inf: Inference): unknown {
     case 'number': case 'money': case 'percent': {
       const n = readNumber(s, inf.parsed === 'comma' ? ',' : '.')
       if (n === null) return null
-      return inf.type === 'percent' && s.includes('%') ? n / 100 : n
+      return s.includes('%') ? n / 100 : n // (12% is 0.12 in a column of numbers too, as VALUE has it)
     }
     case 'bool': {
       const t = s.toLowerCase()
