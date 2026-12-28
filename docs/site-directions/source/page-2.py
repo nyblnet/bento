@@ -46,7 +46,7 @@ picture { display: contents }
 .state { font-size: 14.5px; line-height: 1.35; font-weight: 600; white-space: nowrap; display: flex; align-items: center; gap: 8px; margin-bottom: 3px } .state i { width: 8px; height: 8px; border-radius: 50%; border: 1.6px solid currentColor } .state.out i { background: currentColor }
 .vert { display: none }
 .low { position: absolute; left: var(--px, 24px); bottom: 24px; right: 20px; font-size: 16px; line-height: 1.45; text-wrap: pretty; opacity: 0; will-change: opacity }
-.mini { position: absolute; z-index: 3; border-radius: 5px; visibility: hidden }
+.mini { position: absolute; z-index: 3; border-radius: 6px; object-fit: cover; object-position: 50% 0; visibility: hidden }
 
 .end { position: relative }
 .fin { position: absolute; z-index: 1; left: 0; right: 0; top: var(--ft, 40%); padding: 0 24px; text-align: center; opacity: 0; will-change: opacity, transform }
@@ -123,7 +123,7 @@ picture { display: contents }
   const line = (p, a) => { let v = a[0]; STOP.forEach(([s, e], i) => { v = mix(v, a[i + 1], at(p, s, e)) }); return v }
   const put = (el, sh, x, y, s, w, h, o = 1) => { el.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${s.toFixed(4)})`; show(el, o); if (sh) { sh.style.width = w + 'px'; sh.style.height = h + 'px'; sh.style.transform = el.style.transform; show(sh, o) } }
   function paint(p) {
-    const open = at(p, 0, .1), shut = at(p, .84, .95), side = M ? 84 : 128
+    const open = at(p, 0, .1), shut = at(p, .83, .925), side = M ? 84 : 128
     const full = { x: 0, y: 0, w: vw, h: vh, r: 0, pad: M ? 12 : 18, gap: M ? 9 : 16, tr: M ? 20 : 26, nav: M ? 48 : 52 }, logo = { x: vw / 2 - side / 2, y: Math.max(M ? 76 : 86, vh * (M ? .115 : .21)), w: side, h: side, r: side * 7 / 32, pad: side * 5 / 32, gap: side * 2 / 32, tr: side * 2.5 / 32, nav: 0 }, B = {}
     for (const k of Object.keys(full)) B[k] = mix(mix(hero[k], full[k], open), logo[k], shut)
     $('top').style.transform = `translateY(${(-(hero.y - 0) * open).toFixed(1)}px)`; $('top').style.visibility = open === 1 ? 'hidden' : 'visible'; $('bar').classList.toggle('on', open > .86 && shut < .12)
@@ -132,17 +132,17 @@ picture { display: contents }
     const R = { steel: [ix, iy, X - g, ih], peach: [ix + X + g, iy, iw - X - g, Y - g], cream: [ix + X + g, iy + Y + g, iw - X - g, ih - Y - g] }
     for (const k in R) { const [x, y, w, hh] = R[k], e = $(k); e.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; e.style.width = Math.max(0, w).toFixed(2) + 'px'; e.style.height = Math.max(0, hh).toFixed(2) + 'px'; e.style.borderRadius = B.tr.toFixed(2) + 'px' }
     // how much each app holds the page
-    const on1 = at(p, .1, .2) * (1 - at(p, .36, .46)), on0 = at(p, .36, .46) * (1 - at(p, .6, .7)), on2 = at(p, .6, .7), gone = 1 - lin(p, .85, .91)
+    const on1 = at(p, .1, .2) * (1 - at(p, .36, .46)), on0 = at(p, .36, .46) * (1 - at(p, .6, .7)), on2 = at(p, .6, .7), gone = 1 - lin(p, .838, .885)
     const inset = M ? 14 : 30, head = M ? 78 : 92, room = 1 - lin(p, .1, .16), px = Math.max(M ? 14 : 24, 0)
     // The windows are never cut and never leave: at rest a compartment holds its document small and whole, and open it holds it large.
     const seat = (id, sh, r, on, W0, H0, vis, lead) => {
       const el = $(id), [, , w, hh] = r, u = 1 - lin(hh, M ? 104 : 130, M ? 144 : 300), flat = lin(u, 0, .55), lift = lin(u, .5, 1), slim = M ? lin(w, 96, 124) : 1, top = mix(M ? mix(78, 58, room) : head, M ? say : head, on)
       const sCol = (w - 2 * px) / W0, sRow = Math.max(.01, (hh - 2 * (M ? 12 : 14)) / (M ? 560 : 800)), sOpen = M || lead === 's1' ? (w - 2 * inset) / W0 : Math.min((w - 2 * inset) / W0, (hh - top - 26) / 800)
       const s0 = mix(sCol, M ? Math.min(sRow, .2) : sRow, flat), s = mix(s0, sOpen, on), x0 = mix((w - W0 * sCol) / 2, w - (M ? 14 : 18) - W0 * s0, flat), y0 = mix(top, M ? 12 : 14, lift)
-      const full = Math.min(tall(lead || id) * sOpen, Math.max(60, hh - top - (M ? 14 : 26))), low = mix(H0, M ? 560 : 800, flat) * s0, snug = lead === 's1' && !M && full > 950 * sOpen && full < 1015 * sOpen ? 936 * sOpen : full, h = Math.min(tall(id), mix(low, snug, on) / s)
+      const full = Math.min(tall(lead || id) * sOpen, Math.max(60, hh - top - (M ? 14 : 26))), low = id === 's0' && !M ? Math.min((900 + 780 * lin(.53 - s0, 0, .14)) * s0, Math.max(120, hh - top - mix(24, 142, lin(hh, 346, 352)))) : mix(H0, M ? 560 : 800, flat) * s0, snug = lead === 's1' && !M && full > 950 * sOpen && full < 1015 * sOpen ? 936 * sOpen : full, whole = mix(low, snug, on) / s, h = Math.min(tall(id), whole)
       el.style.height = h.toFixed(1) + 'px'; put(el, sh, mix(x0, (w - W0 * sOpen) / 2, on), mix(y0, top, on), s, W0, h, vis * slim * gone)
       // small, the window is a picture made small, so that it stays sharp
-      const m = $('m' + (lead ? 0 : id === 'p1' ? 1 : 2)), tiny = !M && gone === 1 && W0 * s < 330 && id !== 's1'; if (!M && id !== 's1') { m.style.visibility = tiny ? 'visible' : 'hidden'; if (tiny) { m.style.left = mix(x0, (w - W0 * sOpen) / 2, on) + 'px'; m.style.top = mix(y0, top, on) + 'px'; m.style.width = W0 * s + 'px'; m.style.height = h * s + 'px' } }
+      const m = $('m' + (lead ? 0 : id === 'p1' ? 1 : 2)), tiny = !M && gone === 1 && W0 * s < 330 && id !== 's1'; if (!M && id !== 's1') { m.style.visibility = tiny ? 'visible' : 'hidden'; if (tiny) { m.style.left = mix(x0, (w - W0 * sOpen) / 2, on) + 'px'; m.style.top = mix(y0, top, on) + 'px'; m.style.width = W0 * s + 'px'; m.style.height = whole * s + 'px'; sh.style.height = whole + 'px' } }
       el.parentElement.style.setProperty('--px', `${(M ? 16 : mix(px, Math.max(inset, (w - W0 * sOpen) / 2), on)).toFixed(1)}px`)
     }
     seat('p1', $('sh1'), R.peach, on1, W.w, M ? 560 : 800, 1); seat('d1', $('sh2'), R.cream, on2, W.w, M ? 900 : 800, 1)
@@ -151,7 +151,7 @@ picture { display: contents }
     for (const [n, r, on] of [[0, R.steel, on0], [1, R.peach, on1], [2, R.cream, on2]]) { const t = $('t' + n), k = M ? mix(1, .64, room * (1 - on)) : 1, thin = M ? 1 - lin(r[2], 96, 124) : 0; t.style.transform = `scale(${k.toFixed(3)})`; show(t, gone * (1 - thin)); show($('v' + n), gone * thin * (1 - room)); show($('y' + n), gone * lin(on, .8, 1)); show($('l' + n), gone * (1 - room) * (1 - lin(on, 0, .1)) * lin(r[3], 346, 352) * (1 - lin(r[2], 290, 340))) }
     show($('get'), lin(p, .03, .07));
     $('stage').style.setProperty('--ft', `${(logo.y + side + (M ? 26 : 38)).toFixed(0)}px`)
-    const f = at(p, .93, 1); show($('fin'), f); $('fin').style.transform = `translateY(${((1 - f) * 16).toFixed(1)}px)`
+    const f = at(p, .9, .955); show($('fin'), f); $('fin').style.transform = `translateY(${((1 - f) * 16).toFixed(1)}px)`
   }
   // who asked for less motion gets the same scenes as stills
   const HOLD = [0, .28, .53, .78, 1]

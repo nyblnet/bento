@@ -17,7 +17,7 @@ else:
     for n in ('slides', 'space', 'book'): put(f'cap/{n}-light.png', f'{n}-light', (2520, 1400))
     for n in ('deck', 'space', 'book'): put(f'cap/m-{n}-light.png', f'm-{n}-light', (1014, 1456))
     for t in ('dark', 'light'): put(f'cap/m400-deck-{t}.png', f'm400-deck-{t}', (1014, 1040))
-    put('cap/space-light-620x900.png', 't-space-620', (480, 697), 66)
+    Image.open(W + 'cap/space-light-620x1800.png').convert('RGB').crop((0, 0, 1240, 3360)).resize((520, 1409), Image.LANCZOS).save(O + 'img/t-space-620.avif', quality=60, speed=4)
     for n in ('space', 'book', 'sorter'): put(f'cap/m900-{n}-light.png', f'm900-{n}-light', (1014, 2340), 60)
     # of the two documents at the back of the stack only the upper edge is ever seen
     for n in ('space', 'book'):

@@ -89,6 +89,11 @@ ml(238,74,['"title":','‹"Winter timetable"›,','"cover":','"asset:cover"'],m2
 m3=[]
 ml(232,110,['"B5": {',' "f": ‹"=D13"›,',' "format": "#,##0" }'],m3); ml(202,250,['"D8": {',' "f": ‹"=SUMIF(›','‹  Bookings!A1:A20,A8,›','‹  Bookings!F1:F20)"› }'],m3); ml(172,410,['"chart:c1": {',' "kind": "bar",',' "title":',' ‹"Berths by month"› }'],m3)
 assert sm['cells']['D8']['f']=='=SUMIF(Bookings!A1:A20,A8,Bookings!F1:F20)' and sm['cells']['B5']['f']=='=D13'
+def deep(y,lines,rows):
+    for i,t in enumerate(lines): rows.append(f'<pre class="deep" style="left:24px;top:{y+i*18}px">{html.escape(t,quote=False).replace("‹","<b>").replace("›","</b>")}</pre>')
+deep(20,['{ "format": "bento/slides", "version": 1,','  "title": ‹"Winter timetable 2027/28"›,'],mx); deep(110,['"theme": { "background": "#F4F1E9",','  "color": "#0D1B2E", "accent": "#FF9E8A" },','"size": { "width": 1280, "height": 720 }'],mx); deep(180,['"notes": ‹"Two sentences, then the map."›'],mx)
+deep(20,['{ "format": "bento/spaces", "version": 1,','  "title": ‹"Vesper"›, "home": "home",'],m2); deep(156,['"type": "h3", "html": ‹"This week"›','"type": "todo", "done": true,','  "html": ‹"Bedding order for car 14 and 15"›','"type": "todo",','  "html": ‹"Translate the Swedish safety card"›'],m2); deep(380,['"type": "bullet", "html": ‹"<b>12 Dec</b> First night"›'],m2)
+deep(20,['{ "format": "bento/dash", "version": 1,','  "title": ‹"Winter bookings"›,'],m3); deep(172,['"B8": { "v": ‹"Copenhagen – Basel"› },','"B9": { "v": ‹"Amsterdam – Vienna"› },','"B10": { "v": ‹"Paris – Venice"› },'],m3); deep(330,['"E8": { "f": ‹"=D8/C8"›, "format": "0%" },','"G8": { "f": ‹"=D8/F8-1"› },'],m3); deep(492,['"chartData:c1": { "cats": "J8:J11",','  "series": [ { "values": "K8:K11" },'],m3)
 MSRC='\n'.join(mx)
 M2='\n'.join(m2); M3='\n'.join(m3)
 def late(h): return h.replace(' srcset="',' data-srcset="').replace(' src="',' data-src="')
@@ -158,7 +163,7 @@ picture { display: contents }
   .lead { left: 20px; top: 86px; translate: 0 0; margin: 0; width: auto; right: 20px; max-width: none } .lead h1 { font-size: clamp(39px, 11.6vw, 54px) } .lead p { font-size: 16.5px; margin-top: 14px }
   .acts { margin-top: 20px } .acts .btn { padding: 0 18px } .acts .prime { flex: 1 } .acts small { display: none }
   .win { --W: 390px; --H: 560px } .pane, .win::before { border-radius: 24px } .d { display: none } .m { display: block }
-  .src { font-size: 11px } .src pre { line-height: 18px } .src .ph { left: 37px; top: 219.6px; width: 316px; height: 177.75px } .src .lb { font-size: 13px }
+  .src .deep { opacity: var(--deep, 0) } .src { font-size: 11px } .src pre { line-height: 18px } .src .ph { left: 37px; top: 219.6px; width: 316px; height: 177.75px } .src .lb { font-size: 13px }
   .beam { top: -30px; height: 620px } .grip { width: 48px; height: 48px; margin: -24px }
   .cap { height: 172px } .cap > div { grid-template-columns: 1fr; top: 8px } .cap .state { order: -1; padding: 0 0 7px; font-size: 14.5px } .cap p { font-size: 15.5px; line-height: 1.42 } .cap h2 { font-size: 25px }
 }
@@ -234,6 +239,7 @@ picture { display: contents }
     cut($('x'), e1, out + 400); show($('x1'), swap(1)); show($('x1m'), swap(1)); $('ph').style.opacity = (.15 * swap(1)).toFixed(3); show($('x2'), swap(2)); show($('x3'), swap(3))
     // on a phone each line of the source rides the edge and comes to rest at the margin when the edge has passed
     if (M && doc === 1) for (const r of ride) r.style.transform = `translateX(${Math.max(r.dataset.l - parseFloat(r.style.left), Math.min(0, e1 - .62 * W)).toFixed(1)}px)`
+    if (M) $('x').style.setProperty('--deep', lin(.3 - e, 0, .2).toFixed(3))
     beam($('b1'), e1)
     const gy = H * (M ? .86 : .8), g = 1 - lin(p, .02, .08); show($('grip'), g * drawn); $('grip').style.transform = `translate(${(e1 - (gy - H / 2) * TAN).toFixed(1)}px,${gy}px) scale(${(1 / s).toFixed(3)})`
     for (const [id, ...r] of [['c1', .215, .25, .335, .355], ['c2', .5, .535, .65, .675], ['c3', .885, .92, 2, 3]]) { const o = band(p, ...r); show($(id), o); $(id).style.transform = `translateY(${((1 - o) * 8).toFixed(1)}px)` }

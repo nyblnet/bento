@@ -49,6 +49,7 @@ picture { display: contents }
 .lay { position: absolute; inset: 0 } .lay img { height: auto !important } .mk { display: none }
 .tag { position: absolute; z-index: 3; left: 0; top: 0; font-size: 14px; font-weight: 550; line-height: 20px; color: #fff; white-space: nowrap; display: flex; align-items: center; gap: 9px } .tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--peach) }
 #hole { position: absolute; visibility: hidden }
+#rim { position: absolute; visibility: hidden; border-radius: 10px; box-shadow: 0 24px 70px rgba(13, 27, 46, .34), 0 0 0 1px rgba(13, 27, 46, .08) }
 #n0, #n1 { z-index: 1 }
 .art { position: absolute; inset: 0; opacity: 0; will-change: transform, clip-path }
 .art img { inset: auto; left: 0; top: 0; width: 1440px; height: 810px; transform-origin: 0 0; will-change: transform }
@@ -64,7 +65,7 @@ picture { display: contents }
 @media (min-width: 861px) { .cap #c1 { top: 8px; width: max-content; padding: 15px 26px 16px 18px; grid-template-columns: auto 1fr auto; gap: 0 18px; align-items: center; background: rgba(10, 18, 32, .93); border-radius: 18px; box-shadow: 0 24px 60px rgba(2, 6, 14, .5), inset 0 0 0 1px rgba(255, 255, 255, .12) } #c1 .state { padding: 0 0 0 54px } #c1 .mk { display: block } #c1 .mk svg { display: block; width: 44px; height: 44px } #c1 h2 { font-size: 26px } #c1 p { margin-top: 4px } }
 
 .name { position: absolute; z-index: 9; left: 50%; top: 0; width: var(--fw, 340px); margin-left: calc(var(--fw, 340px) / -2); opacity: 0; will-change: transform, opacity; font-size: 15px; line-height: 1.4 }
-.name img { width: 100%; height: auto; border-radius: 11px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .13), 0 24px 50px rgba(2, 6, 14, .45); margin-bottom: 14px }
+.name img { opacity: var(--pic, 1); width: 100%; height: auto; border-radius: 11px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .13), 0 24px 50px rgba(2, 6, 14, .45); margin-bottom: 14px }
 .name b, .name div { opacity: var(--say, 1) } .name b { font-size: clamp(12.4px, 1.36vw, 15px); display: block; font-weight: 600; white-space: nowrap; letter-spacing: -.005em } .name div { display: flex; justify-content: space-between; color: #B9C6D8; font-size: 14.5px } .name em, .name i { font-style: normal } .name .t { display: none }
 .file .fine { font-size: 15px; margin-top: 18px; color: #C3CEDD }
 .file { position: absolute; z-index: 9; left: 0; right: 0; top: calc(50% + 26px); text-align: center; opacity: 0; padding: 0 24px; will-change: opacity, transform }
@@ -104,8 +105,9 @@ picture { display: contents }
       <div class="win side" id="k2"><div class="frame"><picture><source media="(max-width: 860px)" srcset="img/m-edge-book.avif"><img src="img/edge-book.avif" alt="" decoding="async"></picture></div></div>
       <div class="win side" id="k1"><div class="frame"><picture><source media="(max-width: 860px)" srcset="img/m-edge-space.avif"><img src="img/edge-space.avif" alt="" decoding="async"></picture></div></div>
       <div class="win" id="w"><div class="frame" id="fr">
-        <div class="ui" id="u2"><picture><source media="(max-width: 860px)" data-srcset="img/m-space-light.avif"><img data-src="img/space-light.avif" alt="bento/spaces with the plan for a winter timetable: a list of pages, tasks, dates and a board" decoding="async"></picture></div>
         <div class="ui" id="u1"><div class="lay" id="night"><picture><source media="(max-width: 860px)" srcset="img/m400-deck-dark.avif"><img src="img/slides-dark.avif" alt="bento/slides with a deck open: seven slides on the left, the title slide “Sleep through Europe.” in the middle" decoding="async" fetchpriority="high"></picture></div><div class="lay" id="day"><picture><source media="(max-width: 860px)" data-srcset="img/m400-deck-light.avif"><img data-src="img/slides-light.avif" alt="" decoding="async"></picture></div><i id="hole"></i></div>
+        <i id="rim"></i>
+        <div class="ui" id="u2"><picture><source media="(max-width: 860px)" data-srcset="img/m-space-light.avif"><img data-src="img/space-light.avif" alt="bento/spaces with the plan for a winter timetable: a list of pages, tasks, dates and a board" decoding="async"></picture></div>
         <div class="art" id="art"><img src="img/art.avif" alt="" decoding="async"></div>
         <div class="dim" id="dim"></div>
         <div class="ui" id="u3"><picture><source media="(max-width: 860px)" data-srcset="img/m-book-light.avif"><img data-src="img/book-light.avif" alt="bento/dash with a forecast of the winter: a table of five lines, live formulas and two charts" decoding="async"></picture></div>
@@ -153,7 +155,7 @@ picture { display: contents }
     for (const n of [0, 1, 2]) show($('g' + n), 1 - lin(p, .004, .03))
     show($('lead'), 1 - lin(p, .008, .046)); show($('get'), lin(p, .03, .07)); $('lead').style.transform = `translateY(${(-at(p, 0, .11) * 80).toFixed(1)}px)`
     // at the end it closes to a file and takes its place beside the other two
-    const end = at(p, .905, .985), th = Math.min(116, (vh * .5 - 108) / 3), sc = (M ? th * 390 / 560 : Math.min(372, vw * .252, vh * .44)) / W, gap = W * sc + (M ? 10 : Math.min(34, vw * .022)), yc = M ? 76 + 2 * (th + 12) : vh * .5 - H * sc - 100, s = mix(mix(s0, s1, a), sc, end)
+    const end = at(p, .895, .97), th = Math.min(116, (vh * .5 - 108) / 3), sc = (M ? th * 390 / 560 : Math.min(372, vw * .252, vh * .44)) / W, gap = W * sc + (M ? 10 : Math.min(34, vw * .022)), yc = M ? 76 + 2 * (th + 12) : vh * .5 - H * sc - 100, s = mix(mix(s0, s1, a), sc, end)
     const y = mix(mix(y0, y1, a), yc, end), ex = (M ? 20 + W * sc / 2 - vw / 2 : gap) * end
     T($('w'), ex, y, s); $('w').style.borderRadius = $('fr').style.borderRadius = `${mix(M ? 26 : 16, M ? 44 : 48, end).toFixed(1)}px`
     // the other documents: a stack behind it at the start, a row beside it at the end
@@ -164,21 +166,21 @@ picture { display: contents }
     // it presents: the slide leaves its place and fills the screen
     const [sx, sy, sw, sh] = G.slide, f = at(p, .15, .25) * (1 - at(p, .345, .44)), full = M ? vw - 40 : Math.max(vw, (vh - 72) * 16 / 9), w = mix(sw * s, full, f);
     $('play').style.transform = `translate(${mix(vw / 2 + (sx - W / 2) * s, M ? 20 : (vw - full) * .14, f).toFixed(2)}px,${mix(y + sy * s, M ? 82 : 72, f).toFixed(2)}px) scale(${(w / (M ? 390 : 1280)).toFixed(4)})`
-    { const h = $('hole').style; h.visibility = p > .148 && p < .442 ? 'inherit' : 'hidden'; h.left = sx - 2 + 'px'; h.top = sy - 2 + 'px'; h.width = sw + 4 + 'px'; h.height = sh + 4 + 'px'; h.background = p < .3 ? '#1B1F26' : '#F5F7FA'; $('fr').style.background = p < .3 ? '#14191F' : '#fff' }
+    { const h = $('hole').style; h.visibility = p > .148 && p < .442 ? 'inherit' : 'hidden'; h.left = sx - 2 + 'px'; h.top = sy - 2 + 'px'; h.width = sw + 4 + 'px'; h.height = sh + 4 + 'px'; h.background = p < .3 ? '#1B1F26' : '#F5F7FA'; $('fr').style.background = p < .3 ? '#14191F' : p < .636 ? '#F5F7FA' : '#fff' }
     $('bar').style.background = M ? '' : `rgba(5, 13, 24, ${lin(f, .8, 1).toFixed(3)})`
     { const on = p < .275 ? 0 : p < .31 ? 1 : 2; $('play').style.setProperty('--mo', lin(f, .6, 1).toFixed(3)); if (M) [...$('play').children].forEach((e, i) => e.classList.toggle('dimmed', f > .97 && i !== on)) } show($('play'), p > .148 && p < .442 ? 1 : 0); if (M) $('w').style.opacity = (1 - f).toFixed(3); else $('w').style.opacity = 1
     // the same picture carries the deck over into the space
     const g = at(p, .515, .635), { box: b, img: i } = G.cover, bx = mix(sx, b[0], g), by = mix(sy, b[1], g), bw = mix(sw, b[2], g), bh = mix(sh, b[3], g)
     show($('art'), lin(p, .49, .512) * (1 - lin(p, .642, .655))); $('art').style.clipPath = `inset(${by.toFixed(2)}px ${(W - bx - bw).toFixed(2)}px ${(H - by - bh).toFixed(2)}px ${bx.toFixed(2)}px)`
     $('art').firstElementChild.style.transform = `translate(${mix(sx, i[0], g).toFixed(2)}px,${mix(sy, i[1], g).toFixed(2)}px) scale(${(mix(sw, i[2], g) / W).toFixed(4)})`
-    show($('u1'), 1 - lin(p, .508, .55)); show($('u2'), lin(p, .575, .635))
+    show($('u1'), p < .636 ? 1 : 0); show($('u2'), p > .512 ? 1 : 0); { const l = sx * (1 - g), t = sy * (1 - g), r = (W - sx - sw) * (1 - g), o = (H - sy - sh) * (1 - g); $('u2').style.clipPath = g === 1 ? 'none' : `inset(${t.toFixed(1)}px ${r.toFixed(1)}px ${o.toFixed(1)}px ${l.toFixed(1)}px round ${(10 * Math.min(1, g * 6) * (1 - g)).toFixed(1)}px)`; const q = $('rim').style; q.visibility = p > .512 && g < 1 ? 'inherit' : 'hidden'; q.opacity = Math.min(1, g * 5); q.left = l + 'px'; q.top = t + 'px'; q.right = r + 'px'; q.bottom = o + 'px' }
     // the workbook comes up from below, the space steps back
     const up = at(p, .745, .845); T($('u3'), 0, (1 - up) * H * 1.06, 1); show($('u3'), up > 0 ? 1 : 0); $('dim').style.opacity = (up * .45).toFixed(3); T($('u2'), 0, (1 - lin(p, .56, .64)) * 18 - up * 26, 1 - up * .045)
     // the place steps back while the work is on the table, and returns at the end
     $('veil').style.opacity = ((M ? .93 : .72) * at(p, .02, .13) * (1 - .62 * end)).toFixed(3); $('world').style.transform = `translateY(${(-a * 14 + end * 14).toFixed(1)}px) scale(${(1 + .15 * at(p, .86, 1)).toFixed(4)})`
     for (const [id, ...r] of [['c1', .22, .255, .335, .36], ['c2', .425, .455, .505, .53], ['c3', .625, .66, .74, .765], ['c4', .83, .86, .9, .915]]) { const o = band(p, ...r); show($(id), o); $(id).style.transform = `translateY(${((1 - o) * 8).toFixed(1)}px)` }
-    const fo = at(p, .965, 1), row = at(p, .925, .99)
-    for (const [id, x, o] of [['n0', -gap, 1], ['n1', 0, 1], ['n2', gap, lin(p, .985, .994)]]) { const e = $(id); show(e, row > 0 ? o : 0); e.style.setProperty('--fw', `${(W * sc).toFixed(1)}px`); e.style.setProperty('--say', fo.toFixed(3)); e.style.transform = `translate(${M ? 0 : mix(ex, x, id === 'n2' ? 1 : row).toFixed(1)}px,${(M ? yc - (2 - id[1]) * (th + 12) * (id === 'n2' ? 0 : row) : yc).toFixed(1)}px)` }
+    const fo = at(p, .95, .988), row = at(p, .915, .975), say = lin(p, .945, .972)
+    for (const [id, x, o] of [['n0', -gap, 1], ['n1', 0, 1], ['n2', gap, 1]]) { const e = $(id); show(e, row > 0 ? o : 0); e.style.setProperty('--fw', `${(W * sc).toFixed(1)}px`); e.style.setProperty('--say', say.toFixed(3)); if (id === 'n2') e.style.setProperty('--pic', lin(p, .972, .98).toFixed(3)); e.style.transform = `translate(${M ? 0 : mix(ex, x, id === 'n2' ? 1 : row).toFixed(1)}px,${(M ? yc - (2 - id[1]) * (th + 12) * (id === 'n2' ? 0 : row) : yc).toFixed(1)}px)` }
     show($('file'), fo); $('file').style.transform = `translateY(${((1 - fo) * 14).toFixed(1)}px)`
   }
   // who asked for less motion gets the same scenes as stills
