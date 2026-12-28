@@ -19,6 +19,7 @@ import { SyncSession as KernelSession, type SyncHost } from '../../../kernel/src
 import type { Op } from '../../../kernel/src/sync/crdt.ts'
 import { elKey, SyncState } from './crdt.ts'
 import type { Letter } from '../remotetext.ts'
+import type { Since } from '../lostwords.ts'
 import { homePage, type Block, type Page } from '../model.ts'
 import type { Store } from '../store.ts'
 import { keepFields } from '../fields.ts'
@@ -210,6 +211,10 @@ const SEND_EVERY_MS = 250
 
 /** What joins a page id and a block id in an op's address. */
 const SEP = elKey('', '')
+/** The name wroteSince gives a line. */
+export const blockKey = elKey
+/** what somebody writes in a line, besides its text */
+const WORDS = new Set(['html', 'rows', 'value', 'caption', 'alt', 'title', 'desc', 'url'])
 
 /** The pages a batch of ops names. (One op may wait in the engine for another
  *  and land with a later batch: the page in view is always captured, so the
@@ -355,6 +360,29 @@ export class SyncSession extends KernelSession {
 
   /** The engine's clock now: a letter written later has a later one. */
   clock(): number { return this.state.lamport }
+  /** Whose change is being taken in, while it is; none for a whole copy. */
+  get from(): string | undefined { return this.touches?.by || undefined }
+
+  /** The lines these writers wrote in from their clocks on, by blockKey: the
+   *  words, or null where the line as a whole is theirs. */
+  wroteSince(list: readonly Since[]): Map<string, string | null> {
+    const out = new Map<string, string | null>()
+    const after = (l: number, a: string): boolean => list.some((s) => s.a === a && l > s.c)
+    if (!list.some((s) => s.a !== this.actor || s.c < this.state.lamport)) return out
+    for (const [k, r] of Object.entries(this.state.births)) if (k.includes(SEP) && after(r[0], r[1])) out.set(k, null)
+    for (const [k, r] of Object.entries(this.state.regs)) {
+      const cut = k.lastIndexOf(' '), key = k.slice(0, cut)
+      if (WORDS.has(k.slice(cut + 1)) && key.includes(SEP) && after(r[0], r[1])) out.set(key, null)
+    }
+    for (const [k, x] of Object.entries(this.state.txt)) {
+      if (!k.includes(SEP) || out.has(k)) continue
+      let html = ''
+      for (const l of x.toks) if (!l.d) { const [c, a] = l.id.split('.'); if (a && after(Number(c), a)) html += l.t }
+      if (html) out.set(k, html)
+    }
+    return out
+  }
+
   /** Did this copy make this block, after the clock said `since`? */
   madeHere(pageId: string, blockId: string, since: number): boolean {
     const born = this.state.births[elKey(pageId, blockId)]

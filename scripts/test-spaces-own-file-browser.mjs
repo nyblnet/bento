@@ -141,6 +141,14 @@ try {
     const n = await w.file('N')
     ok(text(n, 'a') === 'Text of T, mine again' && !(await w.picks()).length && JSON.stringify(await w.file('T')) === was, `the answer is its own file from then on (${text(n, 'a')})`)
   })
+  await row('a template, written in and reloaded before the first save', ['T'], async (w) => {
+    await w.type('a', ', mine'); await w.p.waitForTimeout(3300)
+    const id = await w.p.evaluate(() => window.bento.doc.docId)
+    await w.p.reload(); await w.p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner')); await w.p.waitForTimeout(700)
+    ok(await w.p.evaluate(() => window.bento.doc.docId) === id && await w.p.evaluate(() => !!document.querySelector('.sp-banner')), 'what was written is offered again')
+    await w.pick('N'); await w.save(); await w.p.goto(`${ORIGIN}/T.bento.html`); await w.p.waitForFunction(() => window.bento?.doc)
+    ok(await w.p.evaluate(() => window.bento.doc.docId) !== id, 'and once it is saved, the template makes another space')
+  })
   await row('a template, opened by a double click', ['T'], async (w) => {
     const was = JSON.stringify(await w.file('T'))
     await w.type('a', ', mine'); await w.save()
@@ -218,13 +226,37 @@ try {
     await w.type('b', '!'); await w.save()
     ok(text(await w.file('X'), 'b') === 'second, edited!', 'and not asked again')
   })
+  await row('a damaged value in a file the app itself saved, which was never shared', ['A', { launch: true }], async (w) => {
+    await w.type('b', ' one'); await w.save()
+    const d = await w.file('A')
+    ok(d.collab?.on === false && d.collab.shared === false && !!d.collab.sync, 'it has keys, as every saved space has')
+    d.pages[0].blocks.find((b) => b.id === 'z').html = { odd: 1 }
+    const v = await open('X', { launch: true, files: { X: put(d) } })
+    const s = await v.p.evaluate(() => [window.bento.readonly, document.querySelector('.sp-banner')?.textContent.slice(0, 22)])
+    ok(s[0] === false && s[1] === 'Damaged values of this', `it opens to be written in (${s})`)
+    await v.type('a', ', on'); await v.save(); await v.p.locator('.sp-banner button', { hasText: 'Write over the file' }).click(); await v.p.waitForTimeout(800)
+    ok(text(await v.file('X'), 'a') === 'Text of A, on' && text(await v.file('X'), 'b') === 'second one', 'and is written over when that is chosen')
+    await v.close()
+  })
   await row('a damaged value in a shared space', ['X', { launch: true, files: { X: damaged({ collab: { room: 'wss://relay.test/d/r', key: 'k', on: true } }) } }], async (w) => {
     const s = await w.p.evaluate(() => [window.bento.readonly, `${window.bento.doc.collab?.on} ${window.bento.doc.collab?.room.includes('relay.test')}`, document.querySelector('.sp-banner')?.textContent.slice(0, 40)])
     ok(s[0] === true && s[1] === 'false false' && /^This shared space has damaged/.test(s[2]), `it is open read-only and is not live (${s})`)
     const raw = () => w.p.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('X.bento.html')).getFile()).text()), was = await raw()
     await w.save(); ok(await raw() === was && !(await w.p.locator('.sp-banner button', { hasText: 'Write over' }).count()), 'and saving does not write over it')
+    await w.p.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^(Share|Not sharing yet)/.test(b.textContent.trim() || b.title))?.click()); await w.p.waitForTimeout(300)
+    await w.p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.trim().startsWith('Invite'))?.click()); await w.p.waitForTimeout(700)
+    ok(!(await w.picks()).some((x) => x.id !== 'bento-doc') && /damaged/.test(await w.p.evaluate(() => document.querySelector('.sp-notice')?.textContent ?? '')), 'no invite is made of it, and it says why')
   })
 
+  await row('a word after ⌘S', ['A', { launch: true }], async (w) => {
+    await w.p.keyboard.press(']'); await w.p.locator('[data-block-id="im"]').click({ position: { x: 5, y: 5 } }); await w.p.waitForTimeout(200)
+    const field = w.p.locator('.sp-insp .sp-insp-txt').first()
+    await field.click(); await w.p.keyboard.type('a picture of '); await w.save(); await w.p.keyboard.type('cats'); await w.save()
+    const alt = (await w.file('A')).pages[0].blocks.find((b) => b.id === 'im').alt
+    ok(alt === 'a picture of cats', `keeps the space before it (“${alt}”)`)
+    await w.p.locator('.sp-treelink.sp-here').focus(); await w.p.keyboard.press('F2'); await w.p.waitForTimeout(150); await w.p.keyboard.type('Named'); await w.save()
+    ok((await w.file('A')).pages[0].title === 'Named' && await w.p.evaluate(() => !!document.activeElement?.closest('.sp-treelink')), 'a page renamed in the list: saved, and the focus is on its row')
+  })
   console.log('\n⌘S while something is being typed\n')
   const panel = async (w, id, sel, nth) => {
     await w.p.keyboard.press(']'); await w.p.locator(`[data-block-id="${id}"]`).click({ position: { x: 5, y: 5 } }); await w.p.waitForTimeout(200)

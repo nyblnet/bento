@@ -23,7 +23,7 @@ const cases: Array<[string, unknown, unknown]> = [
   ['pages.0.blocks.0.html', { a: 1 }, undefined], ['pages.0.blocks.0.html', ['x'], undefined], ['pages.0.blocks.0.html', 5, '5'],
   ['pages.0.blocks.0.comments', { length: 'x' }, undefined], ['pages.0.blocks.0.comments', 5, undefined], ['pages.0.blocks.0.comments.0.replies', 'x', undefined],
   ['pages.0.comments', 5, undefined], ['pages.0.icon', ['x'], undefined], ['pages.0.title', { a: 1 }, 'Untitled'], ['fonts', 'x', undefined],
-  ['fields', 'x', undefined], ['fields.0.options', 'x', undefined], ['fields.0.options.1.label', ['x'], undefined], ['assets.pic', null, undefined],
+  ['fields', 'x', undefined], ['fields.0.options', 'x', undefined], ['fields.0.options.1.label', ['x'], undefined], ['assets.pic', 5, '5'], ['types.task.fields', {}, undefined],
   ['templates', 5, undefined], ['templates.0.icon', {}, undefined], ['templates.0.blocks.0.html', {}, undefined], ['footnotes.1', [1], undefined],
 ]
 const bad = cases.filter(([path, v, want]) => {
@@ -44,8 +44,10 @@ ok(!bad.length, `${cases.length} damaged values: each is left out, or written ou
   const words = put('pages.0.blocks.0.type', 'kind-of-2031') as any; words.pages[2].blocks[0].layout = 'spiral'; words.something = { new: [1] }
   const w = read(words)
   ok(!w.left && w.doc.pages[0].blocks[0].type === 'kind-of-2031' && w.doc.pages[2].blocks[0].layout === 'spiral' && S(w.doc.something) === '{"new":[1]}', 'words and fields of a later build are no damage')
-  const later = { ...put('footnotes.1', [1]), policy: 'later' }, l = read(later)
-  ok(l.frozen === 'policy' && !l.left && S(l.doc.footnotes['1']) === '[1]', 'a file whose rules are not ours is not touched')
+  const l = read({ ...put('pages.0.blocks.0.html', { new: 1 }), policy: 'later' })
+  ok(l.frozen === 'policy' && l.left.length === 1, 'a file of a later version opens too, and the place is named')
+  const n = read(put('pages.0.blocks.0.html', null))
+  ok(!n.left && !('html' in n.doc.pages[0].blocks[0]), 'nothing at all, written as null, is no damage')
 }
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

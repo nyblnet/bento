@@ -24043,14 +24043,17 @@ Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/t
   whole `background`.
 - **A damaged value costs that value** (`sound.ts`, dash's rule of 2026-12-27): what the places that more than themselves hang on must be
   is one table. What is something else is left out when the file is read, and named. Nothing is written by itself, and Save asks
-  before it writes over the file (“Update this file”, too). A shared space opens read-only then and not live: its missing value would go
-  to everybody as a deletion. A type or field of a later build is no damage, and a file of a later version is not touched.
+  before it writes over the file (“Update this file”, too). A shared space opens read-only then and not live, and no copy to share is made of
+  it: its missing value would go to everybody as a deletion. (Keys alone do not make a space shared: every space has them from its first
+  save on.) A type or field of a later build is no damage. A file of a later version is read the same way and never written over.
 - **Known, in the kernel:** two changes in one line that travel in one batch (bold puts a mark at each end) send what is between them as
   deleted and written anew. Two people who do that to the same words at once get them twice.
-- **Known, not cured:** a line deleted, or joined to the one above, while somebody offline writes in it. What they wrote is kept if
-  their caret is still there when they are back (2026-12-25), and gone if they went on to another line. To keep it, a copy has to
-  know what the one who deleted had seen. And of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
+- **Words in a line somebody deleted who may not have seen them** (`lostwords.ts`): with the caret in the line they are kept as before
+  (2026-12-25). Else the deletion stands and the writer is shown the words, with one button that puts them back as lines of their own.
+  What the other had seen is not in what they send, so it errs on the side of asking: since the connection was lost, since the
+  other one left or came, or in the last 10 s. A window closed offline leaves its name and clock in the browser, never a word.
+- **Known, not cured:** of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
   while one is offline, each writes them anew: they are there twice, never gone.
 
 Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-browser.mjs`, `test-spaces-values-browser.mjs`,
-`test-spaces-values-from-browser.mjs`, `test-spaces-sound.ts`, `test-spaces-live-random.ts` and its browser half.
+`test-spaces-values-from-browser.mjs`, `test-spaces-sound.ts`, `test-spaces-lost-words-browser.mjs`, `test-spaces-live-random.ts` and its browser half.

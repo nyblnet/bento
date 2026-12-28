@@ -9,7 +9,9 @@
 // Only places more than themselves hang on: scripts/test-spaces-values-browser.mjs
 // `--damaged` puts other things in every place and says which. A word this build
 // does not know (a type, a layout of a later one) is no damage and stays. A file
-// of a later version is not touched at all.
+// of a later version is read the same way, and never written over (main.ts).
+
+import { t } from './i18n.ts'
 
 /** What was left out: where, and what it was, as text. */
 export interface Left { at: string; was: string }
@@ -18,12 +20,13 @@ type Rec = Record<string, unknown>
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** text: a string (a number is one, written out). records: a list of objects; others in it go.
- *  page, block: as records, but one that is none leaves an empty one, and its place. */
-type Must = 'text' | 'records' | 'kept'
+ *  kept: as records, but one that is none leaves an empty one, and its place. list: any list. */
+type Must = 'text' | 'list' | 'records' | 'kept'
 /** `*`: every entry of a list, or every key of an object. Outer places first. */
 const RULES: ReadonlyArray<readonly [string, Must]> = [
   ['title', 'text'], ['fonts', 'records'], ['assets.*', 'text'], ['footnotes.*', 'text'],
   ['fields', 'records'], ['fields.*.options', 'records'], ['fields.*.options.*.label', 'text'],
+  ['types.*.fields', 'list'],
   ['templates', 'records'], ['templates.*.icon', 'text'], ['templates.*.blocks', 'records'], ['templates.*.blocks.*.html', 'text'],
   ['pages', 'kept'], ['pages.*.title', 'text'], ['pages.*.icon', 'text'], ['pages.*.blocks', 'kept'], ['pages.*.blocks.*.html', 'text'],
   ['pages.*.comments', 'records'], ['pages.*.comments.*.replies', 'records'],
@@ -42,12 +45,13 @@ export function makeSound(doc: Rec): Left[] {
   const out = (o: Rec, k: string, at: string[]): void => { left.push({ at: [...at, k].join('.'), was: said(o[k]) }) }
   const check = (o: Rec, k: string, must: Must, at: string[]): void => {
     const v = o[k]
-    if (v === undefined || (v === null && k !== 'label' && at[0] !== 'assets')) return // nothing there, and read as that
+    if (v === undefined) return
+    if (v === null) { delete o[k]; return } // nothing there, said another way
     if (must === 'text') {
       if (typeof v === 'string') return
       if (typeof v === 'number') { o[k] = String(v); return } // nothing is lost by it
     } else if (Array.isArray(v)) {
-      if (v.every(isRec)) return
+      if (must === 'list' || v.every(isRec)) return
       v.forEach((x, i) => { if (!isRec(x)) out(v as unknown as Rec, String(i), [...at, k]) })
       o[k] = must === 'kept' ? v.map((x) => (isRec(x) ? x : {})) : v.filter(isRec)
       return
@@ -67,3 +71,7 @@ export function makeSound(doc: Rec): Left[] {
   for (const [path, must] of PATHS) if (path[0] in doc) walk(doc, path, 0, must, [])
   return left
 }
+
+/** For content that comes into an open space: how much did not. */
+export const leftSaid = (left: readonly Left[]): string =>
+  t('{n} damaged value(s) did not come along: {what}', { n: left.length, what: left.slice(0, 5).map((l) => l.at).join(', ') + (left.length > 5 ? ' …' : '') })

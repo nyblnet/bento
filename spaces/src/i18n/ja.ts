@@ -1482,4 +1482,8 @@ export const ja: Catalog = {
   "Write over the file": "ファイルを上書き",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "このファイルの破損した値を除外しました（{n}）: {what}。それ以外はすべて読み込まれています。調べてもらいたい場合は、ファイルをそのまま保管してください。",
   "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "この共有スペースには破損した値があります（{n}）: {what}。ファイルの内容が失われないよう、読み取り専用で開き、ライブ接続はしていません。",
+  "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "あなたが書き込んだ {n} 行を、ほかの人がおそらく見ないまま削除しました: {words}",
+  "Put my words back": "自分の文章を戻す",
+  "Let them go": "戻さない",
+  "{n} damaged value(s) did not come along: {what}": "破損した値 {n} 個は取り込まれませんでした: {what}",
 }

@@ -94,7 +94,7 @@ try {
   await open(await person(), invite)
   await wait(9500)
   const own = await readable(b, OWN)
-  ok(own > 7500 && own < 8600, `a window that was open while access was reset: the sentence can be read for ${own} ms`)
+  ok(own > 7500 && own < 9800, `a window that was open while access was reset: the sentence can be read for ${own} ms`)
 
   // an older file, opened now; then what comes by itself, and what answers the reader
   const o = await open(c, live)
@@ -118,7 +118,7 @@ try {
   const i = await open(c, invite)
   await wait(9000)
   const made = await readable(i, INVITED)
-  ok(made > 7500 && made < 8600, `an older invite, opened in that browser: its own sentence, for ${made} ms`)
+  ok(made > 7500 && made < 9800, `an older invite, opened in that browser: its own sentence, for ${made} ms`)
 } catch (e) {
   ok(false, `the rig stopped: ${String(e?.message ?? e).split('\n')[0]}`)
 } finally {

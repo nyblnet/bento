@@ -280,6 +280,10 @@ jobs:
         # what exists only where two features meet: a copied page card or block
         # link pasted once and as what it was, one .zip drop, one duplicate.
         run: node scripts/test-spaces-together-browser.mjs
+      - name: A damaged value costs that value (spaces, node)
+        # What is left out when a file is read, that it is named, and that a
+        # sound file is read as it is.
+        run: node scripts/test-spaces-sound.ts
       - name: A space is only written to its own file, in Chromium
         # Real file handles (the origin-private file system), read back from
         # disk: a template opened from the launch queue, through a host, by a
@@ -299,6 +303,12 @@ jobs:
         # away and working on, a file closed and opened. Every letter is a
         # character of its own, so a row says whose is gone.
         run: node --no-warnings scripts/test-spaces-live-random.ts
+      - name: Words in a line somebody else deleted unseen (spaces, Chromium)
+        # Two browsers over the real relay code, one offline: a line deleted or
+        # joined to the one above after the writer went on, several lines and
+        # a table, undo, a file closed and opened before the connection is
+        # back. The writer is shown the words and puts them back.
+        run: node scripts/test-spaces-lost-words-browser.mjs
       - name: Two people at random with real keys, one offline now and then (spaces, Chromium)
         # The built shell in two browsers over the real relay code: typing, ⏎,
         # ⌫, ⌘Z; the same on both sides and on the screen, no letter lost.

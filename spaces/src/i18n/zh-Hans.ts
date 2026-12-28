@@ -1482,4 +1482,8 @@ export const zh_Hans: Catalog = {
   "Write over the file": "覆盖文件",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此文件中损坏的值（{n}）：{what}。其余内容都在。如需检查这些值，请保留原文件。",
   "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "此共享空间包含损坏的值（{n}）：{what}。它以只读方式打开且未连接实时协作，这样文件中的任何内容都不会丢失。",
+  "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "有人删除了你写过内容的 {n} 行，可能并未看到这些内容：{words}",
+  "Put my words back": "恢复我写的内容",
+  "Let them go": "不用了",
+  "{n} damaged value(s) did not come along: {what}": "{n} 个损坏的值未被带入：{what}",
 }

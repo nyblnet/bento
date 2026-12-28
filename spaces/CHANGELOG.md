@@ -72,9 +72,8 @@ Good to know before you rely on it:
   people's letters are kept. A table cell, a title, a caption, a property and
   the footnotes of a space are each one value: if two people change the same one
   in the same moment, one version wins.
-- **Written offline, in a line somebody else deleted meanwhile.** The deletion wins. What you
-  wrote there is kept, as a line of its own, only if you are still in that line
-  when the connection returns.
+- **Written offline, in a line somebody else deleted meanwhile.** The deletion wins, but
+  you are shown the words you had written there and can put them back with one click.
 - **What you deleted can still be sent.** When you go live, or invite somebody,
   the edits made since you opened the file go along, including text you wrote
   and deleted again in that time. Save, close and open the file first if that

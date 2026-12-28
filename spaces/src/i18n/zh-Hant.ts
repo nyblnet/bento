@@ -1482,4 +1482,8 @@ export const zh_Hant: Catalog = {
   "Write over the file": "覆寫檔案",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此檔案中損壞的值（{n}）：{what}。其餘內容都在。如需檢查這些值，請保留原檔案。",
   "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "此共用空間包含損壞的值（{n}）：{what}。它以唯讀方式開啟且未連線即時協作，這樣檔案中的任何內容都不會遺失。",
+  "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "有人刪除了你寫過內容的 {n} 行，可能並未看到這些內容：{words}",
+  "Put my words back": "還原我寫的內容",
+  "Let them go": "不用了",
+  "{n} damaged value(s) did not come along: {what}": "{n} 個損壞的值未被帶入：{what}",
 }

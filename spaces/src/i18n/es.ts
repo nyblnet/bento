@@ -1482,4 +1482,8 @@ export const es: Catalog = {
   "Write over the file": "Sobrescribir el archivo",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "Se omitieron valores dañados de este archivo ({n}): {what}. Todo lo demás está aquí. Conserve el archivo tal como está si quiere que los revisen.",
   "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "Este espacio compartido tiene valores dañados ({n}): {what}. Está abierto en solo lectura y sin conexión en vivo, para que no se pierda nada del archivo.",
+  "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "Alguien borró {n} línea(s) en las que habías escrito, quizá sin haberlo visto: {words}",
+  "Put my words back": "Recuperar mis palabras",
+  "Let them go": "Dejarlas ir",
+  "{n} damaged value(s) did not come along: {what}": "{n} valor(es) dañado(s) no se incorporaron: {what}",
 }

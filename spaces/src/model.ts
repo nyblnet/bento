@@ -709,8 +709,8 @@ export function parseDoc(json: string): ParseResult {
   const frozen: 'policy' | 'version' | undefined =
     version > FORMAT_VERSION ? 'version' : policy !== 'bento-spaces-1' ? 'policy' : undefined
 
-  // before anything reads them; not in a file whose rules are not ours
-  const left = frozen ? [] : makeSound(raw)
+  // before anything reads them
+  const left = makeSound(raw)
 
   const repaired: string[] = []
   const seen = new Set<string>()

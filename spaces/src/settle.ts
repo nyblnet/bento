@@ -25,10 +25,20 @@ export function settleField(): void {
   // back to is then the one in the same place
   const home = a.closest<HTMLElement>('.sp-insp, .sp-main, [role="dialog"]')
   const nth = home ? [...home.querySelectorAll(FIELD)].indexOf(a) : -1
+  if (a.classList.contains('sp-tree-rename')) { // ⏎ is what ends this one and leaves the focus on its row
+    a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    return
+  }
+  const typed = input?.value ?? ''
   a.blur()
   const back = a.isConnected ? a : home?.querySelectorAll<HTMLElement>(FIELD)[nth]
   if (!back || back.className !== a.className) return
   back.focus()
+  // written without the space or comma at its end: the next word still comes after it
+  if (input && back instanceof input.constructor && 'value' in back) {
+    const b = back as HTMLInputElement
+    if (b.value !== typed && typed.trimStart().startsWith(b.value) && !/[^\s,]/.test(typed.trimStart().slice(b.value.length))) b.value = typed
+  }
   if (at && (back instanceof HTMLInputElement || back instanceof HTMLTextAreaElement)) {
     try { back.setSelectionRange(at[0], at[1]) } catch { /* a number field has no caret to set */ }
   } else if (range && sel && back === a) { sel.removeAllRanges(); sel.addRange(range) }

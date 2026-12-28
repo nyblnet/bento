@@ -27,6 +27,7 @@ import { TableWatch } from './tablewatch.ts'
 import { tokenize } from '../../kernel/src/sync/crdt.ts'
 import { RemotePaint, pointAt, type RemotePaintHost, type Seat } from './remotepaint.ts'
 import type { Arrival } from './arrival.ts'
+import { blockKey } from './sync/session.ts'
 import { notesOnPage } from './footnotes.ts'
 import { wireCanvas, placeNewCard } from './canvas.ts'
 import { wireColumns, columnsKey, insertColumns, type ColumnsHost } from './columnsui.ts'
@@ -96,7 +97,7 @@ import {
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
-import { neverShared, settleShare, shareState, startSharing } from '../../kernel/src/sync/online.ts'
+import { neverShared, settleShare, shareState, sharingOn, startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
 import { readerNav, readingCopy } from './reading.ts'
 import { Presenter } from './present.ts'
@@ -105,6 +106,8 @@ import { barMenu, anchoredMenu, row, caption, extra, keys, type Menu } from './m
 import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
+import { leftSaid } from './sound.ts'
+import { Unseen, readAway, saidIn, writeAway, type Mine } from './lostwords.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
@@ -327,6 +330,8 @@ export class Editor {
   onSave: (() => void) | null = null
   /** false while the space has no file of its own yet (main.ts) */
   ownFile: () => boolean = () => true
+  /** why this space cannot be shared from here, if it cannot (main.ts) */
+  noSharing: (() => string) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
   /**
    * Write a DIFFERENT document out as its own file — the page extract.
@@ -441,7 +446,7 @@ export class Editor {
     })
     this.store.on('tree', () => this.paintTree())
     this.store.on('page', () => { if (!this.store.arriving) { this.paintPage(); this.paintTree() } })
-    this.store.on('incoming', () => this.remote.before())
+    this.store.on('incoming', () => { this.mineBefore(); this.remote.before() })
     this.store.on('remote', () => this.onRemote())
     this.store.on('doc', () => { this.noteGrids(); this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign() })
     // A REMOTE change moves the unsaved dot without claiming you made it —
@@ -1143,8 +1148,15 @@ export class Editor {
       goToPage: (id) => { this.store.goToPage(id); this.closeDrawer() },
       shareCopy: (kind) => { void this.shareCopy(kind) },
       goLive: () => this.goLive(),
+      linked: (on) => this.unseen?.link(on, session.clock(), Date.now()),
     })
-    session.onPeers(() => this.collab?.onPeersChanged())
+    session.onPeers(() => { this.collab?.onPeersChanged(); look() })
+    const look = (): void => this.unseen?.peers(session.peers(), session.clock(), Date.now())
+    setInterval(() => { if (sharingOn(this.store)) look() }, 2500)
+    this.unseen = new Unseen(session.actor, session.clock(), readAway(this.store.doc.docId))
+    const keepAway = (): void => { const u = this.unseen; if (u && sharingOn(this.store)) writeAway(this.store.doc.docId, u.keep(session.clock(), Date.now())) }
+    addEventListener('pagehide', keepAway)
+    this.store.on('doc', keepAway)
     this.pres().attachSession(session)
     // The relay refuses things the user can act on — too large, room full. For
     // the permanent codes their change stays in this copy and reaches nobody,
@@ -1746,7 +1758,7 @@ export class Editor {
       this.redrawTimer = setTimeout(() => this.onRemote(), 120)
       return
     }
-    if (a) this.keepCells(a)
+    if (a) { this.keepCells(a); this.wordsGone(a) }
     this.remote.after(a)
     s.arriving = true
     try { s.emit('page') } finally { s.arriving = false }
@@ -1848,6 +1860,89 @@ export class Editor {
     }
     near(above)
     this.notice(t('Someone deleted the line you were in.'))
+  }
+
+  // ---- my words in a line somebody deleted who had not seen them (lostwords.ts)
+
+  private unseen: Unseen | null = null
+  private mine: Map<string, Mine> | null = null
+  private lost: Mine[] = []
+  private lostBar: HTMLElement | null = null
+
+  /** Just before a change is taken in: what I wrote that its sender may not know. */
+  private mineBefore(): void {
+    this.mine = null
+    const u = this.unseen, session = this.session
+    if (!u || !session || this.store.readOnly) return
+    const wrote = session.wroteSince(u.since(session.from, session.clock(), Date.now()))
+    if (!wrote.size) return
+    this.mine = new Map()
+    for (const p of this.store.doc.pages) p.blocks.forEach((b, i) => {
+      const words = wrote.get(blockKey(p.id, b.id))
+      if (words !== undefined) this.mine!.set(blockKey(p.id, b.id), { page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify(b), words, prev: p.blocks.slice(0, i).map((x) => x.id).reverse() })
+    })
+  }
+
+  /** …and after it: is one of those lines gone? */
+  private wordsGone(a: Arrival): void {
+    const mine = this.mine
+    this.mine = null
+    if (!mine) return
+    const gone = new Set(a.gone)
+    for (const ch of a.pages) for (const b of ch.blocks) if (b.after === undefined) gone.add(blockKey(ch.id, b.id))
+    const lines = [...mine].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m).filter((m) => saidIn(m))
+    // what is kept by itself is kept a moment later: the line with the caret in it, words that went along when lines were joined
+    if (lines.length) setTimeout(() => { this.lost.push(...lines); this.offerWords() }, 700)
+  }
+
+  private offerWords(): void {
+    const s = this.store
+    const there = s.doc.pages.map((p) => p.blocks.map((b) => saidIn({ json: JSON.stringify(b), words: null } as Mine)).join('\n')).join('\n')
+    this.lost = this.lost.filter((m, i, l) => !there.includes(saidIn(m)) && l.findIndex((x) => x.id === m.id && x.page === m.page) === i)
+    this.lostBar?.remove()
+    this.lostBar = null
+    if (!this.lost.length) return
+    const bar = el('div', 'sp-banner sp-lostwords')
+    const said = this.lost.slice(0, 6).map((m) => { const w = saidIn(m); return `“${w.length > 80 ? `${w.slice(0, 80)}…` : w}”` }).join(' ')
+    bar.append(el('span', '', t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') })))
+    const button = (label: string, cls: string, run: () => void): void => {
+      const b = el('button', cls, label) as HTMLButtonElement
+      b.type = 'button'
+      b.addEventListener('click', run)
+      bar.append(b)
+    }
+    const done = (): void => { bar.remove(); this.lostBar = null; this.lost = [] }
+    button(t('Put my words back'), 'sp-btn sp-primary', () => { const l = this.lost; done(); this.putWordsBack(l) })
+    button(t('Let them go'), 'sp-btn', done)
+    document.body.prepend(bar)
+    this.lostBar = bar
+  }
+
+  /** As lines of their own where they were, in one step that ⌘Z takes back. */
+  private putWordsBack(lines: Mine[]): void {
+    const s = this.store
+    if (s.readOnly) { this.notice(t('This file is open read-only')); return }
+    let first = ''
+    s.commit(() => {
+      const put = new Map<string, string>() // a line that was there: the one that stands for it now
+      for (const m of lines) {
+        let page = s.doc.pages.find((p) => p.id === m.page || p.id === put.get(m.page))
+        if (!page) {
+          page = { ...newPage(m.pageTitle), blocks: [] }
+          put.set(m.page, page.id)
+          s.doc.pages.push(page)
+        }
+        const was = JSON.parse(m.json) as Block, id = newBlock().id
+        const back: Block = m.words === null ? { ...was, id } : { ...newBlock(was.type), id, html: sanitizeInline(m.words), ...(was.lang ? { lang: was.lang } : {}) }
+        if (was.parent && page.blocks.some((b) => b.id === was.parent)) back.parent = was.parent; else delete back.parent
+        const above = m.prev.map((x) => put.get(x) ?? x).find((x) => page.blocks.some((b) => b.id === x))
+        page.blocks.splice(above ? page.blocks.findIndex((b) => b.id === above) + 1 : 0, 0, back)
+        put.set(m.id, id)
+        first ||= page.id
+      }
+    })
+    if (first && first !== s.pageId) s.goToPage(first)
+    this.repaint()
   }
 
   /** Two people in one table: each copy looks after what it wrote (tablewatch.ts). */
@@ -6647,6 +6742,7 @@ export class Editor {
         lines.push(t('{n} link(s) named pages that were not in that file, and are kept as text.', { n: plan.stats.dropped }))
       }
       if (plan.stats.assets) lines.push(t('{n} image(s) came too.', { n: plan.stats.assets }))
+      if (res.left) lines.push(leftSaid(res.left))
       lines.push(t('⌘Z removes the imported pages again.'))
       for (const line of lines) {
         const p = document.createElement('p')
@@ -7349,6 +7445,7 @@ export class Editor {
     // the way out would arm this space's session for a file that carries none
     // of its keys, which is a session nobody asked for.
     if (kind === 'reading') { await this.saveReadingCopy(); return }
+    if (this.noSharing) { this.notice(this.noSharing(), { hold: true }); return }
     // An invite KEEPS the space's version history (the kernel's invite rule),
     // and history remembers text that was deleted. So when there is any, the
     // inviter is told before the copy is made and may leave it out. A space
@@ -7452,6 +7549,7 @@ export class Editor {
 
   /** Turn the live session on (idempotent). Sharing a copy calls this first. */
   async goLive(): Promise<void> {
+    if (this.noSharing) { this.notice(this.noSharing(), { hold: true }); return }
     if (!this.session || this.session.staysOff(true) || offlineEnabled()) return
     this.session.enableSharing()
     await startSharing(this.session, this.store)

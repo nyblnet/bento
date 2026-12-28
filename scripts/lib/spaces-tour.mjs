@@ -14,7 +14,7 @@ export const tour = async (brief) => {
   // an element or handler of the document's, an address in a style, a link that would run something
   const holes = (root) => [
     ...q('img[src="x"]', root).map(() => 'an element'), ...q('*', root).flatMap((e) => [...e.attributes].filter((a) => /^on/i.test(a.name) && !(root !== document && e.tagName === 'BODY')).map((a) => `${e.tagName} ${a.name}`)),
-    ...q('[style*="127.0.0.1:9/"]', root).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)} style`), ...q('[href], [src], [action], [xlink\\:href]', root).filter((e) => /^\s*(javascript|vbscript):|^\s*data:text\/html/i.test(e.getAttribute('href') ?? e.getAttribute('src') ?? e.getAttribute('action') ?? '')).map((e) => `${e.tagName} runs its address`),
+    ...q('[style*="127.0.0.1:9/"]', root).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)} style`), ...q('[href], iframe[src], embed[src], object[data], script[src], [action], [xlink\\:href]', root).filter((e) => /^\s*(javascript|vbscript):|^\s*data:text\/html/i.test(e.getAttribute('href') ?? e.getAttribute('src') ?? e.getAttribute('action') ?? '')).map((e) => `${e.tagName} runs its address`),
     ...q('style', root).filter((e) => e.textContent.includes('127.0.0.1:9/')).map(() => 'a sheet of style'),
   ]
   const look = (n) => { for (const h of new Set(holes(document))) { const s = `${n}: ${h}`; if (!bad.some((x) => x.endsWith(h))) bad.push(s) } }

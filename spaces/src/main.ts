@@ -23,7 +23,7 @@ import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVe
 import { APP_VERSION, applyUpdateInPlace } from '../../kernel/src/update.ts'
 import { t, locale, applyDirection } from './i18n'
 import { i18nApi } from '../../kernel/src/i18n.ts'
-import type { Left } from './sound.ts'
+import { leftSaid, type Left } from './sound.ts'
 import { fromTemplate, parseDoc, uid, newPage, type SpacesDoc, type ParseResult } from './model'
 import { recoveryOffered, recoverInto, replaceFromJson } from './restoregate'
 import { recoveryBanner, wireRecoveryOff, type RecoveryAction } from './recoverynotice'
@@ -83,6 +83,10 @@ capturePristine()
 startTheme()
 applyDirection()
 
+// (newFrom, below; up here because opening starts before the rest of this file has run)
+const FROM = 'bento-spaces-from:'
+let madeFrom = ''
+
 const embedded = readEmbeddedDoc()
 
 const envelope = embedded ? parseEnvelope(embedded) : null
@@ -118,9 +122,22 @@ if (envelope) {
   }
 }
 
+/** The docId of the space this window makes of a template: the same after a reload, or its recovery copy could not be
+ *  found again. Until it is saved, which makes it a file of its own (forgetFrom). */
+function newFrom(template: string): string {
+  madeFrom = FROM + template
+  try {
+    const id = sessionStorage.getItem(madeFrom) ?? uid('doc')
+    sessionStorage.setItem(madeFrom, id)
+    return id
+  } catch { return uid('doc') }
+}
+function forgetFrom(): void { try { sessionStorage.removeItem(madeFrom) } catch { /* none was kept */ } }
+
 /** Boot a space that was read, in the clear or unlocked. */
 function open(res: Extract<ParseResult, { ok: true }>): void {
-  const template = !res.frozen && fromTemplate(res.doc, () => uid('doc'))
+  const from = res.doc.docId
+  const template = !res.frozen && fromTemplate(res.doc, () => newFrom(from))
   if (!res.doc.docId) res.doc.docId = uid('doc')
   boot(res.doc, res.repaired, res.frozen, template, res.left)
 }
@@ -236,8 +253,12 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   document.getElementById('bento-splash')?.remove()
 
   // A shared space without a value would send its absence to everybody: read only then, and not live.
-  const held = left.length > 0 && !!doc.collab
+  // (Every space has keys from its first save on: that alone is not shared.) One of a later version: read only too.
+  const c = doc.collab
+  const unshared = !c || (c.on === false && c.shared === false)
+  const held = left.length > 0 && !unshared
   if (held) delete doc.collab
+  else if (left.length && c) delete c.sync // which remembers the value
 
   const store = new Store(doc)
   const saves = new SaveQueue({ getDocument: () => store.doc, getRevision: () => store.revision })
@@ -263,6 +284,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   if (frozen || doc.readonly || isReaderCopy(doc)) store.readOnly = true
   if (held) store.readOnly = true
   const editor = new Editor(document.getElementById('app')!, store)
+  if (held) editor.noSharing = () => damage()
 
   // Live collaboration. Constructing the session is enough to make same-machine
   // tabs of one file sync (BroadcastChannel, keyed on docId); the RELAY is not
@@ -335,6 +357,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     if (!ok) return 'cancelled'
     if (!hasFileHandle()) return 'downloaded' // the browser blocked the dialog
     fileless = undefined
+    forgetFrom()
     return 'saved-as'
   }
 
@@ -343,7 +366,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   const asks = (): boolean => {
     if (!ask || !canWriteInPlace()) return false // (a download leaves the file as it is)
     document.querySelector('.sp-banner[data-asks]')?.remove()
-    if (held) { banner(damage()).dataset.asks = ''; return true } // its keys would go, too
+    if (held || frozen) { banner(damage()).dataset.asks = ''; return true } // its keys would go, too
     banner(t('Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.'), [
       [t('Save a copy…'), () => editor.onSaveAs?.('copy'), true, true],
       [t('Write over the file'), () => { ask = false; void doSave() }],
@@ -797,7 +820,9 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     loadDoc: (json: string): boolean => {
       if (store.readOnly) return false
       // Replace from JSON's own path ('back': content, never identity or history)
-      if (!replaceFromJson(store, json)) return false
+      const left = replaceFromJson(store, json)
+      if (!left) return false
+      if (left.length) editor.notice(leftSaid(left), { hold: true })
       editor.repaint()
       return true
     },

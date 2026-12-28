@@ -43,6 +43,7 @@
 //
 // Deliberately free of the editor, so the rig runs it in node.
 
+import type { Left } from './sound.ts'
 import { parseDoc, docContentKey, type SpacesDoc } from './model.ts'
 import { sanitizeInline } from './sanitize.ts'
 import { rulesFor, restoreAt, type Store } from './store.ts'
@@ -160,12 +161,13 @@ export function restoreVersion(store: Store, json: unknown): boolean {
  * capability or history — a paste can neither delete this space's history
  * nor install a forged one. Not docId-gated: pasting another space's content
  * into this one is what the command is for. Returns false (applying nothing)
- * for text that is not a bento/spaces document, or on a read-only store.
+ * for text that is not a bento/spaces document, or on a read-only store; else
+ * the damaged values that did not come along, mostly none.
  */
-export function replaceFromJson(store: Store, text: string): boolean {
+export function replaceFromJson(store: Store, text: string): Left[] | false {
   if (store.readOnly) return false
   const res = parseDoc(text)
   if (!res.ok) return false
   store.replaceDoc(res.doc, 'back')
-  return true
+  return res.left ?? []
 }

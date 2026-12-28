@@ -9,8 +9,7 @@
 // process, no network). Typing, ⏎, ⌫, ⌘Z and ⇧⌘Z, bold on a word, another line; the connection of one is cut, both go on, and it
 // comes back. Every letter is a character of its own. At each stop: the same space on both sides, the screen shows what the
 // document says, and no letter is gone that nobody took away.
-// (Known, and left out: what somebody wrote offline in a line that the other one deleted or joined meanwhile. It is kept only
-// while the writer's caret is still in that line: docs/DECISIONS.md 2026-12-28. And words that are there TWICE are counted, not
+// (Words that are there TWICE are counted, not
 // failed, without `--twice`: a line is a node, so of two people who move the same words between lines, ⏎ and ⌫, each writes them
 // anew; and two changes in one line in one batch do it too, see test-spaces-live-random.ts.)
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -63,11 +62,10 @@ try {
   await wait(1200)
   const story = [], born = new Map(), gone = new Set(), did = {}
   const sit = async (p) => { const n = await p.locator('[data-edit]').count(); await p.locator('[data-edit]').nth(rnd(n)).click({ timeout: 3000 }).catch(() => {}); await p.keyboard.press(rnd(2) ? 'End' : 'Home'); for (let i = rnd(5); i > 0; i--) await p.keyboard.press(rnd(2) ? 'ArrowLeft' : 'ArrowRight') }
-  // which letter is in which line, and the lines there are
+  // the lines there are, for the message
   const lines = (p) => p.evaluate(() => window.bento.doc.pages.flatMap((x) => x.blocks.map((b) => [b.id, String(b.html ?? '').match(/[\u4e00-\u9fff]/g) ?? []])))
-  const home = new Map(), deleted = new Set()
   const act = async (w) => {
-    const p = people[w], was = new Set(await letters(p)), before = await lines(p), k = rnd(100)
+    const p = people[w], was = new Set(await letters(p)), k = rnd(100)
     const typed = []
     let what = 'type'
     if (k < 25) await sit(p)
@@ -82,9 +80,6 @@ try {
     // (both windows run meanwhile: a letter that was here and is not, right after this key)
     const now = new Set(await letters(p))
     for (const l of was) if (!now.has(l)) gone.add(l)
-    const after = await lines(p), ids = new Set(after.map((x) => x[0]))
-    for (const [id] of before) if (!ids.has(id)) deleted.add(id)
-    for (const [id, ls] of after) for (const l of ls) if (typed.includes(l)) home.set(l, id)
     for (const l of typed) if (now.has(l)) born.set(l, w) // (with a line selected or no caret, a key writes nothing)
   }
   for (const p of people) await sit(p)
@@ -100,8 +95,11 @@ try {
       while (Date.now() - t0 < 30_000 && await body(people[0]) !== await body(people[1])) await wait(100)
       const [a, b] = [await body(people[0]), await body(people[1])]
       if (a !== b) { bad = `step ${i}: not the same: ${a.slice(0, 900)} ## ${b.slice(0, 900)}`; break }
-      await wait(500)
-      const have = await letters(people[0]), once = new Set(have), lost = [...born.keys()].filter((l) => !once.has(l) && !gone.has(l) && !deleted.has(home.get(l)))
+      await wait(900)
+      // who is asked says yes: what they wrote in a line the other one deleted meanwhile
+      for (const p of people) { const b = p.locator('.sp-lostwords button').first(); if (await b.count()) { did['put back'] = (did['put back'] ?? 0) + 1; await b.click(); await wait(1500) } }
+      const have = await letters(people[0]), once = new Set(have), lost = [...born.keys()].filter((l) => !once.has(l) && !gone.has(l))
+      if (lost.length && process.env.LOUD) console.log(story.slice(-60).join(', '), await Promise.all(people.map((p) => p.evaluate(() => [document.querySelector('.sp-lostwords')?.textContent, document.querySelector('.sp-notice')?.textContent]))))
       if (lost.length) bad = `step ${i}: ${lost.length} letters gone that nobody took away: ${lost.join('')} of ${[...new Set(lost.map((l) => born.get(l)))]}`
       const twice = have.length - once.size
       if (twice > most) most = twice

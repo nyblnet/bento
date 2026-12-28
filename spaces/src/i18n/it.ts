@@ -1482,4 +1482,8 @@ export const it: Catalog = {
   "Write over the file": "Sovrascrivi il file",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "I valori danneggiati di questo file sono stati tralasciati ({n}): {what}. Tutto il resto c’è. Conserva il file così com’è se vuoi farli esaminare.",
   "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "Questo spazio condiviso contiene valori danneggiati ({n}): {what}. È aperto in sola lettura e non è in diretta, così nel file non va perso nulla.",
+  "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "Qualcuno ha eliminato {n} riga/righe in cui avevi scritto, forse senza averlo visto: {words}",
+  "Put my words back": "Rimetti le mie parole",
+  "Let them go": "Lasciale andare",
+  "{n} damaged value(s) did not come along: {what}": "{n} valore/i danneggiato/i non sono stati ripresi: {what}",
 }

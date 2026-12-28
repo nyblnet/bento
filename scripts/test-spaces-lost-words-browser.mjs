@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// WORDS IN A LINE SOMEBODY ELSE DELETED WITHOUT HAVING SEEN THEM ARE NEVER GONE IN SILENCE (spaces/src/lostwords.ts).
+//
+//   npm run build:single --prefix spaces && node scripts/test-spaces-lost-words-browser.mjs
+//
+// The built shell in two browsers that share only the real relay code, in this process. One is cut off and writes in a line, then
+// goes on to another; the other deletes that line or joins it to the one above. When both are together again, the writer is
+// shown the words and puts them back, or lets them go. Real keys; the lines and the screen are read on both sides.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { relayWorld } from './lib/relay-route.mjs'
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+let checks = 0, failures = 0, n = 0
+const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const shell = readFileSync(process.env.SPACES_SHELL ?? new URL('../spaces/dist-single/Bento_Spaces.bento.html', import.meta.url), 'utf8')
+const OPEN = 'id="bento-doc">', at = shell.indexOf(OPEN) + OPEN.length, end = shell.indexOf('</' + 'script>', at)
+const dir = mkdtempSync(join(tmpdir(), 'spaces-words-')), away = new Set(), world = relayWorld()
+world.unreachable = (tag) => away.has(tag)
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] })
+const file = (d) => { const f = join(dir, `${++n}.bento.html`); writeFileSync(f, shell.slice(0, at) + JSON.stringify(d).replace(/</g, '\\u003c') + shell.slice(end)); return pathToFileURL(f).href }
+async function context(tag) {
+  const c = await browser.newContext({ viewport: { width: 1200, height: 900 } })
+  await c.route(/^https?:/, (r) => r.abort())
+  await world.attach(c, tag)
+  await c.addInitScript(() => { try { localStorage.setItem('bento-auto-check', 'off') } catch { /* none */ } })
+  return c
+}
+async function open(c, url) {
+  const p = await c.newPage()
+  p.errors = []
+  p.on('pageerror', (e) => p.errors.push(e.message)); p.on('dialog', (d) => d.accept())
+  await p.goto(url); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-page-inner'))
+  return p
+}
+const now = (p) => p.evaluate(() => JSON.parse(new DOMParser().parseFromString(window.bento.serialize(), 'text/html').querySelector('#bento-doc').textContent))
+const html = (p) => p.evaluate(() => window.bento.doc.pages.flatMap((x) => x.blocks.map((b) => (b.rows ? b.rows.flat().join(',') : b.html ?? '').replace(/&nbsp;/g, ' '))))
+const bar = (p) => p.evaluate(() => document.querySelector('.sp-lostwords')?.textContent ?? '')
+const press = (p, t) => p.locator('.sp-lostwords button', { hasText: t }).click()
+const cut = (t) => { away.add(t); for (const s of world.log.sockets) if (s.open && s.tag === t) s.cut() }
+const body = (p) => p.evaluate(() => JSON.stringify(window.bento.doc.pages))
+async function together(a, b) {
+  away.clear()
+  for (const p of [a, b]) await p.evaluate(() => dispatchEvent(new Event('online')))
+  const t = Date.now()
+  await wait(1200)
+  while (Date.now() - t < 25_000 && await body(a) !== await body(b)) await wait(100)
+  await wait(1200)
+}
+const write = async (p, id, w) => { await p.locator(`[data-edit="${id}"]`).click(); await p.keyboard.press('End'); await p.keyboard.type(w); await wait(750) }
+const joinUp = async (p, id) => { await p.locator(`[data-edit="${id}"]`).click(); await p.keyboard.press('Home'); await p.keyboard.press('Backspace'); await wait(750) }
+const del = async (p, ...ids) => { await p.evaluate((ids) => window.bento.removeBlocks(ids), ids); await wait(750) }
+
+/** two people in one shared space of their own */
+async function pair() {
+  const doc = { format: 'bento/spaces', version: 1, docId: `words-${process.pid}-${++n}`, title: 'Two', home: 'pg', theme: {}, pages: [
+    { id: 'pg', title: 'Page', blocks: [...[0, 1, 2, 3, 4].map((i) => ({ id: `b${i}`, type: 'p', html: `line ${i}` })), { id: 'tb', type: 'table', rows: [['x', 'y'], ['1', '2']], html: 'x y' }] }, { id: 'q', title: 'Other', blocks: [{ id: 'q1', type: 'p', html: 'other' }] }] }
+  const c0 = await context('first'), first = await open(c0, file(doc))
+  await first.evaluate(() => { [...document.querySelectorAll('button')].find((b) => /^(Share|Not sharing yet)/.test(b.textContent.trim() || b.getAttribute('aria-label') || b.title))?.click() }); await wait(300)
+  await first.evaluate(() => { [...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.trim().startsWith('Go live'))?.click() }); await wait(600)
+  const url = file(await now(first))
+  await c0.close()
+  const [ca, cb] = [await context('a'), await context('b')], A = await open(ca, url), B = await open(cb, url)
+  await wait(1000)
+  return { A, B, cb, close: async () => { await ca.close(); await cb.close() } }
+}
+async function row(name, fn) {
+  console.log(`\n${name}\n`)
+  let w
+  try { w = await pair(); await fn(w); const e = [...w.A.errors, ...w.B.errors]; if (e.length) ok(false, e[0]) } catch (e) { ok(false, `${name}: ${String(e?.message ?? e).split('\n')[0]}`) } finally { away.clear(); await w?.close() }
+}
+
+try {
+  await row('the writer offline, the line deleted, the caret elsewhere', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    await del(A, 'b2'); await together(A, B)
+    ok(/1 line\(s\).*MINE/.test(await bar(B)) && !(await bar(A)), `the writer is told, with the words, and nobody else (${(await bar(B)).slice(0, 110)})`)
+    ok(!(await html(B)).some((h) => /MINE/.test(h)), 'until they say so the deletion stands')
+    await press(B, 'Put my words back'); await wait(1300)
+    const [a, b] = [await html(A), await html(B)]
+    ok(a.join('|') === b.join('|') && b[2] === 'MINE' && b[1] === 'line 1' && b[3] === 'line 3' && !(await bar(B)), `one click puts them back in their place, for both (${b.slice(0, 5).join(' | ')})`)
+    ok(await B.evaluate(() => [...document.querySelectorAll('.sp-page-inner [data-edit]')].some((e) => e.textContent.trim() === 'MINE')), 'and on the screen')
+    await B.keyboard.press('Escape'); await B.evaluate(() => window.bento.undo()); await wait(900)
+    ok(!(await html(B)).some((h) => /MINE/.test(h)) && (await html(A)).join('|') === (await html(B)).join('|'), '⌘Z takes that back again')
+    await B.evaluate(() => window.bento.redo()); await wait(900)
+    ok((await html(A)).filter((h) => h === 'MINE').length === 1, 'and redo brings them, once')
+  })
+  await row('joined to the line above (⌫), the caret elsewhere', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    await joinUp(A, 'b2'); await together(A, B)
+    ok(/MINE/.test(await bar(B)), 'the writer is told')
+    await press(B, 'Put my words back'); await wait(1300)
+    const b = await html(B)
+    ok(b[1] === 'line 1line 2' && b[2] === 'MINE' && (await html(A)).join('|') === b.join('|'), `their words come after the joined line, and nothing is there twice (${b.slice(0, 4).join(' | ')})`)
+  })
+  await row('several lines and a table', async ({ A, B }) => {
+    cut('b'); await write(B, 'b1', ' ONE'); await write(B, 'b3', ' TWO')
+    await B.locator('[data-cell="tb"]').nth(3).click(); await B.keyboard.press('End'); await B.keyboard.type('CELL'); await wait(750)
+    await write(B, 'b0', '')
+    await del(A, 'b1', 'b3', 'tb'); await together(A, B)
+    const said = await bar(B)
+    ok(/3 line\(s\)/.test(said) && /ONE/.test(said) && /TWO/.test(said) && /CELL/.test(said), `all of them are named (${said.slice(0, 130)})`)
+    await press(B, 'Put my words back'); await wait(1300)
+    const b = await html(B)
+    ok(b[1] === 'ONE' && b[3] === 'TWO' && b.some((h) => /2CELL/.test(h)) && (await html(A)).join('|') === b.join('|'), `each where it was, the table whole (${b.join(' | ')})`)
+    await B.evaluate(() => window.bento.undo()); await wait(900)
+    ok(!(await html(B)).some((h) => /ONE|TWO|CELL/.test(h)), 'one ⌘Z for all of it')
+  })
+  await row('saved, closed and opened again before the connection is back', async (w) => {
+    const { A, B, cb } = w
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    const saved = file(await now(B)); await B.close({ runBeforeUnload: false })
+    const again = await open(cb, saved); w.B = again
+    await wait(600); await write(again, 'b4', ' MORE'); await write(again, 'b0', '')
+    await del(A, 'b2', 'b4'); await together(A, again)
+    const said = await bar(again)
+    ok(/MINE/.test(said) && /MORE/.test(said), `what the earlier window wrote is known, too (${said.slice(0, 120)})`)
+    await press(again, 'Put my words back'); await wait(1300)
+    ok((await html(A)).join('|') === (await html(again)).join('|') && (await html(A)).includes('MINE') && (await html(A)).includes('MORE'), 'and comes back')
+    ok(!(await again.evaluate(() => Object.entries(localStorage).some(([, v]) => /MINE|MORE/.test(v)))), 'no word of it is kept in the browser\'s storage')
+  })
+  await row('the one who deletes was offline', async ({ A, B }) => {
+    cut('a'); await del(A, 'b2'); await wait(300)
+    await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await together(A, B)
+    ok(/MINE/.test(await bar(B)) && !(await bar(A)), 'the writer, who never was offline, is told as well')
+    await press(B, 'Let them go'); await wait(300)
+    ok(!(await bar(B)) && !(await html(B)).some((h) => /MINE/.test(h)), 'and may let them go')
+  })
+  await row('what needs no question', async ({ A, B }) => {
+    await write(B, 'b2', ' SEEN'); await write(B, 'b0', ''); await wait(24_000)
+    ok((await html(A))[2] === 'line 2 SEEN', 'both here, the words were seen')
+    await del(A, 'b2'); await wait(1500)
+    ok(!(await bar(B)) && !(await html(B)).some((h) => /SEEN/.test(h)), 'deleted long after: it is deleted, and nobody is asked')
+    cut('b'); await write(B, 'b3', ' KEPT'); await del(A, 'b3'); await together(A, B)
+    ok((await html(A)).filter((h) => /KEPT/.test(h)).length === 1 && !(await bar(B)), 'the caret still in the line: kept as before, without a question')
+    cut('b'); await write(B, 'b4', ' STAYS'); await write(B, 'b0', ''); await together(A, B)
+    ok((await html(A)).some((h) => h === 'line 4 STAYS') && !(await bar(B)), 'nothing deleted: nothing asked')
+  })
+} finally { await browser.close(); rmSync(dir, { recursive: true, force: true }) }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

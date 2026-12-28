@@ -1316,6 +1316,8 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
   background: color-mix(in srgb, var(--accent) 15%, var(--bg)); color: var(--accent-ink);
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-size: 13.5px;
 }
+/* asked by ⌘S, which works with a dialog open: above it */
+.sp-banner[data-asks] { position: relative; z-index: 1050; }
 .sp-banner .sp-btn { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent-ink) 30%, transparent); }
 /* the default action (the recovery banner's "Keep the file") is slides' primary
    on its banner: ink ground, page text, not the wash-coloured outline */
