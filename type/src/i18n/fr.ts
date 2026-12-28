@@ -823,6 +823,8 @@ export const fr: Catalog = {
   "Keep the file": "Garder le fichier",
   "Restore anyway": "Restaurer quand même",
   "Crash recovery is off for this document — it’s too large to keep a backup copy. Save often.": "La récupération après plantage est désactivée pour ce document : il est trop volumineux pour en garder une copie de secours. Enregistrez souvent.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Ce document est trop volumineux pour une copie de récupération dans ce navigateur. Enregistrez le fichier pour conserver vos modifications.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Il n’y a pas assez de place pour une copie de récupération sur cet appareil. Enregistrez le fichier pour conserver vos modifications.",
   "✓ valid": "✓ valide",
   "✕ the content has changed since this was signed": "✕ le contenu a changé depuis la signature",
   "✕ invalid signature": "✕ signature non valide",

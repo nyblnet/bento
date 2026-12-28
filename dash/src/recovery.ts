@@ -323,7 +323,20 @@ export function recoveryOffNotice(store: Store, say: (message: string) => void):
   }
 }
 
-export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason | 'offered'> {
+/** A sentence that stays until it is closed, or removed by whoever asked for it. */
+export function quietBar(text: string): HTMLElement {
+  const bar = document.createElement('div'), msg = document.createElement('span')
+  bar.className = 'dxr-bar dxr-quiet'
+  bar.setAttribute('role', 'status')
+  msg.className = 'dxr-msg'
+  msg.textContent = text
+  bar.append(msg, closeBtn(bar, t('Close')))
+  document.body.append(bar)
+  return bar
+}
+
+/** `late`: a copy that could not be read when the workbook was opened, as `opened` */
+export async function mountRecovery(host: WorkbookHost, late?: Snapshot, opened?: DashDoc): Promise<NoOfferReason | 'offered'> {
   const doc = host.store.doc
   // Rule 2, enforced before the read as well as inside `decide`: a sealed
   // body never offers a plaintext copy, and never keeps one. Copies this
@@ -333,23 +346,47 @@ export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason |
     try { await Promise.all([clearRecovery(doc.docId), clearVersions(doc.docId)]) } catch { /* store unavailable: nothing kept there */ }
     return 'encrypted'
   }
-  let snapshot: Snapshot | null = null
-  try { snapshot = await getRecovery(doc.docId) } catch { return 'none' }
+  const at = files
+  let snapshot: Snapshot | null = late ?? null
+  try { snapshot ??= await getRecovery(doc.docId, doc) } catch { return 'none' }
+  // (reading it can take a while now: a second attempt, and by then the window may have another workbook)
+  if (at !== files) return 'other-doc'
   try {
-    // Against the FILE, not the screen: the room may have been replayed by now.
-    const file = openedFile(host)
-    const d = decide({ snapshot, doc: file ?? doc, encrypted: false, readOnly: host.store.readOnly })
+    // Against the FILE, not the screen: the room may have been replayed by now, and before a
+    // late copy somebody has worked for a while.
+    const file = openedFile(host), was = late && files ? atDrop(doc.docId) ?? opened : opened
+    const d = decide({ snapshot, doc: file ?? was ?? doc, encrypted: false, readOnly: host.store.readOnly })
     if (!d.offer) return d.why
-    unanswered = { docId: doc.docId, doc: d.doc }
-    if (file && madeOn(snapshot!.json).includes(contentHash(file))) offerEdits(host, file, d.doc, d.at)
-    else if (isShared(host)) offerApart(host, d.doc, d.at, OTHER_VERSION())
-    else showRecoveryBanner(host, d.doc, d.at, d.older)
+    // (under the identity it has now)
+    const back = late ? keepLiveIdentity(d.doc, doc) : d.doc
+    // A new copy takes the place of a late one right after this: what was in it goes to the versions.
+    if (late) void addVersion(withUsedWords(back)); else unanswered = { docId: doc.docId, doc: d.doc }
+    if (file && madeOn(snapshot!.json).includes(contentHash(file))) offerEdits(host, file, back, d.at, !!late)
+    else if (isShared(host)) offerApart(host, back, d.at, OTHER_VERSION(), !!late)
+    else showRecoveryBanner(host, back, d.at, d.older, undefined, !!late)
   } catch (err) {
     console.warn('[dash] the backup of this workbook cannot be read:', err)
     return 'unreadable'
   }
   return 'offered'
 }
+
+/** How many other files this window has had since it was opened (one dropped on it, a backup opened
+ *  separately). What was said or offered about the one before is not about the next. */
+let files = 0
+const others: Array<() => void> = []
+export const filesSeen = (): number => files
+export function onOtherFile(fn: () => void): void { others.push(fn) }
+export function otherFile(now: DashDoc): void {
+  files++
+  // (it may be another file of the same workbook: a late copy is compared with this one, and not with the first)
+  const { collab: _keys, ...rest } = now
+  dropped = { docId: now.docId, json: JSON.stringify(rest) }
+  document.querySelectorAll('.dxr-bar').forEach((e) => e.remove())
+  for (const fn of others) fn()
+}
+let dropped: { docId: string; json: string } | null = null
+const atDrop = (docId: string): DashDoc | undefined => (dropped?.docId === docId ? JSON.parse(dropped.json) as DashDoc : undefined)
 
 /** Live, or it was on opening: what is put in here goes to others. */
 const isShared = (host: WorkbookHost): boolean => !!host.session && !!collabOf(host.store.doc) && collabOf(host.store.doc)!.on !== false
@@ -373,7 +410,7 @@ export async function keepUnanswered(docId: string, edited: boolean): Promise<bo
 
 /** The file as it was opened, if it is still the workbook in this window. */
 function openedFile(host: WorkbookHost): DashDoc | null {
-  if (!host.session) return null
+  if (!host.session || files) return null
   const text = host.opened?.()
   const res = text ? parseDoc(text) : null
   return res?.ok && res.doc.docId === host.store.doc.docId && collabOf(res.doc) ? res.doc : null
@@ -385,9 +422,9 @@ const whenOf = (at: number): string => new Date(at).toLocaleString([], {
 
 /** An empty bar in place of the one on screen. */
 function newBar(text: string): { bar: HTMLElement; msg: HTMLElement } {
-  document.querySelector('.dxr-bar')?.remove()
+  document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
-  bar.className = 'dxr-bar'
+  bar.className = 'dxr-bar dxr-offer'
   bar.setAttribute('role', 'status')
   const msg = document.createElement('span')
   msg.className = 'dxr-msg'
@@ -398,11 +435,11 @@ function newBar(text: string): { bar: HTMLElement; msg: HTMLElement } {
 }
 
 /** The backup is of the file that is open: Restore makes its changes again. */
-function offerEdits(host: WorkbookHost, file: DashDoc, backup: DashDoc, at: number): void {
+function offerEdits(host: WorkbookHost, file: DashDoc, backup: DashDoc, at: number, late = false): void {
   const session = host.session!, when = whenOf(at), docId = file.docId, open = host.store.doc
   const { bar, msg } = newBar(t('Unsaved changes from {when} were found in this browser.', { when }))
   const restore = btn(t('Restore'), 'dxr-primary'), discard = btn(t('Discard'))
-  discard.addEventListener('click', () => { unanswered = null; void clearRecovery(docId); bar.remove() })
+  discard.addEventListener('click', () => { unanswered = null; void clearRecovery(docId, at); bar.remove() })
   restore.addEventListener('click', async () => {
     restore.disabled = discard.disabled = true
     await new Promise((r) => setTimeout(r, 20)) // a large workbook takes a while: show the press
@@ -441,7 +478,7 @@ function offerEdits(host: WorkbookHost, file: DashDoc, backup: DashDoc, at: numb
     }
     done.bar.append(closeBtn(done.bar, t('Dismiss — keep the restored workbook')))
   })
-  bar.append(restore, discard, closeBtn(bar, t('Dismiss — the changes stay in this browser')))
+  bar.append(restore, discard, closeBtn(bar, late ? t('Close') : t('Dismiss — the changes stay in this browser')))
 }
 
 const KEPT_SHOWN = 5
@@ -457,7 +494,7 @@ const OTHER_VERSION = (): string => t('Unsaved changes from {when} were found, b
 const CANNOT = (): string => t('The unsaved changes from {when} can’t be added to this shared workbook. You can open them as a separate workbook.')
 
 /** The backup does not go into this shared workbook: the two are kept apart. */
-function offerApart(host: WorkbookHost, backup: DashDoc, at: number, why: string): void {
+function offerApart(host: WorkbookHost, backup: DashDoc, at: number, why: string, late = false): void {
   const when = whenOf(at), open = host.store.doc
   const { bar, msg } = newBar(why.replace('{when}', () => when))
   const keep = btn(t('Keep the file'), 'dxr-primary'), apart = btn(t('Open separately'))
@@ -470,14 +507,14 @@ function offerApart(host: WorkbookHost, backup: DashDoc, at: number, why: string
       if (host.store.doc !== open) return
       done = swapWorkbook(host, { ...duplicateWorkbook(backup), collab } as unknown as DashDoc)
       // the file belongs to the workbook that was here (the cast: see saveui.ts)
-      if (done) { savingFor(host.store).fresh = openedFileName() ?? ''; adoptFileHandle(null as never); unanswered = null }
+      if (done) { otherFile(host.store.doc); savingFor(host.store).fresh = openedFileName() ?? ''; adoptFileHandle(null as never); unanswered = null }
     })
     if (!done) { msg.textContent = t('Those changes could not be restored into this workbook.'); apart.remove(); return }
     const now = newBar(t('This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.', { when }))
     now.bar.append(closeBtn(now.bar, t('Dismiss — keep the restored workbook')))
   })
   bar.append(keep, apart)
-  keep.focus?.()
+  if (!late) keep.focus?.()
 }
 
 /**
@@ -486,11 +523,13 @@ function offerApart(host: WorkbookHost, backup: DashDoc, at: number, why: string
  */
 export function showRecoveryBanner(
   host: WorkbookHost, recovered: DashDoc, at: number, older = false,
-  clear: (docId: string) => unknown = clearRecovery,
+  clear: (docId: string, at: number) => unknown = clearRecovery,
+  /** it comes in the middle of the work, and a newer copy has taken its place in the store */
+  late = false,
 ): void {
-  document.querySelector('.dxr-bar')?.remove()
+  document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
-  bar.className = 'dxr-bar'
+  bar.className = 'dxr-bar dxr-offer'
   bar.setAttribute('role', 'status')
 
   const when = new Date(at).toLocaleString([], {
@@ -509,12 +548,12 @@ export function showRecoveryBanner(
 
   const restore = btn(older ? t('Restore anyway') : t('Restore'), older ? '' : 'dxr-primary')
   const discard = btn(t('Discard'))
-  const x = closeBtn(bar, t('Dismiss — the changes stay in this browser'))
+  const x = closeBtn(bar, late ? t('Close') : t('Dismiss — the changes stay in this browser'))
 
-  const open = host.store.doc
+  const open = host.store.doc, from = files
   restore.addEventListener('click', () => {
-    // shared since the bar came up, or another workbook by now (a rig has no session)
-    if ((host.session && host.store.doc !== open) || host.store.doc.docId !== recovered.docId) {
+    // another file by now (the same one, with its content put in from JSON, is still this one)
+    if (files !== from || host.store.doc.docId !== recovered.docId) {
       msg.textContent = t('Those changes could not be restored into this workbook.')
       restore.remove()
       return
@@ -523,7 +562,7 @@ export function showRecoveryBanner(
     // Held BEFORE the swap: `replaceDoc` empties the undo stacks, so this
     // object is the only route back to what is on screen right now.
     const before = host.store.doc
-    if (!swapWorkbook(host, recovered)) {
+    if (!swapWorkbook(host, keepLiveIdentity(recovered, before))) {
       msg.textContent = t('Those changes could not be restored into this workbook.')
       restore.remove()
       return
@@ -546,7 +585,7 @@ export function showRecoveryBanner(
 
   discard.addEventListener('click', () => {
     unanswered = null
-    void clear(open.docId)
+    void clear(open.docId, at)
     bar.remove()
   })
 
@@ -559,7 +598,7 @@ export function showRecoveryBanner(
     keep.addEventListener('click', () => bar.remove())
     bar.append(msg, keep, restore)
     document.body.append(bar)
-    keep.focus?.()
+    if (!late) keep.focus?.()
     return
   }
   bar.append(msg, restore, discard, x)
@@ -609,9 +648,9 @@ function closeBtn(bar: HTMLElement, title: string): HTMLElement {
  * should not be racing a timer to change their mind.
  */
 export function offerUndoRestore(host: WorkbookHost, before: DashDoc, message: string): void {
-  document.querySelector('.dxr-bar')?.remove()
+  document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
-  bar.className = 'dxr-bar'
+  bar.className = 'dxr-bar dxr-offer'
   bar.setAttribute('role', 'status')
 
   const msg = document.createElement('span')

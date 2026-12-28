@@ -1559,4 +1559,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Genoptag autoskift (A)",
   "Pause or resume auto-advance": "Sæt autoskift på pause eller genoptag",
   "Auto-advance waits while the show’s window is covered or minimised.": "Autoskift venter, mens præsentationens vindue er dækket eller minimeret.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dette dokument er for stort til en gendannelseskopi i denne browser. Gem filen for at beholde dine ændringer.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Der er ikke plads til en gendannelseskopi på denne enhed. Gem filen for at beholde dine ændringer.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Dette dokument er for stort til en gendannelseskopi i denne browser. Det er kun den kopi, der mangler: dine ændringer er gemt i filen.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Der er ikke plads til en gendannelseskopi på denne enhed. Det er kun den kopi, der mangler: dine ændringer er gemt i filen.",
 }

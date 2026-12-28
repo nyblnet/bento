@@ -1564,4 +1564,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Jatka automaattista vaihtoa (A)",
   "Pause or resume auto-advance": "Keskeytä tai jatka automaattista vaihtoa",
   "Auto-advance waits while the show’s window is covered or minimised.": "Automaattinen vaihto odottaa, kun esityksen ikkuna on peitettynä tai pienennettynä.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Tämä asiakirja on liian suuri palautuskopiolle tässä selaimessa. Tallenna tiedosto, jotta muutoksesi säilyvät.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Tässä laitteessa ei ole tilaa palautuskopiolle. Tallenna tiedosto, jotta muutoksesi säilyvät.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Tämä asiakirja on liian suuri palautuskopiolle tässä selaimessa. Vain tämä kopio puuttuu: muutoksesi on tallennettu tiedostoon.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Tässä laitteessa ei ole tilaa palautuskopiolle. Vain tämä kopio puuttuu: muutoksesi on tallennettu tiedostoon.",
 }
