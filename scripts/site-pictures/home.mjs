@@ -26,5 +26,6 @@ try {
   const open = async (f) => { await p.goto('http://127.0.0.1:5310/'); await p.waitForTimeout(600); await p.setInputFiles('input[type=file]', D + 'out/' + f) }
   await p.goto('http://127.0.0.1:5310/'); await p.waitForTimeout(600); await p.screenshot({ path: D + 'cap/home-start.png' })
   await open('Winter_timetable_2027_28.bento.html'); await p.waitForTimeout(6000); const f = p.frames().find((x) => x.url().includes('5311')); await f?.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb')[2]?.click()).catch(() => {}); await p.waitForTimeout(900); await p.screenshot({ path: D + 'cap/home-open.png' })
+  await p.setViewportSize({ width: 1152, height: 720 }) // the whole answer in the picture
   await open('Changed.bento.html'); await p.waitForTimeout(5000); await p.screenshot({ path: D + 'cap/home-refused.png' }); console.log(await p.evaluate(() => document.body.innerText.slice(0, 900)))
 } finally { await b.close() }
