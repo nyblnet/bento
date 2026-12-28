@@ -988,8 +988,10 @@ export class SyncSession {
         if (rest.length < here.length) this.lend(here.filter((id) => !poor.includes(id)))
         const has = f.has && typeof f.has === 'object' ? f.has : {}, mine = this.hashes(rest), other = rest.filter((id) => !Object.hasOwn(has, id) || has[id] !== mine[id])
         if (other.length) this.lendLater(other)
+        // (they have one of which there is nothing here: asked for, also when nobody had it before they came)
+        if (poor.some((id) => Object.hasOwn(has, id) && !this.store.doc.sheets.some((s) => s.id === id))) this.ask(true)
         // (the answer goes to everybody: no need to ask the same)
-        if (poor.length && poor.every((id) => want.has(id)) && Date.now() - this.askedAt > ASK_AGAIN_MS) { this.askedAt = Date.now(); this.asks = Math.max(this.asks, 1); this.askedFor = new Set(poor.map((id) => this.state.shownSince(id))); this.askLater(ASK_AGAIN_MS) }
+        else if (poor.length && poor.every((id) => want.has(id)) && Date.now() - this.askedAt > ASK_AGAIN_MS) { this.askedAt = Date.now(); this.asks = Math.max(this.asks, 1); this.askedFor = new Set(poor.map((id) => this.state.shownSince(id))); this.askLater(ASK_AGAIN_MS) }
         break
       }
       case 'want': if (copyCanWrite(collabOf(this.store.doc))) this.give(f.list); break

@@ -25207,8 +25207,10 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
   are deleted, which values are still to be asked for, edits that wait for a column, and the notes of a cut and paste. A table with its
   columns moved, deleted by one person while another was away, and brought back with an undo, then could have its columns in
   another order for that other person, and an edit that had come before its column was lost.
-  **The rule: `KINDS` names every kind of state,** and `withoutSheets` and `succeed` go by it. A new kind does not compile until it is there.
-- **An edit that waits for a row or column of a spreadsheet** goes from files and the room's state with its sheet, like the rest of it. So do
+  **The rule: `KINDS` names every kind of state,** and `withoutSheets` and `succeed` go by it. A new kind does not compile until it is named
+  there; one that is not kept by node needs its lines in both.
+- **An edit that waits for a row or column of a spreadsheet** goes from files and the room's state with its sheet, like the rest of it. Edits of
+  several sheets may wait for one row: each goes or stays by itself. So do
   the notes of how old a dataset's values are: they name its columns.
 - **The last sheets, each deleted by somebody else:** the one deleted last stays, as before, and a window that has only another one asks for
   it, and for every other one that was deleted later than its own. It used to show its own for good.

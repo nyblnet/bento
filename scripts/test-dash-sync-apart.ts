@@ -339,6 +339,17 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   for (const w of [Q, P, G, E]) w.close()
 }
 {
+  // …each edit by itself, when those of two sheets wait for one row
+  for (const first of ['g', 'o']) {
+    const F: any = await sharedBook(); F.sheets.push({ id: 'o', name: 'Other', kind: 'canvas', cells: {} }); const Q: any = new Win(F), P: any = new Win(F), G: any = new Win(F), own = (w: any): any => copy(w.session.log.filter((o: any) => o.a === w.session.actor)), at = (w: any): any => w.doc.sheets.find((s: any) => s.id === 'o')?.cells.A1?.f
+    Q.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: 3 }); P.session.applyRemote(copy(Q.session.log)); const type: any = { g: () => P.commit({ op: 'setCanvasCells', sheet: 'g', cells: { B2: { v: 'SECRET' } } }), o: () => P.commit({ op: 'setCanvasCells', sheet: 'o', cells: { A1: { f: '=Grid!B2&"KEEP"' } } }) }
+    type[first](); type[first === 'g' ? 'o' : 'g'](); G.session.applyRemote(own(P)); G.commit({ op: 'setSheet', id: 'g' }); const f = copy(G.file()), z = copy(G.session.snapshot()), n = G.session.log.length, H: any = new Win(f); void n; H.session.applyRemote(own(Q))
+    const E: any = new Win(F); E.set('C3', 'x'); E.session.applyRemote(copy(G.session.log)); E.session.applyRemote(own(P)); const y = copy(E.session.snapshot()); G.session.delivered(copy(G.session.log)); G.session.applySnapshot(y.doc, y.state); G.session.applyRemote(own(Q))
+    ok(!JSON.stringify([f, z]).includes('SECRET') && [H, G].every((w) => at(w)?.includes('KEEP')), `an edit on a sheet that stays is kept, the deleted one’s goes (${first} typed first: ${at(H)}; ${at(G)})`)
+    for (const w of [Q, P, G, H, E]) w.close()
+  }
+}
+{
   // …and how old a dataset's values are says which columns it had, whose ids may be made from their names
   const A: any = new Win(await sharedBook()), c = 'SECRETcol', set = (v: string): void => A.commit({ op: 'setCells', sheet: 'n', col: c, rids: [1], v: [v] }), knows = (): boolean => JSON.stringify([A.session.state.toJSON().ages ?? 0]).includes(c)
   A.commit({ op: 'setSheet', id: 'n', at: 1, sheet: { id: 'n', name: 'N', kind: 'table', columns: [{ id: c, name: c, type: 'text' }], data: { [c]: { enc: 'raw', v: ['1', '2'] } }, rids: [[1, 2]], nextRid: 3 } }); set('3'); set('4'); A.store.undo(); A.commit({ op: 'setColumn', sheet: 'n', col: c, patch: { type: 'number' } })
@@ -356,6 +367,15 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   ok(ids(G) === 'g' && ['q', 't'].every((x) => G.session.state.lacking.includes(x)), `and who has none of the later ones asks for each (shows ${ids(G)}, asks for ${G.session.state.lacking.join()})`)
   for (const w of [D, E, G]) w.close()
   for (const w of [A, B, C]) w.close()
+}
+{
+  // …and when it was asked for in vain, and then somebody comes who has it
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), ids = (w: any): string => w.doc.sheets.map((s: any) => s.id).join(), on = (w: any): Promise<boolean> => until(() => w.tr.status === 'open' && !w.tr.inReplay, 4000)
+  A.commit({ op: 'setSheet', id: 'g' }); B.set('B1', 1); B.commit({ op: 'setSheet', id: 't' }); const f = copy(B.file()), gone = copy(A.session.log); A.close(); B.close()
+  const C: any = new Win(f), D: any = new Win(f); for (const w of [C, D]) { w.session.applyRemote(copy(gone)); w.join() } await on(C); await on(D); const before = [ids(C), ids(D)].join(' '), vain = await until(() => !C.session.askTimer && !D.session.askTimer && C.session.asks >= 2 && D.session.asks >= 2, 40_000)
+  const N: any = new Win(F).join(); await on(N)
+  ok(before === 'g g' && vain && await until(() => [C, D, N].every((w) => ids(w) === 't'), 25_000), `it is asked for again, and all show the same (${before}; ${[C, D, N].map(ids).join(' ')})`)
+  for (const w of [C, D, N]) w.close()
 }
 {
   // a row put in where one was deleted, and that one brought back: no two have one place
@@ -670,8 +690,8 @@ console.log('\nrandom lives')
     const settleAll = (): void => { for (let i = 0; i < 6; i++) for (const w of [...all, late]) { /* (no time passes here: who misses a value asks again as it would after a while, and who gave it just now gives it again) */ if (w.session.state.wants.length) { for (const x of [...all, late]) x.session.gaveAt = 0; w.session.want(true) } if (w.session.state.lacking.length || w.session.state.gappedActors.length) { for (const x of [...all, late]) x.session.lentAt = 0; w.session.askedAt = 0; w.session.ask(true) } for (const x of [...all, late]) pump(x); for (const x of [...all, late]) (x.session as any).lendRest() } }
     settleAll()
     const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON());
-      /* (of a sheet that is shown and that this window has nothing of, a file had left out what else was known) */ const none = new Set(w.session.state.lacking.filter((id: string) => !w.doc.sheets.some((s: any) => s.id === id))); for (const f of ['regs', 'births', 'tombs', 'gaps']) for (const n in j[f] ?? {}) if (n[0] !== 's' && none.has(n.split('\u001f')[1])) delete j[f][n]
-      /* (and of one that a window may not have all of, and says so: what was written in a column that is deleted. The column comes back with its values and a newer stamp, or not at all) */ const part = new Set([...all, late].flatMap((x) => x.session.state.lacking)); for (const f of ['regs', 'gaps']) for (const n in j[f] ?? {}) if (n[0] === 'r' && part.has(n.split('\u001f')[1])) { for (const k in j[f][n]) if (w.session.state.dead(`c\u001f${n.split('\u001f')[1]}\u001f${k.slice(2)}`)) delete j[f][n][k]; if (!Object.keys(j[f][n]).length) delete j[f][n] }
+      /* (Of a sheet that a window may not have all of, and says so and asks (`lacking`), only what it shows is compared: files leave out what is known of a deleted sheet, and when nobody has the whole of it any more some know more than others) */
+      const part = new Set([...all, late].flatMap((x) => x.session.state.lacking)); for (const f of ['regs', 'births', 'tombs', 'gaps']) for (const n in j[f] ?? {}) if (part.has(n.split('\u001f')[1])) delete j[f][n]
       for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) { const r = (j.regs[n] ??= {})[k]; /* (an older edit that came late: both are known, and the newer counts) */ if (!r || m[k][0] > r[0] || (m[k][0] === r[0] && m[k][1] > r[1])) j.regs[n][k] = m[k] } /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort(), w.doc.sheets.flatMap((s: any) => (s.kind === 'table' ? s.columns.map((c: any) => [s.id, c.id, w.session.state.pos[`c\u001f${s.id}\u001f${c.id}`]]) : []))]) }
     let apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
     // …and then all that was deleted is shown again: whoever has it, has all of it, and the others ask

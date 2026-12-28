@@ -5266,9 +5266,9 @@ export class DashSync {
       if (news || was.thin.has(id)) this.thin.add(id); else this.thin.delete(id)
       // As it was: this state has made the edits of this window again on a sheet that was not there, and noted them as waiting or as deleted.
       for (const f of INSIDE) {
-        const to = this[f] as Record<string, unknown>
-        for (const [node, x] of Object.entries(to)) if (insideOf(f, node, x) === id) delete to[node]
-        for (const [node, x] of Object.entries(was[f])) if (insideOf(f, node, x) === id) to[node] = x
+        const its = parted(f, was[f] as Record<string, unknown>, (sh) => sh === id).inside, to = parted(f, this[f] as Record<string, unknown>, (sh) => sh === id).rest
+        for (const [n, x] of Object.entries(its)) to[n] = to[n] === undefined ? x : [...to[n] as Op[], ...x as Op[]] // (both only of edits that wait)
+        ;(this as unknown as Record<Inside, unknown>)[f] = to
       }
       if (was.base[id]) this.base[id] ??= was.base[id]
       if (was.born[id]) this.born[id] ??= was.born[id]
@@ -7138,10 +7138,19 @@ const KINDS: Record<keyof SyncStateJSON, 'inside' | 'sheet' | 'stays'> = {
 }
 type Inside = 'regs' | 'births' | 'tombs' | 'pos' | 'rpos' | 'rnamed' | 'stash' | 'gaps' | 'pending'
 const INSIDE = Object.keys(KINDS).filter((k) => KINDS[k as keyof SyncStateJSON] === 'inside') as Inside[]
-/** the sheet that an entry of such a kind is about, or none, when it is about the sheet itself and stays */
-const insideOf = (f: Inside, node: string, x: unknown): string | undefined => (node[0] === 's' && (f === 'tombs' || f === 'pos') ? undefined
-  // (an edit that waits for a line of a spreadsheet waits under the line)
-  : node[0] === 'l' ? sheetOf((x as Op[])[0] ?? ({} as Op)) : nodeSheet(node))
+/** What such a kind says of the sheets that `of` names, and the rest. (Of the sheet itself `tombs` and `pos` stay with the rest. The edits that
+ *  wait for a line of a spreadsheet stand together under the line, whatever sheets they are on: each goes by itself.) */
+function parted<V>(f: Inside, m: Record<string, V>, of: (sheet: string) => boolean): { inside: Record<string, V>; rest: Record<string, V> } {
+  const inside: Record<string, V> = {}, rest: Record<string, V> = {}
+  for (const [n, x] of Object.entries(m)) {
+    if (n[0] === 'l' && f === 'pending') {
+      const l = x as unknown as Op[], on = (o: Op): boolean => { const sh = sheetOf(o); return sh !== undefined && of(sh) }, mine = l.filter(on), others = l.filter((o) => !on(o))
+      if (mine.length) inside[n] = mine as unknown as V
+      if (others.length) rest[n] = others as unknown as V
+    } else (!(n[0] === 's' && (f === 'tombs' || f === 'pos')) && of(nodeSheet(n)) ? inside : rest)[n] = x
+  }
+  return { inside, rest }
+}
 
 /** A state without these deleted sheets, and without what is known of them. Whoever undoes the
  *  delete has the sheet, and a copy that lacks it asks for it (session.ts `ask`). */
@@ -7155,7 +7164,7 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (a move from or to one of them says nothing to anybody)
   const mvs = s.mvs?.filter((o) => !gone.has(o.sh) && !ids.some((id) => o.mv?.some((c) => c.f?.includes(JSON.stringify(id)))))
   // (a column's id may be made from its name: where it stood, and that it is deleted, go too)
-  const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, Object.fromEntries(Object.entries(s[f]!).filter(([n, x]) => { const id = insideOf(f, n, x); return id === undefined || !gone.has(id) }))]))
+  const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, parted(f, s[f] as Record<string, unknown>, (id) => gone.has(id)).rest]))
   return { ...rest, ...inside, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), base: not(s.base, same),
     ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}) } as unknown as T
 }

@@ -22,6 +22,8 @@ list of August is done but for the points below; it is in this file's history.
 
 ## Known, and not in the way
 
+- **Sync, when a dataset is replaced by another under one id while people are apart:** copies can then know different things about it, and
+  in about one of 400 random tries of just that its columns stood in another order for some. As before the repairs.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside
