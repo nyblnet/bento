@@ -25205,3 +25205,11 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
 - **The host names are constants, so a rehearsal runs from a renamed copy** (`testnames.mjs`), on a domain that is never under
   `bento.page`. `RUNBOOK.md` is the launch step by step, and `where.mjs` says how far it is; it never asks the roster log by itself,
   whose first answer is permanent.
+
+## 2026-12-28 — bento/id: the rulings of 2026-12-12 are confirmed
+
+- **Confirmed by the maintainer (2026-12-28):** the log's account-index input; `PQ_SEALS` on from day one; ASCII mail addresses only for
+  now; no new browser sign-in while an incident is open, and the mail stop list holds back only setup links; production bento/home with
+  identity and live sessions, release histories kept for one visit, the "Planned" labels off. The three host names stay.
+- **The privacy notice describes the log,** its lines after a deletion included.
+- **A backup of accounts and log comes before the public launch,** not before the testers.

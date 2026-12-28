@@ -370,11 +370,9 @@ Transient bounce, Delivery, Send and other events change nothing. A
 SubscriptionConfirmation is confirmed by fetching its SubscribeURL only once
 that URL is pinned to the same host, action and topic.
 
-Which kinds a stop refuses is `MAIL_STOP_APPLIES` in `src/mail.js`, an open
-ruling for security: today `'budget'` (setup links only), because a
-stranger's setup requests could provoke a bounce marked Permanent on a real
-mailbox and no stranger-fillable thing may hold back a roster, reset or void
-mail; `'all'` refuses every kind. Either way a refusal is an error, never a
+Which kinds a stop refuses is `MAIL_STOP_APPLIES` in `src/mail.js`:
+`'budget'`, the maintainer's ruling: a stop holds back setup links only, and
+account notices are always tried; `'all'` would refuse every kind. Either way a refusal is an error, never a
 silent success. A refused setup link is withdrawn, as any refused link is.
 How an address leaves the stop list, and how long a record is kept, are the
 maintainer's (no expiry and no way out are built).
@@ -780,9 +778,8 @@ host reported it), it:
    served the same way. A store that does not read answers 500.
 
 While any record is open, a new browser enrolment and its challenge answer
-**503** `{error: "incident"}` (`INCIDENT_ENROL` in `src/browsers.js`; the
-maintainer's ruling on D1 is still to come, and `'allow'` restores the earlier
-behaviour). A revoked certificate's status says why: `by: 'incident'` (with
+**503** `{error: "incident"}` (`INCIDENT_ENROL` in `src/browsers.js`: the
+maintainer's ruling; `'allow'` would restore the earlier behaviour). A revoked certificate's status says why: `by: 'incident'` (with
 the incident's id), `'signout'` or `'member'`.
 
 How it finds the accounts: per-address objects cannot be listed, so the
@@ -869,8 +866,7 @@ unfinished (a hold, or a failed mail) says so and exits 3: run the same
 command again later.
 
 `close` runs nothing. While an incident is open, a member change asked for
-through bento/home is still accepted (whether it should be refused, like a
-browser enrolment, waits on the maintainer with D1). A change asked for after
+through bento/home is still accepted (the ruling refuses new browsers only). A change asked for after
 the last run and before `close` is voided only by another run, and only while
 it is still waiting (72 hours). So after `close`, run once more over the
 closed window, with the same `--t0` and `--t1`.

@@ -51,8 +51,7 @@ on another domain, static files).
 
 - [ ] **A1 · OWNER · The permanent choices.** The host names; `LOG_ORIGIN`; the
   Cloudflare account that holds the directory (its storage cannot move to
-  another); where the storage lives (the code sets no jurisdiction, and an
-  object stays where it was made); `MIN_COUNTERSIGN_AT`; the mail sender's
+  another); `MIN_COUNTERSIGN_AT`; the mail sender's
   domain. *Shows:* a written yes to each. *Undo:* free until step C4.
 - [ ] **A2 · OWNER · Domains.** One for the rehearsal (never under
   `bento.page`), one for the frame site (never under `bento.page`). *Undo:*
@@ -188,7 +187,9 @@ mail. The code itself has no list of testers.
   stick of its own**: the key stick never goes into an online machine. README,
   step 4. *Shows:*
   `every needed value is there and reads`. *Undo:* delete the file.
-- [ ] **C4 · OWNER · ⛔ STOP: the directory.** From here the log's name and two
+- [ ] **C4 · OWNER · ⛔ STOP: the directory.** Not before accounts and log are
+  stored in the EU (`docs/DECISIONS.md`, 2026-12-28): that change comes on its
+  own and cannot be made afterwards. From here the log's name and two
   keys and `MIN_COUNTERSIGN_AT` are permanent: anyone's first request to the log
   writes them. Read the four values once more. Then, in your own terminal, on
   the commit of C2:
@@ -272,7 +273,8 @@ mail. The code itself has no list of testers.
 
 - [ ] **D1 · OWNER · Ready?** The review's findings are closed; the privacy
   notice is published; B8's moves are known; someone reads the mail at the
-  contact address.
+  contact address. A backup of accounts and log exists and was restored once in
+  a drill (part E).
 - [ ] **D2 · CLOUD · The open mail region.** *Needs:* A4 granted, A5 and A6 done
   there. `SES_REGION`, `MAIL_FROM`, `SES_CONFIGURATION_SET` and
   `SES_EVENTS_TOPIC_ARN` in `[vars]`, as a pull request.
@@ -325,9 +327,10 @@ come from that commit, the secrets stay. Not past a commit that added a
   the log then ends; without `dir-1` and `dir-2` no sign-in counts until people
   have a newer build; without the lever's key there is no lever.
 - **The accounts and the log are not backed up.** The directory lists no
-  accounts and exports nothing, by design, and no tool here restores them. If
-  its storage were lost, everybody would set up again, and the log would be a
-  new one. Decide before D3 whether that is acceptable.
+  accounts and exports nothing, and no tool here restores them. If its storage
+  were lost, everybody would set up again, and the log would be a new one. That
+  is accepted for the testers, **not for D3**: the maintainer decided on a
+  backup before the public launch (its design is not in the repository yet).
 - The zone's records: export them after C12, outside the repository.
 
 ### Costs
