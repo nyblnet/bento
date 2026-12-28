@@ -60,7 +60,8 @@ import {
   cellKey, isFormula, spillExtent, translateCellFormula,
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
-import { classifyFormat, coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
+import { classifyFormat, coerceInput, datasetEntered, enteredForm, isTextFormat, DATE_PATTERN } from './cellprops.ts'
+export { datasetEntered } from './cellprops.ts'
 import { slashDay, typedDay, type DayOrder } from './typeddays.ts'
 import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
 import { readEntryNumber } from './import.ts'
@@ -539,6 +540,9 @@ export function formulaRefusal(src: string): string | null {
   return t('There’s a problem with this formula: “{near}” cannot go there.', { near: p.near })
 }
 
+/** Is `3 Mar 26` a day in this cell? Where nothing says what it holds, and where it shows days. */
+const typedAsDay = (had: CanvasCell | undefined): boolean => { const kind = had?.format ? classifyFormat(had.format).kind : null; return kind === null || ((kind === 'date' || kind === 'datetime') && !isSystemDate(had!.format)) }
+
 /** Clearing a cell — the same rule, with no text to store. */
 /** Does a dataset per-cell override own the value drawn — a formula or a
  *  stored value — so the data column underneath is not what is shown? */
@@ -719,6 +723,12 @@ export class Grid {
     // key MEANS.)
     this.finder = mountFind({
       store: this.store, grid: this, el: this.host, coerce: coerceForColumn,
+      how: {
+        value: (text, col) => typedValue(this.asDay(text, col), col),
+        // (what a formula gives is read off the sheet on screen; on another one it gets no format of its own)
+        read: (sheet, had, text) => (sheet.id === this.sheetId ? this.keyedCell(had, text) : coerceInput(had, isFormula(text.trim()) || !typedAsDay(had) ? text : typedDay(text, this.dayOrder()))),
+        wrong: (f) => formulaRefusal(f) !== null,
+      },
     })
     this.store.on('doc', () => {
       // The next edit ends the copy marks, as in every spreadsheet: what the
@@ -4096,6 +4106,8 @@ export class Grid {
     this.findCur = cur ? `${cur.row}:${cur.col}` : ''
     this.paint()
   }
+  /** …and which of them is the one that Find is on */
+  setFindCur(cur: Pick<Hit, 'row' | 'col'> | null): void { this.findCur = cur ? `${cur.row}:${cur.col}` : ''; this.paint() }
 
   /** Mark the spreadsheet cells "Show changes" found; null clears. */
   setChangeMarks(m: ReadonlyMap<string, ReadonlySet<string>> | null): void {
@@ -5290,12 +5302,12 @@ export class Grid {
   private asDay(text: string, col: Pick<Column, 'type'> | null | undefined): string { return col?.type === 'date' ? typedDay(text, this.dayOrder()) : text }
   /** What is TYPED in a cell of a spreadsheet, where it means more than the same text pasted: a day (typeddays.ts), and hours past one day. */
   private keyedCell(had: CanvasCell | undefined, text: string): CanvasCell | null {
-    const plain = !had?.format, kind = plain ? null : classifyFormat(had!.format!).kind
+    const plain = !had?.format
     if (plain) {
       const n = readHours(text)
       if (n !== null && n >= 1) return { ...coerceInput(had, text), v: n, format: /:\d+:/.test(text) ? '[h]:mm:ss' : '[h]:mm' } as CanvasCell
     }
-    return this.typedCell(had, plain || ((kind === 'date' || kind === 'datetime') && !isSystemDate(had!.format)) ? typedDay(text, this.dayOrder()) : text)
+    return this.typedCell(had, typedAsDay(had) ? typedDay(text, this.dayOrder()) : text)
   }
   private askCells(text: string, keys: readonly string[]): void {
     const id = this.sheetId, cv = this.canvas
@@ -6908,21 +6920,6 @@ export function datasetWrite(s: TableSheet, col: Column, rid: number, typed: str
     return { key, patches: [{ op: 'setOverrides', sheet: s.id, keys: [key], v: [{ ...(had ? withoutContent(had) : null), f: typed }] }] }
   }
   return { key, patches: valuePatches(s, col, rid, typedValue(typed, col)) }
-}
-
-/**
- * A dataset cell's value in the form somebody would TYPE it — what the
- * formula bar and the cell editor show (finding 2.8: a Percent column's 1 read
- * `1` in the bar while the cell read 100%). The column's type says percent or
- * money; `coerceForColumn` reads the result back to the same value.
- */
-export function datasetEntered(v: unknown, col: Pick<Column, 'type' | 'format'>): string {
-  if (v == null) return ''
-  if (typeof v === 'number') {
-    const kind = col.type === 'percent' ? 'percent' : col.type === 'money' ? 'currency' : 'plain'
-    return enteredNumber(v, kind, col.format)
-  }
-  return String(v)
 }
 
 /** for the bar at the bottom: grouped, and with the digits that a cell would show */

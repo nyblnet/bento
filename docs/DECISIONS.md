@@ -25088,3 +25088,15 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **Numbers, days, times and percentages are values with a format that shows them alike**; whatever a format cannot show the same way is the text of the page (hours before 0, which Excel has not). A text that begins with `=` stays one.
 - **What does not fit into a sheet of Excel is left out at the end and counted.** A pivot whose source is gone, or without a value, is not in the file, and that is said.
 - **A formula that names a pivot's tab** is an error here, since a pivot's cells have no address. In the file there are cells, and it reads them.
+
+## 2026-12-28 — dash: find and replace on spreadsheets
+
+- **One search for spreadsheets, the tables on them and datasets** (`dash/src/findcells.ts`, `find.ts`). "Values" is what a cell shows, or what
+  stands in the formula bar for it; "Formulas" is the formula, or what stands in the bar.
+- **It begins at the cursor**, as in Excel, and an edit made while the bar is open moves nobody.
+- **What nobody can see is no match**: hidden and filtered rows, hidden columns, cells under a merge or a table. It is counted, said, and not replaced.
+- **A replaced text is read as if it were typed**, from what stands in the bar. A text that only looks like a number or a day stays a text, as its apostrophe
+  says. In "Formulas" a formula is changed too, unless it could not be read then.
+- **Left alone and counted:** answers, protected cells (with "warn" as well: nobody is asked there), what a rule of the cell refuses, and digits that are only shown.
+- **A large sheet is searched in pieces**, so that the page goes on; writing many cells is one step, and that one does stop it (100,000 cells: about 3 s).
+- **Left:** `*` and `?` stand for themselves; a selection is not searched by itself; pivots are not searched, and that is said.

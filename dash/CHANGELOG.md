@@ -16,6 +16,12 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Find looks in spreadsheets too.** Ctrl+F finds in cells, in the answers of formulas and
+  in the tables on the sheet, on this sheet or on all of them, as it shows or in the
+  formulas. It goes on from where the cursor is; F3 and Ctrl+G go to the next one. What a
+  hidden row has is counted and said. Replace writes as if you had typed it: 50% becomes 60%,
+  a day stays a day, `007` a text. Formulas, protected cells and what a rule refuses are left
+  alone, and it says how many. All of it is one step to undo.
 - **Cut and paste takes along what points at the cells**, as in Excel. A formula that counts
   with a cell goes on counting with it where you paste it, on every sheet; so do names,
   charts, the print area, checks on input, conditional formats and pivots. A formula about a

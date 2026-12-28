@@ -198,6 +198,10 @@ jobs:
         # a merge over collapsed rows; tables against merges, Trim and
         # protection; autocomplete, palette and AutoSum side by side.
         run: node scripts/test-dash-together-browser.mjs
+      - name: dash find and replace, by the keyboard
+        # From the cursor on, F3 and Ctrl+G, all sheets, replace one and all with
+        # one undo; whoever types in the sheet keeps the cursor; 100,000 rows.
+        run: node scripts/test-dash-find-browser.mjs
       - name: every dash workbook opens
         # A pivot or an unknown kind as the first tab, no sheets at all, holes
         # where sheets should be: opened as files, and loaded over an open
