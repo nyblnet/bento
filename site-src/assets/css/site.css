@@ -8,7 +8,7 @@
   --gut: clamp(20px, 5vw, 72px); --wide: max(1240px, min(72vw, 1560px)); --gap: clamp(84px, 11vw, 168px); --ease: cubic-bezier(.2, .7, .2, 1); --mono: ui-monospace, Menlo, monospace
 }
 html:is(.late, :not(.js)) { --mono: 'Fragment Mono', ui-monospace, Menlo, monospace }
-* { box-sizing: border-box; margin: 0 }
+* { box-sizing: border-box; margin: 0 } [hidden] { display: none !important }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 88px; background: var(--cream); color: var(--ink) }
 body { font: 400 17.5px/1.55 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip }
 a { color: inherit } img { display: block; max-width: 100% } ul, ol { padding: 0; list-style: none } button { font: inherit }
