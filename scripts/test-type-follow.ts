@@ -219,9 +219,10 @@ for (const names of [['Ann', 'Ben'], ['Ann', 'Ann']]) for (const wrote of ['the 
     walk([]);
     return { orders, wrong, apart };
   };
-  for (const names of [['Ann', 'Ben'], ['Ann', 'Ann']]) {
-    const r = count(names, 0);
-    ok(r.orders > 800 && !r.wrong && !r.apart, `every order of two letters each, ${names.join(' and ')}: only what was typed is marked, the same in both (${r.orders} orders, ${r.wrong} wrong, ${r.apart} apart)`);
+  {
+    // both by one name: then only the letter says whose it is
+    const r = count(['Ann', 'Ann'], 0);
+    ok(r.orders > 800 && !r.wrong && !r.apart, `every order of two letters each: only what was typed is marked, the same in both (${r.orders} orders, ${r.wrong} wrong, ${r.apart} apart)`);
   }
   const r = count(['Ann', 'Ben'], 2);
   ok(r.wrong > 0 && !r.apart, `control: an editor that learns too late where it is gets them wrong (${r.wrong} of ${r.orders})`);

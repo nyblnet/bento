@@ -28,10 +28,8 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const FEW = process.argv.includes('--few')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const LIMITS = {
-  'slides plain few': { lost: 40 },
   'slides bold few': { returned: 16, twice: 20, lost: 120, spread: 64, back: 16 },
   'slides link few': { returned: 8, twice: 4, lost: 52, spread: 12, back: 12 },
-  'spaces plain few': { lost: 40 },
   'spaces bold few': { returned: 16, twice: 20, lost: 120, spread: 76, back: 16 },
   'spaces link few': { returned: 8, twice: 4, lost: 76, spread: 12, back: 12 },
   'slides plain': { lost: 112 },
@@ -60,7 +58,7 @@ rmSync(dir, { recursive: true, force: true })
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true }), version = browser.version()
 const jobs = []
-for (const parts of FEW ? [false] : [false, true]) for (const app of ['slides', 'spaces']) for (const line of ['plain', 'bold', 'link']) jobs.push({ app, line, parts })
+for (const parts of FEW ? [false] : [false, true]) for (const app of ['slides', 'spaces']) for (const line of FEW ? ['bold', 'link'] : ['plain', 'bold', 'link']) jobs.push({ app, line, parts })
 const results = await Promise.all(jobs.map(async ({ app, line, parts }) => {
   const p = await (await browser.newContext()).newPage()
   await p.addScriptTag({ content: page })
