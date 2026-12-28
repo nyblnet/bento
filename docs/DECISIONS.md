@@ -25269,16 +25269,17 @@ Guarded by `scripts/test-directory-stores.ts`.
 - **A value is what it was in the column it was written into.** When somebody made a column text and took that back while another
   window wrote its values down again, they stood as text in a column of numbers, a whole column of them, and every sum was
   without them. The same went for every type with a stored form of its own: `'true'` among checkboxes, `'0.12'` among percents, `'9.99'`
-  among prices; and the other way round for a number in a column that is text by now. (A date is kept as its text.) So an edit says
-  into which column it was written, where that column was ever put in anew (`in`: since which insert of it), and where the column is a
-  newer one by now the value is read by the type it has (`readBy`).
+  among prices; and the other way round for a number in a column that is text by now. (A date is kept as its text.) So every
+  value is read by the type that its column has when it arrives (`asRead`). One that a column of its own type would itself read as something else, as
+  `001` that somebody typed among numbers, says of what type its column was (`in`) and stays as it is in one of that type. (By the
+  insert of the column it does not work: one that is deleted and brought back is another insert and the same type.)
   **One function reads,** `readValue` in `import.ts`: the change of a column's type and sync both go through it, and what a type keeps
   comes back from its own text as it was. Sync has one value and not the column to go by (`readBack`), so what could be two things
   (1/2/2024, `1,234`) stays the text it is, as does what cannot be read.
   **What was typed is kept beside what it was read as** (`asTyped`), until the cell is written again: `1,200.5`, in a column that was one of
   numbers for a moment, came back as `1200.5` where that had been heard, and as typed elsewhere. An undo of an edit from before
   somebody else's change of type writes the value as the column holds it now.
-  A column of text may still hold real numbers, and a text typed into a column of numbers stays one.
+  A column of text may still hold real numbers, and a text typed into a column of numbers stays one, until the type is changed.
 - **Lists of choices** keep their options as a list and change by another way (`kindPatches`), at which everybody ends with the same. One that is
   written while a colleague makes the column plain, or the other way round, is shown the same, for each shape is read everywhere.
 - **A deleted tab keeps its place** in a window that takes over a state which has never heard of it.

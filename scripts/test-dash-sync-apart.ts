@@ -761,7 +761,7 @@ console.log('\nrandom lives')
     return how
   }
   // Lives that ended apart once (2026-12-28), each for a reason of its own: the rows above have those by themselves.
-  const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140], [2006213, 70], [2104852, 70], [2208313, 140]]
+  const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140], [2006213, 70], [2104852, 70], [2208313, 140], [9104097, 140], [9104215, 140]]
   if (process.argv.includes('--shrink')) {
     const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
     const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }

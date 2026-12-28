@@ -556,9 +556,9 @@ another one named has that one's stamp as its register (`bornAgain`, for a state
 edit of the columns that the newer one did not name. What a file left out has no register but a gap, and is asked for; what stands in
 its place is not parked with the row or the column (`notHere`), or it would be taken for the value when the real one comes.
 
-A value also has the column that it was written into (`in` on an edit: the insert of the column, if it has one). By a newer column it is read
-as the change of type reads its values (`readBack`), always from what was typed: `asTyped` keeps that by cell, with the stamp of
-the edit, and counts as long as the cell is of that edit.
+A value is read by the type that its column has, as the change of type reads its values (`readBack`), always from what was typed: `asTyped`
+keeps that by cell, with the stamp of the edit, and counts as long as the cell is of that edit. What a column of its own type would
+not have so (`001` among numbers) says so (`in`: the type), and stays as it is there.
 
 ### 6.9b What is deleted keeps its text: the rules
 

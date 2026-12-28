@@ -9,6 +9,7 @@
 //
 // Counted, not drawn: two people, one row of a dataset, and every short sequence of what they can do to it.
 //   V edit the row's cell in the column whose type T changes (only where that is what is counted, below)
+//   W …and writes there what a column of that type would not have so: `001` among numbers, a real number among texts
 //   D delete the row   U undo   E edit the row's cell (in the new column, if there is one)   X add a column
 //   C take a column out   T make a column of numbers text, or numbers again   I put the row in, as the first act of the one: then nobody else has heard of it
 // `AB/CD` are the acts of the one and of the other, apart; `=`, `>` and `<` between two such pairs: both, the second, the
@@ -36,7 +37,8 @@ const TYPES: Record<string, { v: unknown[]; put: unknown; says: string; is: unkn
   date: { v: ['2024-03-01', '2024-03-02', '2024-12-31', '2025-01-01'], put: '2024-06-07', says: '2024-05-06', is: '2024-05-06' },
   enum: { v: ['1', 'true', '2024-01-02', 'No'], put: '7', says: 'yes', is: 'yes' },
 }
-let type = 'number', asText = false
+const ODD: Record<string, unknown> = { number: '001', money: '$3', percent: '5%', bool: 'yes', date: '31/12/2024' }
+let type = 'number', asText = false, odd = false
 function based(l: any): any {
   if (type === 'number' && !asText) return l
   const f = copy(l), t = f.sheets[0], v = TYPES[type].v.filter((_, i) => t.rids.length === 1 || i !== 1)
@@ -70,10 +72,11 @@ function act(w: any, a: string, n: { x: number }): boolean {
   if (a === 'U') return w.did > 0 && (w.did--, w.store.undo(), true)
   if (a === 'D' && here) w.commit({ op: 'deleteRows', sheet: 't', rids: [ROW] })
   else if (a === 'I' && !here && !w.did) { const at = Object.fromEntries(t.columns.map((c: any) => [c.id, [c.id !== 'b' ? `i${c.id}` : c.type === 'text' ? String(TYPES[type].put) : TYPES[type].put]])); w.commit({ op: 'insertRows', sheet: 't', rids: [ROW], at: [1], values: at }) }
+  else if (a === 'W' && here && typeOf(t, 'b')) { w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' || type === 'enum' ? 1 : ODD[type]] }) }
   else if (here && (a === 'V' ? typeOf(t, 'b') : a === 'E' && !x && t.columns.at(-1).id === 'b')) w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' ? TYPES[type].says : TYPES[type].is] })
   else if (a === 'E' && here) w.commit({ op: 'setCells', sheet: 't', col: (x ?? t.columns.at(-1)).id, rids: [ROW], v: [`e${w.who}${++n.x}`] })
   else if (a === 'X' && !x) w.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: `x${w.who}`, name: `x${w.who}`, type: 'text' }, data: { enc: 'raw', v: rids(w).map((r) => `x${w.who}${r}`) } })
-  else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: typeOf(t, 'b') === 'text' ? type : 'text' } })
+  else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) { try { w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: typeOf(t, 'b') === 'text' ? type : 'text' } }) } catch { return false } } // (refused: something in it cannot be read so)
   else if (a === 'C' && t.columns.length > 2) w.commit({ op: 'removeColumn', sheet: 't', col: (x ?? t.columns.at(-1)).id })
   else return false
   w.did++
@@ -90,7 +93,7 @@ function asKept(w: any): string | null {
   const t = table(w), as = typeOf(t, 'b'), d = t.data.b
   if (!as) return null
   const good = (v: unknown): boolean => v === null || typeof v === (as === 'bool' ? 'boolean' : ['number', 'money', 'percent'].includes(as) ? 'number' : 'string') && (as !== 'date' || /^\d{4}-\d\d-\d\d$/.test(v as string))
-  const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v))
+  const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v) && !(odd && (v === 1 || v === ODD[type])))
   return bad === undefined ? null : `${JSON.stringify(bad)} in a column of the type ${as}`
 }
 /** lives the acts; null when one of them cannot be done */
@@ -120,7 +123,7 @@ function check(name: string, names = ACTS > 2 ? ['p', 'q'] : ['p']): void {
   if (name[0] !== 'I' && !ONLY && name.replace(/[^A-Z]/g, '').length < ACTS) check(`I${name}`, names)
   if (turn++ % OF === PART - 1) for (const ahead of ['', 'p', 'q']) for (first of names) if (!one(name, ahead)) return }
 function one(name: string, ahead: string): boolean {
-  ages.forget()
+  ages.forget(); odd = name.includes('W')
   const two = live(name, ahead)
   if (!two) return false
   tried++
@@ -218,8 +221,8 @@ else {
   count(ACTS, 'DUEXCT')
   // …and a column of each type made text and back, or text made one and back, while the other writes into it, or its row comes back
   for (type of Object.keys(TYPES)) for (asText of [false, true]) {
-    for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U']) check(name, ACTS > 2 || type === 'bool' ? ['p', 'q'] : ['p'])
-    if (ACTS > 2) count(ACTS, 'DUVT')
+    for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U', 'WCU/', 'W/CU', 'WC/=U/', 'W/T=/U', 'W/TU', 'WDU/T', 'WD/T>U/U', 'WT/=U/', 'W/T>/TU', 'WC/T>U/U']) check(name, ACTS > 2 || type === 'bool' ? ['p', 'q'] : ['p'])
+    if (ACTS > 2) count(ACTS, 'DUVT'), count(ACTS, 'CUWT')
   }
 }
 console.warn = warn
