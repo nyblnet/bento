@@ -25199,3 +25199,19 @@ slides has had the rule since #442.
 - **Open:** in slides, updating the app inside a file writes the unused pictures too.
 
 Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.
+
+## 2026-12-28 — dash: sync version 7, and what a window takes along when it rebuilds itself
+
+- **A window that takes over the room's state keeps, of a sheet that is deleted there, all it knew of it.** What is deleted is in no state
+  that leaves a window, so the window has it from itself alone. It took the sheet, the stamps of its cells and the places of its rows, but
+  not where a dataset's columns stand, which rows and columns in it are deleted, which values are still to be asked for, and edits that
+  wait for a column. A table with its columns moved, deleted by one person while another was away, and brought back with an undo, then
+  had its columns in another order for that other person, for good. An edit that had come before its column was lost.
+  **The rule: what `withoutSheets` leaves out by node, `succeed` takes along.** Whoever adds a map to the state adds it to both.
+- **Sync version 7,** though the format is as it was: a version 6 window can get into that condition and hand it on. Files of
+  versions 3 to 6 are read. One that a version 6 build saved in that condition keeps the order that it has.
+- **The random lives compare the newer of the two stamps** that a copy may know of a value it has not got: that there was one
+  (`gaps`), and an older edit that came late. The copies agreed; the comparison took the older one.
+- Spaces and slides have no such step: the kernel merges a state into what is there, and its states keep the positions of what is deleted.
+
+Guarded by `scripts/test-dash-sync-apart.ts`.

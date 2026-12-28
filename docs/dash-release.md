@@ -16,9 +16,9 @@ list of August is done but for the points below; it is in this file's history.
    `docs/RELEASING.md`. They say that dash is out, so they are merged with the release.
 5. **The release check** (`node scripts/sweep.mjs --release dash <commit>`). The
    previous release tag it compares with is `dash-v0.2.0`, which was never published.
-   Rehearsed on 28 December: red in `test-dash-sync-apart.ts`, which runs 4,000 random lives
-   there and 200 elsewhere. Lives 1465 and 3902 end apart (`SEED_ONLY=1465`, `--lives`): the
-   order of a dataset's columns, and an entry of the bookkeeping. To be mended or decided first.
+   Rehearsed on 28 December, before the last repairs: 292 of 294 steps. Two of 4,000 random lives
+   ended apart (`test-dash-sync-apart.ts`, 1465 and 3902); that is mended. One notice rig of
+   the kernel's hung now and then. To be run once more on the commit that is released.
 
 ## Known, and not in the way
 

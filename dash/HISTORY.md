@@ -10,6 +10,10 @@ is in [CHANGELOG.md](CHANGELOG.md).
 
 The version that came out of watching somebody use 0.2.0.
 
+- **A table that is deleted and brought back with an undo has its columns in one order for everybody.**
+  Somebody who was away at the delete had them in the order of their ids, if they had been
+  moved or added to, and it stayed so. What was typed into a column that they had not got yet
+  could be missing. Versions before this one are in no room with it; their files open.
 - **Find looks in spreadsheets too.** Ctrl+F finds in cells, in the answers of formulas and
   in the tables on the sheet, on this sheet or on all of them, as it shows or in the
   formulas. It goes on from where the cursor is; F3 and Ctrl+G go to the next one. What a

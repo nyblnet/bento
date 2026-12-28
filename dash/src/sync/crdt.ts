@@ -158,12 +158,14 @@ import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment
  * 6: the font, the size, the struck-out line and the height of a cell's text are part of its
  * look. A version 5 build takes them for content: whoever made a cell bold there would have
  * taken its font away for everybody.
- * What versions 3 to 5 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
+ * 7: nothing in it is new. A version 6 build that was away while a dataset was deleted, and shown
+ * again, lost where its columns stand, and would hand that on.
+ * What versions 3 to 6 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
  * that is otherwise now, and it holds edits that nobody else has yet.
  * dash's own number: the kernel's SYNC_V is a different format and stays at 2.
  */
-export const SYNC_V = 6
-export const READS_V: readonly unknown[] = [3, 4, 5, SYNC_V]
+export const SYNC_V = 7
+export const READS_V: readonly unknown[] = [3, 4, 5, 6, SYNC_V]
 
 export const DOC_NODE = '@doc'
 
@@ -5245,7 +5247,8 @@ export class DashSync {
       from.takeSheet(this, id)
       if (news || was.thin.has(id)) this.thin.add(id); else this.thin.delete(id)
       const mine = (node: string): boolean => node === n || nodeSheet(node) === id
-      for (const f of ['stash', 'births', 'regs', 'rpos', 'rnamed'] as const) for (const [node, x] of Object.entries(was[f])) if (mine(node)) (this[f] as Record<string, unknown>)[node] ??= x
+      // (all that `withoutSheets` leaves out by node: without `pos` its columns would stand by their ids)
+      for (const f of ['stash', 'births', 'tombs', 'regs', 'rpos', 'rnamed', 'pos', 'gaps', 'pending'] as const) for (const [node, x] of Object.entries(was[f])) if (mine(node)) (this[f] as Record<string, unknown>)[node] ??= x
       if (was.base[id]) this.base[id] ??= was.base[id]
       if (was.born[id]) this.born[id] ??= was.born[id]
     }

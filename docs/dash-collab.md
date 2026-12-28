@@ -259,7 +259,10 @@ snapshot (`delivered`, `snapSoon`; one at once, then one for all that come withi
 
 Whoever shows a sheet again gives the room a new snapshot at once. A window that waits for a sheet of which it has nothing
 uploads none, since the room may still hold the edits that made it, until it has asked in vain (`waitsForSheet`). A sheet that a window had
-and that is not in the state it takes over stays with it, its formulas in the places of now (`leaving`, `succeed`).
+and that is not in the state it takes over stays with it, its formulas in the places of now (`leaving`, `succeed`), and with it
+all that is known of it by node: whatever `withoutSheets` leaves out of a state, `succeed` has to take along. Until version 7 four
+kinds were forgotten: where a dataset's columns stand (they then stood by their ids, and differed from everybody else's for good),
+which of its rows and columns are deleted, which values are still to be asked for, and edits that wait for a column.
 
 Limits. A room of a workbook too large for a snapshot keeps its edits, a deleted sheet's too. Files saved
 before stay as they are until dash saves them again. When everybody who was there at the delete has closed the

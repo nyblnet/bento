@@ -6,6 +6,7 @@
 //   node scripts/test-dash-sync-apart.ts
 //   SEEDS=3000 STEPS=120 node scripts/test-dash-sync-apart.ts
 //   SEED_ONLY=17 node scripts/test-dash-sync-apart.ts
+//   SEED_FROM=4001 SEEDS=20000 node scripts/test-dash-sync-apart.ts --lives
 //
 // dash never put its sync state into the file it saved. Two people who edited
 // saved copies, closed them and went live each kept their own version for good.
@@ -282,6 +283,35 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   for (const w of [B, C, D, E]) w.close()
 }
 {
+  // a dataset that is deleted, heard of by the room's state alone, and shown again: a copy that had it has all it knew of it
+  const F: any = await sharedBook(), told = (...l: any[]): void => { for (const w of l) w.session.delivered(copy(w.session.log)) }, last = (w: any): any => { const m = w.session.log.length; w.store.undo(); return copy(w.session.log.slice(m)) }
+  const over = (from: any, to: any): void => { const z = copy(from.session.snapshot()); told(from, to); to.session.applySnapshot(z.doc, z.state) }
+  const A: any = new Win(F), B: any = new Win(F); A.commit({ op: 'reorderColumns', sheet: 't', order: ['c', 'b', 'a'] }); B.session.applyRemote(copy(A.session.log)); told(A, B)
+  A.commit({ op: 'setSheet', id: 't' }); over(A, B); const away = !table(B); B.session.applyRemote(last(A))
+  ok(away && cols(A) === 'c,b,a' && cols(B) === cols(A), `its columns stand where they stood (${cols(A)}; ${cols(B)})`)
+  const n = B.session.log.length; B.commit({ op: 'reorderColumns', sheet: 't', order: ['b', 'a', 'c'] }); A.session.applyRemote(copy(B.session.log.slice(n)))
+  ok(cols(B) === 'b,a,c' && cols(A) === cols(B), `and one that is moved then lands in one place (${cols(A)}; ${cols(B)})`)
+  A.close(); B.close()
+  // …what is deleted in it, and what a file left out
+  const C: any = new Win(F); C.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [1], v: ['typed'] }); C.commit({ op: 'deleteRows', sheet: 't', rids: [1] }); const D: any = new Win(copy(C.file())), row = 'r\u001ft\u001f1', knows = (): string => JSON.stringify([D.session.state.tombs[row], D.session.state.gaps[row]]), was = knows()
+  C.commit({ op: 'setSheet', id: 't' }); over(C, D); D.session.applyRemote(last(C))
+  ok(was.includes('typed') === false && /^\[\[.*\{/.test(was) && knows() === was, `which rows are deleted in it, and that one of them had a value that is still to be asked for, is known as before (${knows().replace(/\\u001f/g, '~')})`)
+  C.close(); D.close()
+  // …and an edit that waits for a column
+  const Q: any = new Win(F), P: any = new Win(F), G: any = new Win(F); Q.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: 'q', name: 'Q', type: 'text' }, data: { enc: 'raw', v: ['', '', '', ''] } }); P.session.applyRemote(copy(Q.session.log)); P.commit({ op: 'setCells', sheet: 't', col: 'q', rids: [2], v: ['early'] })
+  G.session.applyRemote(copy(P.session.log.filter((o: any) => o.a === P.session.actor))); G.commit({ op: 'setSheet', id: 't' }); const E: any = new Win(copy(G.file())); E.set('C3', 'x'); over(E, G); last(G); G.session.applyRemote(copy(Q.session.log)); const at = (w: any): any => { const s = table(w), d = s?.data.q, i = rids(w).indexOf(2); return d?.enc === 'dict' ? d.dict[d.idx[i]] : d?.v[i] }
+  ok(at(P) === 'early' && at(G) === 'early', `an edit that came before the column it is in is there when the column comes (${at(P)}; ${at(G)})`)
+  for (const w of [Q, P, G, E]) w.close()
+}
+{
+  // an older edit that comes late to a deleted row, where the row's text was left out of the file: known are both, and the newer counts
+  const F: any = await sharedBook(), A: any = new Win(F), L: any = new Win(F), at = (w: any): any => table(w).data.a.v?.[rids(w).indexOf(3)] ?? table(w).data.a.dict?.[table(w).data.a.idx[rids(w).indexOf(3)]]
+  L.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [3], v: ['older'] }); for (const k of ['B1', 'B2']) A.set(k, 1); A.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [3], v: ['newer'] }); A.commit({ op: 'deleteRows', sheet: 't', rids: [3] })
+  const B: any = new Win(copy(A.file())), n = A.session.log.length; for (const w of [A, B]) w.session.applyRemote(copy(L.session.log)); const gone = !rids(B).includes(3); A.store.undo(); B.session.applyRemote(copy(A.session.log.slice(n)))
+  ok(gone && at(A) === 'newer' && at(B) === 'newer' && A.see() === B.see(), `the row is put back: both show what was written last (${at(A)}; ${at(B)})`)
+  for (const w of [A, B, L]) w.close()
+}
+{
   // many tabs deleted one after the other
   const F: any = await sharedBook(); for (let i = 0; i < 10; i++) F.sheets.push({ id: `s${i}`, name: `S${i}`, kind: 'canvas', cells: { A1: { v: 'x' } } })
   const A: any = new Win(F).join(); await until(() => A.tr.status === 'open', 4000); await settle(300); const n = relayOf(F).frames.length
@@ -479,7 +509,7 @@ console.log('\nwhat a file carries')
 
 console.log('\nrandom lives')
 {
-  const SEEDS = Number(process.env.SEEDS ?? 200), STEPS = Number(process.env.STEPS ?? 70), ONLY = Number(process.env.SEED_ONLY ?? 0)
+  const SEEDS = Number(process.env.SEEDS ?? 200), STEPS = Number(process.env.STEPS ?? 70), ONLY = Number(process.env.SEED_ONLY ?? 0), FROM = ONLY || Number(process.env.SEED_FROM ?? 1)
   const prng = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
   const F0 = await sharedBook()
   /** The relay's rules without its encryption and its pace: frames in order, one snapshot, replay. */
@@ -514,7 +544,7 @@ console.log('\nrandom lives')
   if (was) (DashSync as any).replay = function (...a: any[]) { rebuilt++; return was.apply(DashSync, a) }
   const mergeWas = DashSync.prototype.mergeSnapshot
   DashSync.prototype.mergeSnapshot = function (...a: any[]) { merged++; return (mergeWas as any).apply(this, a) }
-  for (let seed = ONLY || 1; seed <= (ONLY || SEEDS); seed++) {
+  for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) {
     const rnd = prng(seed * 7919), pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]
     Math.random = prng(seed * 104729) // the sessions' own names, so that a seed is one life
     const merges = merged
@@ -566,7 +596,7 @@ console.log('\nrandom lives')
     for (const w of all) pump(w)
     // (a sheet that somebody has shown again and a file left out: who lacks it asks, and is sent it)
     for (let i = 0; i < 6; i++) for (const w of [...all, late]) { if (w.session.state.lacking.length || w.session.state.gappedActors.length) { for (const x of [...all, late]) x.session.lentAt = 0; w.session.askedAt = 0; w.session.ask(true) } for (const x of [...all, late]) pump(x); for (const x of [...all, late]) (x.session as any).lendRest() }
-    const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON()); for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) (j.regs[n] ??= {})[k] ??= m[k]; /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort()]) }
+    const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON()); for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) { const r = (j.regs[n] ??= {})[k]; /* (an older edit that came late: both are known, and the newer counts) */ if (!r || m[k][0] > r[0] || (m[k][0] === r[0] && m[k][1] > r[1])) j.regs[n][k] = m[k] } /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort()]) }
     const apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
     if (apart >= 0) {
       bad++
