@@ -49,13 +49,16 @@
 // same findings and the same single undo checkpoint. The xlsx path has no such
 // shared function to borrow (main.ts's lives inside its file picker), so it is
 // spelled out below.
-import { importXlsx, installNames } from './xlsx.ts'
+import { importXlsx, importedAuthor, importPatches } from './xlsx.ts'
 import { parseDoc } from './model.ts'
-import { swapWorkbook, type WorkbookHost } from './recovery.ts'
+import { otherFile, swapWorkbook, type WorkbookHost } from './recovery.ts'
 import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/save.ts'
-import { afterPendingWrites } from './saving.ts'
+import { importStrip } from './excellist.ts'
+import { leftOut } from './sound.ts'
+import { afterPendingWrites, savingFor } from './saving.ts'
 import { toast, forkTemplate, applyDocLock } from './saveui.ts'
 import { t } from './i18n.ts'
+import { working } from './working.ts'
 
 // --- routing (pure) ----------------------------------------------------------
 
@@ -246,6 +249,9 @@ async function handleDrop(host: DropHost, ev: DragEvent): Promise<void> {
  *  Import Excel button does. */
 async function openXlsx(host: DropHost, file: File): Promise<void> {
   const buf = await file.arrayBuffer()
+  await working(t('Reading {name}…', { name: file.name }), () => readXlsx(host, file, buf), buf.byteLength > 200_000)
+}
+async function readXlsx(host: DropHost, file: File, buf: ArrayBuffer): Promise<void> {
   // `names: true` is the caller's half of a two-part contract, and the gate
   // TRUSTS it: `liveFormula` lets a formula go live when every bare word it
   // mentions is a name the import carried. Ask for the names and then fail to
@@ -257,19 +263,21 @@ async function openXlsx(host: DropHost, file: File): Promise<void> {
     at: new Date().toISOString(),
     idPrefix: `xl-${Math.floor(Date.now() % 1e8).toString(36)}`,
     names: true,
+    // A worksheet that is not one clean table lands as a spreadsheet — its
+    // layout, formulas in place and formats (xlsx.ts, `layout`).
+    layout: 'auto',
   })
   if (!r.sheets.length) {
     host.notice(t('“{name}” has no worksheet dash could read.', { name: file.name }))
     return
   }
-  host.store.doc.sheets.push(...r.sheets)
-  installNames(host.store.doc, r.names)
-  host.store.replaceDoc(host.store.doc)
+  const who = importedAuthor(host.store.doc, r.author)
+  host.store.commit([...importPatches(host.store.doc, r.sheets, r.names), ...who.patches])
   host.showSheet(r.sheets[0].id)
   // The array, unflattened. One bullet per finding, the same as the menu path.
   host.notice([
     { message: t('Imported {n} sheet(s) from “{name}”.', { n: r.sheets.length, name: file.name }) },
-    ...(r.findings as Array<{ message: string }>),
+    ...importStrip(file.name, [...r.findings, ...who.findings], [...r.all, ...who.findings]),
   ])
 }
 
@@ -341,6 +349,11 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
       { name, why: 'detail' in res ? res.detail : res.err }))
     return
   }
+  // (in this window it would be edited and saved without what this build leaves out of the view)
+  if (res.frozen) {
+    host.notice(t('“{name}” can only be shown, not edited: it is from a newer dash, or it is shared and has damaged values. Open it directly, and nothing in it is lost.', { name }))
+    return
+  }
   // A DROPPED WORKBOOK IS A FOREIGN DOCUMENT ENTERING THIS WINDOW, so it goes
   // through the same adoption boot does. It did not, and that was an
   // enforcement gap rather than a missing nicety: `adoptOpenedDoc` is what
@@ -354,6 +367,8 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
   // `forkTemplate` / `applyDocLock` in saveui.ts. Neither `swapWorkbook`
   // caller in recovery.ts needs this — those restore the SAME workbook, not a
   // foreign one.
+  // (and a template is no file to save into: the automatic save wrote somebody's letter over it)
+  if (res.doc.template) writable = false
   forkTemplate(res.doc)
   // THE SWAP AND THE HANDLE CHANGE WAIT FOR EVERY WRITE AHEAD OF THEM
   // (saving.ts). An automatic save of the workbook being replaced may be
@@ -367,6 +382,12 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
     applyDocLock(res.doc, host.store)
     if (writable) adoptFileHandle(handle as never)
     else adoptFileHandle(null as never)
+    // what was offered for the workbook before (a backup, the way back from a restore, its versions, a dialog about it) is not for this one
+    otherFile(res.doc)
+    document.querySelectorAll('.dx-about-back, .dx-ask-back').forEach((e) => e.remove())
+    // another file now: it is asked about if this one was changed when it was read, and only then
+    savingFor(host.store).ask = writable && leftOut(res.doc) !== null
+    savingFor(host.store).fresh = writable ? undefined : name // (nor is the file on screen its file)
     return true
   })
   if (!swapped) {

@@ -136,6 +136,8 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
   Numbers only: an edit that could not be placed is never written into a file or a snapshot.
   A transport that stores a snapshot sends those edits again behind it (`getWaiting`), or the
   relay drops them for good.
+  bento/dash differs: its state keeps the edits that wait (`pending`, `docs/dash-collab.md` §6.5) and has no `lack`,
+  so they are in its files and snapshots. What waits for something that is deleted is taken out.
 
 **What was deleted leaves its identity behind, never its content.** Every app, with the
 kernel's engine or one of its own:

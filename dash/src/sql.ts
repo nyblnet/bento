@@ -135,6 +135,7 @@ import {
   columnOf, materialize, runSteps, values,
   type Frame, type StepIssue, type StepSeverity,
 } from './steps.ts'
+import { columnWords } from './colnames.ts'
 import { FUNCTIONS } from './formula.ts'
 
 // --- what a compile reports ---------------------------------------------------
@@ -877,13 +878,17 @@ const list = (xs: string[], max = 12): string =>
   xs.length <= max ? xs.join(', ') : `${xs.slice(0, max).join(', ')} and ${xs.length - max} more`
 
 /** A column reference formula.ts will read back as this exact name. */
-function refText(id: string, pos: number): string {
+function refText(id: string, pos: number, scope: readonly Bound[]): string {
   if (id.includes(']')) {
     fail('sql-unreferenceable-column',
       `The column id ${JSON.stringify(id)} contains a "]", so it cannot be written into an expression — formula.ts's [bracketed name] escape has no escape of its own. Rename the column.`,
       pos)
   }
-  return `[${id}]`
+  // (an expression means a column by its name first: `[price]` is another one when that is called "price")
+  const i = scope.findIndex((b) => b.id === id), at = i < 0 ? undefined : columnWords(scope)
+  let w = id
+  while (at && at.get(w.toLowerCase()) !== i && w.length < id.length + 99) w = `#${w}`
+  return `[${w}]`
 }
 
 /** A number, written so formula.ts's lexer reads it back unchanged. Its lexer
@@ -945,7 +950,7 @@ function emit(e: Expr, ctx: Ctx, min: number): string {
   // A grouped expression is READ, not recomputed. Empty until a group step has
   // been emitted, so this costs nothing in an ungrouped query.
   const key = ctx.keys.get(exprKey(e))
-  if (key) return refText(key, e.pos)
+  if (key) return refText(key, e.pos, ctx.scope)
   switch (e.k) {
     case 'num': return numText(e)
     case 'str': return strText(e.v, e.pos)
@@ -954,7 +959,7 @@ function emit(e: Expr, ctx: Ctx, min: number): string {
     case 'star':
       return fail('sql-star-in-expression',
         `SQL: "*" at position ${e.pos} means every column, and it can only stand on its own in the SELECT list or inside COUNT(*).`, e.pos)
-    case 'col': return refText(resolveCol(e, ctx).id, e.pos)
+    case 'col': return refText(resolveCol(e, ctx).id, e.pos, ctx.scope)
     case 'neg': {
       const s = `-${emit(e.e, ctx, 5)}`
       return min > 5 ? `(${s})` : s
@@ -993,7 +998,7 @@ function emit(e: Expr, ctx: Ctx, min: number): string {
             `SQL: ${e.name} at position ${e.pos} is an aggregate, and an aggregate can only appear in the SELECT list, in HAVING or in ORDER BY — never in WHERE, and never inside another aggregate. WHERE chooses rows BEFORE they are grouped; HAVING chooses groups after.`,
             e.pos)
         }
-        return refText(col, e.pos)
+        return refText(col, e.pos, ctx.scope)
       }
       if (!FUNCTIONS.includes(e.name)) {
         return fail('sql-unknown-function',
@@ -1073,7 +1078,7 @@ function resolveCol(e: Expr & { k: 'col' }, ctx: Ctx): Bound {
         `SQL: nothing in this query is called ${JSON.stringify(e.table)} (position ${e.pos}). The names in scope are ${list([...ctx.tables.keys()])}.`,
         e.pos)
     }
-    const col = t.table?.columns.find((c) => sameName(c.name, e.name) || sameName(c.id, e.name))
+    const col = called(t.table?.columns, e.name)[0]
     if (!col) {
       return fail('sql-unknown-column',
         `SQL: ${JSON.stringify(e.table)} has no column ${JSON.stringify(e.name)} (position ${e.pos}). It has ${list((t.table?.columns ?? []).map((c) => c.name))}.`,
@@ -1100,7 +1105,7 @@ function resolveCol(e: Expr & { k: 'col' }, ctx: Ctx): Bound {
     for (const [, t] of ctx.tables) {
       if (!t.table || seen.has(t.alias)) continue
       seen.add(t.alias)
-      if (t.table.columns.some((c) => sameName(c.name, e.name) || sameName(c.id, e.name))) owners.push(t.table.name)
+      if (called(t.table.columns, e.name).length) owners.push(t.table.name)
     }
     if (owners.length > 1) {
       return fail('sql-ambiguous-column',
@@ -1108,7 +1113,7 @@ function resolveCol(e: Expr & { k: 'col' }, ctx: Ctx): Bound {
         e.pos)
     }
   }
-  const matches = ctx.scope.filter((b) => sameName(b.name, e.name) || sameName(b.id, e.name))
+  const matches = called(ctx.scope, e.name)
   if (matches.length === 1) return matches[0]
   if (matches.length > 1) {
     return fail('sql-ambiguous-column',
@@ -1119,7 +1124,7 @@ function resolveCol(e: Expr & { k: 'col' }, ctx: Ctx): Bound {
   // true and useless; the author's actual mistake has a name.
   if (ctx.grouped) {
     for (const [, t] of ctx.tables) {
-      if (!t.table?.columns.some((c) => sameName(c.name, e.name) || sameName(c.id, e.name))) continue
+      if (!called(t.table?.columns, e.name).length) continue
       return fail('sql-not-grouped',
         `SQL: ${JSON.stringify(e.name)} (position ${e.pos}) is neither one of the GROUP BY keys nor inside an aggregate, so this query does not say WHICH ${JSON.stringify(e.name)} it means — a group holds many rows. Add it to GROUP BY, or wrap it in MIN/MAX/COUNT. The columns this query has after grouping are ${list(ctx.scope.map((b) => b.name))}.`,
         e.pos)
@@ -1133,6 +1138,8 @@ function resolveCol(e: Expr & { k: 'col' }, ctx: Ctx): Bound {
     e.pos)
 }
 
+/** The columns that a word names, and only when it names none the one whose id it is (colnames.ts). */
+const called = <T extends { id: string; name: string }>(l: readonly T[] | undefined, word: string): T[] => { const n = (l ?? []).filter((c) => sameName(c.name, word)); return n.length ? n : (l ?? []).filter((c) => sameName(c.id, word)) }
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
 /**
@@ -1304,15 +1311,15 @@ function compileCore(
       for (const r of all) {
         if (!r.table) continue
         if (r.table.toLowerCase() !== alias) continue
-        const c = t.columns.find((x) => sameName(x.name, r.name) || sameName(x.id, r.name))
+        const c = called(t.columns, r.name)[0]
         if (c) set.add(c.id)
       }
       // an unqualified reference that only this sheet can satisfy
       for (const r of all) {
         if (r.table) continue
-        const here = t.columns.find((x) => sameName(x.name, r.name) || sameName(x.id, r.name))
+        const here = called(t.columns, r.name)[0]
         if (!here) continue
-        const onBase = (baseTable?.columns ?? []).some((x) => sameName(x.name, r.name) || sameName(x.id, r.name))
+        const onBase = called(baseTable?.columns, r.name).length > 0
         if (!onBase) set.add(here.id)
       }
       for (const s of stars) {
@@ -1348,7 +1355,7 @@ function compileCore(
     // INNER JOIN = the engine's left join, plus the filter that drops the rows
     // which found nothing. Visible in the step list, not hidden in a flag.
     if (j.kind === 'inner') {
-      steps.push({ op: 'filter', where: `NOT(ISBLANK(${refText(keyBound!.id, j.pos)}))` })
+      steps.push({ op: 'filter', where: `NOT(ISBLANK(${refText(keyBound!.id, j.pos, ctx.scope)}))` })
     }
   }
 
@@ -1526,10 +1533,13 @@ function compileCore(
     // An expression, or a column being renamed. Either way it is one `derive`,
     // and a renamed column costs one column of memory — the honest price for a
     // format whose only projection mechanism is a column list.
-    const id = it.as ?? `_c${++derived}`
-    steps.push({ op: 'derive', col: id, name: id, expr: emit(it.expr, ctx, 0) })
-    addColumn(ctx, { id, name: id, from: '' })
-    projected.push({ id, name: id })
+    const name = it.as ?? `_c${++derived}`
+    // (a column that is called otherwise may have that word as its id, and stays what it is)
+    let id = name
+    while (ctx.scope.some((b) => b.id === id && !sameName(b.name, name))) id = `_${id}`
+    steps.push({ op: 'derive', col: id, name, expr: emit(it.expr, ctx, 0) })
+    addColumn(ctx, { id, name, from: '' })
+    projected.push({ id, name })
   }
   if (!projected.length) {
     fail('sql-empty-select', 'SQL: the SELECT list produced no columns.', core.pos)
@@ -1572,8 +1582,8 @@ function keyColumn(
   const sideOf = (e: Expr): 'left' | 'right' | null => {
     if (e.k !== 'col') return null
     if (e.table) return e.table.toLowerCase() === alias ? 'right' : 'left'
-    return right.columns.some((c) => sameName(c.name, e.name) || sameName(c.id, e.name))
-      && !ctx.scope.some((b) => sameName(b.name, e.name) || sameName(b.id, e.name))
+    return called(right.columns, e.name).length > 0
+      && !called(ctx.scope, e.name).length
       ? 'right' : 'left'
   }
   const ls = sideOf(on.l)
@@ -1586,7 +1596,7 @@ function keyColumn(
   const pick = ls === which ? on.l : on.r
   if (pick.k !== 'col') fail('sql-join-condition', `SQL: the ON at position ${on.pos} must compare two columns.`, on.pos)
   if (which === 'right') {
-    const c = right.columns.find((x) => sameName(x.name, pick.name) || sameName(x.id, pick.name))
+    const c = called(right.columns, pick.name)[0]
     if (!c) {
       fail('sql-unknown-column',
         `SQL: ${JSON.stringify(right.name)} has no column ${JSON.stringify(pick.name)} to join on (position ${pick.pos}). It has ${list(right.columns.map((x) => x.name))}.`,

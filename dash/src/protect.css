@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* Protected sheets and ranges — protectui.ts. Colours are the app's tokens, so
+   light and dark both come from styles.css's :root blocks. */
+
+/* "Show protected ranges": a subtle hatch over every protected cell — Sheets'
+   striped view. Drawn as a background IMAGE so the cell's own fill (a token
+   or a document colour on the element's background-color) shows through. */
+.dg-cell.dx-protected {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--warn-ink) 22%, transparent) 0 1px,
+    transparent 1px 6px
+  ) !important;  /* over a cell's inline `background` shorthand (its fill) */
+}
+
+.dx-protect-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.dx-protect-ref { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-protect-mode { color: var(--muted); white-space: nowrap; }
+.dx-protect-ico { display: inline-flex; width: 14px; height: 14px; color: var(--muted); }
+.dx-protect-ico svg { width: 14px; height: 14px; }
+
+/* the lock badge on a protected sheet's tab */
+.dx-tab-lock { display: inline-flex; width: 12px; height: 12px; margin-left: 4px; color: var(--muted); }
+.dx-tab-lock svg { width: 12px; height: 12px; }

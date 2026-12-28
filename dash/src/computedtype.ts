@@ -46,7 +46,10 @@
 // trips it, and `scripts/test-dash-computedtype.ts` asserts that rather than
 // assuming it.
 
-import { dependencies, isErr, recalc } from './formula.ts'
+import { dependencies, givesTime, isErr, recalc } from './formula.ts'
+import { columnWords } from './colnames.ts'
+import { readTemporal } from './datetime.ts'
+import { readCell } from './store.ts'
 import { inferColumn } from './import.ts'
 import type { Column, ColumnType, TableSheet } from './model.ts'
 
@@ -127,7 +130,19 @@ export function inferComputedType(
     // throw over one, or the Add-column button dies mid-click.
     return { type: 'text', why: 'nothing', judged: 0 }
   }
-  return carryMoney(sheet, expr, judgeComputed(values))
+  const judged = carryMoney(sheet, expr, judgeComputed(values))
+  if (judged.type !== 'number' || judged.carry) return judged
+  // …and hours worked out from two times are shown as hours
+  const isTime = (name: string): boolean => {
+    const c = sheet.columns[columnWords(sheet.columns).get(name.toLowerCase()) ?? -1]
+    if (!c) return false
+    if (/^\[h+\]/i.test(c.format ?? '')) return true
+    const n = sheet.rids.reduce((k, [, x]) => k + x, 0)
+    let yes = 0
+    for (let r = 0; r < Math.min(n, 2000); r++) { const v = readCell(sheet.data[c.id], r); if (v == null || v === '') continue; if (readTemporal(v)?.kind !== 'time') return false; yes++ }
+    return yes > 0
+  }
+  return givesTime(expr, isTime) ? { ...judged, carry: { format: '[h]:mm' } } : judged
 }
 
 /**
@@ -145,9 +160,8 @@ export function carryMoney(sheet: TableSheet, expr: string, judged: ComputedType
   if (judged.type !== 'number') return judged
   let refs: string[]
   try { refs = dependencies(expr) } catch { return judged }
-  const byKey = new Map<string, Column>()
-  for (const c of sheet.columns) { byKey.set(c.id.toLowerCase(), c); byKey.set(c.name.toLowerCase(), c) }
-  const money = refs.map((r) => byKey.get(r.toLowerCase())).find((c) => c?.type === 'money')
+  const at = columnWords(sheet.columns)
+  const money = refs.map((r) => sheet.columns[at.get(r.toLowerCase()) ?? -1] as Column | undefined).find((c) => c?.type === 'money')
   if (!money) return judged
   const carry: Pick<Column, 'format' | 'unit'> = {}
   if (typeof money.format === 'string' && money.format) carry.format = money.format
@@ -170,3 +184,7 @@ export function retypePatch(
   if (after.carry?.unit && !col.unit) patch.unit = after.carry.unit
   return patch
 }
+
+/** The dataset with its columns called what they are called now, whatever they are called later: for a formula
+ *  that somebody begins to type. */
+export const asNamed = (sheet: TableSheet): TableSheet => ({ ...sheet, columns: sheet.columns.map((c) => ({ ...c })) })

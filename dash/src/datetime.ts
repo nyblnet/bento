@@ -62,6 +62,10 @@ const DAY_S = 86_400
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?Z?)?$/
 const TIME_RE = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?$/
 
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+/** `Mar`, `March`, `Sep` and `Sept`: 1 to 12, and 0 for any other word. No Marble, Mayor, Junk or Decor, and no `Marc`. */
+export const monthNamed = (word: string): number => { const w = word.toLowerCase(); return MONTH_NAMES.findIndex((m) => m === w || (w.length === 3 && m.startsWith(w)) || (w === 'sept' && m[0] === 's')) + 1 }
+
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const leap = (y: number): boolean => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
 
@@ -221,16 +225,21 @@ export function localWallClock(instant: string | number | Date): Temporal | null
 //   date − date             the number of days between them (a fraction for
 //                           datetimes) — a NUMBER, not a date
 //   date + time             that date at that time (a datetime)
-//   time ± n                n days of clock later/earlier, wrapped to a day
-//   time ± time             the clock sum or difference, wrapped
-//   time − time             …except that this is the one people mean as a
-//                           DURATION: it is a number (a fraction of a day), as
-//                           in Excel, and a Time-formatted cell shows it as one
-//   date + date, n − date   refused: neither means anything
+//   time ± n, time ± time   the time of day it comes to; past midnight, or before it, a
+//                           number of days (which `[h]:mm` shows as 30:00)
+//   time − time             a number (a fraction of a day): people mean a DURATION
+//   anything else           the day numbers of both (formula.ts `num`), as in Excel
 //
 // `null` means "not a date question" and the caller does plain arithmetic.
 
-export type TemporalAnswer = { value: string | number } | { refuse: string } | null
+export type TemporalAnswer = { value: string | number } | null
+
+/** A time of day, or, past midnight or before it, the days it comes to: 20:00 + 10:00 is
+ *  1.25 days and was 06:00. */
+const clockOrDays = (days: number): string | number => {
+  const d = roundDays(days)
+  return d >= 0 && d < 1 ? writeTemporal({ kind: 'time', days: d }) : d
+}
 
 export function temporalArith(op: '+' | '-', x: unknown, y: unknown, xn: number | null, yn: number | null): TemporalAnswer {
   const a = readTemporal(x)
@@ -243,10 +252,10 @@ export function temporalArith(op: '+' | '-', x: unknown, y: unknown, xn: number 
       if (dated(a) && dated(b)) return { value: roundDays(a.days - b.days) }
       if (a.kind === 'time' && b.kind === 'time') return { value: roundDays(a.days - b.days) }
       if (dated(a) && b.kind === 'time') return { value: writeTemporal({ kind: 'datetime', days: a.days - b.days }) }
-      return { refuse: `${String(x)} − ${String(y)}: a time minus a date is not a moment` }
+      return null
     }
-    if (dated(a) && dated(b)) return { refuse: `${String(x)} + ${String(y)}: two dates do not add up to a date` }
-    if (a.kind === 'time' && b.kind === 'time') return { value: writeTemporal({ kind: 'time', days: a.days + b.days }) }
+    if (dated(a) && dated(b)) return null
+    if (a.kind === 'time' && b.kind === 'time') return { value: clockOrDays(a.days + b.days) }
     const d = dated(a) ? a : b
     const tm = dated(a) ? b : a
     return { value: writeTemporal({ kind: 'datetime', days: d.days + tm.days }) }
@@ -255,10 +264,11 @@ export function temporalArith(op: '+' | '-', x: unknown, y: unknown, xn: number 
   // exactly one side is a moment; the other must be a plain number of days
   const t = (a ?? b) as Temporal
   const n = a ? yn : xn
-  if (n === null) return { refuse: `${String(a ? y : x)} is not a number of days` }
-  if (op === '-' && !a) return { refuse: `${String(x)} − ${String(y)}: a number minus a date is not a date` }
+  if (n === null || (op === '-' && !a)) return null
   const days = op === '+' ? t.days + n : t.days - n
-  if (t.kind === 'time') return { value: writeTemporal({ kind: 'time', days }) }
+  if (t.kind === 'time') return { value: clockOrDays(days) }
+  // (before 1900 or past 9999 Excel has no day, only the number)
+  if (days < -25_567 || days >= 2_932_897) return null
   const kind: TemporalKind = t.kind === 'datetime' || !Number.isInteger(roundDays(days)) ? 'datetime' : 'date'
   return { value: writeTemporal({ kind, days }) }
 }
@@ -349,7 +359,7 @@ function tokenize(fmt: string): Tok[] {
 }
 
 const nameCache = new Map<string, string[]>()
-function names(locale: string | undefined, what: 'month' | 'weekday', width: 'long' | 'short'): string[] {
+export function names(locale: string | undefined, what: 'month' | 'weekday', width: 'long' | 'short'): string[] {
   const key = `${locale ?? ''}|${what}|${width}`
   const hit = nameCache.get(key)
   if (hit) return hit

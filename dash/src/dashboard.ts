@@ -54,7 +54,7 @@ import { optionFor, type ChartBinding } from './chart.ts'
 import {
   buildOrder, isBlank, summarize, type ColumnFilter, type Get,
 } from './filter.ts'
-import { formatValue } from './format.ts'
+import { averaged, formatValue } from './format.ts'
 import { t } from './i18n.ts'
 import { safeColor } from './color.ts'
 import type { Column, DashDoc, Sheet, TableSheet, View } from './model.ts'
@@ -984,7 +984,7 @@ export class Dashboard {
    * as it was two edits ago, which is exactly the staleness deriving at render
    * exists to prevent. Reading it through a function cannot go stale.
    */
-  computed?: () => Map<string, unknown[]> | undefined
+  computed?: (sheet: TableSheet) => Map<string, unknown[]> | undefined
   onSelectionChange?: (sel: CrossSelection) => void
 
   constructor(opts: DashboardHost) {
@@ -1078,7 +1078,7 @@ export class Dashboard {
         `<button class="dbx-chip dbx-chip-clear" data-clear="1">${esc(t('Clear all'))}</button></div>`
       : `<div class="dbx-chips dbx-chips-idle">${esc(t('Click a bar, a slice or a row to filter every tile.'))}</div>`
 
-    const tiles = view.tiles.map((tile) => this.tileHtml(doc, tile)).join('')
+    const tiles = (Array.isArray(view.tiles) ? view.tiles : []).map((tile) => this.tileHtml(doc, tile)).join('')
     this.host.style.setProperty('--dbx-cols', String(Math.max(1, view.w || DEFAULT_COLS)))
     this.host.innerHTML = `${bar}<div class="dbx-grid-wrap">${tiles}</div>`
   }
@@ -1087,7 +1087,7 @@ export class Dashboard {
     const sheet = tableOf(doc, tile.bind?.sheet)
     // EVERY PAINT RE-DERIVES (rule 2): the filters, the rows and the numbers.
     const filters = selectionFilters(this.selection, tile)
-    const computed = this.computed?.()
+    const computed = sheet && this.computed?.(sheet)
     const rows = sheet ? rowsForTile(sheet, sheetGet(sheet, computed), filters) : null
     const td = deriveTile(doc, tile, rows, computed)
 
@@ -1125,7 +1125,7 @@ export class Dashboard {
     const asText = (v: number | null, col?: Column): string =>
       v === null ? '—'
         : td.agg === 'count' ? v.toLocaleString()
-          : formatValue(v, col ?? { type: 'number' })
+          : formatValue(v, averaged(col ?? { type: 'number' as const }, td.agg))
     const value = asText(td.value, td.column)
     let sub: string
     if (td.compare === 'all' && td.baseline !== null) {
@@ -1147,7 +1147,7 @@ export class Dashboard {
   private tableHtml(tile: DashTile, td: Extract<TileData, { kind: 'table' }>): string {
     const doc = this.store.doc
     const sheet = tableOf(doc, tile.bind?.sheet)!
-    const get = sheetGet(sheet, this.computed?.())
+    const get = sheetGet(sheet, this.computed?.(sheet))
     const by = td.by
     const on = pickedOn(this.selection, tile, by)
     const shown = td.rows.slice(0, TABLE_ROWS)

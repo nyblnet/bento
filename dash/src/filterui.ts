@@ -65,7 +65,7 @@ import type { ColumnType, TableSheet } from './model.ts'
 import type { ColumnFilter, Predicate } from './filter.ts'
 import { BLANK_KEY, buildOrder, distinctValues, matchKey } from './filter.ts'
 import { readCell, type Store } from './store.ts'
-import { listLabel } from './format.ts'
+import { formatTemporalValue, isSystemDate, readSystemDate, SYSTEM_DATE_TIME, listLabel } from './format.ts'
 import {
   autoFitWidth, setHidden, freezeAt, readFrozen, resizeColumn,
 } from './rowcol.ts'
@@ -379,6 +379,8 @@ export interface ColumnMenuOpts {
   colId: string
   x: number
   y: number
+  /** A spreadsheet's filter, which is for everybody (sheetfilterui.ts): nothing is done until "Apply filter" is pressed. */
+  shared?: { apply(pred: Predicate | null): void; sort: ((dir: 'asc' | 'desc') => void) | null; again(): void; off(): void; offLabel: string; closed(): void }
   /** test seam: where the menu mounts. Defaults to `document.body`. */
   root?: HTMLElement
 }
@@ -391,18 +393,10 @@ const rowsOf = (sheet: TableSheet): number => sheet.rids.reduce((n, [, c]) => n 
 /**
  * Why this menu cannot open here — `''` when it can.
  *
- * A SPREADSHEET CANNOT BE FILTERED, and this is a refusal with a reason rather
- * than a gap. `kind: 'canvas'` is typed per cell and unbounded: it has no
- * columns to filter BY (every cell in a column may be a different kind of
- * thing), and `A4` in a formula means the fourth row by POSITION — so permuting
- * or hiding rows underneath the addresses would make one reader's `=SUM(B2:B9)`
- * cover different cells than another's. grid.ts's `applyView` already refuses
- * to give a canvas sheet a view vector at all (grid.ts:951) and its header row
- * draws letters with no filter caret, so this is unreachable through the UI —
- * it is here so that a caller reaching it another way is TOLD, in the same
- * shape `tabs.ts actionReason` says it. There is deliberately no `ACTIONS` id
- * for filtering: it is not a toolbar action, it is a column's own menu, and an
- * entry there would be a disabled button for a control that is not on screen.
+ * This is the menu of a DATASET's column. A spreadsheet has no columns to filter by and `A4` means a place in it, so its rows are
+ * never reordered or left out of a view here: grid.ts's `applyView` gives a canvas sheet no view vector. Its own filter hides
+ * rows for everybody and is an edit (sheetfilter.ts); sheetfilterui.ts opens this menu for it with a stand-in for the range and
+ * `shared`. So a caller that gets here with a spreadsheet's grid came another way, and is told.
  */
 export function columnMenuReason(grid: GridLike): string {
   if (!grid.canvas) return ''
@@ -418,6 +412,9 @@ export function columnMenuReason(grid: GridLike): string {
  */
 export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
   if (columnMenuReason(o.grid)) return null
+  const shared = o.shared
+  /** a value as its cells show it: on a spreadsheet, a plain Excel date in the viewer's order (with its time, or two of one day look alike) */
+  const said = (v: unknown): string => (shared && isSystemDate(col?.format) ? formatTemporalValue(v, typeof v === 'string' && v.includes(':') ? SYSTEM_DATE_TIME : col?.format) : null) ?? listLabel(v, col)
   // CAPTURED ONCE, at the moment the caret was clicked — the menu is about THIS
   // sheet's column, and ctrl+PgDn switches sheets without dismissing a popover.
   // Re-reading `grid.sheet` when an item is picked is a throw on a spreadsheet
@@ -446,7 +443,7 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
   // its own and the list is narrowed by itself, which is the one-way door
   // decision 1 exists to prevent. Sorting is irrelevant here — `store.order` is
   // a permutation and the list is sorted by value anyway.
-  const base = o.grid.filters.some((f) => f.col === o.colId)
+  const base = shared || o.grid.filters.some((f) => f.col === o.colId)
     ? listRows(rows, get, o.grid.filters, o.colId)
     : (o.store.order[sheet.id] ?? null)
   const full = distinctValues(get, o.colId, rows, LIST_CAP, { rows: base ?? undefined })
@@ -481,6 +478,8 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
   root.querySelector('.dx-pop')?.remove()
   const el = document.createElement('div')
   el.className = 'dx-pop dfx'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', t('Filter “{name}”', { name: col.name }))
   // `innerWidth` is undefined outside a browser; the rig mounts this menu and
   // does not lay it out.
   const vw = typeof innerWidth === 'number' ? innerWidth : 1280
@@ -495,9 +494,12 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
   // the behaviour: Escape did nothing on the column menu while working on
   // every other menu in the app. Found in a browser; neither rig could see it,
   // because each only knew about its own menu.
-  dismissable(el)
+  dismissable(el, () => shared?.closed())
 
-  const close = (): void => { el.remove() }
+  let wasIn = false
+  const close = (): void => { const on = el.isConnected; wasIn = el.contains(document.activeElement); el.remove(); if (on && wasIn) shared?.closed() }
+  /** which half of the menu was used last: the list, or the condition */
+  let by: 'list' | 'cond' = live && live.op !== 'isOneOf' ? 'cond' : 'list'
 
   // --- painting --------------------------------------------------------------
 
@@ -508,7 +510,7 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
       // not its value, and BLANK_KEY is the single spelling of which one it is
       // AS THE COLUMN SHOWS IT: £4,300 in a money column, never the stored
       // 4300 (format.ts `listLabel` says why, and why Yes/No stays as stored).
-      const label = k === BLANK_KEY ? t('(Blanks)') : listLabel(v, col)
+      const label = k === BLANK_KEY ? t('(Blanks)') : said(v)
       return `<label class="dfx-item"><input type="checkbox" data-k="${esc(k)}"` +
         `${ticked.has(k) ? ' checked' : ''}><span>${esc(label)}</span></label>`
     }).join('')
@@ -534,11 +536,11 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
 
   const arity = opArity(op)
   el.innerHTML =
-    `<button data-a="asc">${esc(t('Sort A → Z'))}</button>` +
+    (shared && !shared.sort ? '' : `<button data-a="asc">${esc(t('Sort A → Z'))}</button>` +
     `<button data-a="desc">${esc(t('Sort Z → A'))}</button>` +
-    `<div class="dx-pop-sep"></div>` +
+    `<div class="dx-pop-sep"></div>`) +
     (live
-      ? `<div class="dfx-live"><span>${esc(t('Filtering: {what}').replace('{what}', describeFilter(live)))}</span></div>`
+      ? `<div class="dfx-live"><span>${esc(t('Filtering: {what}', { what: describeFilter(live) }))}</span></div>`
       : '') +
     `<div class="dfx-h">${esc(t('Values'))}</div>` +
     `<input class="dx-pop-in dfx-q" spellcheck="false" placeholder="${esc(t('Search these values'))}" ` +
@@ -552,14 +554,15 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
     `<input class="dx-pop-in dfx-a" spellcheck="false" aria-label="${esc(t('Value'))}"${arity ? '' : ' hidden'}>` +
     `<div class="dfx-and"${arity === 2 ? '' : ' hidden'}>${esc(t('and'))}</div>` +
     `<input class="dx-pop-in dfx-b" spellcheck="false" aria-label="${esc(t('Value'))}"${arity === 2 ? '' : ' hidden'}>` +
-    `<button data-a="apply">${esc(t('Apply filter'))}</button>` +
+    `<button data-a="apply" class="dfx-apply">${esc(t('Apply filter'))}</button>` +
     `<div class="dx-pop-sep"></div>` +
     `<button data-a="clearcol">${esc(t('Clear this column’s filter'))}</button>` +
+    (shared ? `<button data-a="again">${esc(t('Apply again'))}</button><button data-a="off">${esc(shared.offLabel)}</button>` :
     `<button data-a="clear">${esc(t('Clear filters and sorts'))}</button>` +
     `<div class="dx-pop-sep"></div>` +
     `<button data-a="hide">${esc(t('Hide this column'))}</button>` +
     `<button data-a="fit">${esc(t('Fit width to content'))}</button>` +
-    `<button data-a="freeze">${esc(frozenTo(sheet, o.colId) ? t('Unfreeze columns') : t('Freeze up to this column'))}</button>`
+    `<button data-a="freeze">${esc(frozenTo(sheet, o.colId) ? t('Unfreeze columns') : t('Freeze up to this column'))}</button>`)
 
   const listEl = el.querySelector<HTMLElement>('.dfx-list')!
   const noteEl = el.querySelector<HTMLElement>('.dfx-noteslot')!
@@ -587,14 +590,27 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
     allEl.checked = all
   }
 
+  /** (a day as its cells show it is the day that they hold) */
+  const asKept = (x: string): string => (shared && isSystemDate(col.format) ? readSystemDate(x) ?? x : x)
+  /** …and what shows no time, or no seconds, is asked for as it shows: "equal to 3/4/2026" is that whole day, of values with a time */
+  const timed = (): boolean => [...known.values()].some((v) => typeof v === 'string' && v.includes(':'))
+  const condition = (): Predicate | null => {
+    const a = asKept(aEl.value), day = /^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?$/.test(a), end = `${a}${a.length > 10 ? '' : ' 23:59'}:59`
+    if (shared && isSystemDate(col?.format) && op === '<>' && day && timed()) return { op: 'notContains', v: a }
+    if (shared && isSystemDate(col?.format) && op === 'between' && bEl.value.trim()) { const b = asKept(bEl.value); return buildPredicate(op, a, /^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?$/.test(b) ? `${b}${b.length > 10 ? '' : ' 23:59'}:59` : b, type) }
+    if (shared && isSystemDate(col?.format) && day && ['=', '<=', '>'].includes(op) && timed()) return op === '=' ? { op: 'between', lo: a, hi: end } : { op: op === '>' ? 'greater' : 'lessOrEqual', v: end }
+    return buildPredicate(op, a, asKept(bEl.value), type)
+  }
+  const ticks = (): Predicate | null => checklistPredicate(ticked, known, { keys: fullKeys, complete: !full.truncated })
   const applyTicks = (): void => {
-    o.grid.setFilter(o.colId, predToFilter(o.colId,
-      checklistPredicate(ticked, known, { keys: fullKeys, complete: !full.truncated })))
+    by = 'list'
+    if (shared) return
+    o.grid.setFilter(o.colId, predToFilter(o.colId, ticks()))
   }
 
   const repaintList = (): void => {
     shown = distinctValues(get, o.colId, rows, LIST_CAP,
-      { rows: base ?? undefined, match: query || undefined, display: (v) => listLabel(v, col) })
+      { rows: base ?? undefined, match: query || undefined, display: said })
     for (const v of shown.values) known.set(matchKey(v), v)
     listEl.innerHTML = listHtml()
     noteEl.innerHTML = noteHtml()
@@ -637,7 +653,9 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
     timer = setTimeout(() => { query = qEl.value.trim(); repaintList() }, 120)
   })
 
+  for (const x of [aEl, bEl]) x.addEventListener('input', () => { by = 'cond' })
   opEl.addEventListener('change', () => {
+    by = 'cond'
     op = opEl.value as FilterOp
     const n = opArity(op)
     aEl.hidden = n === 0
@@ -648,10 +666,16 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
   el.querySelectorAll<HTMLElement>('button').forEach((b) => {
     b.onclick = () => {
       const a = b.dataset.a
+      if (shared) {
+        close()
+        if (a === 'asc' || a === 'desc') shared.sort?.(a); else if (a === 'again') shared.again(); else if (a === 'off') shared.off()
+        else shared.apply(a === 'apply' ? (by === 'cond' ? condition() : ticks()) : null)
+        return
+      }
       if (a === 'asc' || a === 'desc') o.grid.addSort(o.colId, a)
       else if (a === 'apply') {
         o.grid.setFilter(o.colId,
-          predToFilter(o.colId, buildPredicate(op, aEl.value, bEl.value, type)))
+          predToFilter(o.colId, condition()))
       } else if (a === 'clearcol') o.grid.setFilter(o.colId, null)
       else if (a === 'clear') o.grid.clearView()
       else if (a === 'hide') o.store.commit(setHidden(sheet, o.colId, true) as never)
@@ -683,7 +707,11 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
     }
     document.addEventListener('mousedown', off)
   }, 0)
-  el.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Escape') close() })
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') close()
+    // (Enter in a field or on a box applies, as in Excel; on a button it presses that)
+    else if (shared && e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); el.querySelector<HTMLElement>('[data-a="apply"]')!.click() }
+  })
   qEl.focus()
   return el
 }

@@ -176,6 +176,13 @@ ok(translateRef('A1', 0, 0) === 'A1', 'a zero offset is identity')
 // -------------------------------------------------- rewriteFormulaRefs
 ok(rewriteFormulaRefs('=A1+B1', 1, 0) === '=A2+B2', 'every reference in the expression moves')
 ok(rewriteFormulaRefs('=SUM(A1:A10)', 1, 0) === '=SUM(A2:A11)', 'both ends of a range move')
+// what is written "to the last row" is to the last row wherever it is put, and nothing points outside the grid
+for (const [src, dr, dc, want] of [
+  ['=SUM(A2:A1048576)', 1, 0, '=SUM(A3:A1048576)'], ['=SUM(A2:A1048576)', -1, 0, '=SUM(A1:A1048576)'], ['=SUM(A2:A1048576)', 0, 1, '=SUM(B2:B1048576)'],
+  ['=SUM($A$2:$A1048576)', 5, 0, '=SUM($A$2:$A1048576)'], ['=SUM(A1048576:A2)', 1, 0, '=SUM(A1048576:A3)'], ['=SUM(B2:XFD2)', 1, 1, '=SUM(C3:XFD3)'],
+  ['=SUM(Jan!B2:Jan!B1048576)', 1, 0, '=SUM(Jan!B3:Jan!B1048576)'], ['=A1048576', 1, 0, '=#REF!'], ['=XFD1', 0, 1, '=#REF!'], ['=SUM(A1048570:A1048575)', 3, 0, '=SUM(#REF!)'],
+  ['=SUM(A:A)', 9, 1, '=SUM(B:B)'], ['=SUM(B:XFD)', 0, 1, '=SUM(C:XFD)'], ['=SUM(2:1048576)', 1, 0, '=SUM(3:1048576)'], ['=SUM(XFD:XFD)', 0, 1, '=SUM(#REF!)'],
+] as const) ok(rewriteFormulaRefs(src, dr, dc) === want, `filled by ${dr}, ${dc}: ${src} is ${want} (got ${rewriteFormulaRefs(src, dr, dc)})`)
 ok(rewriteFormulaRefs('=$A$1*B2', 3, 2) === '=$A$1*D5', '$ survives beside a relative ref')
 ok(rewriteFormulaRefs('=A$1+$A1', 2, 2) === '=C$1+$A3', 'mixed anchoring, one row and one column')
 ok(rewriteFormulaRefs('=A1+B1', 0, 0) === '=A1+B1', 'a zero offset changes nothing')
