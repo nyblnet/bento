@@ -134,7 +134,7 @@ export async function main(argv, io = {}) {
       if (e?.code !== 'EEXIST') throw e
       say(`devvars refuses to write over ${e.path ?? 'an existing file'}: it appeared while devvars ran`); return { code: 2 }
     }
-    say(`wrote ${o.out} (test keys, local only) and the drill key ${o.key}; start with: npx wrangler dev --port 8787 --ip 127.0.0.1 --var DEV:1`)
+    say(`wrote ${o.out} (test keys, local only) and the drill key ${o.key}; start with: npx wrangler dev --port 8787 --ip 127.0.0.1 --local --var DEV:1`)
     return { code: 0 }
   }
 

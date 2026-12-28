@@ -51,7 +51,8 @@ on another domain, static files).
 
 - [ ] **A1 · OWNER · The permanent choices.** The host names; `LOG_ORIGIN`; the
   Cloudflare account that holds the directory (its storage cannot move to
-  another); `MIN_COUNTERSIGN_AT`; the mail sender's
+  another); that the storage is in the EU, and what that does not cover (README,
+  "Where it is kept"); `MIN_COUNTERSIGN_AT`; the mail sender's
   domain. *Shows:* a written yes to each. *Undo:* free until step C4.
 - [ ] **A2 · OWNER · Domains.** One for the rehearsal (never under
   `bento.page`), one for the frame site (never under `bento.page`). *Undo:*
@@ -124,9 +125,10 @@ from a renamed copy.
   node server/directory/where.mjs --log
   ```
 
-  *Shows:* `id.<test domain> (custom domain)`, then C4 and C5 `done`. *Undo:*
-  `npx wrangler delete` in `server/directory` **of the copy**; the name ends in
-  `-test`. Check it before you press return.
+  *Shows:* `id.<test domain> (custom domain)`, then C4 and C5 `done`, and that
+  the log is stored in the jurisdiction `eu`: the first proof of it on the real
+  platform. *Undo:* `npx wrangler delete` in `server/directory` **of the
+  copy**; the name ends in `-test`. Check it before you press return.
 - [ ] **B4 · LOCAL, on the owner's word · The topic's subscription**, as C5b.
 - [ ] **B5 · LOCAL, on the owner's word · The sign-in host**, in the way chosen
   in A3. This is where that choice is proven. `node
@@ -187,11 +189,10 @@ mail. The code itself has no list of testers.
   stick of its own**: the key stick never goes into an online machine. README,
   step 4. *Shows:*
   `every needed value is there and reads`. *Undo:* delete the file.
-- [ ] **C4 · OWNER · ⛔ STOP: the directory.** Not before accounts and log are
-  stored in the EU (`docs/DECISIONS.md`, 2026-12-28): that change comes on its
-  own and cannot be made afterwards. From here the log's name and two
-  keys and `MIN_COUNTERSIGN_AT` are permanent: anyone's first request to the log
-  writes them. Read the four values once more. Then, in your own terminal, on
+- [ ] **C4 · OWNER · ⛔ STOP: the directory.** From here the log's name and two
+  keys, `MIN_COUNTERSIGN_AT` and the storage in the EU are
+  permanent: anyone's first request to the log writes them. Read them once
+  more. Then, in your own terminal, on
   the commit of C2:
 
   ```sh
@@ -203,8 +204,9 @@ mail. The code itself has no list of testers.
   after C5. *Undo:* only
   **before the first tester and before a witness signed**: delete the Worker
   and its storage and begin again at C1. After that, never.
-- [ ] **C5 · LOCAL · Look at it.** README, step 6, and `where.mjs --log`; `npx
-  wrangler secret list` names the seven secrets. *Undo:* nothing changed.
+- [ ] **C5 · LOCAL · Look at it.** README, step 6, and `where.mjs --log`,
+  which must say that the log is stored in the jurisdiction `eu` (if not: stop,
+  C4's *Undo*); `npx wrangler secret list` names the seven secrets. *Undo:* nothing changed.
 - [ ] **C5b · LOCAL, on the owner's word · Bounces.**
 
   ```sh

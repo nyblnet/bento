@@ -169,7 +169,7 @@ wrangler refuses a deploy while a secret is missing (`[secrets]` in
 
 Some of it can never be changed afterwards: the log's name and its two keys,
 `MIN_COUNTERSIGN_AT`, the Worker's name and account (its storage belongs to
-them), where its Durable Objects live, and every host name a passkey or a leaf
+them), the EU jurisdiction of its Durable Objects, and every host name a passkey or a leaf
 carries. Settle those first.
 
 **1. Outside, all first.** The `bento.page` zone on the Cloudflare account that
@@ -244,13 +244,14 @@ is not the way: the Worker does not exist yet.) A later deploy is
 any request to the log does, from anyone, once the directory is up):
 
 ```sh
-curl https://id.bento.page/v1/log/info         # 200: origin, logKey, vrfPub, minCountersignAt, witnesses: compare each with steps 2 and 3
+curl https://id.bento.page/v1/log/info         # 200: "storedIn":"eu"; origin, logKey, vrfPub, minCountersignAt, witnesses: compare each with steps 2 and 3
 curl https://id.bento.page/v1/log/checkpoint   # 200 within a minute or two: a signed note of size 1, and a line per witness
 curl https://id.bento.page/v1/keys             # 200: DIR_PUBKEYS
 curl -X POST -d '{"email":"nobody@example.com"}' https://id.bento.page/v1/roster/challenge   # 200 {"challenge": …}
 ```
 
-`{"error":"log"}` or `{"error":"internal"}` (500) means a value does not read;
+`storedIn` that is not `"eu"`: stop, and make no account (RUNBOOK.md, C4,
+"Undo"). `{"error":"log"}` or `{"error":"internal"}` (500) means a value does not read;
 `npx wrangler tail` names it. `{"error":"log"}` with `the configuration no
 longer matches the genesis leaf` means one of the permanent values was changed.
 `setup/start` answers 202 even when no mail can be sent, so it proves nothing:
@@ -818,8 +819,9 @@ host reported it), it:
 
 While any record is open, a new browser enrolment and its challenge answer
 **503** `{error: "incident"}` (`INCIDENT_ENROL` in `src/browsers.js`: the
-maintainer's ruling; `'allow'` would restore the earlier behaviour). A revoked certificate's status says why: `by: 'incident'` (with
-the incident's id), `'signout'` or `'member'`.
+maintainer's ruling; `'allow'` would restore the earlier behaviour). A revoked
+certificate's status says why: `by: 'incident'` (with the incident's id),
+`'signout'` or `'member'`.
 
 How it finds the accounts: a Worker cannot list its per-address objects, so the
 `ObIndex` object keeps, per UTC day, the storage name (a hash, never the

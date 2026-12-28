@@ -34,6 +34,8 @@ import { floorOf } from './src/floor.js'
 import { logConfig } from './src/rosterlog.js'
 import { sesConfig } from './src/ses.js'
 import { ourTopic } from './src/sns.js'
+import { JURISDICTION } from './src/stores.js'
+import { tomlProblems } from './tomlrules.mjs'
 
 /** Every secret the directory needs; wrangler.toml's [secrets] required is the same list. */
 export const SECRETS = ['CHALLENGE_KEY', 'DIR_KEY_JWK', 'DIR_PQ_KEY', 'LOG_KEY_JWK', 'VRF_KEY', 'SES_ACCESS_KEY_ID', 'SES_SECRET_ACCESS_KEY']
@@ -75,6 +77,12 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   for (const k of bad) add('FAIL', `${k} in [vars] is not a quoted string: the directory reads strings only`)
   for (const k of ['DEV', 'DEV_CLOCK_SKEW_MS']) if (k in env) add('FAIL', `${k} is set: it is for a local directory only`)
   for (const k of SECRETS) if (k in vars) add('FAIL', `${k} is in wrangler.toml, which is public: it is a secret. Take it out, and mint a new one`)
+
+  add(JURISDICTION === 'eu' ? 'ok' : 'FAIL', `accounts and log are stored in the jurisdiction "${JURISDICTION}" (src/stores.js): PERMANENT from the first request on, and it is to be "eu"`)
+  const odd = tomlProblems(toml)
+  for (const p of odd) add('FAIL', `wrangler.toml: ${p}`)
+  if (!odd.length) add('ok', 'wrangler.toml: no other storage, and no Workers Logs')
+  for (const k of ['workers_dev', 'preview_urls']) add(new RegExp(`^${k} = false$`, 'm').test(toml.split(/^\[/m)[0]) ? 'ok' : 'FAIL', `${k} is false: the directory has one name`)
 
   // --- [vars] ---
   if (await reads('MIN_COUNTERSIGN_AT (without it nothing is signed or logged)', () => floorOf(env), true)) {

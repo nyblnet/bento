@@ -20,6 +20,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DIRECTORY_ORIGIN, HOME_ORIGIN, SIGNIN_ORIGIN } from '../../scripts/lib/id-origins.mjs'
 import { checkRows, tomlVars } from './preflight.mjs'
+import { JURISDICTION } from './src/stores.js'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 export const RELEASES = 'https://bento.page/releases/'
@@ -39,6 +40,7 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
   const toml = readFileSync(join(root, 'server/directory/wrangler.toml'), 'utf8')
   const { vars } = tomlVars(toml)
   const wrong = (await checkRows({ toml, now })).filter((r) => r.state === 'FAIL').length
+  add('C2', JURISDICTION === 'eu', `this checkout stores accounts and log in the jurisdiction "${JURISDICTION}"`, 'it is to be "eu"')
   add('C2', wrong === 0, "wrangler.toml's [vars] are filled in", `${wrong} missing or wrong (preflight.mjs check)`)
   for (const k of ['LEVER_PUBKEY', 'DIR_PUBKEYS', 'LOG_WITNESSES']) add('C2', !!vars[k] && vars[k] !== '[]', `${k} is filled in`, 'empty')
 
@@ -76,6 +78,7 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
     let info = null
     try { info = JSON.parse(r.body) } catch { /* below */ }
     add('C5', r.status === 200 && !!info && String(info.minCountersignAt) === vars.MIN_COUNTERSIGN_AT && info.origin === vars.LOG_ORIGIN, 'the roster log answers, with the date and name in wrangler.toml', said(r))
+    add('C5', info?.storedIn === JURISDICTION, `the log says it is stored in the jurisdiction "${JURISDICTION}"`, `it says ${JSON.stringify(info?.storedIn ?? null)}: STOP, before any account is made (RUNBOOK.md, C4, "Undo")`)
     const cp = await get(DIRECTORY_ORIGIN + '/v1/log/checkpoint')
     const lines = cp.body.split('\n')
     const signed = lines.filter((l) => l.startsWith('— ')).length

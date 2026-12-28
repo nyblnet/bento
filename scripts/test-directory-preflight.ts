@@ -132,6 +132,9 @@ try {
   }
   ok((await failsOf(toml.replace('\n[vars]\n', '\n[vars]\nDEV = "1"'), good)).some((t) => /^DEV is set/.test(t)), 'P2 DEV set is a FAIL')
   ok((await failsOf(toml.replace('\n[vars]\n', '\n[vars]\nVRF_KEY = "x"'), good)).some((t) => /VRF_KEY is in wrangler.toml, which is public/.test(t)), 'P2 a secret put into wrangler.toml is a FAIL')
+  for (const [what, t, re] of [['Workers Logs on', toml.replace('enabled = false', 'enabled = true'), /observability/], ['other storage', toml + '\n[[kv_namespaces]]\nbinding = "KV"\n', /kv_namespaces/],
+    ['a second name', toml.replace('workers_dev = false', 'workers_dev = true'), /workers_dev/], ['preview URLs', toml.replace('preview_urls = false\n', ''), /preview_urls/]] as const)
+    ok(t !== toml && (await failsOf(t, good)).some((x) => re.test(x)), `P2 ${what} is a FAIL naming it`)
   const one = { ...good, VRF_KEY: JSON.parse(good.DIR_KEY_JWK).d }
   ok((await failsOf(toml, one)).join() === 'no private key is used for two purposes', 'P2 one private key for two purposes is a FAIL')
   const off = (await checkRows({ toml: set(set(toml, 'PQ_SEALS', '"off"'), 'LEVER_PUBKEY', '""'), secrets: good, now }) as Row[]).filter((r) => r.state === 'WARN').map((r) => r.text)
@@ -159,19 +162,24 @@ try {
   const asked: string[] = []
   const down = { fetchImpl: async (u: string) => { asked.push(u); throw new Error('x') }, lookupImpl: async () => { throw new Error('x') } }
   const none = await whereRows({ root: tree, now, ...down }) as Where[]
-  ok(none.length > 8 && !none.some((r) => r.state === 'done'), 'P6 nothing filled in, nothing up: no step is done')
+  ok(none.length > 8 && none.filter((r) => r.state === 'done').map((r) => r.text).join() === 'this checkout stores accounts and log in the jurisdiction "eu"', 'P6 nothing filled in, nothing up: no step is done, and where the storage goes is said')
   ok(await where([], () => {}, { root: tree, ...down }) === 3 && await where(['--frame'], () => {}, down) === 2, 'P6 exit 3 while a step is open; a usage error is 2')
   writeFileSync(join(tree, 'server/directory/wrangler.toml'), set(toml, 'LOG_WITNESSES', `'[{"name":"w"}]'`))
   writeFileSync(join(tree, 'kernel/src/directory-keys.ts'), line(/^(export const DIRECTORY_KEYS = .*)$/m, dk.out))
   const note = 'id.bento.page/roster-log/v1\n7\nAAAA\n\n— id.bento.page/roster-log/v1 AAAA\n— w AAAA\n'
   const answer = (u: string) => u.endsWith('/v1/keys') ? JSON.stringify({ keys: JSON.parse(pubkeys) })
-    : u.endsWith('/v1/log/info') ? JSON.stringify({ origin: 'id.bento.page/roster-log/v1', minCountersignAt: Number(FLOOR) }) : u.endsWith('/checkpoint') ? note : 'x'
+    : u.endsWith('/v1/log/info') ? JSON.stringify({ origin: 'id.bento.page/roster-log/v1', minCountersignAt: Number(FLOOR), storedIn: place }) : u.endsWith('/checkpoint') ? note : 'x'
+  let place: string | null = 'eu'
   const up = { fetchImpl: async (u: string) => { asked.push(u); return new Response(answer(u), { status: 200, headers: { 'content-security-policy': 'x' } }) }, lookupImpl: async () => ({}) }
   const all = (await whereRows({ root: tree, frame: 'https://frame.example', now, ...up }) as Where[]).filter((r) => !(r.step === 'C2' && /filled in: /.test(r.text)))
   ok(all.every((r) => r.state !== 'not yet') && all.some((r) => /frame site answers/.test(r.text)), `P6 everything up: no step is open (${all.filter((r) => r.state === 'not yet').map((r) => r.text)})`)
   ok(asked.length > 8 && !asked.some((u) => u.includes('/v1/log')), 'P6 without --log the roster log is never asked')
   const logged = await whereRows({ root: tree, log: true, now, ...up }) as Where[]
   ok(logged.some((r) => r.state === 'done' && /7 entries, 1 witness/.test(r.text)) && asked.some((u) => u.endsWith('/v1/log/info')), 'P6 with --log: the entries and the witness signatures')
+  const stored = (rows: Where[]) => rows.find((r) => /is stored in the jurisdiction/.test(r.text))
+  place = null
+  const astray = stored(await whereRows({ root: tree, log: true, now, ...up }) as Where[])
+  ok(stored(logged)?.state === 'done' && astray?.state === 'not yet' && /STOP/.test(astray.text), 'P6 with --log: the log is stored in eu, and one that is not says STOP')
   const book = readFileSync(join(D, 'RUNBOOK.md'), 'utf8')
   ok(new Set(none.map((r) => r.step)).size > 5 && none.every((r) => book.includes(`**${r.step} ·`)), 'P6 every step it names is a step of RUNBOOK.md')
 
