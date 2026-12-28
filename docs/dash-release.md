@@ -35,8 +35,9 @@ list of August is done but for the points below; it is in this file's history.
 - **The reason of an error is not shown** at its cell; the engine has one, in English. SQL
   messages are English in every language.
 - **Find does not search pivots**, and says so; `*` and `?` stand for themselves.
-- The shared packer drops `viewport-fit=cover` from the page's viewport line, so an
-  iPhone held sideways leaves a margin.
+- **An iPhone held sideways leaves a margin**, and that is right for now: the shared packer leaves
+  `viewport-fit=cover` out. With it the row numbers, the name box, "New sheet" and the tab menu lie under the
+  notch; only the top bar keeps clear of it by itself. To be changed when the grid, tabs and panels do too.
 - Four rules in `panels.css` style nothing (`.dp-left`, `.dp-sheet`, `.dp-add`, `.dp-icon`).
 
 The limits of everyday use are in the changelog; the long list is in the
