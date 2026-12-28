@@ -22,6 +22,7 @@
 //   · pointing at G10 with ↓ or a click (G10 is inside LOG10) opens no list,
 //     so the arrows keep pointing and Enter commits the reference;
 //   · the list follows the theme (surface token differs light vs dark).
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { sampleShell } from './lib/dash-sample-shell.mjs'
 import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -31,7 +32,7 @@ const SHELL = sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', i
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 await watchScreen(browser)
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })

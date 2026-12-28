@@ -221,6 +221,8 @@ const RIGS = [
   // for everything they can be in the middle of, `--fuzz`, `--long`)
   { name: 'remote-text', file: 'scripts/test-spaces-remote-text.ts', bundle: true },
   { name: 'remote-edit-browser', file: 'scripts/test-spaces-remote-edit-browser.mjs' },
+  // several people at random for long, over the real relay code: whose letter is gone
+  { name: 'live-random', file: 'scripts/test-spaces-live-random.ts' },
   // a 5,000-page space in the built shell, against time budgets
   { name: 'perf-browser', file: 'scripts/test-spaces-perf-browser.mjs' },
 ]

@@ -9,6 +9,7 @@
 // panel reaches it. Measured, not read back: the painted cell's textContent
 // and its COMPUTED colour, and the preview line while the code is still being
 // typed (before anything is committed to the document).
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -19,7 +20,7 @@ let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
 const RED = 'rgb(255, 0, 0)'
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
   const page = await ctx.newPage()

@@ -3422,7 +3422,7 @@ function retype(store: Store, sheet: TableSheet, col: Column, x: number, y: numb
   const types: ColumnType[] = ['text', 'number', 'money', 'percent', 'date', 'bool']
   const el = popover(x, y, types.map((tp) =>
     `<button data-t="${tp}"${tp === col.type ? ' class="dx-pop-on"' : ''}>` +
-    `${esc(TYPE_LABEL[tp])}${tp === col.type ? ' ✓' : ''}</button>`).join(''))
+    `${esc(t(TYPE_LABEL[tp]))}${tp === col.type ? ' ✓' : ''}</button>`).join(''))
   el.querySelectorAll<HTMLElement>('button').forEach((b) => {
     b.onclick = () => {
       const next = b.dataset.t as ColumnType

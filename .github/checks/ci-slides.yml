@@ -111,6 +111,10 @@ jobs:
         run: node --no-warnings scripts/test-reset-stays-off-browser.mjs
       - name: A recovery copy that this browser cannot keep, in every app that keeps one
         run: node scripts/test-recovery-notice-browser.mjs
+      - name: Two people format, type and undo in one text box at once
+        # through the editor's own text editing, over the real relay code; with
+        # `--with <a shipped file>` one of them is on an older version
+        run: node --no-warnings scripts/test-two-places-browser.mjs
       - name: Offline mode switched on in one tab reaches every live tab of every app
         run: node --no-warnings scripts/test-offline-tabs-browser.mjs
       - name: A picture that is not in this copy says so, and appears when it comes

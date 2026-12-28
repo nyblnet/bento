@@ -69,6 +69,8 @@
 }
 
 .dx-find[hidden] { display: none; }
+/* …and out of the way of a match that lies under it */
+.dx-find.low { top: auto; bottom: 28px; }
 
 .dx-find-line {
   display: flex;

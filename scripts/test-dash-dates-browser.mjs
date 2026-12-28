@@ -10,6 +10,7 @@
 // `=TEXT(A4,"dd mmm yyyy")` and `=DATE(2026,3,4)+1` were all #VALUE!, and
 // `=NOW()` painted `2026-11-07T11:57:37.957Z`. The page runs in New York time
 // so NOW() has to be converted to show what the rig expects.
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
@@ -18,7 +19,7 @@ const SHOTS = process.env.SHOT_DIR
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 try {
   const ctx = await browser.newContext({
     viewport: { width: 1500, height: 900 }, locale: 'en-GB', timezoneId: 'America/New_York',

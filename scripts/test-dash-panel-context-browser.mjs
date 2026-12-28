@@ -25,6 +25,7 @@
 //   5. A formula column made from Money (`Value * 2`, through the toolbar's own
 //      dialog) is Money with the source's £ format, and one column never mixes
 //      grouped and ungrouped numbers (`8600` beside `24,800`).
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -35,7 +36,7 @@ function ok(cond, msg) {
 }
 
 const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 
 async function openPage(scheme) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: scheme, deviceScaleFactor: 1 })

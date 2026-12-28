@@ -119,7 +119,7 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
   const objs = new Map<string, { obj: Obj; store: Map<string, unknown>; alarm: number | null; gate: Gate }>()
   return {
     objs,
-    idFromName: (n: string) => n,
+    jurisdiction() { return this }, idFromName: (n: string) => n,
     get(id: string) {
       if (!objs.has(id)) {
         const store = new Map<string, unknown>()

@@ -236,7 +236,7 @@ console.log('\nturning a column into a kind is ONE undoable step')
   // a Rating over words is REFUSED by the base-type change, never zeroed
   let threw = ''
   try { for (const p of kindPatches(d, clients, col(clients, 'name'), 'rating')) applyPatch(d, p) } catch (e) { threw = String(e) }
-  ok(threw.includes('cannot be read as number'), `a Rating over names is refused (${threw.slice(0, 80)})`)
+  ok(threw.includes('cannot be read as Number'), `a Rating over names is refused (${threw.slice(0, 80)})`)
   const d2 = workbook()
   const c2 = sheet(d2, 'clients')
   ;(c2.data as Record<string, unknown>).name = { enc: 'raw', v: ['red, blue', 'blue', null] }
