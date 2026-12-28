@@ -28,6 +28,7 @@
 //      blur, i.e. on that click's mousedown) is not lost: Required, ↑ and ✕
 //      all take on the first click, and the typed text is kept.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -44,7 +45,7 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 // a 2×2 red PNG
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGP8z8DwnwEJMDKgCwAAvGMEAbS2GLQAAAAASUVORK5CYII='
 
-const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}), args: NO_NET })
 const errors = []
 
 async function fresh() {

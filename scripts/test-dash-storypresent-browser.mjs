@@ -27,6 +27,7 @@
 //      the workbook is unchanged.
 //   8. Negative control: the single-screen "Present ▸" also blanks on B, and
 //      swallows stray keys the same way.
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -82,7 +83,7 @@ if (spliced === shell) throw new Error('splice failed')
 const FILE = join(dir, 'story.bento.html')
 writeFileSync(FILE, spliced)
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 860 }, reducedMotion: 'reduce' })
   // Short waits: a missing surface is a FAIL in seconds, not a 30 s hang.

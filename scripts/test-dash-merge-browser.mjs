@@ -13,6 +13,7 @@
 //
 // node scripts/test-dash-merge.ts holds the model, the patches, the formula
 // rule, the old-build round trip and the sync rows; this proves the grid.
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -38,7 +39,7 @@ const DOC = {
   }],
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 await watchScreen(browser)
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'en-US' })

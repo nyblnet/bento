@@ -21,6 +21,7 @@
 //      pick — and the cell holds the picked value, and focus is back on the
 //      grid.
 
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { sampleShell } from './lib/dash-sample-shell.mjs'
 import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -31,7 +32,7 @@ class Stop extends Error {}
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 await watchScreen(browser)
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
