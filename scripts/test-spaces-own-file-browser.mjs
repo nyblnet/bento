@@ -202,6 +202,29 @@ try {
     ok(a.docId === 'doc-A' && text(a, 'a') === 'Text of A one two', 'and ⌘S writes into the same file')
   })
 
+  const damaged = (more = {}) => { const d = space('X', more); d.pages[0].blocks[1].html = { odd: 1 }; return put(d) }
+  await row('a damaged value', ['X', { launch: true, files: { X: damaged() } }], async (w) => {
+    const said = () => w.p.evaluate(() => [...document.querySelectorAll('.sp-banner')].map((b) => b.textContent).join(' | '))
+    const raw = () => w.p.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('X.bento.html')).getFile()).text()), was = await raw()
+    ok(/left out \(1\): pages\.0\.blocks\.1\.html = “\{"odd":1\}”/.test(await said()), `the space opens without it, and says which it is (${(await said()).slice(0, 90)})`)
+    await w.type('b', ', edited'); await w.p.waitForTimeout(3200)
+    ok(await raw() === was, 'nothing is written over the file by itself')
+    await w.save()
+    ok(await raw() === was && /write over/i.test(await said()), '⌘S asks first')
+    await w.pick('Y'); await w.p.locator('.sp-banner button', { hasText: 'Save a copy' }).click(); await w.p.waitForTimeout(800)
+    ok(text(await w.file('Y'), 'b') === 'second, edited' && await raw() === was, 'a copy has what is on screen, and the file stays as it is')
+    await w.save(); await w.p.locator('.sp-banner button', { hasText: 'Write over the file' }).click(); await w.p.waitForTimeout(800)
+    ok(text(await w.file('X'), 'b') === 'second, edited' && await raw() !== was, 'or it is written over, when that is chosen')
+    await w.type('b', '!'); await w.save()
+    ok(text(await w.file('X'), 'b') === 'second, edited!', 'and not asked again')
+  })
+  await row('a damaged value in a shared space', ['X', { launch: true, files: { X: damaged({ collab: { room: 'wss://relay.test/d/r', key: 'k', on: true } }) } }], async (w) => {
+    const s = await w.p.evaluate(() => [window.bento.readonly, `${window.bento.doc.collab?.on} ${window.bento.doc.collab?.room.includes('relay.test')}`, document.querySelector('.sp-banner')?.textContent.slice(0, 40)])
+    ok(s[0] === true && s[1] === 'false false' && /^This shared space has damaged/.test(s[2]), `it is open read-only and is not live (${s})`)
+    const raw = () => w.p.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('X.bento.html')).getFile()).text()), was = await raw()
+    await w.save(); ok(await raw() === was && !(await w.p.locator('.sp-banner button', { hasText: 'Write over' }).count()), 'and saving does not write over it')
+  })
+
   console.log('\n⌘S while something is being typed\n')
   const panel = async (w, id, sel, nth) => {
     await w.p.keyboard.press(']'); await w.p.locator(`[data-block-id="${id}"]`).click({ position: { x: 5, y: 5 } }); await w.p.waitForTimeout(200)

@@ -1570,4 +1570,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "স্বয়ংক্রিয় অগ্রগতি চালু করুন (A)",
   "Pause or resume auto-advance": "স্বয়ংক্রিয় অগ্রগতি বিরতি দিন বা চালু করুন",
   "Auto-advance waits while the show’s window is covered or minimised.": "শো-এর উইন্ডো ঢাকা বা মিনিমাইজ করা থাকলে স্বয়ংক্রিয় অগ্রগতি অপেক্ষা করে।",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "এই ব্রাউজারে পুনরুদ্ধার কপি রাখার জন্য এই ডকুমেন্টটি খুব বড়। আপনার পরিবর্তনগুলো রাখতে ফাইলটি সেভ করুন।",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "এই ডিভাইসে পুনরুদ্ধার কপি রাখার জায়গা নেই। আপনার পরিবর্তনগুলো রাখতে ফাইলটি সেভ করুন।",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "এই ব্রাউজারে পুনরুদ্ধার কপি রাখার জন্য এই ডকুমেন্টটি খুব বড়। শুধু ওই কপিটিই নেই: আপনার পরিবর্তনগুলো ফাইলে সেভ করা আছে।",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "এই ডিভাইসে পুনরুদ্ধার কপি রাখার জায়গা নেই। শুধু ওই কপিটিই নেই: আপনার পরিবর্তনগুলো ফাইলে সেভ করা আছে।",
 }

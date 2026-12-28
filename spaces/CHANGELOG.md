@@ -87,4 +87,6 @@ Good to know before you rely on it:
   new copy each time.
 - **The file grows with its pictures and clips.** An empty space is about 650 KB.
   A very large one may be too big for a crash-recovery copy; you are told if so.
+- **A damaged file opens without the damaged value.** You are told which one it is,
+  and saving asks before it writes over the file.
 - **Tested in Chromium.** Firefox, Safari and phones have had much less testing.

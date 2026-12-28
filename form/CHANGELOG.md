@@ -15,6 +15,10 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  form. Now one is kept again soon after. If the form is too large for a
+  copy, or the device is full, you are told once.
 - **Nothing goes missing when features meet.** A response that arrives while
   one of its questions is deleted keeps that answer: the import says how many,
   and Undo, a restored version or a recovered file shows it again. Improving a

@@ -1482,5 +1482,11 @@ export const pt: Catalog = {
   "Keep the file": "Manter o arquivo",
   "Restore anyway": "Restaurar mesmo assim",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "A recuperação de falhas está desativada para este espaço: ele é grande demais para manter uma cópia de segurança. Salve com frequência.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Este documento é grande demais para uma cópia de recuperação neste navegador. Salve o arquivo para manter suas alterações.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Não há espaço para uma cópia de recuperação neste dispositivo. Salve o arquivo para manter suas alterações.",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Esta imagem não está nesta cópia. Ela aparecerá quando alguém que a tenha também abrir o documento.",
+  "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "Algo neste arquivo estava danificado e foi deixado de fora ou alterado ao abrir. O próprio arquivo ainda o contém. Se você gravar por cima do arquivo, isso se perde.",
+  "Write over the file": "Gravar por cima do arquivo",
+  "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "Valores danificados deste arquivo foram deixados de fora ({n}): {what}. Todo o resto está aqui. Guarde o arquivo como está se quiser que sejam examinados.",
+  "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "Este espaço compartilhado tem valores danificados ({n}): {what}. Ele está aberto somente para leitura e não está ao vivo, para que nada no arquivo se perca.",
 }

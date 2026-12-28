@@ -823,6 +823,8 @@ export const ja: Catalog = {
   "Keep the file": "ファイルを使う",
   "Restore anyway": "それでも復元",
   "Crash recovery is off for this document — it’s too large to keep a backup copy. Save often.": "この文書のクラッシュ復旧はオフです — 大きすぎてバックアップを保存できません。こまめに保存してください。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "このドキュメントは大きすぎるため、このブラウザーに復元用コピーを保存できません。変更を残すにはファイルを保存してください。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "このデバイスには復元用コピーを保存する空きがありません。変更を残すにはファイルを保存してください。",
   "✓ valid": "✓ 有効",
   "✕ the content has changed since this was signed": "✕ 署名後に内容が変更されています",
   "✕ invalid signature": "✕ 無効な署名",

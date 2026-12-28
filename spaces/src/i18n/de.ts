@@ -1475,5 +1475,11 @@ export const de: Catalog = {
   "Keep the file": "Datei behalten",
   "Restore anyway": "Trotzdem wiederherstellen",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "Die Absturzwiederherstellung ist für diesen Space deaktiviert – er ist zu groß für eine Sicherungskopie. Speichern Sie häufig.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dieses Dokument ist zu groß für eine Wiederherstellungskopie in diesem Browser. Speichern Sie die Datei, um Ihre Änderungen zu behalten.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Auf diesem Gerät ist kein Platz für eine Wiederherstellungskopie. Speichern Sie die Datei, um Ihre Änderungen zu behalten.",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Dieses Bild ist nicht in dieser Kopie. Es erscheint, sobald jemand, der es hat, das Dokument auch öffnet.",
+  "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "Etwas in dieser Datei war beschädigt und wurde beim Öffnen ausgelassen oder geändert. Die Datei selbst enthält es noch. Wenn Sie die Datei überschreiben, ist es weg.",
+  "Write over the file": "Datei überschreiben",
+  "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "Beschädigte Werte dieser Datei wurden ausgelassen ({n}): {what}. Alles andere ist da. Behalten Sie die Datei unverändert, wenn Sie sie prüfen lassen möchten.",
+  "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "Dieser geteilte Space enthält beschädigte Werte ({n}): {what}. Er ist schreibgeschützt geöffnet und nicht live, damit nichts in der Datei verloren geht.",
 }

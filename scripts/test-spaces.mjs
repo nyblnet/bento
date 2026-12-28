@@ -224,6 +224,8 @@ const RIGS = [
   // with real files: a template, a dropped space or a copy never lands in
   // another file, and ⌘S takes what is being typed in any field with it
   { name: 'own-file-browser', file: 'scripts/test-spaces-own-file-browser.mjs' },
+  // a damaged value is left out and named; the rest opens
+  { name: 'sound', file: 'scripts/test-spaces-sound.ts', bundle: true },
   // how long the reader can read what a copy says after a reset
   { name: 'notice-browser', file: 'scripts/test-spaces-notice-browser.mjs' },
   // several people at random for long, over the real relay code: whose letter is gone

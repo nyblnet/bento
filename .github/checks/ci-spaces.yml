@@ -286,7 +286,8 @@ jobs:
         # double click or behind a password is a new space and is never
         # written over; a second space or a template dropped with, without and
         # with refused leave to write, a duplicate, a copy, a restored version;
-        # and ⌘S while each kind of field is typed in.
+        # and ⌘S while each kind of field is typed in. A damaged value is left
+        # out and named, and saving asks before it writes over the file.
         run: node scripts/test-spaces-own-file-browser.mjs
       - name: How long a notice about reset access can be read (spaces)
         # The real relay in this process, somebody else in the session: text

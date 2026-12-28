@@ -27,10 +27,10 @@ import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, saveFile,
   parseEnvelope, decryptEnvelope, setEncryptionPassword, isBodySealed,
   canWriteInPlace, downloadFile, suggestedFileName, openedFileName, registerPreview,
-  currentFileName,
+  currentFileName, hasFileHandle,
 } from '../../kernel/src/save.ts'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { putRecovery, pruneOld, onRecoveryOff, recoveryOff } from '../../kernel/src/autosave.ts'
+import { putRecovery, pruneOld, onRecoveryOff, recoveryOff, recoveryFault, noticeRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
 import { FileWriteBack } from './writeback.ts'
 import { mountAbout, openAbout, openSettings, rememberVersion, checkAtLaunch } from './about.ts'
 import { runSql, sqlRows } from './sql.ts'
@@ -94,7 +94,8 @@ import {
 } from './cellfmt.ts'
 import { rangeKeys, stylePatch } from './cellprops.ts'
 import { mountComments, flatComments } from './comments.ts'
-import { mountRecovery, recoveryOffNotice } from './recovery.ts'
+import { stackBars } from '../../kernel/src/ui/stackbars.ts'
+import { mountRecovery, quietBar, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
 // Paste Special and Text to Columns. Both are DOM-free decisions with their
@@ -1568,12 +1569,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         // debounced edit would be noise, and the fact does not change during a
         // session — but somebody editing for an hour on the assumption that a
         // crash costs them nothing deserves to know it costs them everything.
-        void putRecovery(store.doc).then((stored) => {
+        copied = putRecovery(store.doc).then((stored) => {
           // A REFUSED copy (too large for the per-document store) is a different
           // fact from a browser with no storage, and has its own message — see
           // onRecoveryOff below. Saying "this browser will not keep a backup"
           // there would blame the wrong thing and advise the wrong fix.
-          if (stored || warnedNoBackstop || recoveryOff(store.doc.docId)) return
+          // No room for it is another fact again (noticeRecovery below).
+          if (stored || warnedNoBackstop || recoveryOff(store.doc.docId) || recoveryFault(store.doc.docId) !== 'unavailable') return
           warnedNoBackstop = true
           toast(t('This browser will not keep a local backup of your work. Save the file yourself to keep changes.'))
         })
@@ -1585,10 +1587,30 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // guard above: that guard is about writing PLAINTEXT into IndexedDB,
       // and this writes the workbook's own file through the encryption-aware
       // `serializeAuto`. See writeback.ts's header — two channels, two rules.
-      void runWriteBack()
+      void Promise.all([copied, runWriteBack()]).then(sayNoCopy, () => {})
     }, 2500)
   }
   let warnedNoBackstop = false
+  let copied: Promise<void> | undefined
+  // This browser has no room for a recovery copy. Said once, when the file was written or was
+  // not, as that decides the words; it goes when a copy is kept.
+  let noCopy: 'too-large' | 'no-room' | null = null, noCopyBar: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = kind },
+    hide: () => { noCopy = null; noCopyBar?.remove(); noCopyBar = undefined },
+  })
+  /** After every automatic save: whether the file has the changes can become true, or stop being so. */
+  function sayNoCopy(): void {
+    const kind = noCopy, saved = hasFileHandle() && !dirty
+    if (!kind || isBodySealed()) { noCopyBar?.remove(); return }
+    const text = kind === 'too-large'
+      ? saved ? t('This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.') : t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.')
+      : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')
+    const msg = noCopyBar?.querySelector('.dxr-msg')
+    if (!msg) noCopyBar = quietBar(text)
+    else if (msg.textContent !== text) msg.textContent = text // (a screen reader would say it again)
+  }
   // CRASH RECOVERY OFF, said once per workbook (maintainer wording 2026-10-15,
   // slides' string with "workbook"). The kernel fires this when the
   // per-document store refuses the recovery copy; from then on there is no
@@ -1767,7 +1789,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       document.title = tabTitle(next.title)
     },
   }
+  stackBars('.dxr-bar')
   void mountRecovery(openHost)
+  onLateRecovery((snap, opened) => snap.docId === store.doc.docId && mountRecovery(openHost, snap, opened as DashDoc))
   mountDropOpen({
     ...openHost,
     importText: (text: string, source: string) => applyImport(store, findingsEl, grid, text, source),

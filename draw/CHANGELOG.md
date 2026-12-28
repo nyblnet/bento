@@ -20,6 +20,11 @@ will say so here.
 
 ## Unreleased
 
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  drawing. Now one is kept again soon after. If the drawing is too large for a
+  copy, or the device is full, you are told once. Setting a password now also
+  deletes the copies and older versions kept in this browser.
 - **Two people at once, without getting in each other's way.** A number or a
   name you are typing in the Format panel (or a page's name in its tab) waits
   for you: somebody else's edit neither takes it half typed nor cuts it up, and

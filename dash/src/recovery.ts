@@ -283,7 +283,20 @@ export function recoveryOffNotice(store: Store, say: (message: string) => void):
   }
 }
 
-export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason | 'offered'> {
+/** A sentence that stays until it is closed, or removed by whoever asked for it. */
+export function quietBar(text: string): HTMLElement {
+  const bar = document.createElement('div'), msg = document.createElement('span')
+  bar.className = 'dxr-bar dxr-quiet'
+  bar.setAttribute('role', 'status')
+  msg.className = 'dxr-msg'
+  msg.textContent = text
+  bar.append(msg, closeBtn(bar, t('Close')))
+  document.body.append(bar)
+  return bar
+}
+
+/** `late`: a copy that could not be read when the workbook was opened, as `opened` */
+export async function mountRecovery(host: WorkbookHost, late?: Snapshot, opened?: DashDoc): Promise<NoOfferReason | 'offered'> {
   const doc = host.store.doc
   // Rule 2, enforced before the read as well as inside `decide`: a sealed
   // body never offers a plaintext copy, and never keeps one. Copies this
@@ -293,11 +306,12 @@ export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason |
     try { await Promise.all([clearRecovery(doc.docId), clearVersions(doc.docId)]) } catch { /* store unavailable: nothing kept there */ }
     return 'encrypted'
   }
-  let snapshot: Snapshot | null = null
-  try { snapshot = await getRecovery(doc.docId) } catch { return 'none' }
-  const d = decide({ snapshot, doc, encrypted: false, readOnly: host.store.readOnly })
+  let snapshot: Snapshot | null = late ?? null
+  try { snapshot ??= await getRecovery(doc.docId, doc) } catch { return 'none' }
+  const d = decide({ snapshot, doc: opened ?? doc, encrypted: false, readOnly: host.store.readOnly })
   if (!d.offer) return d.why
-  showRecoveryBanner(host, d.doc, d.at, d.older)
+  // (under the identity it has now)
+  showRecoveryBanner(host, opened ? keepLiveIdentity(d.doc, doc) : d.doc, d.at, d.older, undefined, !!late)
   return 'offered'
 }
 
@@ -307,11 +321,13 @@ export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason |
  */
 export function showRecoveryBanner(
   host: WorkbookHost, recovered: DashDoc, at: number, older = false,
-  clear: (docId: string) => unknown = clearRecovery,
+  clear: (docId: string, at: number) => unknown = clearRecovery,
+  /** it comes in the middle of the work, and a newer copy has taken its place in the store */
+  late = false,
 ): void {
-  document.querySelector('.dxr-bar')?.remove()
+  document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
-  bar.className = 'dxr-bar'
+  bar.className = 'dxr-bar dxr-offer'
   bar.setAttribute('role', 'status')
 
   const when = new Date(at).toLocaleString([], {
@@ -330,7 +346,7 @@ export function showRecoveryBanner(
 
   const restore = btn(older ? t('Restore anyway') : t('Restore'), older ? '' : 'dxr-primary')
   const discard = btn(t('Discard'))
-  const x = closeBtn(bar, t('Dismiss — the changes stay in this browser'))
+  const x = closeBtn(bar, late ? t('Close') : t('Dismiss — the changes stay in this browser'))
 
   restore.addEventListener('click', () => {
     // Held BEFORE the swap: `replaceDoc` empties the undo stacks, so this
@@ -357,7 +373,7 @@ export function showRecoveryBanner(
   })
 
   discard.addEventListener('click', () => {
-    void clear(host.store.doc.docId)
+    void clear(host.store.doc.docId, at)
     bar.remove()
   })
 
@@ -370,7 +386,7 @@ export function showRecoveryBanner(
     keep.addEventListener('click', () => bar.remove())
     bar.append(msg, keep, restore)
     document.body.append(bar)
-    keep.focus?.()
+    if (!late) keep.focus?.()
     return
   }
   bar.append(msg, restore, discard, x)
@@ -420,9 +436,9 @@ function closeBtn(bar: HTMLElement, title: string): HTMLElement {
  * should not be racing a timer to change their mind.
  */
 export function offerUndoRestore(host: WorkbookHost, before: DashDoc, message: string): void {
-  document.querySelector('.dxr-bar')?.remove()
+  document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
-  bar.className = 'dxr-bar'
+  bar.className = 'dxr-bar dxr-offer'
   bar.setAttribute('role', 'status')
 
   const msg = document.createElement('span')

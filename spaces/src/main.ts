@@ -19,10 +19,11 @@ import {
   isBodySealed,
 } from '../../kernel/src/save.ts'
 import { setTabTitle, setNeutralTabTitle } from './tabtitle.ts'
-import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion, noticeRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, applyUpdateInPlace } from '../../kernel/src/update.ts'
 import { t, locale, applyDirection } from './i18n'
 import { i18nApi } from '../../kernel/src/i18n.ts'
+import type { Left } from './sound.ts'
 import { fromTemplate, parseDoc, uid, newPage, type SpacesDoc, type ParseResult } from './model'
 import { recoveryOffered, recoverInto, replaceFromJson } from './restoregate'
 import { recoveryBanner, wireRecoveryOff, type RecoveryAction } from './recoverynotice'
@@ -121,7 +122,7 @@ if (envelope) {
 function open(res: Extract<ParseResult, { ok: true }>): void {
   const template = !res.frozen && fromTemplate(res.doc, () => uid('doc'))
   if (!res.doc.docId) res.doc.docId = uid('doc')
-  boot(res.doc, res.repaired, res.frozen, template)
+  boot(res.doc, res.repaired, res.frozen, template, res.left)
 }
 
 /**
@@ -230,9 +231,13 @@ function gate(title: string, body: string, actions: Array<[string, () => void]>)
   document.body.append(wrap)
 }
 
-function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version', template = false): void {
+function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version', template = false, left: Left[] = []): void {
   setTabTitle(doc.title)
   document.getElementById('bento-splash')?.remove()
+
+  // A shared space without a value would send its absence to everybody: read only then, and not live.
+  const held = left.length > 0 && !!doc.collab
+  if (held) delete doc.collab
 
   const store = new Store(doc)
   const saves = new SaveQueue({ getDocument: () => store.doc, getRevision: () => store.revision })
@@ -256,6 +261,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   // `commit()` — deliberately, so a colleague's edit never joins this
   // person's undo stack, and incidentally so `readOnly` cannot block it.
   if (frozen || doc.readonly || isReaderCopy(doc)) store.readOnly = true
+  if (held) store.readOnly = true
   const editor = new Editor(document.getElementById('app')!, store)
 
   // Live collaboration. Constructing the session is enough to make same-machine
@@ -295,6 +301,13 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
       ? t('This file was written by a newer version of bento/spaces. It is open read-only so nothing is lost.')
       : t('This file declares rules this build does not know. It is open read-only so nothing is lost.'))
   }
+  const damage = (): string => {
+    const args = { n: left.length, what: left.slice(0, 8).map((l) => `${l.at} = “${l.was}”`).join(', ') + (left.length > 8 ? ' …' : '') }
+    return held
+      ? t('This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.', args)
+      : t('Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.', args)
+  }
+  if (left.length) banner(damage())
   if (repaired.length) {
     banner(t('{n} duplicate or missing id(s) were repaired so links and pages resolve.', { n: repaired.length }))
   }
@@ -325,7 +338,19 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     return 'saved-as'
   }
 
-  editor.onSave = () => { void doSave() }
+  /** The file still has what was left out of it: what would write over it asks first. */
+  let ask = left.length > 0 && !template
+  const asks = (): boolean => {
+    if (!ask || !canWriteInPlace()) return false // (a download leaves the file as it is)
+    document.querySelector('.sp-banner[data-asks]')?.remove()
+    if (held) { banner(damage()).dataset.asks = ''; return true } // its keys would go, too
+    banner(t('Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.'), [
+      [t('Save a copy…'), () => editor.onSaveAs?.('copy'), true, true],
+      [t('Write over the file'), () => { ask = false; void doSave() }],
+    ]).dataset.asks = ''
+    return true
+  }
+  editor.onSave = () => { if (!asks()) void doSave() }
   editor.onSaveAs = (suffix: string) => {
     if (suffix === '__markdown') { downloadMarkdown(store); return }
     store.endRun()
@@ -451,6 +476,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
    * when that snapshot is still the document on screen.
    */
   editor.onUpdateInPlace = async (rel) => {
+    if (asks()) return null
     // stamped and recorded in prepare, beside the snapshot, exactly as ⌘S is
     const saved = await saves.run(() => { store.endRun(); stampSync(store, session); recordOnSave(store) },
       (snapshot) => applyUpdateInPlace(rel, snapshot))
@@ -527,6 +553,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   })
   void pruneOld()
   void offerRecovery(doc, store, editor)
+  onLateRecovery((snap, opened) => snap.docId === store.doc.docId && offerRecovery(opened as SpacesDoc ?? store.doc, store, editor, snap))
   // A host that refuses the recovery copy (too large) turns crash recovery off
   // for this space; say so once, where the save status shows, held long enough
   // to read (slides holds it 8s). Never for a sealed space.
@@ -540,6 +567,14 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     docId: () => store.doc.docId,
     encrypted: isBodySealed,
     say: (msg) => editor.status(msg, 8000),
+  })
+
+  // This browser has no room for a recovery copy: said once, and it goes when one is kept.
+  let noCopy: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = banner(kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')); noCopy.setAttribute('role', 'status') },
+    hide: () => noCopy?.remove(),
   })
 
   // ---- the AI round-trip (PLATFORM §7) -----------------------------------
@@ -802,7 +837,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
 /** A strip across the top. An action marked primary is styled as the default;
  *  one marked focus takes focus when the banner appears. The two are separate
  *  because slides' recovery banner separates them. */
-function banner(text: string, actions: Array<[string, () => void, boolean?, boolean?]> = []): void {
+function banner(text: string, actions: Array<[string, () => void, boolean?, boolean?]> = []): HTMLElement {
   const bar = document.createElement('div')
   bar.className = 'sp-banner'
   const span = document.createElement('span')
@@ -825,6 +860,7 @@ function banner(text: string, actions: Array<[string, () => void, boolean?, bool
   bar.append(close)
   document.body.prepend(bar)
   focused?.focus()
+  return bar
 }
 
 /**
@@ -836,7 +872,7 @@ function banner(text: string, actions: Array<[string, () => void, boolean?, bool
  * that gates down to what is already open never shows a banner at all — like
  * slides' checkRecovery.
  */
-async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor): Promise<void> {
+async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor, late?: Snapshot): Promise<void> {
   if (store.readOnly) return // a reading copy, a view-only follower or a frozen file is never rewritten
   // A SEALED SPACE IS NEVER OFFERED A PLAINTEXT COPY, and the ones an unsealed
   // session left for this docId are deleted: the recovery snapshot and every
@@ -848,12 +884,12 @@ async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor): Prom
     await clearVersions(doc.docId)
     return
   }
-  const snap = await getRecovery(doc.docId)
+  const snap = late ?? await getRecovery(doc.docId, doc)
   if (!snap || !recoveryOffered(snap.json, doc, snap.at)) return
   // What the banner SAYS is recoverynotice.ts: when the snapshot looks older
   // than the file it warns, and "Keep the file" is the default — but the
   // snapshot is still offered, and keeping the file deletes nothing.
-  const spec = recoveryBanner(snap, store.doc)
+  const spec = recoveryBanner(snap, doc)
   const run: Record<RecoveryAction, () => void> = {
     restore: () => {
       // re-gated against the space as it is NOW (recoverInto). A refusal
@@ -863,9 +899,9 @@ async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor): Prom
       if (!recoverInto(store, snap)) { editor.status(t('That version could not be read')); return }
       editor.repaint()
     },
-    discard: () => { void clearRecovery(doc.docId) },
+    discard: () => { void clearRecovery(doc.docId, snap.at) },
     // a clock-skewed "older" must never cost work: the entry stays
     keep: () => {},
   }
-  banner(spec.text, spec.buttons.map((b) => [b.label, run[b.action], b.primary, b.focus]))
+  banner(spec.text, spec.buttons.map((b) => [b.label, run[b.action], b.primary, b.focus && !late]))
 }

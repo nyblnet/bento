@@ -1475,5 +1475,11 @@ export const zh_Hans: Catalog = {
   "Keep the file": "保留文件",
   "Restore anyway": "仍然恢复",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "此空间的崩溃恢复已关闭 — 文件太大，无法保留备份。请经常保存。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文档太大，无法在此浏览器中保留恢复副本。请保存文件以保留更改。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此设备上没有空间保留恢复副本。请保存文件以保留更改。",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中没有这张图片。当拥有该图片的人也打开此文档时，它就会显示。",
+  "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "此文件中有内容已损坏，打开时被略去或更改。文件本身仍保留着它。如果覆盖该文件，它就会丢失。",
+  "Write over the file": "覆盖文件",
+  "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此文件中损坏的值（{n}）：{what}。其余内容都在。如需检查这些值，请保留原文件。",
+  "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "此共享空间包含损坏的值（{n}）：{what}。它以只读方式打开且未连接实时协作，这样文件中的任何内容都不会丢失。",
 }

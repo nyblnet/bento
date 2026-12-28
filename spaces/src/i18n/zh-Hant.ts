@@ -1475,5 +1475,11 @@ export const zh_Hant: Catalog = {
   "Keep the file": "保留檔案",
   "Restore anyway": "仍然還原",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "此空間的當機復原已關閉 — 檔案太大，無法保留備份。請經常儲存。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文件太大，無法在此瀏覽器中保留復原副本。請儲存檔案以保留變更。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此裝置上沒有空間保留復原副本。請儲存檔案以保留變更。",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中沒有這張圖片。當擁有該圖片的人也開啟此文件時，它就會顯示。",
+  "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "此檔案中有內容已損壞，開啟時被略去或變更。檔案本身仍保留著它。如果覆寫該檔案，它就會遺失。",
+  "Write over the file": "覆寫檔案",
+  "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此檔案中損壞的值（{n}）：{what}。其餘內容都在。如需檢查這些值，請保留原檔案。",
+  "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "此共用空間包含損壞的值（{n}）：{what}。它以唯讀方式開啟且未連線即時協作，這樣檔案中的任何內容都不會遺失。",
 }

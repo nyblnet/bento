@@ -13,6 +13,7 @@
 // meeting a future 'kanban' block keeps it and renders its html fallback.
 // There is no server; a break here is permanent.
 
+import { makeSound, type Left } from './sound.ts'
 import type { CollabCreds } from './sync/crdt.ts'
 // Type-only, and therefore erased: no runtime dependency, no import cycle.
 import type { PageTemplate } from './templates.ts'
@@ -625,7 +626,7 @@ const newDocId = (): string => globalThis.crypto?.randomUUID?.() ?? uid('doc')
  * Sanitize still runs — that is a security control, not an interpretation.
  */
 export type ParseResult =
-  | { ok: true; doc: SpacesDoc; repaired: string[]; frozen?: 'policy' | 'version' }
+  | { ok: true; doc: SpacesDoc; repaired: string[]; frozen?: 'policy' | 'version'; left?: Left[] }
   | { ok: false; err: 'empty' }
   | { ok: false; err: 'json' | 'format' | 'shape'; detail: string; found?: string }
 
@@ -708,6 +709,9 @@ export function parseDoc(json: string): ParseResult {
   const frozen: 'policy' | 'version' | undefined =
     version > FORMAT_VERSION ? 'version' : policy !== 'bento-spaces-1' ? 'policy' : undefined
 
+  // before anything reads them; not in a file whose rules are not ours
+  const left = frozen ? [] : makeSound(raw)
+
   const repaired: string[] = []
   const seen = new Set<string>()
   /** first occurrence in pre-order keeps the id; later duplicates are repaired.
@@ -774,7 +778,7 @@ export function parseDoc(json: string): ParseResult {
     theme: { ...defaultTheme(), ...(isObj(raw.theme) ? raw.theme : {}) },
   } as SpacesDoc
 
-  return { ok: true, doc, repaired, ...(frozen ? { frozen } : {}) }
+  return { ok: true, doc, repaired, ...(frozen ? { frozen } : {}), ...(left.length ? { left } : {}) }
 }
 
 export function defaultTheme(): Theme {

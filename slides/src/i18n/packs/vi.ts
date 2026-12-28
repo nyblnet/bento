@@ -1557,4 +1557,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Tiếp tục tự chuyển (A)",
   "Pause or resume auto-advance": "Tạm dừng hoặc tiếp tục tự chuyển",
   "Auto-advance waits while the show’s window is covered or minimised.": "Tự chuyển sẽ chờ khi cửa sổ trình chiếu bị che hoặc thu nhỏ.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Tài liệu này quá lớn để giữ bản sao khôi phục trong trình duyệt này. Hãy lưu tệp để giữ các thay đổi của bạn.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Không còn chỗ cho bản sao khôi phục trên thiết bị này. Hãy lưu tệp để giữ các thay đổi của bạn.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Tài liệu này quá lớn để giữ bản sao khôi phục trong trình duyệt này. Chỉ thiếu bản sao đó: các thay đổi của bạn đã được lưu trong tệp.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Không còn chỗ cho bản sao khôi phục trên thiết bị này. Chỉ thiếu bản sao đó: các thay đổi của bạn đã được lưu trong tệp.",
 }

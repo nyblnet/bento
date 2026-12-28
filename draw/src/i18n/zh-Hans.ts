@@ -720,6 +720,8 @@ export const zhHans: Catalog = {
   "Triangle": "三角形",
   "Turn 15° (. and , turn it back)": "旋转 15°（. 旋转，, 反向旋转）",
   "Unsaved changes from an earlier session were found in this browser.": "在此浏览器中找到了上次会话中未保存的更改。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文档太大，无法在此浏览器中保留恢复副本。请保存文件以保留更改。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此设备上没有空间保留恢复副本。请保存文件以保留更改。",
   "Untitled drawing": "无标题绘图",
   "Up to date: v{v}.": "已是最新版本：v{v}。",
   "Update this file": "更新此文件",

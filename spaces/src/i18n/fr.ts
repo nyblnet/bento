@@ -1475,5 +1475,11 @@ export const fr: Catalog = {
   "Keep the file": "Garder le fichier",
   "Restore anyway": "Restaurer quand même",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "La récupération après plantage est désactivée pour cet espace : il est trop volumineux pour en garder une copie de secours. Enregistrez souvent.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Ce document est trop volumineux pour une copie de récupération dans ce navigateur. Enregistrez le fichier pour conserver vos modifications.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Il n’y a pas assez de place pour une copie de récupération sur cet appareil. Enregistrez le fichier pour conserver vos modifications.",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Cette image n’est pas dans cette copie. Elle apparaîtra quand une personne qui l’a ouvrira aussi le document.",
+  "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "Un élément de ce fichier était endommagé et a été omis ou modifié à l’ouverture. Le fichier lui-même le contient encore. Si vous écrasez le fichier, il sera perdu.",
+  "Write over the file": "Écraser le fichier",
+  "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "Des valeurs endommagées de ce fichier ont été laissées de côté ({n}) : {what}. Tout le reste est là. Gardez le fichier tel quel si vous voulez les faire examiner.",
+  "This shared space has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost.": "Cet espace partagé contient des valeurs endommagées ({n}) : {what}. Il est ouvert en lecture seule et n’est pas en direct, afin que rien ne soit perdu dans le fichier.",
 }
