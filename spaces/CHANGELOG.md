@@ -65,6 +65,9 @@ Good to know before you rely on it:
   you share, so that it goes on belonging to the shared space.
 - **A copy made before you first share a space is a space of its own.** It does not
   join later; send its reader an invite.
+- **After *Reset access…*, go on in the file you save then.** Every copy sent before
+  stops working with it, and an older file of your own stays off in this browser.
+  Another browser or computer does not know about the reset.
 - **Two people in the same small place at once.** In the running text of a page both
   people's letters are kept. A table cell, a title, a caption, a property and
   the footnotes of a space are each one value: if two people change the same one
@@ -79,6 +82,6 @@ Good to know before you rely on it:
   with a password also keeps no crash-recovery copy, so save often.
 - **Saving into the same file needs Chrome or Edge.** Other browsers download a
   new copy each time.
-- **The file grows with its pictures and clips.** An empty space is about 640 KB.
+- **The file grows with its pictures and clips.** An empty space is about 650 KB.
   A very large one may be too big for a crash-recovery copy; you are told if so.
 - **Tested in Chromium.** Firefox, Safari and phones have had much less testing.

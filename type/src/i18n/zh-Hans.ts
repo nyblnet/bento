@@ -785,6 +785,8 @@ export const zhHans: Catalog = {
   "Go live": "开始实时协作",
   "Stop sharing": "停止共享",
   "Sharing was stopped in another tab of this file": "已在此文件的另一个标签页中停止共享",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "此副本使用的是重置访问权限之前的密钥，因此不会共享：请打开重置后保存的文件，或在此使用“{reset}”获取新密钥。",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "此副本是在重置访问权限之前创建的，因此不再共享。请索取新的副本。",
   "Sharing was started in another tab of this file": "已在此文件的另一个标签页中开始共享",
   "Reset access…": "重置访问权限…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "保存一个可发送的副本。打开它的人可以与你实时协作编辑本文档；你仍是所有者，并可从协作者列表中移除他们。",

@@ -55,10 +55,11 @@ try {
   await closePanel()
 
   // a raw sender on the document's channel; the wire version comes from a frame the editor sent
-  await p.evaluate(({ docId, room }) => {
+  await p.evaluate(({ docId }) => {
     const b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
     const ch = new BroadcastChannel(`bento-sync-${docId}`)
-    const roomId = room.split('/').pop()
+    // read when it is signed: the first share gives the deck a room of its own (#1430)
+    const roomId = () => window.bento.doc.collab.room.split('/').pop()
     ch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv }
     window.__peer = {
       async key() {
@@ -69,7 +70,7 @@ try {
         const f = { pv: window.__pv, t: 'p', a: actor, p: { name, color: '#8FA3BF', slide: window.bento.doc.slides[0].id, sel: [], pub, role: 'editor' } }
         if (signWith) {
           const t = Date.now()
-          const text = `pres.v1.${roomId}.${actor}.${pub}.${t}`
+          const text = `pres.v1.${roomId()}.${actor}.${pub}.${t}`
           const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signWith, new TextEncoder().encode(text)))
           f.kp = { t, g: b64u(sig) }
         }

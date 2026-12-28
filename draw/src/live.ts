@@ -106,6 +106,7 @@ export function wireLive(store: Store): Live {
       if (!session || offlineEnabled() || store.readOnly) return false
       session.enableSharing()
       await startSharing(session, store)
+      if (session.staysOff()) return false
       session.tellTabs() // this browser's other tabs of the drawing go live too
       watch()
       changed()

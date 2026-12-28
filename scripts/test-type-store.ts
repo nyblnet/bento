@@ -222,7 +222,7 @@ console.log('\n— undo and redo move content, never identity —');
   // place; docId and readonly change only when a document is loaded over this
   // one, so those rows go through replace.
   const { stopSharing, rotateKeys } = await import('../kernel/src/sync/online.ts');
-  const ses = { removeTransport() {}, chose() {} } as never;
+  const ses = { removeTransport() {}, chose() {}, tellReset() {} } as never;
   // Through parseDoc, like the section above, and fresh per call.
   const docOf = (collab?: object): TypeDoc => {
     const d: TypeDoc = { ...emptyDoc(), body: [{ id: 'p1', kind: 'para', text: 'agreed' }] };

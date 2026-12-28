@@ -141,10 +141,11 @@ async function open({ flag, agent, declined, viewport = { width: 1440, height: 9
   await p.waitForTimeout(500)
   await closePanel()
 
-  await p.evaluate(({ docId, room }) => {
+  await p.evaluate(({ docId }) => {
     const b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
     const ch = new BroadcastChannel(`bento-sync-${docId}`)
-    const roomId = room.split('/').pop()
+    // read when it is signed: the first share gives the deck a room of its own (#1430)
+    const roomId = () => window.bento.doc.collab.room.split('/').pop()
     ch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv }
     window.__peer = {
       async key() {
@@ -163,8 +164,8 @@ async function open({ flag, agent, declined, viewport = { width: 1440, height: 9
         const last = (window.__idT ??= {})
         const t = Math.max(Date.now(), (last[actor] ?? 0) + 1)
         last[actor] = t
-        const n = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`idpres.v1.${roomId}.${actor}.${id.pub}.${id.idh}.${t}`))).slice(0, 16)
-        const text = `prove.${b64u(n)}.${roomId}`
+        const n = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`idpres.v1.${roomId()}.${actor}.${id.pub}.${id.idh}.${t}`))).slice(0, 16)
+        const text = `prove.${b64u(n)}.${roomId()}`
         const g = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signWith, new TextEncoder().encode(text)))
         return { idk: id.pub, idh: id.idh, ik: { t, g: b64u(g) }, idp: id.proof }
       },
@@ -173,7 +174,7 @@ async function open({ flag, agent, declined, viewport = { width: 1440, height: 9
         if (id) Object.assign(f, await this.idFields(actor, id.id, id.signWith))
         if (signWith) {
           const t = Date.now()
-          const text = `pres.v1.${roomId}.${actor}.${pub}.${t}`
+          const text = `pres.v1.${roomId()}.${actor}.${pub}.${t}`
           const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signWith, new TextEncoder().encode(text)))
           f.kp = { t, g: b64u(sig) }
         }

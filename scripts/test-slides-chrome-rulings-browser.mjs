@@ -240,7 +240,7 @@ try {
   // racing the long-press menu). A side-tab rule once got pasted into the
   // middle of that selector list: .ed-scroll lost the callout rule and took
   // the tab strip's `flex: none; width: 100%` instead. Chromium drops
-  // -webkit-touch-callout from computed style, so the tell is the flex.
+  // the callout property from computed style, so the tell is the flex.
   const scroll = await p.evaluate(() => { const s = getComputedStyle(document.querySelector('.ed-scroll')); return { callout: s.webkitTouchCallout, flex: s.flex } })
   ok(scroll.flex !== '0 0 auto' && (scroll.callout === undefined || scroll.callout === 'none'), `the canvas viewport keeps its own rules, not the side tabs' (flex ${scroll.flex}, callout ${scroll.callout})`)
 
