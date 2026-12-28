@@ -187,7 +187,7 @@ export const ENTRIES = [
   { rig: 'test-dash-namebox.ts', tier: 'fast', why: 'named ranges UX rules, Name Box grammar and per-entry name sync, in node (about 1 s)' },
   { rig: 'test-dash-namebox-browser.mjs', tier: 'full', why: 'drives a browser through the Name Box and Name Manager (about 8 s); its rules are fast rows in test-dash-namebox.ts' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
-  { rig: 'test-type-remote-edit-browser.mjs', tier: 'fast', why: 'about 11 s: two people writing in one document. When it broke, what they typed was mixed letter by letter at the top of it, or gone with a paragraph the other one deleted' },
+  { rig: 'test-type-remote-edit-browser.mjs', tier: 'fast', why: 'about 13 s: two people writing in one document. When it broke, what they typed was mixed letter by letter at the top of it, or gone with a paragraph the other one deleted' },
   { rig: 'test-type-remote-edit-more-browser.mjs', tier: 'full', why: 'about 110 s here: twenty things an edit from elsewhere must not interrupt, and a 110-page document typed into by turns to compare what a letter costs' },
   { rig: 'test-type-embed-copy-browser.mjs', tier: 'full', why: 'about 6 s: two saved files, a share copy and a second window following a live document; the copies themselves are in test-type-share.ts (fast)' },
   { rig: 'test-type-paste-remote-browser.mjs', tier: 'full', why: 'about 15 s here: two windows of one document, the system clipboard and a mouse drag; the clipboard\'s shapes and the hostile ones are in test-type-fuzz-browser.mjs' },

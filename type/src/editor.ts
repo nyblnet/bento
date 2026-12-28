@@ -713,7 +713,8 @@ export class Editor {
     if (next.text === prev.text) return;
     const s = editSpan(prev, next, c.at), was = s.head + s.removed.length;
     const start = list[s.head];
-    this.#writing(start);
+    // where the cursor is: a conversion can change only the beginning, and an Enter of theirs may lie between
+    this.#writing(c.at <= s.head + s.added.length ? start : list[Math.min(c.at - s.added.length + s.removed.length, list.length - 1)]);
     if (!this.#runId?.startsWith(`type:${c.id}:`)) this.#runId = `type:${c.id}:${Date.now()}`;
     let grown = 0;
     this.store.commit(d => {
@@ -1078,7 +1079,8 @@ export class Editor {
     // pasted or dropped text arrives here as one line; a line break would need a split
     const line = text.replace(/\r?\n/g, ' ');
     let caret: Caret | null = null;
-    if (line || frags?.length) this.#writing(a);
+    const writes = !!line || !!frags?.length, since = this.clock();
+    if (writes) this.#writing(a);
     this.store.breakRun();
     this.#runId = null;
     this.store.commit(d => {
@@ -1147,6 +1149,12 @@ export class Editor {
         if (tailId) caret = { id: tailId, at: 0 };
       }
     });
+    const end = caret as Caret | null;
+    if (writes && end) {
+      // in another paragraph than it began in: all before the cursor there is mine
+      if (end.id !== a.id) this.#visit = { id: end.id, since, text: this.store.block(end.id)?.text.slice(end.at) ?? '' };
+      this.#place = this.#hold({ id: end.id, at: end.at });
+    }
     this.render();
     this.setCaret(caret);
     this.onChange?.();

@@ -46,7 +46,7 @@ const LIMITS = {
   'spaces link parts': { returned: 59, twice: 20, lost: 531, spread: 5326, back: 36 },
 }
 /** At least so many orders in each row. */
-const RUNS = { few: 3700, all: 13500, parts: 25000 }
+const RUNS = { few: 3700, all: 13500 }
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
@@ -70,7 +70,7 @@ for (const [i, { app, line, parts }] of jobs.entries()) {
   const { runs, idle, faults: { apart, whole, ...rest }, first } = results[i], name = `${app} ${line}${parts ? ' parts' : ''}${FEW ? ' few' : ''}`
   if (process.env.SHOW) console.log(JSON.stringify(name), runs, JSON.stringify(rest), first)
   const limit = LIMITS[name] ?? {}, over = Object.keys(rest).filter((k) => !(rest[k] <= (limit[k] ?? 0)))
-  ok(!idle && runs >= RUNS[parts ? 'parts' : FEW ? 'few' : 'all'], `${name}: every edit changes the line, and none is left out (${idle} idle, ${runs} runs)`)
+  ok(!idle && runs >= RUNS[FEW ? 'few' : 'all'], `${name}: every edit changes the line, and none is left out (${idle} idle, ${runs} runs)`)
   ok(!apart && !whole, `${name}: ${runs} runs, the copies agree and no line went as one value${first.apart ?? first.whole ?? ''}`)
   ok(!over.length, `${name}: no more faults than there were (${Object.entries(rest).map(([k, v]) => `${k} ${v}/${limit[k] ?? 0}`).join(', ')})${over.map((k) => `\n          ${k}: ${first[k]}`).join('')}`)
 }

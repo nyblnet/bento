@@ -15,7 +15,7 @@ import { openPair, rig } from './lib/type-pair.mjs'
 
 const { ok, done, run } = rig()
 const { A, B, close, errors, para, body, put, sel, same, hold, release, flush, settle, context } = await openPair([
-  ...['above', 'one', 'two', 'three', 'four', 'gone', 'pasted', 'over1', 'over2', 'halves', 'ime', 'ime2', 'sugg'].map((x) => ({ id: x, text: `Paragraph ${x} has some words in it.` })),
+  ...['above', 'one', 'two', 'three', 'four', 'gone', 'pasted', 'over1', 'over2', 'halves', 'lines', 'before', 'ime', 'ime2', 'ime3', 'sugg'].map((x) => ({ id: x, text: `Paragraph ${x} has some words in it.` })),
 ])
 const text = async (p, id) => (await body(p)).find((b) => b.id === id)?.text
 const both = async (id) => { await settle(); return [await text(A, id), await text(B, id)] }
@@ -91,15 +91,28 @@ await run('typed before the page is told where the cursor is', async () => {
   await put(B, 'one', 0); await B.waitForTimeout(100); await late(true)
   const remove = (id) => A.evaluate((id) => { window.bento.store.commit((d) => { d.body = d.body.filter((b) => b.id !== id) }); window.bento.editor.render() }, id)
   /** What is there of `word`, in both windows, once the paragraph it was written in is deleted. */
-  const left = async (id, word) => { await settle(); await remove(id); await settle(); return (await Promise.all([A, B].map(async (p) => (await body(p)).filter((b) => b.text.includes(word)).length))).join() }
+  const left = async (id, word) => {
+    await settle(); await remove(id); await settle()
+    const now = await Promise.all([A, B].map(body))
+    return now.some((x) => x.some((b) => b.id === id)) ? 'not deleted' : now.map((x) => x.filter((b) => b.text.includes(word)).length).join()
+  }
+  const paste = (t) => B.evaluate((t) => { const d = new DataTransfer(); d.setData('text/plain', t); document.querySelector('#paper').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, t)
+  const holding = async (word) => (await body(A)).find((b) => b.text.includes(word)).id
   await put(B, 'gone', 9); await B.keyboard.type(' KEEPME')
   let kept = await left('gone', 'KEEPME')
   ok(kept === '1,1', `the paragraph is deleted by the other: what I had just typed in it stays (${kept})`)
   await put(B, 'pasted', 9)
-  await B.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', ' PASTED'); document.querySelector('#paper').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
+  await paste(' PASTED')
   await flush(B); await B.keyboard.type(' typed')
   kept = await left('pasted', 'PASTED typed')
   ok(kept === '1,1', `and what I pasted there, with what I typed after it (${kept})`)
+  await put(B, 'lines', 9); await paste(' LINE1\nLINE2\nLINE3'); await settle()
+  kept = await left(await holding('LINE3'), 'LINE3')
+  ok(kept === '1,1', `of several paragraphs pasted, the one my cursor is in (${kept})`)
+  await put(B, 'before', 9); await paste(' SPLIT'); await settle()
+  await put(A, 'before', 9); await A.keyboard.press('Enter'); await settle()
+  kept = await left(await holding('SPLIT'), 'SPLIT')
+  ok(kept === '1,1', `what I pasted, when the other one pressed Enter just before it (${kept})`)
   await B.evaluate(() => { const at = (id) => { const e = document.querySelector(`[data-id="${id}"]`); return [document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode(), 9] }; getSelection().setBaseAndExtent(...at('over1'), ...at('over2')) })
   await B.keyboard.type('W'); await flush(B); await B.keyboard.type('ORD')
   kept = await left('over1', 'WORD')
@@ -108,7 +121,8 @@ await run('typed before the page is told where the cursor is', async () => {
   await put(B, 'halves', 0); await late(false); await B.keyboard.press('ArrowRight'); await B.waitForTimeout(100); await late(true)
   await put(B, 'halves', 28); await B.keyboard.type(' HALF'); await settle()
   await put(A, 'halves', 12); await A.keyboard.press('Enter'); await settle()
-  kept = await left((await body(A)).find((b) => b.text.includes('HALF')).id, 'HALF')
+  const half = await holding('HALF')
+  kept = half === 'halves' ? 'not split' : await left(half, 'HALF')
   ok(kept === '1,1', `the half I typed in is split off and deleted: it stays, too (${kept})`)
   await late(false)
 
@@ -119,9 +133,17 @@ await run('typed before the page is told where the cursor is', async () => {
   await compose('k'); await compose('ka')
   await put(A, 'ime', (await text(A, 'ime')).indexOf('FIRSTka') + 7); await A.keyboard.press('Enter'); await flush(A)
   for (const t of ['kan', 'kanj', 'kanji']) await compose(t)
-  await remove('ime'); await flush(A); await ime.send('Input.insertText', { text: 'kanji' }); await settle()
-  kept = (await Promise.all([A, B].map(async (p) => (await body(p)).filter((b) => b.text.includes('FIRSTkanji')).length))).join()
+  await remove('ime'); await flush(A); await ime.send('Input.insertText', { text: 'kanji' })
+  kept = await left('ime', 'FIRSTkanji')
   ok(kept === '1,1', `composing where the other one pressed Enter: all I wrote there stays when it is deleted (${kept})`)
+  // the Enter is inside what I compose, I go on after it, and a conversion changes only its beginning
+  await put(B, 'ime3', 9); await B.waitForTimeout(100); await compose('kyouwa')
+  await put(A, 'ime3', 13); await A.keyboard.press('Enter'); await flush(A)
+  for (const t of ['kyouwaTAIL', 'kyouwaTAILED', 'KyouwaTAILED']) await compose(t)
+  const tail = await holding('TAILED')
+  await remove(tail); await flush(A); await ime.send('Input.insertText', { text: 'KyouwaTAILED' })
+  kept = tail === 'ime3' ? 'not split' : await left(tail, 'TAILED')
+  ok(kept === '1,1', `and what I composed after their Enter, when its beginning is converted (${kept})`)
 
   for (const p of [A, B]) await p.evaluate(() => { window.bento.store.commit((d) => { d.track = true }) })
   await late(false); await put(B, 'one', 0); await settle(); await late(true)
