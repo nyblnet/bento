@@ -42,6 +42,7 @@
 // accessor, so the whole surface is provable in node.
 
 import { compareTemporal } from './datetime.ts'
+import { Total } from './format.ts'
 
 /**
  * What a filter menu offers.
@@ -50,6 +51,8 @@ import { compareTemporal } from './datetime.ts'
  * offers them in the same list — but they are the only ones that cannot be
  * answered for one row in isolation (see `needsWholeColumn`).
  */
+import type { StoredFilter, StoredPredicate } from './model.ts'
+
 export type Predicate =
   | { op: 'equals'; v: unknown }
   | { op: 'notEquals'; v: unknown }
@@ -471,6 +474,8 @@ export interface Distinct {
  * and a broken one.
  */
 export interface DistinctOpts {
+  /** which values are one, if not as in a filter of a dataset */
+  key?: (v: unknown) => string
   /** row indices to consider; absent = every row */
   rows?: number[]
   /** case-insensitive substring the value must contain */
@@ -550,7 +555,7 @@ export function distinctValues(
     if (memo.size < memoCap) memo.add(v)
     if (needle && !key(v).includes(needle) &&
       !(opts.display && key(opts.display(v)).includes(needle))) continue
-    const k = matchKey(v)
+    const k = (opts.key ?? matchKey)(v)
     if (seen.has(k)) continue
     if (seen.size >= cap) {
       truncated = true
@@ -593,16 +598,14 @@ export interface Summary {
  * up to nothing", `Math.min()` of an empty list is Infinity, and an average of
  * 0/0 is NaN. A text column has no sum, and saying so is the honest answer.
  *
- * The sum accumulates naively, exactly as formula.ts's SUM does. A status bar
- * that disagrees with the totals row above it — even in the last bits — costs
- * more trust than the drift does, so the two stay identical rather than one
- * being independently more accurate.
+ * The sum is format.ts's `Total`, as in the totals row, the status bar and a
+ * pivot: they all say the same digits of the same rows.
  */
 export function summarize(get: Get, col: string, order: number[]): Summary {
   let count = 0
   let numeric = 0
   let blanks = 0
-  let sum = 0
+  const total = new Total()
   let min: number | null = null
   let max: number | null = null
   for (const row of order) {
@@ -612,17 +615,62 @@ export function summarize(get: Get, col: string, order: number[]): Summary {
     const n = asNumber(v)
     if (n === null) continue
     numeric++
-    sum += n
+    total.add(n)
     if (min === null || n < min) min = n
     if (max === null || n > max) max = n
   }
   return {
     count,
     numeric,
-    sum: numeric ? sum : null,
-    avg: numeric ? sum / numeric : null,
+    sum: numeric ? total.sum : null,
+    avg: numeric ? total.avg : null,
     min,
     max,
     blanks,
   }
 }
+
+// --- Stored ⇄ live ----------------------------------------------------------
+// A view or a story step keeps its filters as JSON; the `isOneOf` Set is the
+// only thing that changes shape on the way in and out.
+
+export function toPredicate(p: StoredPredicate): Predicate | null {
+  // (a value is a word, a number or yes and no: anything else is nonsense in the file, or of a later version)
+  if (['v', 'lo', 'hi', 'n'].some((k) => { const x = (p as unknown as Record<string, unknown>)[k]; return x !== null && typeof x === 'object' })) return null
+  switch (p.op) {
+    case 'equals': case 'notEquals':
+    case 'greater': case 'less': case 'greaterOrEqual': case 'lessOrEqual':
+      return { op: p.op, v: (p as { v: unknown }).v } as Predicate
+    case 'contains': case 'notContains': case 'startsWith': case 'endsWith':
+      return { op: p.op, v: String((p as { v: unknown }).v ?? '') } as Predicate
+    case 'between':
+      return { op: 'between', lo: (p as { lo: unknown }).lo, hi: (p as { hi: unknown }).hi }
+    case 'isBlank': case 'notBlank':
+      return { op: p.op }
+    case 'isOneOf': {
+      const values = (p as { values?: unknown }).values
+      return { op: 'isOneOf', set: new Set(Array.isArray(values) ? values.filter((x) => x === null || typeof x !== 'object') : []) }
+    }
+    case 'topN': case 'bottomN': {
+      const n = Number((p as { n?: unknown }).n)
+      return Number.isFinite(n) ? { op: p.op, n } : null
+    }
+    default:
+      // Kept in the document by `normalizeStep`'s spread, not applied here.
+      return null
+  }
+}
+
+/** Live → stored. The `Set` is the only thing that actually changes shape. */
+export function fromPredicate(p: Predicate): StoredPredicate {
+  if (p.op === 'isOneOf') return { op: 'isOneOf', values: [...p.set] }
+  return p as unknown as StoredPredicate
+}
+
+export const toFilters = (stored: StoredFilter[] | undefined): ColumnFilter[] =>
+  (stored ?? [])
+    .map((f) => ({ col: f.col, pred: toPredicate(f.pred) }))
+    .filter((f): f is ColumnFilter => f.pred !== null)
+
+export const fromFilters = (live: ColumnFilter[]): StoredFilter[] =>
+  live.map((f) => ({ col: f.col, pred: fromPredicate(f.pred) }))

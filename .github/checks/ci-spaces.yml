@@ -302,7 +302,7 @@ jobs:
         # process: typing, blocks and pages, undo, lines dropped, somebody
         # away and working on, a file closed and opened. Every letter is a
         # character of its own, so a row says whose is gone.
-        run: node --no-warnings scripts/test-spaces-live-random.ts
+        run: node --no-warnings scripts/test-spaces-live-random.ts --batched
       - name: Which words somebody may not have seen (spaces, node)
         # What a file remembers of its writers: how much, for how long, and
         # that anything else in its place is dropped.

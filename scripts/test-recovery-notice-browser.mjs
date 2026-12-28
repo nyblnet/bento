@@ -51,7 +51,7 @@ async function page(app, html, handle) {
     if (handle) { const pick = window.showSaveFilePicker; window.showSaveFilePicker = async () => { const h = await pick(), get = h.getFile; h.getFile = async () => window.foreign ?? get(); return h } }
     else delete window.showSaveFilePicker
   }, handle)
-  const p = await c.newPage(); p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message))
+  const p = await c.newPage(); p.app = app; p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message))
   await p.goto(ORIGIN); await p.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await p.waitForTimeout(1200)
   return [c, p]
 }
@@ -59,7 +59,24 @@ const edit = async (p, title) => { await p.evaluate((t) => { const d = JSON.pars
 const filled = (html, doc) => html.replace(/(id="bento-doc"[^>]*>)([\s\S]*?)(<\/script>)/, (_, a, _b, z) => a + doc.replace(/</g, '\\u003c') + z)
 const serve = async (c, p, file) => { await c.unroute(/^https?:/); await c.route(/^https?:/, (r) => (r.request().url().startsWith(ORIGIN) ? r.fulfill({ body: file, contentType: 'text/html' }) : r.abort())) }
 const down = (p, is) => p.evaluate((is) => { sessionStorage.down = is ? '1' : '0'; window.down = is }, is)
-const kept = (p) => p.evaluate(async () => { window.looking = true; const n = (await indexedDB.databases()).map((d) => d.name).find((x) => /^bento-.+-autosave$/.test(x)); if (!n) return null; const db = await new Promise((r) => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }); if (![...db.objectStoreNames].includes('recovery')) { db.close(); return null } const all = await new Promise((r) => { const q = db.transaction('recovery').objectStore('recovery').getAll(); q.onsuccess = () => r(q.result) }); db.close(); window.looking = false; return all.map((x) => x.title).join() || null })
+// (the browser may still be closing the store that was cleared. Chromium cuts off what is asked just then, or
+// does not answer it at all: each try has 2 s, and there are ten)
+const kept = (p) => p.evaluate(async (name) => {
+  const read = (live) => new Promise((r, no) => {
+    setTimeout(no, 2000)
+    const q = indexedDB.open(name); let none = false
+    q.onupgradeneeded = () => { none = true; q.transaction.abort() } // there is none: it must not be made here
+    q.onerror = (e) => { e.preventDefault(); if (none) r(null); else no() }; q.onblocked = no
+    q.onsuccess = () => {
+      const db = q.result; db.onclose = no; db.onversionchange = () => db.close()
+      if (!live() || !db.objectStoreNames.contains('recovery')) { db.close(); return r(null) }
+      const t = db.transaction('recovery'), all = t.objectStore('recovery').getAll(); t.onabort = no
+      all.onsuccess = () => { db.close(); r(all.result.map((x) => x.title).join() || null) }
+    }
+  })
+  window.looking = true
+  try { for (let i = 0; ; i++) { let now = true; try { return await read(() => now) } catch { now = false; if (i === 9) throw new Error('the store could not be read'); await new Promise((r) => setTimeout(r, 100)) } } } finally { window.looking = false }
+}, `bento-${p.app}-autosave`)
 // the bars that lie over the page, and how many pairs of them share a place
 const BARS = { slides: '.ed-recover', type: '.t-recover', dash: '.dxr-bar', draw: '.d-note' }
 const bars = (p, name) => p.evaluate((sel) => { const r = [...document.querySelectorAll(sel)].map((b) => b.getBoundingClientRect()).filter((b) => b.height); return [r.length, r.flatMap((a, i) => r.slice(i + 1).filter((b) => a.top < b.bottom && b.top < a.bottom)).length].join() }, BARS[name])
@@ -75,7 +92,7 @@ async function app(name) {
     const [c, p] = await page(name, html, false)
     await edit(p, 'one'); const one = await kept(p), quiet = await says(p)
     row(one === 'one' && !quiet.large && !quiet.full && !quiet.other, `control: a copy is kept, and nothing is said (${one})`)
-    const cdp = await c.newCDPSession(p); await cdp.send('Storage.clearDataForOrigin', { origin: ORIGIN, storageTypes: 'indexeddb' })
+    const cdp = await c.newCDPSession(p); await cdp.send('Storage.clearDataForOrigin', { origin: ORIGIN, storageTypes: 'indexeddb' }); await p.waitForTimeout(500)
     const gone = await kept(p); await edit(p, 'two'); const two = await kept(p), after = await says(p)
     row(gone === null && two === 'two' && !after.large && !after.full && !after.other, `the browser closed the store: the next edit is kept, with nothing said (${gone}, ${two})`)
     await p.evaluate(() => { window.refuse = 'large' }); await edit(p, 'three'); const a = await says(p); await edit(p, 'four'); const b = await says(p)

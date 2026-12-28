@@ -63,15 +63,20 @@
 // the same reason: this is where the refusals live, so this is what a rig has
 // to be able to run (`scripts/test-dash-promote.ts`).
 
+import { columnId } from './sync/safekey.ts'
 import {
-  formatRef, formatRange, mapRefs, parseRef, qualify, REF_ERR,
+  formatRef, formatRange, formatSpan, mapRefs, parseRef, qualify, REF_ERR,
   type CellRef, type RefUnit,
 } from './a1.ts'
 import {
   canvasCellSource, cellKey, formulaBody, isFormula, recalcCells,
 } from './cellformula.ts'
 import { isErr } from './formula.ts'
-import { coerce, encodeColumn, inferColumn, type Inference } from './import.ts'
+import { TYPE_LABEL } from './format.ts'
+import { t } from './i18n.ts'
+import { coerce, datesUnclear, encodeColumn, inferColumn, type Inference } from './import.ts'
+import { optionsIn } from './kinds.ts'
+import { dressOfColumn } from './looks.ts'
 import { readCell } from './store.ts'
 import type {
   CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, TableSheet,
@@ -104,10 +109,11 @@ export interface PromoteFinding {
    */
   severity: 'suspicious' | 'note'
   code:
-    | 'blank-trimmed' | 'header-guessed' | 'duplicate-header' | 'empty-header'
+    | 'pivot-from-table' | 'blank-trimmed' | 'header-guessed' | 'duplicate-header' | 'empty-header'
     | 'empty-column' | 'blank-rows' | 'date-ambiguous' | 'coerce-failed'
     | 'formula-lifted' | 'formula-per-cell' | 'formula-dropped' | 'formula-error'
     | 'copy-not-move' | 'column-formula-flattened' | 'overrides-flattened'
+    | 'hidden-cells-replaced' | 'formula-valued' | 'values-kept' | 'chart-unsummed'
   column?: string
   message: string
 }
@@ -124,6 +130,9 @@ export const describeBox = (b: CellBox): string => formatRange({
 const addr = (row: number, col: number): string =>
   formatRef({ row, col, absRow: false, absCol: false })
 
+/** The last address a1.ts can parse back: ZZZ9999999. `currentRegion`'s bound. */
+const LAST_CELL = parseRef('ZZZ9999999')!
+
 /**
  * A column id nothing else in the sheet has taken.
  *
@@ -133,8 +142,7 @@ const addr = (row: number, col: number): string =>
  * carry the same headers produce the same ids and a later union lines up.
  */
 function mintColId(name: string, i: number, taken: Set<string>): string {
-  const base = (name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
+  const base = columnId(name, i)
   if (!taken.has(base)) { taken.add(base); return base }
   for (let n = 2; ; n++) {
     const id = `${base}-${n}`
@@ -158,6 +166,8 @@ export interface CanvasView {
   cells: Record<string, CanvasCell>
   /** keyed by `cellformula.cellKey(row, col)`; absent = compute one sheet's own */
   computed?: ReadonlyMap<string, unknown>
+  /** `CellRecalc.spills` — every position a dynamic array covers, anchor included */
+  spills?: ReadonlyMap<string, unknown>
 }
 
 /**
@@ -233,33 +243,59 @@ export function trimBox(v: CanvasView, box: CellBox): CellBox | null {
  * unbounded frontier the spreadsheet kind rules past its data.
  */
 export function currentRegion(v: CanvasView, at: { row: number; col: number }): CellBox {
-  let maxRow = 0
-  let maxCol = 0
-  for (const k in v.cells) {
-    const p = parseRef(k)
-    if (!p) continue
-    if (p.row > maxRow) maxRow = p.row
-    if (p.col > maxCol) maxCol = p.col
+  // The bound is the address space, not a scan of the keys. A ring line past
+  // the last stored cell is blank by construction (nothing is stored there), so
+  // the growth stops at the data either way; what the old pass over every key
+  // (with a parse each: 0.4 to 0.8 s at 500k cells, on every selection change)
+  // still decided was only that a key a1.ts cannot parse back — `AAAA1`,
+  // `A10000000` — is never grown onto. The last parseable address says that,
+  // for every click inside it; a click outside it (no grid puts one there)
+  // keeps the old pass, so the answer is the old answer everywhere.
+  let maxRow = LAST_CELL.row
+  let maxCol = LAST_CELL.col
+  if (at.row > maxRow || at.col > maxCol) {
+    maxRow = 0
+    maxCol = 0
+    for (const k in v.cells) {
+      const p = parseRef(k)
+      if (!p) continue
+      if (p.row > maxRow) maxRow = p.row
+      if (p.col > maxCol) maxCol = p.col
+    }
   }
   const box: CellBox = { top: at.row, left: at.col, bottom: at.row, right: at.col }
   if (blank(shownAt(v, at.row, at.col))) return box
-  const rowHas = (r: number, from: number, to: number): boolean => {
-    for (let c = from; c <= to; c++) if (!blank(shownAt(v, r, c))) return true
+  // EACH SIDE REMEMBERS WHAT IT HAS ALREADY READ. The box only grows, so the
+  // stretch of a ring line proven blank stays blank until that side moves on
+  // to a new line; only the cells the box has grown past since are read.
+  // Rescanning the whole line on every step was quadratic: 20k rows in A
+  // beside a formatted, valueless column B read B 20k times over, about 30 s
+  // to open the sheet. Same answers (scripts/test-dash-region-equiv.ts holds
+  // it to the old scan on seeded random sheets), each cell read about once.
+  type Seen = { line: number; from: number; to: number }
+  const seen = (): Seen => ({ line: -1, from: 0, to: -1 })
+  const has = (s: Seen, line: number, from: number, to: number, at: (i: number) => unknown): boolean => {
+    if (s.line !== line) { s.line = line; s.from = from; s.to = from - 1 }
+    for (let i = from; i < s.from; i++) if (!blank(at(i))) return true
+    for (let i = Math.max(from, s.to + 1); i <= to; i++) if (!blank(at(i))) return true
+    s.from = from
+    s.to = to
     return false
   }
-  const colHas = (c: number, from: number, to: number): boolean => {
-    for (let r = from; r <= to; r++) if (!blank(shownAt(v, r, c))) return true
-    return false
-  }
+  const above = seen(), below = seen(), before = seen(), after = seen()
+  const rowHas = (s: Seen, r: number, from: number, to: number): boolean =>
+    has(s, r, from, to, (c) => shownAt(v, r, c))
+  const colHas = (s: Seen, c: number, from: number, to: number): boolean =>
+    has(s, c, from, to, (r) => shownAt(v, r, c))
   for (let grew = true; grew;) {
     grew = false
     // The ring is tested against the CURRENT box each time, so a block that
     // widens as it goes down (a header narrower than its body) is still one
     // block: growing down exposes new columns to the sideways test.
-    if (box.top > 0 && rowHas(box.top - 1, box.left, box.right)) { box.top--; grew = true }
-    if (box.bottom < maxRow && rowHas(box.bottom + 1, box.left, box.right)) { box.bottom++; grew = true }
-    if (box.left > 0 && colHas(box.left - 1, box.top, box.bottom)) { box.left--; grew = true }
-    if (box.right < maxCol && colHas(box.right + 1, box.top, box.bottom)) { box.right++; grew = true }
+    if (box.top > 0 && rowHas(above, box.top - 1, box.left, box.right)) { box.top--; grew = true }
+    if (box.bottom < maxRow && rowHas(below, box.bottom + 1, box.left, box.right)) { box.bottom++; grew = true }
+    if (box.left > 0 && colHas(before, box.left - 1, box.top, box.bottom)) { box.left--; grew = true }
+    if (box.right < maxCol && colHas(after, box.right + 1, box.top, box.bottom)) { box.right++; grew = true }
   }
   return box
 }
@@ -288,7 +324,7 @@ export interface HeaderGuess {
 export function detectHeader(v: CanvasView, box: CellBox): HeaderGuess {
   const rows = box.bottom - box.top + 1
   if (rows < 2) {
-    return { header: false, why: 'One row is data — a header needs something underneath it to name.' }
+    return { header: false, why: t('One row is data: a header needs something underneath it to name.') }
   }
   let textish = 0
   let changed = 0
@@ -312,18 +348,18 @@ export function detectHeader(v: CanvasView, box: CellBox): HeaderGuess {
     // as different from a word as a number is.
     if (inf.type !== 'text' || inf.ambiguous) changed++
   }
-  if (!cols) return { header: false, why: 'The first row of the selection is empty.' }
+  if (!cols) return { header: false, why: t('The first row of the selection is empty.') }
   if (textish === cols && changed > 0) {
     return {
       header: true,
-      why: `The first row is text over ${changed} column(s) of numbers or dates, which is what a header looks like.`,
+      why: t('The first row is text over columns of numbers or dates ({n}), which is what a header looks like.', { n: changed }),
     }
   }
   return {
     header: false,
     why: textish === cols
-      ? 'Every column is text all the way down, so nothing marks the first row out as a header. Tick the box if it is one.'
-      : 'The first row holds values of the same kind as the rows below it, so it reads as data.',
+      ? t('Every column is text all the way down, so nothing marks the first row out as a header. Tick the box if it is one.')
+      : t('The first row holds values of the same kind as the rows below it, so it reads as data.'),
   }
 }
 
@@ -390,9 +426,7 @@ export function rebaseFormula(src: string, box: CellBox, dRow: number, dCol: num
   const out = mapRefs(formulaBody(src), (u: RefUnit) => {
     if (u.sheet !== undefined) {
       // another sheet: untouched, and re-qualified exactly as it was written
-      return qualify(u.sheet, u.to
-        ? `${formatRef(u.from)}:${formatRef(u.to)}`
-        : formatRef(u.from))
+      return qualify(u.sheet, u.to ? formatSpan(u.from, u.to, u.whole) : formatRef(u.from), u.to?.twice)
     }
     if (!inside(u.from) || (u.to && !inside(u.to))) { escaped = true; return REF_ERR }
     return u.to ? `${move(u.from)}:${move(u.to)}` : move(u.from)
@@ -473,7 +507,7 @@ export type PromoteResult =
       /** what `detectHeader` said, whether or not it was overruled */
       guess: HeaderGuess
     }
-  | { ok: false; message: string; findings: PromoteFinding[] }
+  | { ok: false; message: string; findings: PromoteFinding[]; /** nothing in the range at all */ empty?: true }
 
 /**
  * A range of a spreadsheet, as a dataset sheet.
@@ -489,7 +523,8 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
     return {
       ok: false,
       findings,
-      message: `Every cell in ${describeBox(asked)} is empty, so there is nothing to make a dataset of.`,
+      empty: true,
+      message: t('Every cell in {range} is empty, so there is nothing to make a dataset of.', { range: describeBox(asked) }),
     }
   }
   if (used.top !== asked.top || used.bottom !== asked.bottom
@@ -497,7 +532,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
     findings.push({
       severity: 'suspicious',
       code: 'blank-trimmed',
-      message: `The selection ${describeBox(asked)} had empty rows or columns around its edge; ${describeBox(used)} was used.`,
+      message: t('The selection {range} had empty rows or columns around its edge; {used} was used.', { range: describeBox(asked), used: describeBox(used) }),
     })
   }
 
@@ -508,8 +543,8 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
       severity: 'suspicious',
       code: 'header-guessed',
       message: header
-        ? `Row ${used.top + 1} was read as the header row. ${guess.why}`
-        : `No header row was read, so the columns are named after the letters they came from. ${guess.why}`,
+        ? t('Row {n} was read as the header row. {why}', { n: used.top + 1, why: guess.why })
+        : t('No header row was read, so the columns are named after the letters they came from. {why}', { why: guess.why }),
     })
   }
 
@@ -518,7 +553,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
     return {
       ok: false,
       findings,
-      message: `${describeBox(used)} is one row, and it was read as a header — a dataset of no rows is not what anybody meant. Untick the header box to promote it as data.`,
+      message: t('{range} is one row, and it was read as a header, which would leave a dataset of no rows. Untick the header box to take it as data.', { range: describeBox(used) }),
     }
   }
   const rows = used.bottom - firstBody + 1
@@ -532,13 +567,13 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
   const ids: string[] = []
   for (let c = used.left; c <= used.right; c++) {
     const raw = header ? shownAt(v, used.top, c) : null
-    const name = header && !blank(raw) ? String(raw).trim() : `Column ${colLetters(c)}`
+    const name = header && !blank(raw) ? String(raw).trim() : t('Column {letter}', { letter: colLetters(c) })
     if (header && blank(raw)) {
       findings.push({
         severity: 'suspicious',
         code: 'empty-header',
         column: name,
-        message: `Column ${colLetters(c)} has no name in the header row, so it is called "${name}".`,
+        message: t('Column {col} has no name in the header row, so it is called “{name}”.', { col: colLetters(c), name }),
       })
     }
     if (names.includes(name)) {
@@ -546,7 +581,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'duplicate-header',
         column: name,
-        message: `Two columns are called "${name}"; they are kept apart, and the second one's id is not the first one's.`,
+        message: t('Two columns are called “{name}”; they are kept apart.', { name }),
       })
     }
     names.push(name)
@@ -570,7 +605,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
     findings.push({
       severity: 'note',
       code: 'blank-rows',
-      message: `${blankRows} row(s) inside the range are empty. They are kept — a dataset has exactly the rows there are, and dropping them would change what the numbers are divided by.`,
+      message: t('Empty rows inside the range: {n}. They are kept, because dropping them would change what the numbers are divided by.', { n: blankRows }),
     })
   }
 
@@ -597,7 +632,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'formula-error',
         column: name,
-        message: `${errors} cell(s) in "${name}" compute an error on the spreadsheet. They are blank in the dataset — the error is still on the sheet they came from.`,
+        message: t('Cells in “{name}” that compute an error on the spreadsheet: {n}. They are blank in the dataset; the error is still on the sheet they came from.', { name, n: errors }),
       })
     }
 
@@ -607,7 +642,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'date-ambiguous',
         column: name,
-        message: `"${name}" looks like dates, but ${inf.ambiguous.detail}. It is a text column — set its type to choose.`,
+        message: datesUnclear(inf.ambiguous, name),
       })
     }
     if (inf.failed) {
@@ -615,7 +650,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'coerce-failed',
         column: name,
-        message: `${inf.failed} value(s) in "${name}" could not be read as ${inf.type} and are blank; the originals are still on the spreadsheet.`,
+        message: t('Values in “{name}” that could not be read as {type}: {n}. They are blank; the originals are still on the spreadsheet.', { name, type: t(TYPE_LABEL[inf.type]), n: inf.failed }),
       })
     }
     if (shown.every(blank)) {
@@ -623,7 +658,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'empty-column',
         column: name,
-        message: `"${name}" has no values under it. It is kept as an empty text column rather than dropped — a column somebody named is a column they meant.`,
+        message: t('“{name}” has no values under it. It is kept as an empty text column.', { name }),
       })
     }
 
@@ -657,7 +692,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'note',
         code: 'formula-lifted',
         column: name,
-        message: `Every cell of "${name}" held the same formula, so it became one column formula: ${column.formula}. Add a row and it computes.`,
+        message: t('Every cell of “{name}” held the same formula, so it became one column formula: {formula}. Add a row and it computes.', { name, formula: lift }),
       })
       continue
     }
@@ -686,7 +721,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'note',
         code: 'formula-per-cell',
         column: name,
-        message: `${perCell} cell(s) of "${name}" keep their own formula, because the column does not have one shape. They are per-cell formulas in the dataset, rewritten to its rows.`,
+        message: t('Cells of “{name}” that keep their own formula, because the column does not have one shape: {n}.', { name, n: perCell }),
       })
     }
     if (dropped) {
@@ -694,7 +729,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'formula-dropped',
         column: name,
-        message: `${dropped} formula(s) in "${name}" refer to cells outside ${describeBox(used)}. The value each one computed was kept and the formula was not — the original is still on the spreadsheet.`,
+        message: t('Formulas in “{name}” that refer to cells outside {range}: {n}. The value each one computed was kept and the formula was not; the original is still on the spreadsheet.', { name, range: describeBox(used), n: dropped }),
       })
     }
     columns.push(column)
@@ -704,7 +739,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
   findings.push({
     severity: 'note',
     code: 'copy-not-move',
-    message: `${describeBox(used)} is unchanged on the spreadsheet. This dataset is a copy of it, taken now — formulas there that point into the range still work.`,
+    message: t('{range} is unchanged on the spreadsheet. This dataset is a copy of it, taken now; formulas there that point into the range still work.', { range: describeBox(used) }),
   })
 
   const sheet: TableSheet = {
@@ -724,7 +759,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
       from: opts.from ? `${opts.from}!${describeBox(used)}` : describeBox(used),
       at: opts.at ?? '',
       rows,
-      note: 'Promoted from a spreadsheet range. The range is still there; this is a copy of it.',
+      note: t('Made from a spreadsheet range. The range is still there; this is a copy of it.'),
     }],
   }
   return { ok: true, sheet, findings, used, header, guess }
@@ -805,7 +840,7 @@ export function flattenToSpreadsheet(sheet: TableSheet, opts: FlattenOptions): F
       const cell: CanvasCell = { v: col.name, bold: true }
       // The one place a flattened column formula can still be read.
       if (typeof col.formula === 'string' && col.formula.trim()) {
-        cell.note = `Computed by: ${col.formula}`
+        cell.note = t('Computed by: {formula}', { formula: col.formula })
       }
       cells[addr(0, ci)] = cell
     }
@@ -816,7 +851,8 @@ export function flattenToSpreadsheet(sheet: TableSheet, opts: FlattenOptions): F
         severity: 'suspicious',
         code: 'column-formula-flattened',
         column: col.name,
-        message: `"${col.name}" is computed by ${col.formula}. A spreadsheet has no column formulas, so this copy holds the values it produced${comp ? '' : ' — and this build could not compute them, so they are blank'}. The expression is in the header cell's note.`,
+        message: comp ? t('“{name}” is computed by {formula}. A spreadsheet has no column formulas, so this copy holds the values it produced. The formula is in the note of the header cell.', { name: col.name, formula: col.formula })
+          : t('“{name}” is computed by {formula}, which this version could not compute, so it is blank in this copy. The formula is in the note of the header cell.', { name: col.name, formula: col.formula }),
       })
     }
     for (let r = 0; r < rows; r++) {
@@ -834,13 +870,11 @@ export function flattenToSpreadsheet(sheet: TableSheet, opts: FlattenOptions): F
         if (moved) cell.f = moved
       }
       if (cell.f === undefined && !(value === null || value === undefined)) {
-        cell.v = isErr(value) ? String(value) : value
+        // a multiple choice holds a list; a cell holds its words
+        cell.v = isErr(value) ? String(value) : Array.isArray(value) ? optionsIn(value).join(', ') : value
       }
-      if (col.format) cell.format = col.format
-      for (const k of ['color', 'bg', 'bold', 'align', 'note'] as const) {
-        const got = over?.[k]
-        if (got !== undefined) (cell as Record<string, unknown>)[k] = got
-      }
+      // (shown as its column shows it: 0.123 of a percent column is 12%, and an amount has its cents)
+      Object.assign(cell, dressOfColumn(col, value, over), over?.note !== undefined ? { note: over.note } : {})
       if (Object.keys(cell).length) cells[addr(r + top, ci)] = cell
     }
   })
@@ -850,13 +884,13 @@ export function flattenToSpreadsheet(sheet: TableSheet, opts: FlattenOptions): F
     findings.push({
       severity: 'suspicious',
       code: 'overrides-flattened',
-      message: `${flattened.join(', ')} belong to the dataset and are not in this copy. The dataset still has them.`,
+      message: t('Not in this copy: {what}. The dataset still has them.', { what: flattened.join(', ') }),
     })
   }
   findings.push({
     severity: 'note',
     code: 'copy-not-move',
-    message: `This is a copy of "${sheet.name}" as it is now. Editing it does not change the dataset, and the dataset does not update it.`,
+    message: t('This is a copy of “{name}” as it is now. Editing it does not change the dataset, and the dataset does not update it.', { name: sheet.name }),
   })
 
   return {
@@ -885,11 +919,11 @@ function ridAtRow(sheet: TableSheet, row: number): number {
 function countFlattened(sheet: TableSheet): string[] {
   const out: string[] = []
   const steps = sheet.steps.filter((s) => s.op !== 'import' && s.op !== 'bind')
-  if (steps.length) out.push(`${steps.length} transform step(s)`)
-  if (sheet.totals && Object.keys(sheet.totals).length) out.push('the totals row')
+  if (steps.length) out.push(t('steps: {n}', { n: steps.length }))
+  if (sheet.totals && Object.keys(sheet.totals).length) out.push(t('the totals row'))
   const cf = (sheet as { condfmt?: Record<string, unknown> }).condfmt
-  if (cf && Object.keys(cf).length) out.push('conditional formats')
-  if (sheet.comments?.length) out.push(`${sheet.comments.length} comment thread(s)`)
+  if (cf && Object.keys(cf).length) out.push(t('conditional formats'))
+  if (sheet.comments?.length) out.push(t('comments: {n}', { n: sheet.comments.length }))
   return out
 }
 

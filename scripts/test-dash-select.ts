@@ -399,8 +399,12 @@ const at = (s: Selection): [number, number] => [s.cursor.row, s.cursor.col]
   const clear = bySig.get('clear')!.chords
   eq(clear.map((c) => c.key).sort(), ['Backspace', 'Delete'], 'clear lists exactly its two keys')
   ok(clear.every((c) => !c.shift), 'and NOT their shift variants, which mean the same thing')
-  ok(rows.every((r) => r.chords.every((c) => !c.alt)),
-    'no row anywhere carries an alt chord — the map refuses alt, so the card must never teach one')
+  // ONE alt chord exists, Excel's AutoSum (Alt+=), and it is the only one: the
+  // map refuses every other alt combination, so the card must teach no other.
+  ok(rows.every((r) => r.sig === 'autoSum' || r.chords.every((c) => !c.alt)),
+    'no row but AutoSum carries an alt chord — the map refuses alt otherwise, so the card must never teach one')
+  eq(bySig.get('autoSum')?.chords.map((c) => `${c.mod}${c.alt ? '+alt' : ''}${c.shift ? '+shift' : ''} ${c.key}`),
+    ['none+alt ='], 'AutoSum is exactly Alt+=, with no ⌘/ctrl and no shift')
 
   // --- the property that matters: this is DERIVED
   const plus = (e: KeyLike): Action | null =>
@@ -536,7 +540,10 @@ const at = (s: Selection): [number, number] => [s.cursor.row, s.cursor.col]
   eq(fillSeries(['a', 'b'], 4), ['a', 'b', 'a', 'b'], 'text with no progression repeats')
   ok(!(j(fillSeries(['a', 'b'], 4)) === j(['a', 'b', 'c', 'd'])), 'it does not invent an alphabet')
   eq(fillSeries(['Q1'], 4), ['Q1', 'Q2', 'Q3', 'Q4'], 'a LONE numbered label continues — "Q1" → "Q2"')
-  eq(fillSeries(['Q1', 'Q3'], 4), ['Q1', 'Q3', 'Q5', 'Q7'], 'and honours the step it was given')
+  // Quarters are one of Excel's CYCLIC lists: Q1, Q3 steps by two and wraps
+  // after Q4, exactly as Excel's fill handle gives Q1, Q3, Q1, Q3.
+  eq(fillSeries(['Q1', 'Q3'], 4), ['Q1', 'Q3', 'Q1', 'Q3'], 'and honours the step it was given, wrapping after Q4 as Excel does')
+  eq(fillSeries(['Item 1', 'Item 3'], 4), ['Item 1', 'Item 3', 'Item 5', 'Item 7'], 'a numbered label is not cyclic and honours its step')
   eq(fillSeries(['Item 01', 'Item 02'], 4), ['Item 01', 'Item 02', 'Item 03', 'Item 04'],
     'zero padding is part of the label and is kept')
   eq(fillSeries(['Q1', 'P2'], 4), ['Q1', 'P2', 'Q1', 'P2'], 'two different labels are not a series')
@@ -577,7 +584,9 @@ const at = (s: Selection): [number, number] => [s.cursor.row, s.cursor.col]
 {
   const src = readFileSync(new URL('../dash/src/grid.ts', import.meta.url), 'utf8')
   const css = readFileSync(new URL('../dash/src/styles.css', import.meta.url), 'utf8')
-  const fromTs = Number(src.match(/^const ROW_H = (\d+)$/m)?.[1])
+  // (fonts.ts has the number, for the rows that grow; the grid takes it from there)
+  const fonts = readFileSync(new URL('../dash/src/fonts.ts', import.meta.url), 'utf8')
+  const fromTs = Number(/^const ROW_H = ROW_PX$/m.test(src) ? fonts.match(/^export const ROW_PX = (\d+)\b/m)?.[1] : src.match(/^const ROW_H = (\d+)$/m)?.[1])
   const fromCss = Number(css.match(/--row-h:\s*(\d+)px/)?.[1])
   ok(Number.isFinite(fromTs), `grid.ts declares ROW_H (${fromTs})`)
   ok(Number.isFinite(fromCss), `styles.css declares --row-h (${fromCss})`)

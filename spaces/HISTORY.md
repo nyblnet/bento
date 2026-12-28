@@ -7,6 +7,11 @@ it. What a reader gets is in [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+- **Two people can change the same line at the same moment.** When both
+  formatted the same words, or one typed inside words the other had just
+  formatted, the words could be there twice or the new letters end up behind
+  them. Now each change is sent by itself. If both give a word a colour or a
+  link, an export has the one you see on the page.
 - **A picture you delete leaves the file.** It used to stay inside, unseen, and
   go out with every save and every copy you sent. Now only what the space still
   shows is written. A deleted picture stays in your own file, and in a copy from

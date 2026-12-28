@@ -30,6 +30,7 @@
 //      properties panel has a visible ✕ that closes it.
 //   8. ONE ACCENT: the comment colour is the accent, and the Comment tool in
 //      the bar opens the composer.
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -42,7 +43,7 @@ const SHELL = process.env.DASH_SHELL
   ? new URL(`file://${process.env.DASH_SHELL}`).href
   : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 
 /** A page with every WebSocket recorded (and never really opened). */
 async function fresh({ w = 1440, h = 900, mobile = false, accept = false } = {}) {

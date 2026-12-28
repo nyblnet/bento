@@ -85,11 +85,11 @@ H('two authors typing in the same paragraph both survive')
   const { A, B, dA, dB } = pair()
   const beforeA = clone(dA)
   dA.body[1].text = 'Payment is due within sixty (60) days.'
-  const opsA = A.diff(beforeA as never, dA as never, { text: true })
+  const opsA = A.diff(beforeA as never, dA as never, { text: true, places: true })
 
   const beforeB = clone(dB)
   dB.body[1].text = 'Payment is due within 30 days of invoice.'
-  const opsB = B.diff(beforeB as never, dB as never, { text: true })
+  const opsB = B.diff(beforeB as never, dB as never, { text: true, places: true })
 
   ok(opsA.length === 1 && opsA[0].op === 'txt',
     `a paragraph edit is one token delta (got ${opsA.map(o => o.op).join(',') || 'nothing'})`)
@@ -110,7 +110,7 @@ H('the document keeps its shape')
   const { A, B, dA, dB } = pair()
   const beforeA = clone(dA)
   dA.body[0].text = 'The parties hereby agree as follows.'
-  const opsA = A.diff(beforeA as never, dA as never, { text: true })
+  const opsA = A.diff(beforeA as never, dA as never, { text: true, places: true })
   B.apply(dB as never, opsA)
 
   const keys = new Set(dB.body.flatMap(b => Object.keys(b)))
@@ -125,11 +125,11 @@ H('structure — blocks insert, delete and reorder')
   const { A, B, dA, dB } = pair()
   const beforeA = clone(dA)
   dA.body.splice(1, 0, { id: 'p3', kind: 'h2', text: 'Payment' })   // insert in the MIDDLE
-  const opsA = A.diff(beforeA as never, dA as never, { text: true })
+  const opsA = A.diff(beforeA as never, dA as never, { text: true, places: true })
 
   const beforeB = clone(dB)
   dB.body[0].text = 'The parties agree as set out below.'
-  const opsB = B.diff(beforeB as never, dB as never, { text: true })
+  const opsB = B.diff(beforeB as never, dB as never, { text: true, places: true })
 
   A.apply(dA as never, opsB)
   B.apply(dB as never, opsA)
@@ -141,7 +141,7 @@ H('structure — blocks insert, delete and reorder')
   // delete
   const beforeD = clone(dA)
   dA.body.splice(0, 1)
-  const opsD = A.diff(beforeD as never, dA as never, { text: true })
+  const opsD = A.diff(beforeD as never, dA as never, { text: true, places: true })
   B.apply(dB as never, opsD)
   ok(JSON.stringify(dA) === JSON.stringify(dB) && dB.body.length === 2,
     'a deleted block is gone on both replicas')
@@ -149,7 +149,7 @@ H('structure — blocks insert, delete and reorder')
   // reorder
   const beforeR = clone(dA)
   dA.body.reverse()
-  const opsR = A.diff(beforeR as never, dA as never, { text: true })
+  const opsR = A.diff(beforeR as never, dA as never, { text: true, places: true })
   B.apply(dB as never, opsR)
   ok(JSON.stringify(dA) === JSON.stringify(dB), 'a reorder converges')
 }
@@ -176,7 +176,7 @@ H('a saved state restores as the same flat binding')
   const { A, dA } = pair()
   const before = clone(dA)
   dA.body[0].text = 'Edited.'
-  const first = A.diff(before as never, dA as never, { text: true })
+  const first = A.diff(before as never, dA as never, { text: true, places: true })
   const back = TypeSync.fromJSON('alice', A.toJSON())
   ok(back instanceof TypeSync, 'a restored type engine is a type engine')
   ok(back.S.children === null && back.S.text === 'text',
@@ -188,7 +188,7 @@ H('a saved state restores as the same flat binding')
   B.adopt(dB as never)
   const b2 = clone(dA)
   dA.body[1].text = 'Payment is due within 45 days.'
-  const ops = back.diff(b2 as never, dA as never, { text: true })
+  const ops = back.diff(b2 as never, dA as never, { text: true, places: true })
   // both ops, in order: the restored engine continues alice's sequence, so
   // delivering only the later one leaves a per-actor gap and the engine
   // rightly holds it — that is delivery working, not a merge failure

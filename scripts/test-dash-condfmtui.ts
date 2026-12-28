@@ -118,7 +118,10 @@ console.log('1 · every kind the engine implements is reachable, and paints')
   // The sample is chosen so that EVERY kind has something to say about it: a
   // spread for the scale and the bars, a value over 40 for the highlight, a
   // repeat for duplicates, and enough rows for a top-N.
-  const sample = [38, 41, 41, 12, 45]
+  // …and a date that is TODAY, for the date-occurring rule's default.
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const sample: unknown[] = [38, 41, 41, 12, 45, today]
   for (const kind of CF_KINDS) {
     const m = mount([])
     const sel = control(m.host, 'Rule')
@@ -126,7 +129,7 @@ console.log('1 · every kind the engine implements is reachable, and paints')
     const rule = m.last()?.[0]
     ok(rule?.kind === kind, `the Rule dropdown builds a ${kind} rule`)
     const painted = evaluateRules([rule], sample).filter(Boolean).length
-    ok(painted > 0, `  …and the ${kind} rule it built actually paints cells (${painted} of 5)`)
+    ok(painted > 0, `  …and the ${kind} rule it built actually paints cells (${painted} of ${sample.length})`)
   }
   // SPELLED OUT, not counted. A check derived from CF_KINDS would shrink with
   // it: deleting four entries would delete four checks and pass. These are the
@@ -134,9 +137,10 @@ console.log('1 · every kind the engine implements is reachable, and paints')
   // dropping one is a failure rather than a smaller test run — and read off the
   // DROPDOWN a person sees, not off the constant behind it.
   const offered = control(mount([]).host, 'Rule').children.map((o: any) => o.value)
-  ok(['cellValue', 'colorScale', 'dataBar', 'topN', 'duplicates', 'formula']
+  ok(['cellValue', 'colorScale', 'dataBar', 'topN', 'duplicates', 'formula',
+    'iconSet', 'topPercent', 'average', 'unique', 'dateOccurring']
     .every((k) => offered.includes(k)) && offered.includes('none'),
-    'and the dropdown itself offers all six by name, plus "No formatting"')
+    'and the dropdown itself offers all eleven by name, plus "No formatting"')
 }
 
 console.log('\n2 · the job: flag anyone over 40 hours')
@@ -220,13 +224,13 @@ console.log('\n4 · turning it off leaves the file as it found it')
 
 console.log('\n5 · a rule this build cannot read is offered back, not deleted')
 {
-  const later: any = { kind: 'iconSet', icons: 'arrows' }
+  const later: any = { kind: 'sparkline', icons: 'arrows' }
   const m = mount([later])
   const sel = control(m.host, 'Rule')
   const values = sel.children.map((o: any) => o.value)
-  ok(values.includes('iconSet'),
+  ok(values.includes('sparkline'),
     'an unknown kind keeps its own entry in the dropdown, so it can be selected back to')
-  ok(sel.children.find((o: any) => o.selected)?.value === 'iconSet' && m.wrote.length === 0,
+  ok(sel.children.find((o: any) => o.selected)?.value === 'sparkline' && m.wrote.length === 0,
     'it is the option that is SELECTED, and merely drawing the section rewrites nothing')
   ok((m.host as any).querySelectorAll('.dp-note').some((p: any) => /later build/.test(p.textContent)),
     'the section says where it came from rather than showing empty controls')

@@ -25,6 +25,7 @@
 //
 // Nothing here touches the DOM: it is pure data, so it is provable in CI.
 
+import { columnId } from './sync/safekey.ts'
 import type { Column, ColumnData, ColumnType, TableSheet } from './model.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL } from './format.ts'
@@ -400,6 +401,12 @@ export function inferColumn(values: string[]): Inference {
   return { type: 'text', failed: 0 }
 }
 
+/** Why a column that looks like dates stayed text: one sentence for the import,
+ *  for "Make this a dataset" and for Text to columns. */
+export const datesUnclear = (a: NonNullable<Inference['ambiguous']>, column: string): string => a.fits === 'none'
+  ? t('“{column}” looks like dates, but no single day/month order fits every value. It came in as text — set the column type to choose.', { column })
+  : t('“{column}” looks like dates, but every value reads as either DD/MM or MM/DD and the file doesn’t say which. It came in as text — set the column type to choose.', { column })
+
 // --- Encoding --------------------------------------------------------------
 
 /**
@@ -437,8 +444,6 @@ export interface ImportResult {
   delimiter: string
 }
 
-const slug = (s: string, i: number): string =>
-  (s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
 
 /** Coerce one raw string under the convention inference chose. */
 export function coerce(raw: string, inf: Inference): unknown {
@@ -504,7 +509,7 @@ export function importDelimited(
   const data: Record<string, ColumnData> = {}
 
   names.forEach((rawName, i) => {
-    let id = slug(rawName, i)
+    let id = columnId(rawName, i)
     if (ids.has(id)) {
       let n = 2
       while (ids.has(`${id}-${n}`)) n++
@@ -522,9 +527,7 @@ export function importDelimited(
       findings.push({
         code: 'date-ambiguous',
         column: rawName || id,
-        message: inf.ambiguous.fits === 'both'
-          ? t('“{column}” looks like dates, but every value reads as either DD/MM or MM/DD and the file doesn’t say which. It came in as text — set the column type to choose.', { column: rawName || id })
-          : t('“{column}” looks like dates, but no single day/month order fits every value. It came in as text — set the column type to choose.', { column: rawName || id }),
+        message: datesUnclear(inf.ambiguous, rawName || id),
       })
     }
     if (inf.failed) {

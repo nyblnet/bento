@@ -28,5 +28,7 @@ export function safeColor(v: unknown): string | null {
   if (!s || s.length > 32) return null
   if (!/^[#a-zA-Z0-9(),.%\s/-]+$/.test(s)) return null
   if (/url|expression|@|\\/i.test(s)) return null
+  // (a function is one that makes a colour, by name: what else a style knows, today or later, is none)
+  if ([...s.matchAll(/([a-z-]*)\s*\(/gi)].some((m) => !/^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|var)$/i.test(m[1]))) return null
   return s
 }

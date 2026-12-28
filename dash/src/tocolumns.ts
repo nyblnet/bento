@@ -45,8 +45,12 @@
 // So: a `split` step, declared in model.ts beside the others, executed in
 // steps.ts, and reduced to derives on the one arm where derives are honest.
 
-import { coerce, cutField, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
+import { columnId } from './sync/safekey.ts'
+import { TYPE_LABEL } from './format.ts'
+import { t } from './i18n.ts'
+import { coerce, cutField, datesUnclear, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
 import type { CanvasCell, CanvasSheet, Column, ColumnType, Step, TableSheet } from './model.ts'
+import { withoutContent } from './canvascell.ts'
 import { readCell, type Patch } from './store.ts'
 import { PROVENANCE_OPS } from './steps.ts'
 
@@ -91,8 +95,6 @@ export function splitWidth(values: readonly unknown[], spec: SplitSpec): number 
 
 // --- naming ------------------------------------------------------------------
 
-const slug = (s: string, i: number): string =>
-  (s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
 
 /**
  * The columns a split of `source` would produce, named from it.
@@ -105,7 +107,7 @@ export function proposedColumns(
   sourceName: string, sourceId: string, n: number,
 ): Array<{ id: string; name: string }> {
   return Array.from({ length: n }, (_, i) => ({
-    id: `${slug(sourceId, i)}-${i + 1}`,
+    id: `${columnId(sourceId, i)}-${i + 1}`,
     name: `${sourceName} ${i + 1}`,
   }))
 }
@@ -185,35 +187,35 @@ export function planSplit(
   if (over) {
     findings.push({
       code: 'split-ragged',
-      message: `${over} value${over === 1 ? '' : 's'} split into more than ${width} field${width === 1 ? '' : 's'}; the extra fields are NOT in the result. Add columns, or the tail is dropped.`,
+      message: t('Values that split into more than {width} parts: {n}. The extra parts are NOT in the result: add columns, or the rest is dropped.', { width, n: over }),
     })
   }
 
   const columns: Column[] = []
   const out: unknown[][] = []
-  into.forEach((t, i) => {
+  into.forEach((c, i) => {
     const raw = fields.map((r) => r[i])
     const inf: Inference = inferColumn(raw)
     if (inf.ambiguous) {
       findings.push({
-        code: 'split-ambiguous', column: t.name,
-        message: `"${t.name}" looks like dates, but ${inf.ambiguous.detail}. Kept as text — set the column type to choose.`,
+        code: 'split-ambiguous', column: c.name,
+        message: datesUnclear(inf.ambiguous, c.name),
       })
     }
     if (inf.failed) {
       findings.push({
-        code: 'split-coerce-failed', column: t.name,
-        message: `${inf.failed} value${inf.failed === 1 ? '' : 's'} in "${t.name}" could not be read as ${inf.type} and are blank.`,
+        code: 'split-coerce-failed', column: c.name,
+        message: t('Values in “{name}” that could not be read as {type}: {n}. They are blank.', { name: c.name, type: t(TYPE_LABEL[inf.type]), n: inf.failed }),
       })
     }
     if (raw.every((s) => s.trim() === '')) {
       findings.push({
-        code: 'split-empty', column: t.name,
-        message: `"${t.name}" is empty on every row — the split produced fewer fields than columns.`,
+        code: 'split-empty', column: c.name,
+        message: t('“{name}” is empty on every row: the split gave fewer parts than columns.', { name: c.name }),
       })
     }
     columns.push({
-      id: t.id, name: t.name, type: inf.type as ColumnType,
+      id: c.id, name: c.name, type: inf.type as ColumnType,
       ...(inf.parsed ? { parsed: inf.parsed } : {}),
       ...(inf.failed ? { failed: inf.failed } : {}),
     } as Column)
@@ -451,7 +453,7 @@ export function planCanvasSplit(
   if (skipped) {
     findings.push({
       code: 'split-empty',
-      message: `${skipped} cell${skipped === 1 ? '' : 's'} in the selection hold a formula and were left alone — splitting what a formula printed would replace the formula with pieces of its own output.`,
+      message: t('Cells in the selection that hold a formula: {n}. They were left alone, because splitting a result would replace the formula with pieces of it.', { n: skipped }),
     })
   }
   const width = splitWidth(raw, spec)
@@ -467,7 +469,7 @@ export function planCanvasSplit(
       if (k > 0 && had && (had.v != null || (typeof had.f === 'string' && had.f !== ''))) overwrites++
       const text = fields[k] ?? ''
       // Appearance, notes and number formats stay: a split moves CONTENT.
-      const { v: _v, f: _f, ...rest } = (had ?? {}) as Record<string, unknown>
+      const rest = { ...withoutContent(had) } as Record<string, unknown>
       const next = text === '' ? rest : { ...rest, v: text }
       cells[at] = Object.keys(next).length ? (next as CanvasCell) : null
       if (cells[at] === null && had === undefined) delete cells[at]
@@ -479,7 +481,7 @@ export function planCanvasSplit(
   const into = Array.from({ length: width }, (_, i) => ({ id: `f${i}`, name: `Field ${i + 1}` }))
   findings.push(...planSplit(raw, spec, into).findings)
   const patches: Patch[] = Object.keys(cells).length
-    ? [{ op: 'setCanvasCells', sheet: sheet.id, cells }]
+    ? [{ op: 'setCanvasCells', sheet: sheet.id, cells, whole: true }]
     : []
   return { patches, findings, overwrites, width }
 }

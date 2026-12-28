@@ -25,6 +25,7 @@
 // refuse a plaintext read or write. The store refuses as a BACKSTOP, so without
 // this a reverted dash guard would be masked by it and every row would stay
 // green. A throw is scored as a failed check, so the summary line still prints.
+import { NO_NET } from './lib/dash-no-net.mjs'
 import { readFileSync } from 'node:fs'
 import { openSealed, savedFile, scanIndexedDB, sealtestShell } from './lib/sealed-boot.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -49,7 +50,7 @@ async function retitle(page, text) {
   await page.locator('.dx-title').dispatchEvent('input')
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 try {
   // ---- rows 1–3 on the shared test document, sealed and unsealed
   for (const sealed of [true, false]) {

@@ -7,9 +7,9 @@
 //
 //   node --no-warnings scripts/test-spaces-live-random.ts [--rounds N] [--seeds a,b,c] [--people N] [--batched]
 //
-// `--batched`: what one person does between two pauses travels in one batch. Two changes in one line do then, and the engine
-// (kernel/src/sync/crdt.ts diffText) sends everything between them as deleted and written anew: with two people at it, those
-// letters are there twice now and then. Until that is settled there, each act goes by itself.
+// `--batched`: what one person does between two pauses travels in one batch, as in the app. Two changes in one line do then:
+// they were sent as one, with everything between them written anew, and with two people at it those letters were there twice
+// now and then (kernel/src/sync/crdt.ts diffText, test-sync-two-places.ts). Without it, each act goes by itself.
 //
 // Spaces' own Store and SyncSession, the kernel's transport and the real relay code (lib/live-room.ts), in one process. Every
 // letter typed is a character of its own, so a row can say WHOSE letter is gone and not only that two copies agree: copies

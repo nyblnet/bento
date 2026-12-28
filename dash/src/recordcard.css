@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   The record card (recordcard.ts). It lives in the properties panel and rides
+   the panel's own rhythm tokens: every row is a KIT row, so this file only
+   lays out what KIT has no part for — the heading bar, the formula line, the
+   comment list and the ⤢ in the hovered row's gutter. */
+
+.drc:focus { outline: none; }
+.drc:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+
+.drc-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--dp-gap);
+  margin-bottom: var(--dp-pitch);
+}
+.drc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.drc-nav { padding: 0 8px; }
+
+.drc-hidden > :first-child { font-style: italic; }
+.drc-formula,
+.drc-shown {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.drc-ctl.dp-value:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+
+.drc-comment {
+  border-left: 2px solid var(--line-strong);
+  padding-left: var(--dp-gap);
+  margin-bottom: var(--dp-pitch);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.drc-resolved { opacity: 0.6; }
+.drc-meta { color: var(--muted); font-size: 11px; }
+.drc-text,
+.drc-reply { overflow-wrap: anywhere; white-space: pre-wrap; }
+.drc-reply { color: var(--ink-2); margin-top: 2px; }
+.drc-compose {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  margin-bottom: var(--dp-pitch);
+}
+
+/* the ⤢ at the left of the hovered row's gutter */
+.drc-expand {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.drc-expand:hover { background: var(--hover); }
