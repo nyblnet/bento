@@ -1509,7 +1509,8 @@ export class Store {
     }
   }
 
-  private invert(e: Entry): Entry {
+  /** null: it could not be done, and stays to be tried again */
+  private invert(e: Entry): Entry | null {
     const inverse: Patch[] = []
     const touched: Touched = {}
     let bytes = 0
@@ -1520,7 +1521,13 @@ export class Store {
     this.later = null
     const back = this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse.slice()
     for (const p of back.slice()) if (p.op === 'setCanvasCells' && p.moved) back.push(...goesBack(this.doc, p.moved, back))
-    const list = this.runBefore(back.some((p) => 'fits' in p) ? back.filter((p) => !('fits' in p) || !this.stillNeeds?.(p, back)) : back, false)
+    let list: Patch[]
+    try { list = this.runBefore(back.some((p) => 'fits' in p) ? back.filter((p) => !('fits' in p) || !this.stillNeeds?.(p, back)) : back, false) } catch (err) {
+      // (a colleague typed a word in the column since, say, and the type that it had cannot hold it. It threw, nothing happened, and the
+      // step was gone. Nothing has been written yet: it is said, and the step stays, for when that is out of the way)
+      this.say(t('Nothing was changed. {why}', { why: String((err as Error)?.message ?? err) }))
+      return null
+    }
     for (const p of list) {
       const r = applyPatch(this.doc, p)
       inverse.unshift(r.inverse)
@@ -1566,6 +1573,7 @@ export class Store {
     const e = this.undoStack.pop()
     if (!e) return false
     const back = this.invert(e)
+    if (!back) { this.undoStack.push(e); return false }
     if (back.inverse.length) this.redoStack.push(back) // (none: it was refused, which live editing says)
     return true
   }
@@ -1578,6 +1586,7 @@ export class Store {
     const e = this.redoStack.pop()
     if (!e) return false
     const back = this.invert(e)
+    if (!back) { this.redoStack.push(e); return false }
     if (back.inverse.length) this.undoStack.push(back)
     return true
   }

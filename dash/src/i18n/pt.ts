@@ -818,6 +818,7 @@ export const pt: Catalog = {
   "Cells that keep their text, because it names no record, or more than one: {n}.": "Células que mantêm o texto, porque não indica nenhum registro ou indica mais de um: {n}.",
   "Cells left as they were, because the text names no record, or more than one: {n}.": "Células deixadas como estavam, porque o texto não indica nenhum registro ou indica mais de um: {n}.",
   "Links not made, because the cell in the other table already holds a text that is no record: {n}.": "Vínculos não criados, porque a célula da outra tabela já contém um texto que não é um registro: {n}.",
+  "Nothing was changed. {why}": "Nada foi alterado. {why}",
   "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "Horas deixadas de fora em “{column}”: {n}. Uma coluna de datas guarda apenas o dia.",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "Valores em “{column}” que não podem ser lidos como {type}: {n}, por exemplo “{value}”. A coluna ficou como estava.",
   "Untitled workbook": "Pasta de trabalho sem título",

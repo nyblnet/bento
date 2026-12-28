@@ -805,6 +805,7 @@ export const zhHans: Catalog = {
   "Cells that keep their text, because it names no record, or more than one: {n}.": "因文本不对应任何记录或对应多条记录而保留原文本的单元格：{n} 个。",
   "Cells left as they were, because the text names no record, or more than one: {n}.": "因文本不对应任何记录或对应多条记录而未改动的单元格：{n} 个。",
   "Links not made, because the cell in the other table already holds a text that is no record: {n}.": "因另一张表的单元格中已有不是记录的文本而未建立的关联：{n} 个。",
+  "Nothing was changed. {why}": "未做任何更改。{why}",
   "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "“{column}”中省去的时刻：{n} 个。日期列只保留日期。",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "“{column}”中无法读作 {type} 的值：{n}，例如“{value}”。该列保持原样。",
   "Untitled workbook": "未命名工作簿",

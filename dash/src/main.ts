@@ -48,6 +48,7 @@ import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
 import { SyncSession } from './sync/session.ts'
+import { leftOut as notValid } from './sync/origin.ts'
 import { notThere } from './sync/crdt.ts'
 import { mountPresence } from './presenceui.ts'
 import { mountCellHistory } from './cellhistoryui.ts'
@@ -3250,6 +3251,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
 
   // --- the scripting/agent surface
   ;(window as unknown as Record<string, unknown>).bento = {
+    /** edits and values of states that were not valid, and were left out (sync/origin.ts) */
+    get leftOut() { return notValid.count },
     format: doc.format,
     get doc() { return store.doc },
     serialize: () => serializeFile(fileCopy(store)),

@@ -805,6 +805,7 @@ export const ja: Catalog = {
   "Cells that keep their text, because it names no record, or more than one: {n}.": "一致するレコードがないか複数あるため、テキストのまま残したセル: {n} 件。",
   "Cells left as they were, because the text names no record, or more than one: {n}.": "一致するレコードがないか複数あるため、変更しなかったセル: {n} 件。",
   "Links not made, because the cell in the other table already holds a text that is no record: {n}.": "もう一方の表のセルにレコードではないテキストがすでにあるため、作成しなかったリンク: {n} 件。",
+  "Nothing was changed. {why}": "何も変更されていません。{why}",
   "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "「{column}」で省かれた時刻: {n} 件。日付の列に残るのは日付だけです。",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "「{column}」のうち {type} として読み取れない値: {n} (例: 「{value}」)。列は元のままです。",
   "Untitled workbook": "無題のブック",

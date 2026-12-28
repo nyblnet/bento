@@ -305,7 +305,8 @@ none is left to undo the step is refused. Cells that belong together, as after R
 say so (`whole` on the patch) and go all or none. A row or column of a SPREADSHEET that the step put in and somebody else has
 filled, or given a size, stays where it is, the rest goes, and that is said. And what somebody else wrote beside the step stays:
 of a cell that one typed in and the other coloured, each half is its own; of the names, each name.
-A step that is refused is gone from the undo list, and those before it are asked in the same way.
+A step that is refused is gone from the undo list, and those before it are asked in the same way. One that the store cannot carry out for
+another reason (a word in a column whose old type cannot hold it) says that reason, and stays.
 A new name for a tab, a dataset or a column writes no formula (§6.9c, rule 2), so nobody's is written over by one.
 
 **What it puts back goes back to its place** (`beside_`), not to the number it had. A dataset's row has the order key it

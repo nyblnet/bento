@@ -25349,11 +25349,20 @@ Guarded by `scripts/test-shell-loader.ts`.
   everywhere, whatever the column is by now. **A link holds row numbers,** which say nothing once the column is no link: written while a
   colleague made the column plain, they stood there as `3, 2`. So an edit of a link's cell carries what the records are called, as its author
   saw them (`names`), and that is what stands in a column that is no link; the numbers count as long as it is one, whatever the records are
-  called by then. A deleted record's name is in no file: that there was one is said, and who needs it asks, as for any text that a file left out. **Text in a link column** is looked up each time it is shown (`linkCells`): is
+  called by then. The names go by the number of the record, and not as a list beside the values: an edit that was cut down to some of its rows had
+  a list of another length, and was refused by everybody, with the whole state it was in. **A record that was ever deleted has no name,** for
+  everybody and for good (its mark in `tombs` never goes), as a link shows nothing in its place: so it does not matter who heard what first, and
+  no file has to say it. What the change of the column itself wrote as text is text, and stays. **Text in a link column** is looked up each time it is shown (`linkCells`): is
   one of the names no record's, or two records', it is shown as the text it is and links to nothing. Before, the cell looked empty. A
   paste into a link and a text column made a link go by the same function (`readsNames`): they dropped such names, and took the first of
   two. How many cells keep their text is said. The other side of a link holds nothing itself: there such a cell is left as it was, and a
   link from there to a cell with such a text is not made; both are said.
+- **One bad edit does not cost a state.** In the edits that wait, the ones not delivered, parked values and what was typed, what is not valid is left out by
+  itself, counted (`bento.leftOut`) and said in the console (`readState`). What says how the document hangs together is taken whole or not at all, as
+  before. And no window sends what its own check would refuse: the random lives look at every edit, state and file as it leaves.
+- **An undo says the type that the column has at the end of the step** with the values it writes first (`ends`). `31/12/2024`, typed into a column of dates,
+  stays as it is written; after such an undo it was `2024-12-31` for the others and not for whoever undid it. (Numbers cannot get there by typing.)
+- **An undo that throws** before it has written anything is said, with the reason, and stays on the list (`Store.invert`).
 - **A column made one of dates** says how many times of day it left out, and so does an import.
 - **A deleted tab keeps its place** in a window that takes over a state which has never heard of it.
 - **An edit that waits for a column** is made when a state brings the column, as one that waits for a row was.

@@ -28,7 +28,7 @@ export class Ages {
   learn(ops: any[]): void {
     for (const o of ops) {
       const r: Reg = [o.l, o.a]
-      for (const [c, l] of Object.entries(o.names ?? {}) as any) o.rids.forEach((rid: number, i: number) => { const id = this.at(o.sh, rid, c, r); if (l[i] !== null || !this.names.has(id)) this.names.set(id, l[i] ?? '') })
+      for (const [c, x] of Object.entries(o.names ?? {}) as any) for (const rid of o.rids) this.names.set(this.at(o.sh, rid, c, r), x)
       if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, o.col, r), o.v[i] ?? null))
       else if (o.op === 'rins') for (const [c, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, c, r), v[i] ?? null))
     }
@@ -51,7 +51,10 @@ export class Ages {
           const id = this.at(t.id, rid, c.id, age)
           if (!this.said.has(id)) continue
           const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, want = this.said.get(id) ?? null
-          if (String(v) !== String(want) && !(v === null && Array.isArray(want) && this.names.has(id) && s.asTyped?.[n]?.[k]?.as === null) && !(this.names.has(id) && [undefined, ...READ_AS].some((k) => String(v ?? '') === String(k ? readBack(this.names.get(id), k) : this.names.get(id)))) && !READ_AS.some((k) => String(readBack(want, k)) === String(v))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
+          // (a list in a column that is none by now: the choices, or what its records are called, without the ones that were deleted since)
+          const x: any = this.names.get(id), text = Array.isArray(want) && x ? (x.to === undefined ? want : want.flatMap((q: number) => (x.of?.[q] && !s.tombs[`s${NS}${x.to}`] && !s.tombs[`r${NS}${x.to}${NS}${q}`] ? [x.of[q]] : []))).join(', ') : undefined
+          const is = (y: unknown): boolean => String(v) === String(y) || READ_AS.some((q) => String(readBack(y, q)) === String(v))
+          if (!is(want) && !(text !== undefined && (text === '' ? v === null : is(text)))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }
       }
     }

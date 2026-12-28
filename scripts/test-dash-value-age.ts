@@ -265,6 +265,32 @@ if (!ONLY && !process.env.OF && PART === 1) {
     for (const w of [A, B, C]) w.close()
     type = 'link'; first = 'q'
   }
+  // …each of what 94,000 lives found (2026-12-28), by itself. `all`: two people, what they do apart, and a third who hears it all, or takes over a state
+  const all = (f: any, one: (w: any) => void, other: (w: any) => void, look: (w: any) => unknown): string[] => {
+    const [A, B] = people(f); one(A); other(B); const a = own(A), b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a))
+    const C = new Win(copy(f)), D = new Win(copy(f)), E: any = new Win(A.file()); C.session.applyRemote(copy([...b, ...a])); for (const w of [B, A]) { const z = copy(w.session.snapshot()); D.session.applySnapshot(z.doc, z.state) }
+    const l = [A, B, C, D, E].map((w) => JSON.stringify(look(w))); for (const w of [A, B, C, D, E]) w.close(); return l
+  }
+  const cell = (w: any): unknown => { const t = table(w), d = t.data.b; return (d.enc === 'dict' ? d.dict[d.idx[1]] : d.v[1]) ?? null }, put = (w: any, v: unknown): void => w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [v] })
+  const kind = (w: any, k: string | null): void => w.store.commit(kindPatches(w.doc, table(w), table(w).columns.find((c: any) => c.id === 'b'), k, { to: 'z' })), typed = (w: any, x: string): void => w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: x } })
+  const base = (t: string, text = false): any => { type = t; asText = text; const f = based(F); type = 'link'; asText = false; if (!f.sheets.some((x: any) => x.id === 'z')) f.sheets.push(copy(Z)); return f }
+  first = 'q'
+  // (typed into a column of dates it stays as it is written, for it is read by the reader's own order of day and month; numbers never do)
+  is('31/12/2024 in a column of dates that is made a link, and that is undone', all(base('date'), (w) => { put(w, '31/12/2024'); w.did = 1; kind(w, 'link'); w.store.undo() }, () => {}, cell), '"31/12/2024"')
+  is('the choice “no” while the other makes the list checkboxes', all(base('multi', true), (w) => { kind(w, 'multi'); put(w, ['no']); kind(w, null); w.store.undo() }, () => {}, cell), '["no"]')
+  { const f = base('bool'), [A, B] = people(f); kind(A, 'multi'); put(A, ['no']); A.session.state.lamport = 9; typed(B, 'text'); B.session.state.lamport += 20; typed(B, 'bool'); const C: any = new Win(copy(f)); C.session.applyRemote(copy(own(B))); C.session.state.lamport += 1
+    const op = { ...copy(own(A).at(-1)), l: C.session.state.lamport + 30 }; C.session.state.apply(C.doc, [...own(A).slice(0, -1).map(copy), op]); C.doc.sheets[0].columns[1].kind === undefined && is('a choice “no” is unchecked, not empty, among checkboxes', [JSON.stringify(cell(C))], 'false'); for (const w of [A, B, C]) w.close() }
+  is('a link to the second record, in a column that is stored as a dictionary', all(base('link', true), (w) => { kind(w, 'link'); put(w, [2]) }, () => {}, (w) => linkCells(w.doc, table(w), table(w).columns.find((c: any) => c.id === 'b'))[1]), '{"rids":[2]}')
+  // a record that is deleted has no name, for everybody and for good; what stood in the column as text already is text
+  const less = (w: any): void => w.commit({ op: 'deleteRows', sheet: 'z', rids: [1] })
+  is('a link whose one record is deleted, while the other makes the column plain', all(F2, (w) => { pick(w, [3, 1]); less(w) }, (w) => kind(w, null), cell), '"Bo"')
+  is('…and is put back by an undo', all(F2, (w) => { pick(w, [3, 1]); less(w); w.store.undo() }, (w) => kind(w, null), cell), '"Bo"')
+  is('…and deleted by the other, who made the column plain before', all(F2, () => {}, (w) => { kind(w, null); less(w) }, cell), '"Kim, Bo"')
+  // an undo that cannot be: it says so, and stays
+  { type = 'number'; const [A, B] = people(based(F)); type = 'link'; const told: string[] = []; A.store.say = (m: string) => told.push(m); typed(A, 'number'); B.session.state.lamport = 5; typed(B, 'text'); put(B, 'ten'); A.session.applyRemote(copy(own(B)))
+    let threw = ''; const press = (): void => { try { A.store.undo() } catch (e) { threw = String(e).slice(0, 60) } }; press()
+    const after = `${threw} ${told.length} ${/ten/.test(told[0] ?? '')} ${A.store.canUndo} ${JSON.stringify(cell(A))}`; put(B, '10'); A.session.applyRemote(copy(own(B).slice(-1))); press()
+    is('the type that a column has is chosen again, while a colleague makes the column text and types a word in it: undoing that says why it cannot be, and works once the word is gone', [`${after} ${table(A).columns[1].type} ${JSON.stringify(cell(A))}`], ' 1 true true "ten" number 10'); A.close(); B.close() }
   // (an edit that nobody has got yet is in the file as it was made; the name of a record of a deleted table is not even there)
   for (const [what, gone, of] of [['record', { op: 'deleteRows', sheet: 'z', rids: [1] }, (f: any) => f.collab.sync.asTyped], ['table', { op: 'setSheet', id: 'z' }, (f: any) => f]] as Array<[string, any, (f: any) => any]>) {
     const [A] = people(F2); pick(A, [3, 1])

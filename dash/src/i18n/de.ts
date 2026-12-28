@@ -805,6 +805,7 @@ export const de: Catalog = {
   "Cells that keep their text, because it names no record, or more than one: {n}.": "Zellen, die ihren Text behalten, weil er keinen oder mehr als einen Datensatz benennt: {n}.",
   "Cells left as they were, because the text names no record, or more than one: {n}.": "Zellen, die unverändert blieben, weil der Text keinen oder mehr als einen Datensatz benennt: {n}.",
   "Links not made, because the cell in the other table already holds a text that is no record: {n}.": "Nicht angelegte Verknüpfungen, weil die Zelle in der anderen Tabelle schon einen Text enthält, der kein Datensatz ist: {n}.",
+  "Nothing was changed. {why}": "Es wurde nichts geändert. {why}",
   "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "Weggelassene Uhrzeiten in „{column}“: {n}. Eine Datumsspalte behält nur den Tag.",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "Werte in „{column}“, die sich nicht als {type} lesen lassen: {n}, zum Beispiel „{value}“. Die Spalte blieb, wie sie war.",
   "Untitled workbook": "Unbenannte Arbeitsmappe",

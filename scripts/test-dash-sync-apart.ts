@@ -634,6 +634,16 @@ console.log('\nrandom lives')
   const RICH = 10_000_000, { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
   const F1 = copy(F0); F1.sheets.push({ id: 'z', name: 'People', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }, { id: 'l', name: 'L', type: 'text', kind: 'link', to: 't' }, { id: 'k', name: 'K', type: 'bool' }], data: { n: { enc: 'raw', v: ['Kim', 'Bo', 'Al', 'Bo'] }, l: { enc: 'raw', v: [[1], null, [2, 3], null] }, k: { enc: 'raw', v: [true, false, null, true] } } })
   const TYPED = ['Kim', 'Al, Kim', 'Bo', 'Zed', 'x, y', '2', '001', '1,200.5', '1,234', '$7.50', '12.5%', 'yes', 'no', '2024-05-06', '1/2/2024', '2024-03-01 14:00', 5, 0.12, 1200.5, true, false]
+  /** NO WINDOW SENDS WHAT ITS OWN CHECK WOULD REFUSE: every edit, every state and every file is looked at as it leaves. */
+  const { validOp } = await import('../dash/src/sync/crdt.ts') as any, origin = await import('../dash/src/sync/origin.ts') as any
+  let unsound = ''
+  const sound = (who: any, ops: any[] | undefined, state?: any): void => {
+    if (unsound) return
+    const bad = (ops ?? []).find((o) => !validOp(o)); if (bad) unsound = `${who.session.actor} sends an edit that is not valid: ${JSON.stringify(bad).slice(0, 300)}`
+    if (!state) return
+    const n = origin.leftOut?.count ?? 0, read = origin.readState(copy(state))
+    if (!read || (origin.leftOut?.count ?? 0) > n) unsound = `${who.session.actor} sends a state ${read ? 'with something in it that is' : 'that is'} not valid`
+  }
   /** The relay's rules without its encryption and its pace: frames in order, one snapshot, replay. */
   class Room {
     seq = 0; snap: any = null; ops: Array<{ q: number; f: any }> = []; here = new Set<any>()
@@ -643,7 +653,7 @@ console.log('\nrandom lives')
         kind: 'online', open: false, first: true, onFrame: null,
         send(f: any) {
           if (!tr.open) return
-          const g = copy(f)
+          const g = copy(f); sound(w, f.ops, f.t === 'snap' ? f.state : undefined)
           if (f.t === 'ops') { room.seq++; room.ops.push({ q: room.seq, f: g }); w.session.delivered?.(f.ops) }
           else if (!['snap', 'need', 'hello', 'want', 'give'].includes(f.t)) return
           for (const o of room.here) if (o !== tr) o.box.push(copy(g))
@@ -658,7 +668,7 @@ console.log('\nrandom lives')
       if (w.session.onRelayReady(seen, true) || room.seq === 0) room.upload(w)
       w.tr = tr
     }
-    upload(w: any) { if (w.tr?.box.length) return; this.snap = { q: this.seq, ...copy(w.session.snapshot()) }; this.ops = this.ops.filter((o) => o.q > this.seq) }
+    upload(w: any) { if (w.tr?.box.length) return; this.snap = { q: this.seq, ...copy(w.session.snapshot()) }; sound(w, undefined, this.snap.state); this.ops = this.ops.filter((o) => o.q > this.seq) }
   }
   const shown: string[] = []
   let bad = 0, rebuilt = 0, merged = 0
@@ -670,7 +680,14 @@ console.log('\nrandom lives')
   /** `tape`: what was drawn at each step, so that a life can be lived again without some of them. */
   type Tape = Record<'a' | 'b', Record<number, number[]>>
   const LAST = 1e6
-  const life = (seed: number, steps: number, opts: { tape?: Tape; replay?: boolean; skip?: Set<number>; say?: boolean; tell?: boolean } = {}): string | null => {
+  const life = (seed: number, steps: number, opts: any = {}): string | null => {
+    const rnd = Math.random
+    try { return life_(seed, steps, opts) } catch (e) { // (an act that throws is a fault as any other, and the next life is lived all the same)
+      Math.random = rnd; const at = String((e as Error)?.stack ?? e).split('\n'); if (opts.tell || opts.say) console.log(`    seed ${seed} (STEPS=${steps}): ${at.slice(0, 4).join(' ').slice(0, 400)}`)
+      return `an error: ${at[0].replace(/[“‘].*?[”’]|\d+/g, '_').slice(0, 80)}`
+    }
+  }
+  const life_ = (seed: number, steps: number, opts: { tape?: Tape; replay?: boolean; skip?: Set<number>; say?: boolean; tell?: boolean } = {}): string | null => {
     const { tape, skip } = opts, say = opts.say ? (what: string, x: unknown, w: any): void => console.log(`  ${String(step).padStart(4)} ${w.session.actor} ${what} ${x}`) : null
     const drawn = (k: 'a' | 'b', r: () => number) => { const at: Record<number, number> = {}; return () => { const l = tape ? tape[k][step] ??= [] : null, i = at[step] = (at[step] ?? -1) + 1; return !l ? r() : i < l.length ? l[i] : opts.replay ? prng(step * 77 + i)() : (l.push(r()), l[i]) } }
     let step = -1; const rnd = drawn('a', prng(seed * 7919)), pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]
@@ -679,7 +696,7 @@ console.log('\nrandom lives')
     const room = new Room(); let block = 1
     const start = copy(seed >= RICH ? F1 : F0); start.docId = `r${seed}`
     const files: any[] = [start], wins: any[] = []
-    const open = (f: any) => { const w: any = new Win(copy(f)); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
+    const open = (f: any) => { const w: any = new Win(copy(f)); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
     const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
     const edit = (w: any) => {
       const d = w.doc, t = pick(d.sheets.filter((s: any) => s.kind === 'table') as any[]), g = pick(d.sheets.filter((s: any) => s.kind === 'canvas') as any[])
@@ -714,7 +731,7 @@ console.log('\nrandom lives')
       if (live.length && flat.length) return w.commit({ op: 'setOverrides', sheet: t.id, keys: [`${pick(live as any[]).id}:${pick(flat)}`], v: [rnd() < 0.5 ? { bold: true } : { v, why: 'w' }] })
     }
     open(start)
-    ages.forget()
+    ages.forget(); unsound = ''
     let broke = ''
     const look = (when: unknown, l: any[]): void => { if (!broke) for (const w of l) { const x = ages.wrong(w); if (x) { broke = x; if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}): at step ${when}, ${w.session.actor}, ${x}`); return } } }
     for (let i = 0; i < steps; i++) {
@@ -758,13 +775,14 @@ console.log('\nrandom lives')
       }
     }
     look('end, all shown', [...all, late])
-    let how: string | null = broke ? 'an age without its value' : null
+    let how: string | null = unsound ? 'something that is not valid was sent' : broke ? 'an age without its value' : null
+    if (unsound && (opts.tell || say)) console.log(`    seed ${seed} (STEPS=${steps}): ${unsound}`)
     if (apart >= 0) {
       const l = [...all, late], see = l[0].see(), o = l[apart].see(); let d = 0
       while (d < see.length && see[d] === o[d]) d++
       // (what differs, so that a life that is cut down stays the same fault)
       const parts = (w: any): any => { const { sheets, ...rest } = JSON.parse(w.see()); return { rest, tabs: sheets.map((s: any) => s.id), ...Object.fromEntries(sheets.flatMap((s: any) => Object.entries(s).map(([k, v]) => [`${s.kind}${s.kind === 'table' && s.id !== 't' ? ` ${s.id}` : ''}.${k}`, v]))) } }, [p, r] = [parts(l[0]), parts(l[apart])]
-      how = broke ? how : see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join() || 'something'
+      how = how ? how : see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join() || 'something'
       if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
       if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
@@ -774,7 +792,8 @@ console.log('\nrandom lives')
   }
   // Lives that ended apart once (2026-12-28), each for a reason of its own: the rows above have those by themselves.
   const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140], [2006213, 70], [2104852, 70], [2208313, 140], [9104097, 140], [9104215, 140],
-    [10000068, 70], [10001009, 70], [10001094, 70], [10002025, 70], [10010129, 70], [10012046, 140], [10022091, 140], [10042189, 140], [10044087, 140], [10063143, 140]]
+    [10000068, 70], [10001009, 70], [10001094, 70], [10002025, 70], [10010129, 70], [10012046, 140], [10022091, 140], [10042189, 140], [10044087, 140], [10063143, 140],
+    [20130003, 140], [20230548, 140], [20040071, 140], [20490242, 140], [20050378, 140], [20050576, 140], [20521155, 140], [20580048, 140], [20581138, 140], [20150290, 70], [20511214, 140]]
   if (process.argv.includes('--shrink')) {
     const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
     const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }

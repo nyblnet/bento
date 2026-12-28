@@ -805,6 +805,7 @@ export const fr: Catalog = {
   "Cells that keep their text, because it names no record, or more than one: {n}.": "Cellules qui gardent leur texte, car il ne nomme aucun enregistrement, ou plusieurs : {n}.",
   "Cells left as they were, because the text names no record, or more than one: {n}.": "Cellules laissées telles quelles, car le texte ne nomme aucun enregistrement, ou plusieurs : {n}.",
   "Links not made, because the cell in the other table already holds a text that is no record: {n}.": "Liens non créés, car la cellule de l’autre table contient déjà un texte qui n’est pas un enregistrement : {n}.",
+  "Nothing was changed. {why}": "Rien n’a été modifié. {why}",
   "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "Heures laissées de côté dans « {column} » : {n}. Une colonne de dates ne garde que le jour.",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "Valeurs de « {column} » qui ne peuvent pas être lues comme {type} : {n}, par exemple « {value} ». La colonne est restée telle quelle.",
   "Untitled workbook": "Classeur sans titre",
