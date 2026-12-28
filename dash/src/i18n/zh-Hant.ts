@@ -802,6 +802,7 @@ export const zhHant: Catalog = {
   "Cells in the selection that hold a formula: {n}. They were left alone, because splitting a result would replace the formula with pieces of it.": "所選範圍中含公式的儲存格：{n}。已保持原樣，因為分割計算結果會用其片段取代公式。",
   "What’s new →": "更新內容 →",
   "bento/dash is MIT-licensed; some of its icons are from Lucide. The full notices travel in this file’s source.": "bento/dash 採用 MIT 授權；部分圖示來自 Lucide。完整聲明隨本檔案的原始碼一起提供。",
+  "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "「{column}」中省去的時刻：{n} 個。日期欄只保留日期。",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "「{column}」中無法讀作 {type} 的值：{n}，例如「{value}」。該欄保持原樣。",
   "Untitled workbook": "未命名活頁簿",
   "The story is not in the export.": "故事不在匯出檔案中。",

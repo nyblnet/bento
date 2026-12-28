@@ -433,6 +433,8 @@ export function decorateKinds(root: HTMLElement, store: Store, s: TableSheet): v
           chip.dataset.rid = String(trid)
           box.append(chip)
         }
+        // (text that is no record's name, or more than one's)
+        if (!links![row]?.length) { const text = derivedFor(store, s)?.vectors.get(c.id)?.[row]; if (typeof text === 'string') box.append(el('span', 'dk-text', text)) }
         if (!store.readOnly && target) {
           const add = el('span', 'dk-plus', '+')
           add.setAttribute('role', 'button')

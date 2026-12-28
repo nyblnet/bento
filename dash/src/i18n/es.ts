@@ -802,6 +802,7 @@ export const es: Catalog = {
   "Cells in the selection that hold a formula: {n}. They were left alone, because splitting a result would replace the formula with pieces of it.": "Celdas de la selección que contienen una fórmula: {n}. Se dejaron como estaban, porque dividir un resultado sustituiría la fórmula por sus partes.",
   "What’s new →": "Novedades →",
   "bento/dash is MIT-licensed; some of its icons are from Lucide. The full notices travel in this file’s source.": "bento/dash tiene licencia MIT; algunos de sus iconos son de Lucide. Los avisos completos viajan en el código fuente de este archivo.",
+  "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "Horas omitidas en «{column}»: {n}. Una columna de fechas guarda solo el día.",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "Valores de «{column}» que no se pueden leer como {type}: {n}, por ejemplo «{value}». La columna se dejó como estaba.",
   "Untitled workbook": "Libro sin título",
   "The story is not in the export.": "La historia no está en la exportación.",

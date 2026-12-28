@@ -190,6 +190,11 @@ console.log('\n6 · what each type keeps comes back from its own text, by the on
   const s = new Store(mk(['0.0000001', '5'])); (s.doc.sheets[0] as any).data.amt = { enc: 'raw', v: ['1e-7', '5'] }
   ok(setColumnType(s, 's1', 'amt', 'number', () => {}) && JSON.stringify((s.doc.sheets[0] as any).data.amt.v) === '[1e-7,5]', 'a change of type reads 1e-7 as well')
   const c = new Store(mk(['✓', '✗']))
+  const heard: string[] = [], day = new Store(mk(['2024-03-01 14:00', '2024-03-02', '2024-03-03T00:00:00', '2024-03-04 09:30']))
+  ok(setColumnType(day, 's1', 'amt', 'date', (m: string) => heard.push(m)) && heard.length === 1 && /left out: 2\./.test(heard[0]), `times of day that a date column does not keep are counted, midnight not: ${heard}`)
+  const imp = await import('../dash/src/import.ts') as any
+  const got = imp.importDelimited?.('Day,N\n2024-03-01 14:00,1\n2024-03-02 08:15,2\n', 'x')
+  ok(!!got?.findings.some((f: any) => f.code === 'time-cut' && /left out: 2\./.test(f.message)), 'and an import lists them')
   ok(setColumnType(c, 's1', 'amt', 'bool', () => {}) && JSON.stringify((c.doc.sheets[0] as any).data.amt.v) === '[true,false]', '✓ is a yes')
 }
 

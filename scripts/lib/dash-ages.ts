@@ -17,15 +17,18 @@ const newer = (x: Reg, y: Reg | undefined): boolean => !y || x[0] > y[0] || (x[0
 
 export class Ages {
   private said = new Map<string, unknown>()
+  /** …and what the records are called that it links to */
+  private names = new Map<string, unknown>()
   private at = (sh: string, rid: number, col: string, r: Reg): string => `${sh}${NS}${rid}${NS}${col}${NS}${r[0]}${NS}${r[1]}`
   constructor() {
     const me = this, was = (SyncSession as any).prototype.remember
     ;(SyncSession as any).prototype.remember = function (ops: any[], ...x: any[]) { me.learn(ops); return was.call(this, ops, ...x) }
   }
-  forget(): void { this.said.clear() }
+  forget(): void { this.said.clear(); this.names.clear() }
   learn(ops: any[]): void {
     for (const o of ops) {
       const r: Reg = [o.l, o.a]
+      for (const [c, l] of Object.entries(o.names ?? {}) as any) o.rids.forEach((rid: number, i: number) => this.names.set(this.at(o.sh, rid, c, r), l[i]))
       if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, o.col, r), o.v[i] ?? null))
       else if (o.op === 'rins') for (const [c, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, c, r), v[i] ?? null))
     }
@@ -48,7 +51,7 @@ export class Ages {
           const id = this.at(t.id, rid, c.id, age)
           if (!this.said.has(id)) continue
           const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, want = this.said.get(id) ?? null
-          if (String(v) !== String(want) && !READ_AS.some((k) => String(readBack(want, k)) === String(v))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
+          if (String(v) !== String(want) && !(this.names.has(id) && String(v) === String(this.names.get(id))) && !READ_AS.some((k) => String(readBack(want, k)) === String(v))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }
       }
     }

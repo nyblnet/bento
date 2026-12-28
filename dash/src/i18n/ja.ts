@@ -802,6 +802,7 @@ export const ja: Catalog = {
   "Cells in the selection that hold a formula: {n}. They were left alone, because splitting a result would replace the formula with pieces of it.": "選択範囲のうち数式が入ったセル: {n}。結果を分割すると数式がその断片に置き換わるため、そのままにしました。",
   "What’s new →": "新着情報 →",
   "bento/dash is MIT-licensed; some of its icons are from Lucide. The full notices travel in this file’s source.": "bento/dash は MIT ライセンスです。アイコンの一部は Lucide のものです。全文はこのファイルのソースに含まれています。",
+  "Times of day in “{column}” that were left out: {n}. A date column keeps only the day.": "「{column}」で省かれた時刻: {n} 件。日付の列に残るのは日付だけです。",
   "Values in “{column}” that cannot be read as {type}: {n}, for example “{value}”. The column was left as it was.": "「{column}」のうち {type} として読み取れない値: {n} (例: 「{value}」)。列は元のままです。",
   "Untitled workbook": "無題のブック",
   "The story is not in the export.": "ストーリーはエクスポートに含まれません。",

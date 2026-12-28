@@ -349,5 +349,28 @@ console.log('\nderived values are memoised by document revision')
   ok(derivedFor(st, sheet(st.doc, 'orders'))!.links.get('client')!.length === 4, 'link rids are cached per column too')
 }
 
+console.log('\ntext in a link column, as a colleague may have written it while somebody made it one')
+{
+  const st = new Store(workbook()), o = sheet(st.doc, 'orders'), c = sheet(st.doc, 'clients')
+  const names = (t: TableSheet) => (t.data[t.columns[0].id] as { v: unknown[] }).v
+  const put = (v: unknown) => { (o.data as any).client = { enc: 'raw', v: [v, null, null, null] } }
+  const shown = () => J([derivedVectors(st.doc, sheet(st.doc, 'orders')).vectors.get('client')![0], linkRids(st.doc, sheet(st.doc, 'orders'), o.columns.find((x) => x.id === 'client')!)[0].length])
+  ;(c.data as any)[c.columns[0].id] = { enc: 'raw', v: ['Ada', 'Bo', 'Cy'] }
+  put('bo, Ada'); ok(shown() === '["Bo, Ada",2]', `names are looked up as the cell is shown: ${shown()}`)
+  put('Ada, Zed'); ok(shown() === '["Ada, Zed",0]', `one that no record has: the text stays to be seen, and links to nothing: ${shown()}`)
+  names(c)[1] = 'Ada'
+  put('Ada'); ok(shown() === '["Ada",0]', `two records of that name: nothing is picked, the text is shown: ${shown()}`)
+  ok(csvOf(st.doc, sheet(st.doc, 'orders')).split('\r\n')[1].includes('Ada'), 'and CSV writes it too')
+  names(c)[1] = 'Ada, Bo'
+  put('Ada, Bo'); ok(shown() === '["Ada, Bo",1]', `a record whose name has a comma in it: ${shown()}`)
+  put('2'); ok(shown() === '["2",0]', `a number that somebody wrote is a name, not the second record: ${shown()}`)
+  put('Zed'); const mirror = c.columns.find((x) => x.inverseOf)!
+  const before = J(o.data.client)
+  for (const p of setLinkPatches(st.doc, c, mirror, c.rids[0][0], [o.rids[0][0]])) applyPatch(st.doc, p)
+  ok(J(o.data.client) === before, 'a link made from the other table does not write over such a text')
+  st.commit(kindPatches(st.doc, sheet(st.doc, 'orders'), sheet(st.doc, 'orders').columns.find((x) => x.id === 'client')!, null))
+  ok(readCell(sheet(st.doc, 'orders').data.client, 0) === 'Zed', 'and it is still there when the column is made plain')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

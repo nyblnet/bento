@@ -401,6 +401,13 @@ export function inferColumn(values: string[]): Inference {
   return { type: 'text', failed: 0 }
 }
 
+const CLOCK = /^\s*\d{4}-\d\d-\d\d[T ](?=.*[1-9])/
+/** What is said when days had times of day with them, which a column of dates does not keep; '' when there were none (midnight is none). */
+export const timesCut = (values: readonly unknown[], column: string): string => {
+  const n = values.filter((v) => typeof v === 'string' && CLOCK.test(v)).length
+  return n ? t('Times of day in “{column}” that were left out: {n}. A date column keeps only the day.', { column, n }) : ''
+}
+
 /** Why a column that looks like dates stayed text: one sentence for the import,
  *  for "Make this a dataset" and for Text to columns. */
 export const datesUnclear = (a: NonNullable<Inference['ambiguous']>, column: string): string => a.fits === 'none'
@@ -433,7 +440,7 @@ export function encodeColumn(values: unknown[], type: ColumnType): ColumnData {
 // --- Building a sheet ------------------------------------------------------
 
 export interface ImportFinding {
-  code: 'ragged-rows' | 'coerce-failed' | 'date-ambiguous' | 'duplicate-header' | 'empty-header'
+  code: 'ragged-rows' | 'coerce-failed' | 'time-cut' | 'date-ambiguous' | 'duplicate-header' | 'empty-header'
   column?: string
   message: string
 }
@@ -565,6 +572,8 @@ export function importDelimited(
       })
     }
 
+    const cut = inf.type === 'date' ? timesCut(raw, rawName || id) : ''
+    if (cut) findings.push({ code: 'time-cut', column: rawName || id, message: cut })
     const values = raw.map((v) => coerce(v, inf))
     columns.push({
       id,

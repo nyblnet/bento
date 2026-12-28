@@ -25280,8 +25280,13 @@ Guarded by `scripts/test-directory-stores.ts`.
   numbers for a moment, came back as `1200.5` where that had been heard, and as typed elsewhere. An undo of an edit from before
   somebody else's change of type writes the value as the column holds it now.
   A column of text may still hold real numbers, and a text typed into a column of numbers stays one, until the type is changed.
-- **Lists of choices** keep their options as a list and change by another way (`kindPatches`), at which everybody ends with the same. One that is
-  written while a colleague makes the column plain, or the other way round, is shown the same, for each shape is read everywhere.
+- **Kinds of columns** change by another way than types (`kindPatches`), and two of them have a stored form of their own. Lists of choices are read
+  everywhere, whatever the column is by now. **A link holds row numbers,** which say nothing once the column is no link: written while a
+  colleague made the column plain, they stood there as `3, 2`. So an edit of a link's cell carries what the records are called, as its author
+  saw them (`names`), and that is what stands in a column that is no link; the numbers count as long as it is one, whatever the records are
+  called by then. A deleted record's name is in no file. **Text in a link column** is looked up each time it is shown (`linkCells`): is
+  one of the names no record's, or two records', it is shown as the text it is and links to nothing. Before, the cell looked empty.
+- **A column made one of dates** says how many times of day it left out, and so does an import.
 - **A deleted tab keeps its place** in a window that takes over a state which has never heard of it.
 - **An edit that waits for a column** is made when a state brings the column, as one that waits for a row was.
 - **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of

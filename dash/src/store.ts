@@ -40,7 +40,7 @@ import { moveRecords } from './sheetfilter.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
-import { encodeColumn, inferColumn, readValue } from './import.ts'
+import { encodeColumn, inferColumn, readValue, timesCut } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
@@ -425,7 +425,8 @@ export function setColumnType(
   try {
     // A type that dash guessed from the first values (`seen`, growth.ts) can be put right although a word stands among them:
     // the word stays what it is, as one typed into a column of numbers does. (In any other column it is refused: applyPatch.)
-    const col = kinded?.columns.find((c) => c.id === colId)
+    const col = kinded?.columns.find((c) => c.id === colId), old = kinded?.data[colId]
+    const cut = next === 'date' && col && old && !col.formula && next !== col.type ? timesCut(expandRids(kinded!).map((_, i) => readCell(old, i)), col.name) : ''
     if (read && kinded && typeof col?.seen === 'string' && !col.formula && next !== col.type && next !== 'text' && kinded.data[colId] && kinded.data[colId].enc !== 'pack') {
       const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was), on = rids.map((_, i) => i).filter((i) => (v[i] ?? null) !== (was[i] ?? null))
       // Only what reads otherwise is written: what a colleague types meanwhile in the other cells stays.
@@ -434,6 +435,7 @@ export function setColumnType(
       else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
       if (said.length) report(said.join(' '))
     } else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
+    if (cut) report(cut)
     return true
   } catch (e) {
     report(e instanceof Error ? e.message : String(e))

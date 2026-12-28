@@ -16,7 +16,7 @@ import type { Column, ColumnKind, ColumnType, DashDoc, RollupAgg, TableSheet } f
 import { KIND_BASE } from './model.ts'
 import { readCell, type Patch, type Store } from './store.ts'
 import type { Vec } from './formula.ts'
-import { derivedVectors, labelIndex, materialize, linkRids, linkTarget, ridAt, ridsFromText, ridsIn, rowLabel, rowOf, setManyLinkPatches } from './links.ts'
+import { derivedVectors, labelIndex, linkCells, materialize, linkRids, linkTarget, namesOf, ridAt, ridsFromText, ridsIn, rowLabel, rowOf, setManyLinkPatches } from './links.ts'
 
 /** The kinds the header menu offers, in menu order. `attachment` waits for its
  *  asset picker, so it is read and kept, never offered. */
@@ -198,8 +198,7 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
   if (col.kind === 'link' && kind !== 'link') {
     const target = col.inverseOf ? tableOf(doc, col.inverseOf.table) : tableOf(doc, col.to)
     if (!col.inverseOf) {
-      const names = linkRids(doc, t, col).map((list) =>
-        target ? list.map((rid) => rowLabel(target, rid)).filter(Boolean).join(', ') || null : null)
+      const names = linkCells(doc, t, col).map((c) => c.text ?? (target ? namesOf(target, c.rids) || null : null))
       if (t.data[col.id] && n) out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: names })
       current = names
       for (const m of mirrorsOf(doc, t, col.id)) out.push({ op: 'removeColumn', sheet: m.sheet.id, col: m.col.id })

@@ -5,6 +5,7 @@
 //
 //   node scripts/test-dash-value-age.ts            (ACTS=3 takes half an hour in one process, 4 hours)
 //   PART=2/4 …   every fourth of them, from the second
+//   OF=link,bool      only the sequences of columns of these types
 //   ONLY='DU/XEDU' node scripts/test-dash-value-age.ts
 //
 // Counted, not drawn: two people, one row of a dataset, and every short sequence of what they can do to it.
@@ -19,6 +20,8 @@
 
 import { Win, copy, sharedBook } from './lib/dash-live-room.ts'
 import { Ages } from './lib/dash-ages.ts'
+const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
+const { linkCells } = await import('../dash/src/links.ts') as any
 
 const ACTS = Number(process.env.ACTS ?? 2), ONLY = process.env.ONLY, [PART, OF] = (process.env.PART ?? '1/1').split('/').map(Number)
 let turn = 0
@@ -35,18 +38,30 @@ const TYPES: Record<string, { v: unknown[]; put: unknown; says: string; is: unkn
   percent: { v: [0.12, 0.5, 1, 0.07], put: 0.33, says: '12.5%', is: 0.125 },
   bool: { v: [true, false, true, false], put: true, says: 'no', is: false },
   date: { v: ['2024-03-01', '2024-03-02', '2024-12-31', '2025-01-01'], put: '2024-06-07', says: '2024-05-06', is: '2024-05-06' },
+  multi: { v: [['Kim'], ['Kim', 'Bo'], ['Al'], ['Bo']], put: ['Al'], says: 'Al, Bo', is: 'Al, Bo' },
+  link: { v: [[1], [1, 2], [3], [2]], put: [3], says: 'Al, Bo', is: 'Al, Bo' },
   enum: { v: ['1', 'true', '2024-01-02', 'No'], put: '7', says: 'yes', is: 'yes' },
 }
+/** …and two that are no type but a kind of text: T changes it as the menu does, and what somebody writes goes through the same gate as in the app */
+const KINDS = ['multi', 'link'], PEOPLE = ['', 'Kim', 'Bo', 'Al'], asWords = (v: any): string => v.map((x: any) => (typeof x === 'number' ? PEOPLE[x] : x)).join(', ')
+const Z = { id: 'z', name: 'Z', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }], data: { n: { enc: 'raw', v: PEOPLE.slice(1) } } }
 const ODD: Record<string, unknown> = { number: '001', money: '$3', percent: '5%', bool: 'yes', date: '31/12/2024' }
 let type = 'number', asText = false, odd = false
 function based(l: any): any {
   if (type === 'number' && !asText) return l
   const f = copy(l), t = f.sheets[0], v = TYPES[type].v.filter((_, i) => t.rids.length === 1 || i !== 1)
+  if (KINDS.includes(type)) {
+    f.sheets.push(copy(Z))
+    if (!asText) Object.assign(t.columns[1], { kind: type }, type === 'link' ? { to: 'z' } : { options: PEOPLE.slice(1) })
+    t.columns[1].type = 'text'
+    t.data.b = { enc: 'raw', v: asText ? v.map(asWords) : v }
+    return f
+  }
   t.columns[1].type = asText ? 'text' : type
   t.data.b = { enc: 'raw', v: asText ? v.map(String) : v }
   return f
 }
-const typeOf = (t: any, c: string): string => t.columns.find((x: any) => x.id === c)?.type
+const typeOf = (t: any, c: string): string => { const x = t.columns.find((x: any) => x.id === c); return x?.kind ?? x?.type }
 const table = (w: any): any => w.doc.sheets.find((s: any) => s.id === 't')
 const rids = (w: any): number[] => table(w).rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, i) => a + i))
 const own = (w: any): any[] => copy(w.session.log.filter((o: any) => o.a === w.session.actor))
@@ -71,11 +86,12 @@ function act(w: any, a: string, n: { x: number }): boolean {
   const t = table(w), here = rids(w).includes(ROW), x = t.columns.find((c: any) => c.id[0] === 'x')
   if (a === 'U') return w.did > 0 && (w.did--, w.store.undo(), true)
   if (a === 'D' && here) w.commit({ op: 'deleteRows', sheet: 't', rids: [ROW] })
-  else if (a === 'I' && !here && !w.did) { const at = Object.fromEntries(t.columns.map((c: any) => [c.id, [c.id !== 'b' ? `i${c.id}` : c.type === 'text' ? String(TYPES[type].put) : TYPES[type].put]])); w.commit({ op: 'insertRows', sheet: 't', rids: [ROW], at: [1], values: at }) }
-  else if (a === 'W' && here && typeOf(t, 'b')) { w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' || type === 'enum' ? 1 : ODD[type]] }) }
-  else if (here && (a === 'V' ? typeOf(t, 'b') : a === 'E' && !x && t.columns.at(-1).id === 'b')) w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' ? TYPES[type].says : TYPES[type].is] })
+  else if (a === 'I' && !here && !w.did) { const at = Object.fromEntries(t.columns.map((c: any) => [c.id, [c.id !== 'b' ? `i${c.id}` : typeOf(t, 'b') === 'text' ? KINDS.includes(type) ? asWords(TYPES[type].put) : String(TYPES[type].put) : TYPES[type].put]])); w.commit({ op: 'insertRows', sheet: 't', rids: [ROW], at: [1], values: at }) }
+  else if (a === 'W' && here && !KINDS.includes(type) && typeOf(t, 'b')) { w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' || type === 'enum' ? 1 : ODD[type]] }) }
+  else if (here && (a === 'V' ? typeOf(t, 'b') : a === 'E' && !x && t.columns.at(-1).id === 'b')) w.store.commit(gateKindWrites(w.doc, [{ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' ? TYPES[type].says : TYPES[type].is] }]))
   else if (a === 'E' && here) w.commit({ op: 'setCells', sheet: 't', col: (x ?? t.columns.at(-1)).id, rids: [ROW], v: [`e${w.who}${++n.x}`] })
   else if (a === 'X' && !x) w.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: `x${w.who}`, name: `x${w.who}`, type: 'text' }, data: { enc: 'raw', v: rids(w).map((r) => `x${w.who}${r}`) } })
+  else if (a === 'T' && KINDS.includes(type) && typeOf(t, 'b')) w.store.commit(kindPatches(w.doc, t, t.columns.find((c: any) => c.id === 'b'), typeOf(t, 'b') === 'text' ? type : null, { to: 'z' }))
   else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) { try { w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: typeOf(t, 'b') === 'text' ? type : 'text' } }) } catch { return false } } // (refused: something in it cannot be read so)
   else if (a === 'C' && t.columns.length > 2) w.commit({ op: 'removeColumn', sheet: 't', col: (x ?? t.columns.at(-1)).id })
   else return false
@@ -92,6 +108,11 @@ const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.r
 function asKept(w: any): string | null {
   const t = table(w), as = typeOf(t, 'b'), d = t.data.b
   if (!as) return null
+  if (KINDS.includes(type)) {
+    const l = linkCells && type === 'link' && as === 'link' ? linkCells(w.doc, t, t.columns.find((c: any) => c.id === 'b')) : rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null)
+    const no = l.find((v: any) => v !== null && (as === 'link' ? v.text : (Array.isArray(v) ? v : String(v).split(', ')).some((x: any) => !PEOPLE.includes(x))))
+    return no === undefined ? null : `${JSON.stringify(no)} in a column of the kind ${as}`
+  }
   const good = (v: unknown): boolean => v === null || typeof v === (as === 'bool' ? 'boolean' : ['number', 'money', 'percent'].includes(as) ? 'number' : 'string') && (as !== 'date' || /^\d{4}-\d\d-\d\d$/.test(v as string))
   const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v) && !(odd && (v === 1 || v === ODD[type])))
   return bad === undefined ? null : `${JSON.stringify(bad)} in a column of the type ${as}`
@@ -218,12 +239,23 @@ if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; typ
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
   for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U']) check(name, ['p', 'q'])
-  count(ACTS, 'DUEXCT')
+  if (!process.env.OF) count(ACTS, 'DUEXCT')
   // …and a column of each type made text and back, or text made one and back, while the other writes into it, or its row comes back
-  for (type of Object.keys(TYPES)) for (asText of [false, true]) {
+  for (type of process.env.OF?.split(',') ?? Object.keys(TYPES)) for (asText of [false, true]) {
     for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U', 'WCU/', 'W/CU', 'WC/=U/', 'W/T=/U', 'W/TU', 'WDU/T', 'WD/T>U/U', 'WT/=U/', 'W/T>/TU', 'WC/T>U/U']) check(name, ACTS > 2 || type === 'bool' ? ['p', 'q'] : ['p'])
-    if (ACTS > 2) for (const l of ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), l) // (four of these for each type would take days)
+    if (ACTS > 2) for (const l of KINDS.includes(type) ? ['DUVT'] : ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), l) // (four of these for each type would take days)
   }
+}
+if (!ONLY && !process.env.OF && PART === 1) {
+  // two records of one name, and one that gets another name meanwhile: the records count while the column is a link, the name its author saw when it is none
+  type = 'link'; asText = false; first = 'q' // (the greater name is the one who picks)
+  const F2 = based(F); F2.sheets.find((s: any) => s.id === 'z').data.n.v[2] = 'Bo'
+  const two = (then: (A: any, B: any) => void): any[] => { const [A, B] = people(F2); then(A, B); const a = own(A), b = own(B); for (let i = 0; i < 2; i++) { const x = own(A), y = own(B); A.session.applyRemote(copy(y)); B.session.applyRemote(copy(x)) } const C = new Win(copy(F2)); C.session.applyRemote(copy([...b, ...a])); const l = [A, B, C].map((w) => { const t = table(w), c = t.columns.find((x: any) => x.id === 'b'); return JSON.stringify([linkCells(w.doc, t, c)[1], (table(w).data.b.v ?? [])[1]]) }); for (const w of [A, B, C]) w.close(); return l }
+  const pick = (w: any, v: any): void => w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [v] }), turn_ = (w: any): void => w.store.commit(kindPatches(w.doc, table(w), table(w).columns.find((c: any) => c.id === 'b'), null)), call = (w: any, v: string): void => w.commit({ op: 'setCells', sheet: 'z', col: 'n', rids: [3], v: [v] })
+  const is = (what: string, l: any[], want: string): void => { tried++; if (l.some((x) => x !== want)) { failures++; wrong.push(`${what}: ${l.join(' ')}, not ${want}`) } }
+  is('the second of two records called Bo is picked while the other renames it', two((A, B) => { pick(A, [3]); call(B, 'Cy') }), '[{"rids":[3]},[3]]')
+  { const [A] = people(F2); pick(A, [3, 1]); const had = JSON.stringify(A.file()).includes('"as":"Bo, Kim"'); A.commit({ op: 'deleteRows', sheet: 'z', rids: [1] }); is('a deleted record is not named in a file', [`${had} ${JSON.stringify(A.file()).includes('Kim')}`], 'true false'); A.close() }
+  is('…and while the other makes the column plain and renames it', two((A, B) => { pick(A, [3, 1]); turn_(B); call(B, 'Cy') }).map((x) => JSON.stringify(JSON.parse(x)[1])), '"Bo, Kim"')
 }
 console.warn = warn
 for (const w of wrong) console.log(`  FAIL  ${w}`)

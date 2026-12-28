@@ -83,6 +83,32 @@ export function linkTarget(doc: DashDoc, _t: TableSheet, col: Column): TableShee
   return tableOf(doc, col.to)
 }
 
+/** What these records are called, as a link's cell shows them. */
+export const namesOf = (target: TableSheet, rids: number[], fix?: Fix): string => rids.map((rid) => rowLabel(target, rid, fix)).filter(Boolean).join(', ')
+
+/**
+ * What an owner's cells hold: records, or TEXT that was written while the column was no link (by a colleague, at the
+ * moment somebody made it one). That is looked up by name each time it is read, the same for everybody. Is one of the
+ * names no record's, or more than one's, it stays the text that somebody wrote (`text`): nothing is picked for them.
+ */
+export function linkCells(doc: DashDoc, t: TableSheet, col: Column): Array<{ rids: number[]; text?: string }> {
+  const data = t.data[col.id]
+  let named: Map<string, number> | undefined
+  return Array.from({ length: rowsOf(t) }, (_, r) => {
+    const v = readCell(data, r)
+    // (a dictionary holds a list of records as `3,2`)
+    if (typeof v !== 'string' || !v.trim() || (data?.enc === 'dict' && /^\d+(?:,\d+)*$/.test(v))) return { rids: ridsIn(v) }
+    const target = linkTarget(doc, t, col)
+    if (!target) return { rids: [], text: v }
+    if (!named) {
+      named = new Map()
+      for (let i = 0, n = rowsOf(target); i < n; i++) { const rid = ridAt(target, i), name = rowLabel(target, rid).trim().toLowerCase(); if (name) named.set(name, named.has(name) ? -1 : rid) }
+    }
+    const one = named.get(v.trim().toLowerCase()), l = one !== undefined ? [one] : v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => named!.get(x) ?? -1)
+    return l.length && !l.includes(-1) ? { rids: [...new Set(l)] } : { rids: [], text: v }
+  })
+}
+
 /**
  * Every row's linked rids for a link column — read from storage for an owner,
  * DERIVED for an inverse: target row r lists every owner row whose cell
@@ -91,15 +117,14 @@ export function linkTarget(doc: DashDoc, _t: TableSheet, col: Column): TableShee
 export function linkRids(doc: DashDoc, t: TableSheet, col: Column): number[][] {
   const n = rowsOf(t)
   if (col.kind !== 'link') return Array.from({ length: n }, () => [])
-  if (!col.inverseOf) return Array.from({ length: n }, (_, r) => ridsIn(readCell(t.data[col.id], r)))
+  if (!col.inverseOf) return linkCells(doc, t, col).map((c) => c.rids)
   const owner = tableOf(doc, col.inverseOf.table)
   const ownerCol = owner?.columns.find((c) => c.id === col.inverseOf!.col)
   const out: number[][] = Array.from({ length: n }, () => [])
   if (!owner || !ownerCol || ownerCol.kind !== 'link' || ownerCol.to !== t.id) return out
-  const on = rowsOf(owner)
-  for (let r = 0; r < on; r++) {
+  for (const [r, cell] of linkCells(doc, owner, ownerCol).entries()) {
     const ownerRid = ridAt(owner, r)
-    for (const rid of ridsIn(readCell(owner.data[ownerCol.id], r))) {
+    for (const rid of cell.rids) {
       const at = rowOf(t, rid)
       if (at >= 0 && !out[at].includes(ownerRid)) out[at].push(ownerRid)
     }
@@ -192,7 +217,8 @@ export function derivedVectors(doc: DashDoc, t: TableSheet, fixFor?: (id: string
     if (col.kind === 'link') {
       const target = linkTarget(doc, table, col)
       if (!target) return Array(n).fill(null)
-      return linkRids(doc, table, col).map((rids) => rids.map((rid) => rowLabel(target, rid, fixFor?.(target.id))).filter(Boolean).join(', ') || null)
+      const fix = fixFor?.(target.id)
+      return (col.inverseOf ? linkRids(doc, table, col).map((rids): { rids: number[]; text?: string } => ({ rids })) : linkCells(doc, table, col)).map((c) => c.text ?? (namesOf(target, c.rids, fix) || null))
     }
     const via = table.columns.find((c) => c.id === col.via)
     const target = via ? linkTarget(doc, table, via) : undefined
@@ -322,12 +348,12 @@ export function setManyLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid
   const owner = tableOf(doc, col.inverseOf.table)
   const ownerCol = owner?.columns.find((c) => c.id === col.inverseOf!.col)
   if (!owner || !ownerCol) return []
-  const derived = linkRids(doc, t, col)
+  const derived = linkRids(doc, t, col), held = linkCells(doc, owner, ownerCol)
   const original = new Map<number, number[]>()
   const working = new Map<number, number[]>()
   const cur = (orid: number): number[] => {
     let c = working.get(orid)
-    if (!c) { c = ridsIn(readCell(owner.data[ownerCol.id], rowOf(owner, orid))); original.set(orid, c); working.set(orid, c) }
+    if (!c) { c = held[rowOf(owner, orid)].rids; original.set(orid, c); working.set(orid, c) }
     return c
   }
   rids.forEach((rid, i) => {
@@ -335,7 +361,8 @@ export function setManyLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid
     if (at < 0) return
     const want = ridsIn(nexts[i])
     for (const ownerRid of new Set([...(derived[at] ?? []), ...want])) {
-      if (rowOf(owner, ownerRid) < 0) continue
+      // (nor is a text there that is no record's name written over from here, where nobody sees it)
+      if (rowOf(owner, ownerRid) < 0 || held[rowOf(owner, ownerRid)].text) continue
       const c = cur(ownerRid)
       const on = want.includes(ownerRid)
       working.set(ownerRid, on ? (c.includes(rid) ? c : [...c, rid]) : c.filter((x) => x !== rid))
