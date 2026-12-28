@@ -25173,3 +25173,15 @@ slides has had the rule since #442.
 - **Open:** in slides, updating the app inside a file writes the unused pictures too.
 
 Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.
+
+## 2026-12-28 — kernel: opening a browser store has a time limit
+
+Chromium (149) can leave `indexedDB.open` without any answer when the site data are cleared in that moment: 15 times in some 3,600 tries
+made to hit it, for as long as was looked (20 s). Whoever waits for it would wait until the page is loaded again: no recovery
+copies, in slides no automatic saving into the file either, and ⌘S where it asks for a remembered file.
+
+- **After 5 s an open counts as failed** (`autosave.ts`, also for the older shared database; the picture cache in `blobs.ts`), and what
+  follows is what follows any failed one: the next copy tries again. One that opens later is closed.
+- **2 s for the remembered file** (`save.ts`): ⌘S then asks with a dialog, which the browser allows only for some 5 s after the key.
+
+Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `scripts/test-file-handle.ts`.

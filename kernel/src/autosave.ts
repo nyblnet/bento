@@ -74,12 +74,17 @@ export interface Snapshot {
   json: string
 }
 
+/** How long a database may take to open. Chromium can leave an open without any answer, when the site data are cleared
+ *  just then (measured: 1 in some 250 such moments), and whoever waits for it would wait for good. */
+export const OPEN_LIMIT_MS = 5000
+
 /** Open a database by name, creating this build's stores. `failed` hears why there is none. */
 function open(name: string, failed: (error: unknown) => void = () => {}): Promise<IDBDatabase | null> {
   return new Promise((settle) => {
     let over = false
     // one that opens after we gave up on it is closed, or it would block others for good
-    const resolve = (db: IDBDatabase | null) => { if (over) db?.close(); else { over = true; settle(db) } }
+    const resolve = (db: IDBDatabase | null) => { clearTimeout(limit); if (over) db?.close(); else { over = true; settle(db) } }
+    const limit = setTimeout(() => { failed(new DOMException('no answer', 'TimeoutError')); resolve(null) }, OPEN_LIMIT_MS)
     if (typeof indexedDB === 'undefined') { resolve(null); return }
     let req: IDBOpenDBRequest
     try { req = indexedDB.open(name, DB_VERSION) } catch (e) { failed(e); resolve(null); return }
@@ -106,7 +111,10 @@ function open(name: string, failed: (error: unknown) => void = () => {}): Promis
  * then discards the database it was creating, and this resolves null.
  */
 function openExisting(name: string, failed: () => void): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
+  return new Promise((settle) => {
+    let over = false
+    const resolve = (db: IDBDatabase | null) => { clearTimeout(limit); if (over) db?.close(); else { over = true; settle(db) } }
+    const limit = setTimeout(() => { failed(); resolve(null) }, OPEN_LIMIT_MS)
     if (typeof indexedDB === 'undefined') { resolve(null); return }
     let req: IDBOpenDBRequest
     try { req = indexedDB.open(name) } catch { failed(); resolve(null); return }

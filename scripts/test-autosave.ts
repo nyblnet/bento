@@ -247,12 +247,13 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
 // (the same for every app: once is enough)
 if (APP === 'bento-slides') {
   const factory = Object.getPrototypeOf(indexedDB), real = factory.open, conns: any[] = []
-  let opens = 0, plan: Array<'fail' | 'slow' | 'later'> = [], release = () => {}
+  let opens = 0, plan: Array<'fail' | 'slow' | 'later' | 'silent'> = [], release = () => {}
   factory.open = function (name: string, v?: number) {
     if (name !== EXPECTED_DB) return real.call(this, name, v)
     opens++
     const how = plan.shift()
     if (how === 'fail') throw new DOMException('planted', 'UnknownError')
+    if (how === 'silent') return {} // no answer, ever, as Chromium does when the site data are cleared just then
     const q = real.call(this, name, v)
     if (how === 'slow') {
       // the answer is held back until release()
@@ -295,6 +296,12 @@ if (APP === 'bento-slides') {
   ok(second === 2 && opens === 2, `a second later it is, and the pause after that is longer (${second}, ${opens})`)
   pass(1000); await putRecovery(doc('re-1', 'five')); pass(4050)
   ok(opens === 3 && await putRecovery(doc('re-1', 'six')) === true && await there('re-1') === '[["six"],[]]', 'and once it opens again, the next copy is kept')
+
+  // an open that never answers (the 5 s it is given pass at once here)
+  await cut(); opens = 0; plan = ['silent']; const slowly = globalThis.setTimeout; (globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => slowly(f, ms === 5000 ? 30 : ms, ...a)
+  const mute = await Promise.race([putRecovery(doc('re-1', 'mute')), sleep(1500).then(() => 'waits')]); (globalThis as any).setTimeout = slowly
+  pass(1050); const next6 = await Promise.race([putRecovery(doc('re-1', 'six')), sleep(1500).then(() => 'waits')])
+  ok(mute === false && next6 === true && opens === 2 && await there('re-1') === '[["six"],[]]', `an open that never answers is a failed one, and the next copy is kept (${mute}, ${next6}, ${opens} opens)`)
 
   // a copy from the visit before, which could not be read when the document was opened
   await cut(); opens = 0; plan = ['fail']

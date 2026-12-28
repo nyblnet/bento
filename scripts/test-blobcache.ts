@@ -312,5 +312,17 @@ console.log('\na cache read whose transaction ends with no event on the request'
   ok(!!got && same(got as Uint8Array, asset) && calls.get === 1, 'the asset is fetched from the relay instead of waiting for good')
 }
 
+// --- 9. a store that never opens ---------------------------------------------------
+console.log('\na cache whose store never answers')
+{
+  freshProfile()
+  const b = await loadBlobs(), key = await b.blobKey(roomKey, asset), real = G.indexedDB.open, timer = globalThis.setTimeout
+  served = await b.encodeBlob(roomKey, asset); resetCalls()
+  G.indexedDB.open = () => ({}); (globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => timer(f, ms === 5000 ? 30 : ms, ...a)
+  const got = await Promise.race([b.getBlob(endpoint, roomKey, key), new Promise((r) => timer(() => r(null), 1500))])
+  G.indexedDB.open = real; (globalThis as any).setTimeout = timer
+  ok(!!got && same(got as Uint8Array, asset) && calls.get === 1, 'the asset is fetched from the relay instead of waiting for good')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

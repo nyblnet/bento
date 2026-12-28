@@ -205,7 +205,8 @@ function db(): Promise<IDBDatabase | null> {
     // versionchange. Don't wait with it — run uncached now. The request stays
     // pending, so the purge above still happens once that tab goes away.
     let settled = false
-    const done = (d: IDBDatabase | null) => { if (!settled) { settled = true; resolve(d) } else d?.close() }
+    const done = (d: IDBDatabase | null) => { clearTimeout(limit); if (!settled) { settled = true; resolve(d) } else d?.close() }
+    const limit = setTimeout(() => done(null), 5000) // it may never answer (autosave.ts OPEN_LIMIT_MS)
     req.onblocked = () => done(null)
     req.onsuccess = () => {
       const d = req.result

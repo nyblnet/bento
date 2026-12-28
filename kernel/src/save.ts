@@ -1096,9 +1096,13 @@ const HANDLE_STORE = 'handles'
 function handleDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(HANDLE_DB, 1)
+    // it may never answer (autosave.ts OPEN_LIMIT_MS), and ⌘S waits for this: well under the 5 s
+    // in which the browser still lets it open a dialog
+    let over = false
+    const limit = setTimeout(() => { over = true; reject(new DOMException('no answer', 'TimeoutError')) }, 2000)
     req.onupgradeneeded = () => { req.result.createObjectStore(HANDLE_STORE) }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    req.onsuccess = () => { clearTimeout(limit); if (over) req.result.close(); else resolve(req.result) }
+    req.onerror = () => { clearTimeout(limit); reject(req.error) }
   })
 }
 async function idbHandle(op: 'get' | 'put' | 'delete', key: string, val?: unknown): Promise<unknown> {

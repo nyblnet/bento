@@ -28,9 +28,12 @@ function ok(cond: boolean, msg: string) { checks++; if (!cond) { failures++; con
 const store = new Map<string, unknown>()
 /** the next transaction ends with no event on its request, as Chromium ends one it refuses */
 let silent = false
+/** the next open never answers */
+let mute = false
 ;(globalThis as Record<string, unknown>).indexedDB = {
   open() {
     const req: Record<string, unknown> = {}
+    if (mute) { mute = false; return req }
     Promise.resolve().then(() => {
       const request = (t: Record<string, unknown>, fn: () => unknown) => {
         const r: Record<string, unknown> = {}
@@ -132,6 +135,13 @@ const settle = () => new Promise((r) => setTimeout(r, 10))
   ok(got === null, `a read that ends with no event falls back to the picker (${got})`)
   silent = true; const put = await late(persistHandle(DOC as never, new FakeFSHandle(ON_SCREEN) as never)); silent = false
   ok(put === undefined, `and remembering one that ends like that goes on, too (${put})`)
+}
+// 4c. the store never opens, and never says so → the same, while the browser still lets ⌘S open a dialog (some 5 s)
+{
+  const within = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(() => r('waits'), 3500))]), t0 = Date.now()
+  reset(); store.set('d1', new FakeFSHandle(ON_SCREEN)); mute = true
+  const got = await within(reconnectHandle(DOC as never)); mute = false
+  ok(got === null && Date.now() - t0 < 3000, `a store that never opens falls back to the picker (${got}, ${Date.now() - t0} ms)`)
 }
 // 5. name mismatch → null (picker), no prompt, entry KEPT (it is not proven stale)
 {
