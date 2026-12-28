@@ -25,6 +25,7 @@
 //
 // Nothing here touches the DOM: it is pure data, so it is provable in CI.
 
+import { columnId } from './sync/safekey.ts'
 import type { Column, ColumnData, ColumnType, TableSheet } from './model.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL } from './format.ts'
@@ -437,8 +438,6 @@ export interface ImportResult {
   delimiter: string
 }
 
-const slug = (s: string, i: number): string =>
-  (s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
 
 /** Coerce one raw string under the convention inference chose. */
 export function coerce(raw: string, inf: Inference): unknown {
@@ -504,7 +503,7 @@ export function importDelimited(
   const data: Record<string, ColumnData> = {}
 
   names.forEach((rawName, i) => {
-    let id = slug(rawName, i)
+    let id = columnId(rawName, i)
     if (ids.has(id)) {
       let n = 2
       while (ids.has(`${id}-${n}`)) n++

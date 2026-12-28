@@ -246,7 +246,8 @@ range promotion, and no "open a dataset as a spreadsheet". Without it a
 spreadsheet is a dead end: no chart, no pivot, no filter, no sort, no
 conditional format, no SQL, ever.
 
-- **Chart** — *work differently, and this is the real product question.* "Chart
+- **Chart** — **done 2026-12-23** (`dash/src/sheetchart.ts`): a chart of the selected cells, live, on the sheet. What was asked for:
+  *work differently, and this is the real product question.* "Chart
   a spreadsheet range" should be: select `A3:D6`, click Chart, and dash reads
   the first row as labels and each numeric column as a series — the same rule
   `tableToChart` already uses in slides. Do **not** silently promote to a

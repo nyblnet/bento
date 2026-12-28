@@ -104,8 +104,13 @@ const workbook = (sheetIds: string[], extra: Record<string, unknown> = {}): Dash
 {
   const canvasOnly = workbook([])
   canvasOnly.sheets = [{ id: 'cv', name: 'Canvas', kind: 'canvas', cells: {} } as never]
-  ok(planReplace(canvasOnly, 'sh1') === null,
-    'a workbook with no TABLE sheet is refused — the grid has nothing to show, and a blank screen reads as data loss')
+  const plan = planReplace(canvasOnly, 'sh1')
+  ok(plan !== null && plan.show === 'cv' && plan.carry,
+    'a workbook of spreadsheets only opens: the grid draws them (it was refused from before it could)')
+  const pivotOnly = workbook([])
+  pivotOnly.sheets = [{ id: 'pv', name: 'Pivot', kind: 'pivot' } as never]
+  ok(planReplace(pivotOnly, 'sh1') === null,
+    'a workbook with nothing the grid can draw is refused — a blank screen reads as data loss')
 }
 {
   ok(planReplace(workbook([]), 'sh1') === null,

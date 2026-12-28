@@ -25,6 +25,7 @@
 
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import type { DashDoc } from './model.ts'
+import { withUsedWords } from './words.ts'
 import type { Store } from './store.ts'
 
 export interface Saving {
@@ -37,6 +38,25 @@ export interface Saving {
    * new version.
    */
   superseded: boolean
+  /**
+   * A workbook that is in no file this window could save into (begun from a template, split off, dropped without leave to write): the
+   * name of the file it came from. The browser, the extension and the apps
+   * take the file on screen for the one to save into, and that is the template. Its first save asks for a file of its own.
+   */
+  fresh?: string
+  /**
+   * What is on screen is not what the file says: something in it was left out or changed when it was read (sound.ts). The file is not
+   * written over by itself then, neither by an automatic save nor by an update, and Save asks: a copy, or over it. So no loss can be
+   * unsaid, wherever it is.
+   */
+  ask: boolean
+  /** a file that is only shown (of a later version, or shared and damaged): every copy is what it says, to the letter */
+  letter?: string
+  /** put the sync state into the snapshot about to be written (sync/session.ts
+   *  `stampInto`); set by main.ts once there is a session */
+  stamp?: (snapshot: DashDoc) => void
+  /** the snapshot is in a file now (sync/session.ts `wrote`) */
+  wrote?: (snapshot: DashDoc) => void
 }
 
 const all = new WeakMap<Store, Saving>()
@@ -47,10 +67,21 @@ export function savingFor(store: Store): Saving {
     s = {
       queue: new SaveQueue<DashDoc>({ getDocument: () => store.doc, getRevision: () => store.revision }),
       superseded: false,
+      ask: false,
     }
     all.set(store, s)
   }
   return s
+}
+
+/** The workbook as a file holds it, for the paths that write one outside the queue. */
+export function fileCopy(store: Store): DashDoc {
+  // A file of a later version is saved as it is; what is on screen may lack what this build cannot draw.
+  const { letter } = savingFor(store)
+  if (letter) return JSON.parse(letter) as DashDoc
+  const doc = JSON.parse(JSON.stringify(withUsedWords(store.doc))) as DashDoc
+  savingFor(store).stamp?.(doc)
+  return doc
 }
 
 /** What a write did to the OPEN file — the only thing the dot is about. */
@@ -112,13 +143,22 @@ export async function saveRevision<T>(
   const SUPERSEDED = Symbol('superseded')
   let saved
   try {
-    saved = await saving.queue.run(() => store.endRun(), async (snapshot) => {
+    saved = await saving.queue.run(() => store.endRun(), async (live) => {
+      const snapshot = saving.letter ? JSON.parse(saving.letter) as DashDoc : live
       // Checked HERE, when the write is about to happen — not only when it was
       // asked for. A write queued behind an in-place update passed every
       // earlier check and would otherwise write the old shell straight back.
       if (saving.superseded) return SUPERSEDED
+      // here, where every write of the open file passes, and in the same turn the
+      // snapshot was taken
+      if (!saving.letter) {
+        snapshot.sheets = withUsedWords(snapshot).sheets // the text of what was deleted stays here
+        saving.stamp?.(snapshot)
+      }
       const value = await write(snapshot)
-      if (landed(value) === 'open-file') ack.adopt(snapshot)
+      const where = landed(value)
+      if (where !== 'nowhere') saving.wrote?.(snapshot)
+      if (where === 'open-file') ack.adopt(snapshot)
       return value
     })
   } catch (error) {

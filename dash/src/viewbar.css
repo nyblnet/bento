@@ -1,0 +1,132 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   The view switcher above a table and the boards it switches to (viewbar.ts).
+   Tokens only, so light and dark follow the app's own palette. */
+
+.dx-viewbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  overflow-x: auto;
+  flex: 0 0 auto;
+}
+.dx-viewbar[hidden] { display: none; }
+.dxv-chips { display: flex; align-items: center; gap: 4px; }
+.dxv-chip, .dxv-new, .dxv-more, .dxv-hide {
+  font: inherit;
+  font-size: var(--fs-ui);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dxv-chip:hover, .dxv-new:hover, .dxv-more:hover, .dxv-hide:hover { background: var(--hover); }
+.dxv-chip[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+.dxv-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.dxv-glyph { color: var(--muted); font-weight: 400; }
+.dxv-more { padding: 0 5px; margin-inline-start: -4px; color: var(--muted); }
+.dxv-new { color: var(--muted); }
+.dxv-caret { font-size: 0.8em; }
+.dxv-tools { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; }
+.dxv-by { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-micro); color: var(--muted); }
+.dxv-by-sel, .dxv-rename, .dxv-add-in {
+  font: inherit;
+  font-size: var(--fs-ui);
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--ink);
+  padding: 0 6px;
+}
+.dxv-rename { width: 160px; }
+.dx-pop.dxv-pop .dxv-danger { color: var(--err-ink); }
+.dx-pop.dxv-fields { max-height: 60vh; overflow: auto; }
+.dxv-field { display: flex; align-items: center; gap: 8px; padding: 4px 9px; font-size: var(--fs-ui); cursor: pointer; }
+
+/* ————— the board: drawn over the grid, inside .dx-grid ————— */
+.dxv-board {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: auto;
+  background: var(--desk);
+  padding: 12px;
+}
+.dxv-board[hidden] { display: none; }
+.dxv-empty { color: var(--muted); font-size: var(--fs-ui); padding: 24px; }
+.dxv-lanes { display: flex; gap: 12px; align-items: flex-start; min-height: 100%; }
+.dxv-lane {
+  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  background: var(--hover);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 8px;
+  gap: 6px;
+}
+.dxv-lane.dxv-over, .dxv-day.dxv-over { outline: 2px solid var(--sel-ring); outline-offset: -2px; }
+.dxv-lane-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 600; font-size: var(--fs-ui); color: var(--ink); padding: 2px 4px; }
+.dxv-lane-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxv-lane-n { color: var(--muted); font-weight: 400; font-size: var(--fs-micro); }
+.dxv-lane-body { display: flex; flex-direction: column; gap: 6px; overflow: auto; min-height: 24px; }
+.dxv-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: var(--fs-ui);
+  color: var(--ink);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.dxv-card:focus-visible { outline: 2px solid var(--sel-ring); outline-offset: 1px; }
+.dxv-card.dxv-dragging { opacity: 0.4; }
+.dxv-ghost { position: fixed; z-index: 10000; pointer-events: none; box-shadow: var(--shadow-pop); transform: rotate(2deg); }
+.dxv-card-title { font-weight: 600; overflow-wrap: anywhere; }
+.dxv-card-field { display: flex; gap: 6px; margin-top: 3px; font-size: var(--fs-micro); }
+.dxv-card-k { color: var(--muted); flex: 0 0 auto; }
+.dxv-card-v { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxv-add { font: inherit; font-size: var(--fs-ui); text-align: left; border: 0; background: transparent; color: var(--muted); padding: 4px 6px; border-radius: var(--radius); cursor: pointer; }
+.dxv-add:hover { background: var(--wash); color: var(--ink); }
+.dxv-more-n { color: var(--muted); font-size: var(--fs-micro); margin: 2px 4px; }
+
+/* ————— calendar ————— */
+.dxv-cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.dxv-cal-title { font-size: 15px; margin: 0; color: var(--ink); min-width: 160px; text-align: center; }
+.dxv-cal-nav { font: inherit; width: 28px; height: 26px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); cursor: pointer; }
+.dxv-cal { display: flex; gap: 12px; align-items: flex-start; }
+.dxv-month { flex: 1 1 auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.dxv-wd { background: var(--panel); color: var(--muted); font-size: var(--fs-micro); padding: 4px 6px; }
+.dxv-day { background: var(--surface); min-height: 88px; padding: 4px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dxv-day.dxv-out { background: var(--panel); }
+.dxv-day-n { font-size: var(--fs-micro); color: var(--muted); }
+.dxv-chipcard { padding: 2px 6px; font-size: var(--fs-micro); }
+.dxv-chipcard .dxv-card-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dxv-undated { flex: 0 0 200px; display: flex; flex-direction: column; gap: 4px; }
+.dxv-undated h4 { margin: 0 0 4px; font-size: var(--fs-micro); color: var(--muted); font-weight: 600; }
+
+@media (max-width: 640px) {
+  .dxv-lane { flex-basis: 78vw; }
+  .dxv-cal { flex-direction: column; }
+  .dxv-undated { flex-basis: auto; width: 100%; }
+}

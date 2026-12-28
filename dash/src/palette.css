@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   THE COMMAND PALETTE (paletteui.ts) — ⌘K. Slides' `.ed-cmdk` box in dash's
+   tokens, so it follows the theme (styles.css redefines every token under
+   :root[data-theme="dark"]; nothing here names a colour of its own). */
+
+.dx-cmdk-overlay {
+  position: fixed; inset: 0; z-index: 10000; background: var(--scrim);
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: 14vh 16px 16px;
+}
+.dx-cmdk {
+  width: min(560px, 100%); background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-dialog); overflow: hidden;
+  display: flex; flex-direction: column; font-family: var(--ui);
+  animation: dx-cmdk-in 120ms ease-out; transform-origin: top center;
+}
+@keyframes dx-cmdk-in { from { opacity: 0; transform: translateY(-4px) scale(0.985); } }
+@media (prefers-reduced-motion: reduce) { .dx-cmdk { animation: none; } }
+.dx-cmdk-input {
+  font: 15px var(--ui); padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); outline: none; min-width: 0;
+}
+.dx-cmdk-input::placeholder { color: var(--muted); }
+.dx-cmdk-list { list-style: none; margin: 0; padding: 6px; max-height: min(50vh, 420px); overflow-y: auto; }
+.dx-cmdk-row {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius);
+  font-size: var(--fs-ui); cursor: pointer;
+}
+.dx-cmdk-row[aria-selected="true"] { background: var(--chrome-2); }
+.dx-cmdk-row[aria-disabled="true"] { cursor: default; color: var(--muted); }
+.dx-cmdk-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.dx-cmdk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-cmdk-why { font-size: var(--fs-small); color: var(--muted); white-space: normal; }
+.dx-cmdk-keys { display: flex; gap: 4px; flex: 0 0 auto; }
+.dx-cmdk-keys kbd {
+  font: var(--fs-micro) var(--ui); padding: 1px 6px; min-width: 18px; text-align: center;
+  color: var(--muted); background: var(--chrome); border: 1px solid var(--line); border-radius: 4px;
+}
+.dx-cmdk-empty { color: var(--muted); padding: 10px; font-size: var(--fs-ui); }
