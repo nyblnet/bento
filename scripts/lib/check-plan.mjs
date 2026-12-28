@@ -425,6 +425,7 @@ export const ARTIFACTS = [
   { rig: 'test-reset-stays-off-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps that have “Reset access”' },
   { rig: 'test-recovery-notice-browser.mjs', builds: () => ['slides', 'spaces', 'type', 'draw', 'talk', 'form', 'dash'], why: 'its apps come from a table, by a path the scan cannot read' },
   { rig: 'test-share-opt-in-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps with a Share panel in its table' },
+  { rig: 'test-same-as-alone-browser.mjs', builds: (s) => [/--app[= ](\w+)/.exec(s.run)?.[1] ?? 'spaces'], why: 'drives the one app its --app names, by a path the scan cannot read' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
   { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
