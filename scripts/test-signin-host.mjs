@@ -282,15 +282,17 @@ try {
         return tokens === 3 && reads === 2 && writes === 1 && names === 2 &&
           /export const ACCOUNT_KEY = 'bento-id-account'\n/.test(f.client) && /const ACCOUNT_KEY = 'bento-id-account'\n/.test(f.rest) && w > e && e > v && v > p && p > 0
       },
-      'signInHere is called only from the setup confirmation and the account page\'s sign-in': (f) => {
+      'signInHere is called only from the setup confirmation, the account page\'s sign-in, and the proof before a passkey change': (f) => {
         const calls = all(f).match(/\bsignInHere\(/g) || []
-        return calls.length === 3 && /await signInHere\(\{ allow: made, expect: link\.address \}\)/.test(f.link) && /await signInHere\(\)\n/.test(f.account)
+        // each call named: the last one can only confirm the account this host already holds
+        return calls.length === 4 && /await signInHere\(\{ allow: made, expect: link\.address \}\)/.test(f.link) && /await signInHere\(\)\n/.test(f.account) &&
+          /const account = current\(\), next = afterProof\n\s*if \(!account \|\| !next\) return home\(\)\n\s*show\('working'\)\n\s*await signInHere\(\{ expect: account \}\)\n/.test(f.account)
       },
       'a setup reaches the confirmation only on a 200 from the setup route': (f) => /if \(r\.status !== 200\) throw new Refused\(why\(r, SETUP_FAIL\)\)\n\s*made = r\.credId\n/.test(f.link) && (f.link.match(/made = r\.credId/g) || []).length === 1 && /let made = null\n/.test(f.link) && (f.link.match(/\bmade = /g) || []).length === 2,
       'the account pages answer no message and post none': (f) => !/addEventListener\(\s*['"]message|onmessage|postMessage|\bopener\b|BroadcastChannel|MessageChannel/.test(all(f)),
       'no Signal API, eval, Function or HTML sink': (f) => !/\bsignal(AllAcceptedCredentials|UnknownCredential|CurrentUserDetails)\b|PublicKeyCredential\s*\[|\beval\(|new Function|innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(all(f)),
       'create: rp id.bento.page, ES256 only, a discoverable key, user verification required, no attestation': (f) => {
-        const c = fnBody(f.client, 'completeLink') || ''
+        const c = fnBody(f.client, 'newPasskey') || ''
         return /rp: \{ id: RP_ID, name: 'bento\/id' \}/.test(c) && /pubKeyCredParams: \[\{ type: 'public-key', alg: -7 \}\]/.test(c) &&
           /residentKey: 'required', requireResidentKey: true, userVerification: 'required'/.test(c) && /attestation: 'none'/.test(c) &&
           /export const RP_ID = 'id\.bento\.page'\n/.test(f.client) && (all(f).match(/credentials\.create\(/g) || []).length === 1
@@ -299,7 +301,7 @@ try {
         const u = fnBody(f.client, 'userHandle') || ''
         return /'bento-dir\/1\/addr\\n' \+ address/.test(u) && /new Uint8Array\(48\)/.test(u) && /crypto\.getRandomValues\(new Uint8Array\(16\)\), 32\)/.test(u)
       },
-      'every get and create asks for user verification': (f) => (all(f).match(/userVerification: 'required'/g) || []).length === 5 && !/userVerification: '(preferred|discouraged)'/.test(all(f)),
+      'every get and create asks for user verification': (f) => (all(f).match(/userVerification: 'required'/g) || []).length === 6 && (all(f).match(/credentials\.(get|create)\(/g) || []).length === 6 && !/userVerification: '(preferred|discouraged)'/.test(all(f)),
       'a raw challenge is a 40-byte sealed one, never 32 (a statement hash)': (f) => /const SEALED = \/\^\[A-Za-z0-9_-\]\{54\}\$\/\n/.test(f.client) && (f.client.match(/!SEALED\.test\(/g) || []).length === 5,
     }
     const XL = {
@@ -320,7 +322,7 @@ try {
       'readLink takes the fragment out of the address bar before it reads it': mod('link', "  history.replaceState(null, '', location.pathname)\n", ''),
       'readLink takes exactly v, e and t, once each, v=1, a 43-character token, and no query': mod('link', '  if (query) return null\n', ''),
       'bento-id-account is written once, in signInHere(), with the directory\'s answer after the expect check': mod('link', 'const link = readLink()', "const link = readLink()\ntry { localStorage.setItem('bento-id-account', link.address) } catch {}"),
-      'signInHere is called only from the setup confirmation and the account page\'s sign-in': mod('link', "      $('ripens').textContent = when(r.body.ripensAt)", "      await signInHere({ expect: link.address })\n      $('ripens').textContent = when(r.body.ripensAt)"),
+      'signInHere is called only from the setup confirmation, the account page\'s sign-in, and the proof before a passkey change': mod('link', "      $('ripens').textContent = when(r.body.ripensAt)", "      await signInHere({ expect: link.address })\n      $('ripens').textContent = when(r.body.ripensAt)"),
       'a setup reaches the confirmation only on a 200 from the setup route': mod('link', '      made = r.credId\n', '      made = r.credId\n      made = r.credId\n'),
       'the account pages answer no message and post none': mod('account', 'function start() {', "function start() {\n  addEventListener('message', (e) => { if (e.data && e.data.t === 'sign-out-everywhere') signOutAll() })"),
       'no Signal API, eval, Function or HTML sink': mod('account', "  $('account').textContent = account", "  $('account').innerHTML = account"),
@@ -387,6 +389,21 @@ try {
     const honest = await same(ROOT)
     ok(texts.size >= 2 && honest.length === cases.length && honest.every(Boolean), `vrsText(…) === kernel buildVrs(…) on ${texts.size} kernel vector text(s) and ${cases.length - texts.size} more`)
     ok([...texts].every((t) => { const [, a, resetHash, nonce] = t.split('.'); return buildVrs({ address: Buffer.from(a, 'base64url').toString('utf8'), resetHash, dirNonce: nonce }) === t }), 'control: the kernel rebuilds its own vector texts')
+    // the passkey page writes the next head itself: the kernel's own texts, and heads it builds
+    const { membersOf, rosText, MAX_MEMBERS: most } = await import(join(ROOT, 'public/account-client.js') + '?' + ++n)
+    const { buildRos, parseRos, MAX_MEMBERS } = await import('../kernel/src/roster.ts')
+    const heads = new Set(), find = (x) => { if (typeof x === 'string' && x.startsWith('ros.')) heads.add(x); else if (x && typeof x === 'object') for (const v of Object.values(x)) find(v) }
+    find(JSON.parse(readFileSync(new URL('../kernel/fixtures/roster-v2.json', import.meta.url), 'utf8')))
+    let read = 0, wrote = 0
+    for (const t of heads) {
+      const k = await parseRos(t)
+      if (!k.ok) continue
+      read++
+      const v = k.value, mine = membersOf(t), shuffled = [...(mine ?? [])].reverse()
+      if (mine && JSON.stringify(mine) === JSON.stringify(v.members) && rosText({ address: v.address, seq: v.seq, prev: v.prev, members: shuffled, nonce: v.dirNonce, created: v.created }) === t && buildRos(v) === t) wrote++
+    }
+    ok(read >= 5 && wrote === read, `membersOf and rosText read and write the kernel's own ros. texts, byte for byte (${wrote}/${read})`)
+    ok(most === MAX_MEMBERS, `the page knows the kernel's most members (${most})`)
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true })

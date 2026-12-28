@@ -45,7 +45,7 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 dl { margin: 0 0 12px; }
 dt { color: var(--muted); font-size: 13px; margin-top: 8px; }
 dd { margin: 0; overflow-wrap: anywhere; }
-code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+code, .fp { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .note { color: var(--muted); font-size: 14px; }
 label { display: block; margin: 12px 0 4px; }
 input[type=email] { font: inherit; width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg); }
@@ -64,4 +64,14 @@ button {
 }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 [hidden] { display: none !important; }
+ul.passkeys { list-style: none; margin: 0 0 12px; padding: 0; }
+ul.passkeys li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+ul.passkeys li > div { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+ul.passkeys .note { display: block; }
+ol { margin: 0 0 12px; padding-left: 20px; }
+.warn p { margin: 0 0 8px; }
+.warn + ul { margin-top: 12px; }
+strong { overflow-wrap: anywhere; }
+h1 .fp { font-size: inherit; }
+h1:focus { outline: none; }
 button.danger { border-color: var(--danger); color: var(--danger); }

@@ -100,7 +100,7 @@
 //   that does not read is an error: nothing is countersigned under it.
 // - While an incident record is OPEN, a new browser enrolment is refused
 //   (503 incident), and so is the challenge for one, so nobody is asked for a
-//   passkey that cannot work: INCIDENT_ENROL below, the maintainer's call (D1).
+//   passkey that cannot work: INCIDENT_ENROL below (D1).
 // - A revoked certificate's status says why (`by`): `incident` (the lever,
 //   with the incident's id), `signout` (sign out everywhere) or `member` (its
 //   passkey was removed, suspended or re-added since the ceremony).
@@ -127,14 +127,13 @@ import { floor } from './floor.js'
 import { checkinSeals } from './pqseal.js'
 
 /**
- * D1, THE MAINTAINER'S CALL (security's ruling on #957): while any incident
- * record is open, is a new browser enrolment refused? 'refuse' (the lead's
- * recommendation, built and the default until the maintainer rules) answers
- * 503 {error: 'incident'} to the enrolment and to its challenge, before the
- * challenge is opened, so nothing is stored or countersigned and the
+ * D1 (security's ruling on #957): while any incident
+ * record is open, is a new browser enrolment refused? 'refuse' (the
+ * maintainer's ruling, confirmed 2026-12-28) answers 503 {error: 'incident'}
+ * to the enrolment and to its challenge, before the challenge is opened, so nothing is stored or countersigned and the
  * challenge is left. 'allow' enrols as before the lever existed.
  */
-export const INCIDENT_ENROL = 'refuse' // 'refuse' | 'allow': D1 awaits the maintainer's ruling
+export const INCIDENT_ENROL = 'refuse' // 'refuse' | 'allow'
 
 const DAY = 86_400_000
 
@@ -482,6 +481,28 @@ async function storeCount(s, pub, before, count) {
   return true
 }
 
+/**
+ * What a person is told about their own passkeys, and only in the answer to a
+ * sign-in one of them just proved (maintainer, 2026-12-28): every passkey on the
+ * account now, with its credential id (so a new one is not offered to a device
+ * that has one), when it was added and from where, in the three words the mails
+ * use. A record without a date or a word answers null, never a guess. The
+ * public roster answer has none of this.
+ */
+export const OWN_HOW = Object.freeze(['setup', 'browser', 'app']) // the keys of roster.js HOW, which the mails read
+async function ownPasskeys(s, head) {
+  const list = []
+  for (const m of head.members) {
+    if (m.kind !== 'pk') continue
+    const r = await s.get(`pk:${m.pub}`)
+    list.push({
+      pub: m.pub, credId: typeof r?.credId === 'string' ? r.credId : null,
+      addedAt: Number.isSafeInteger(r?.addedAt) ? r.addedAt : null, how: OWN_HOW.includes(r?.how) ? r.how : null,
+    })
+  }
+  return list
+}
+
 /** The credential `credId` as a live, unsuspended passkey member of `head`, with its record; or the refusal. */
 async function liveMember(s, head, credId) {
   const pub = head && typeof credId === 'string' ? await s.get(`cid:${credId}`) : undefined
@@ -670,7 +691,7 @@ export async function browserOp(obj, a, now, h) {
     })
     if (!v.ok) return out(400, { error: `assertion-${v.reason}` })
     if (!(await storeCount(s, who.pub, who.rec.signCount, v.value.signCount))) return out(400, { error: 'assertion-sign-count' })
-    return out(200, { address: (await parseRos(head.ros)).value.address })
+    return out(200, { address: (await parseRos(head.ros)).value.address, passkeys: await ownPasskeys(s, head) })
   }
 
   if (a.op === 'browserSignout') {

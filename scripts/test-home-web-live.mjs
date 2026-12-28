@@ -18,7 +18,8 @@
  * Rows:
  *   [L3]  the frame's connect-src is EXACTLY the release channel plus the relay
  *         (wss: and https:); the library page and its headers are byte-identical
- *         to the plain build's; the build refuses --live without --dev, a
+ *         to the plain build's; production --live pins wss://sync.bento.page;
+ *         the build refuses --sync-origin in a production build, a
  *         --sync-origin without --live, and anything but a ws(s) origin whose
  *         host is a plain DNS name or an IP literal (no '*', ';', ',' and no
  *         userinfo: the host lands in a CSP source verbatim).
@@ -263,8 +264,10 @@ execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.l
     return r.status !== 0 ? (r.stderr.trim().split('\n').pop() ?? '') : ''
   }
   const dev = ['--dev']
+  ok(spawnSync(process.execPath, [BUILD, '--out', path.join(work, 'p'), '--frame-origin', 'http://localhost:1', '--library-origin', 'http://127.0.0.1:2', '--live', '--history', path.join(REAL, 'history.json'), '--check'], { encoding: 'utf8', env: process.env }).status === 0,
+    '[L3] production --live passes the checks (pins wss://sync.bento.page)')
   for (const [args, what, why] of [
-    [['--live', '--history', path.join(REAL, 'history.json'), '--check'], '--live in a production build', /--live lets documents join .*refused in a production build/],
+    [['--live', '--sync-origin', 'wss://relay.example', '--history', path.join(REAL, 'history.json'), '--check'], '--sync-origin in a production build', /--sync-origin[^\n]*refused in a production build/],
     [[...dev, '--sync-origin', 'wss://relay.example', '--check'], '--sync-origin without --live', /needs --live/],
     [[...dev, '--live', '--sync-origin', 'https://relay.example', '--check'], 'an https:// sync origin', /must be wss/],
     [[...dev, '--live', '--sync-origin', 'wss://relay.example/d', '--check'], 'a sync origin with a path', /must be an origin/],
@@ -425,6 +428,7 @@ let liveFile = null, liveRoom = null
   ok(ins.length > 0 && ins.every((f) => !f.text.includes(CANARY)) && ins.some((f) => /"(d|iv|ct)":/.test(f.text)),
     `positive control: the relay recorded ${ins.length} frames from the owner, ciphertext only (no canary)`)
 
+  LIVE.s.files.set('/releases/slides/history.json', fs.readFileSync(path.join(work, 'history-test.json'), 'utf8'))
   const lctx = await context('library')
   const page = await lctx.newPage()
   await page.goto(LIVE.library + '/')
@@ -544,6 +548,110 @@ section('[Lj] [L2] [L6] a slides release that opts in to the frame\'s relay (thi
       const nst = await n.page.evaluate(() => document.documentElement.getAttribute('data-bento-status'))
       ok(nst === 'unreachable' && !!ns, `[L6] with no status to be had (${nst}), the live document opens and joins`)
       await n.ctx.close()
+    }
+    // [B5 L] live-open security floor: wait for a fresh history, fail closed if unavailable, close when marked mid-session
+    {
+      const lastExec = executableScripts(scanBlocks(joinShell)).at(-1)
+      const newerLoader = lastExec.text + '\n// build 1.99.1\n'
+      const newerShell = joinShell.slice(0, lastExec.start + lastExec.text.length) + '\n// build 1.99.1\n' + joinShell.slice(lastExec.start + lastExec.text.length)
+      const newerEntry = { version: '1.99.1', sha256: hex(newerShell), at: '2026-12-01T00:00:00.000Z', pins: derivePins(newerShell, saved.replace(lastExec.text, () => newerLoader)) }
+      const historyMarked = await sign(JSON.stringify({
+        ...realPayload,
+        releases: [newerEntry, joinEntry, ...realPayload.releases],
+        unsafe: [{ version: '1.99.0', fixed: '1.99.1', at: '2026-12-01T00:00:00.000Z', ref: 'BSA-LIVE-01' }],
+      }))
+      const manifestNewer = await sign(JSON.stringify({ app: 'bento-slides', version: '1.99.1', sha256: hex(newerShell), url: SHELL_URL, at: newerEntry.at }))
+
+      // [B5 L1] delayed fresh history (> 4 s FLOOR_WAIT_MS) marking a BUNDLED release (1.2.10) unsafe:
+      // openFile's 4 s floor race finishes while 1.2.10 still looks unmarked in the bundle, so serve's
+      // live-frame guard MUST wait for the fresh history before booting 1.2.10
+      const historyMarked1210 = await sign(JSON.stringify({
+        ...realPayload,
+        releases: [newerEntry, joinEntry, ...realPayload.releases],
+        unsafe: [{ version: '1.2.10', fixed: '1.99.1', at: '2026-12-01T00:00:00.000Z', ref: 'BSA-LIVE-01' }],
+      }))
+      LIVE.s.files.set('/releases/slides/manifest.json', manifestNewer)
+      LIVE.s.files.set('/releases/slides/Bento_Slides.bento.html', newerShell)
+      const dctx = await context('floor-delay')
+      await dctx.route(LIVE.releaseBase + 'slides/history.json', async (route) => {
+        await sleep(4800)
+        return route.fulfill({ status: 200, contentType: 'application/json', body: historyMarked1210 }).catch(() => {})
+      })
+      const dpage = await dctx.newPage()
+      await dpage.goto(LIVE.library + '/')
+      const dmark = relay.log.sockets.length
+      const dt0 = Date.now()
+      await dpage.setInputFiles('#file', F('live'))
+      const du = await until(async () => {
+        const v = await ui(dpage)
+        if (v.viewing && /^Read-only in bento\/slides 1\.99\.1$/.test(v.label)) return v
+        // fail fast on a build that did not wait past 4 s and booted 1.2.10 instead
+        if (v.viewing && Date.now() - dt0 > 7500) return v
+        return null
+      }, 15000)
+      await sleep(500)
+      ok(!!du && /^Read-only in bento\/slides 1\.99\.1$/.test(du.label) && /BSA-LIVE-01/.test(du.notice) && relay.log.sockets.length === dmark,
+        `[B5 L1] delayed history (> 4 s) marking bundled 1.2.10 unsafe: live open waited, never started 1.2.10, 0 sockets, opened read-only in 1.99.1 (${du?.label || (await ui(dpage)).problem}; sockets ${relay.log.sockets.length - dmark})`)
+      await dctx.close()
+
+      // [B5 L2] unreachable release history: live & encrypted opens fail closed (0 frames, 0 sockets); non-live plaintext opens offline
+      const encOf = async (html) => {
+        const d = extractDoc(html), salt = webcrypto.getRandomValues(new Uint8Array(16)), iv = webcrypto.getRandomValues(new Uint8Array(12))
+        const pk = await webcrypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 1000 },
+          await webcrypto.subtle.importKey('raw', new TextEncoder().encode('rig-pw'), 'PBKDF2', false, ['deriveKey']),
+          { name: 'AES-GCM', length: 256 }, false, ['encrypt'])
+        const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, pk, new TextEncoder().encode(d.text)))
+        const b = (u) => Buffer.from(u).toString('base64')
+        const env = JSON.stringify({ format: 'bento/enc', v: 1, it: 1000, salt: b(salt), iv: b(iv), data: b(ct) })
+        return html.replace(d.text, () => env)
+      }
+      fs.writeFileSync(F('enc1210'), await encOf(fs.readFileSync(F('live'), 'utf8')))
+      const savedHist = LIVE.s.files.get('/releases/slides/history.json')
+      LIVE.s.files.delete('/releases/slides/history.json')
+      for (const [label, file] of [['live document', F('live')], ['encrypted document', F('enc1210')]]) {
+        const fctx = await context(`floor-fail-${label}`)
+        const fp = await fctx.newPage()
+        await fp.goto(LIVE.library + '/')
+        const fmark = relay.log.sockets.length
+        const ft0 = Date.now()
+        await fp.setInputFiles('#file', file)
+        const fu = await until(async () => { const v = await ui(fp); return v.problem || (v.viewing && Date.now() - ft0 > 2500) ? v : null }, 8000)
+        await sleep(300)
+        ok(!!fu && !fu.viewing && fu.frames === 0 && /could not check the release list/.test(fu.problem) && relay.log.sockets.length === fmark,
+          `[B5 L2] unreachable history: ${label} fails closed (0 frames, 0 sockets: ${(fu?.problem || fu?.label || '').slice(0, 90)})`)
+        await fctx.close()
+      }
+      {
+        const octx2 = await context('floor-offline-plain')
+        const op = await octx2.newPage()
+        await op.goto(LIVE.library + '/')
+        const ou = await open(op, F('plain'))
+        const ofr = await booted(op)
+        ok(!!ofr && ou?.viewing && /^bento\/slides 1\.2\.10/.test(ou.label),
+          `[B5 L2] control: non-live plaintext document still opens offline (${ou?.label || ou?.problem})`)
+        await octx2.close()
+      }
+      LIVE.s.files.set('/releases/slides/history.json', savedHist)
+
+      // [B5 L3] live open closes immediately when its release is marked mid-session
+      const mctx = await context('floor-mid')
+      await mctx.clock.install()
+      const mp = await mctx.newPage()
+      await mp.goto(LIVE.library + '/')
+      const mmark = relay.log.sockets.length
+      await open(mp, F('joinLive'))
+      const mfr = await booted(mp)
+      const msock = await until(async () => inRoom(mmark).find((x) => x.open && x.tag === 'floor-mid'))
+      LIVE.s.files.set('/releases/slides/history.json', historyMarked)
+      await mctx.clock.fastForward(15 * 60_000 + 2000)
+      const mclosed = await until(async () => { const v = await ui(mp); return !v.viewing && v.frames === 0 && /BSA-LIVE-01/.test(v.problem) ? v : null }, 5000)
+      const sockGone = mclosed ? await until(async () => (msock && !msock.open) || null, 5000) : null
+      ok(!!mfr && !!msock && !!mclosed && !!sockGone,
+        `[B5 L3] release marked mid-session: live open closes immediately, frame gone, relay socket closed (closed ${!!mclosed}, sockGone ${!!sockGone}: ${(mclosed?.problem ?? (await ui(mp)).problem).slice(0, 90)})`)
+      await mctx.close()
+      LIVE.s.files.set('/releases/slides/history.json', historyJoin)
+      LIVE.s.files.delete('/releases/slides/manifest.json')
+      LIVE.s.files.delete('/releases/slides/Bento_Slides.bento.html')
     }
     // the plain build: the same release, the same file, no relay through its frame
     const p = await openIn(PLAIN, 'join-plain', F('joinLive'))
