@@ -59,7 +59,19 @@ const edit = async (p, title) => { await p.evaluate((t) => { const d = JSON.pars
 const filled = (html, doc) => html.replace(/(id="bento-doc"[^>]*>)([\s\S]*?)(<\/script>)/, (_, a, _b, z) => a + doc.replace(/</g, '\\u003c') + z)
 const serve = async (c, p, file) => { await c.unroute(/^https?:/); await c.route(/^https?:/, (r) => (r.request().url().startsWith(ORIGIN) ? r.fulfill({ body: file, contentType: 'text/html' }) : r.abort())) }
 const down = (p, is) => p.evaluate((is) => { sessionStorage.down = is ? '1' : '0'; window.down = is }, is)
-const kept = (p) => p.evaluate(async () => { window.looking = true; const n = (await indexedDB.databases()).map((d) => d.name).find((x) => /^bento-.+-autosave$/.test(x)); if (!n) return null; const db = await new Promise((r) => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }); if (![...db.objectStoreNames].includes('recovery')) { db.close(); return null } const all = await new Promise((r) => { const q = db.transaction('recovery').objectStore('recovery').getAll(); q.onsuccess = () => r(q.result) }); db.close(); window.looking = false; return all.map((x) => x.title).join() || null })
+// (the browser may still be closing the store that was cleared: a read that is cut off is made again)
+const kept = (p) => p.evaluate(async () => {
+  const read = async () => {
+    const n = (await indexedDB.databases()).map((d) => d.name).find((x) => /^bento-.+-autosave$/.test(x)); if (!n) return null
+    const db = await new Promise((r, no) => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result); q.onerror = q.onblocked = no })
+    try {
+      if (![...db.objectStoreNames].includes('recovery')) return null
+      return await new Promise((r, no) => { db.onclose = no; const t = db.transaction('recovery'), q = t.objectStore('recovery').getAll(); q.onsuccess = () => r(q.result.map((x) => x.title).join() || null); t.onabort = t.onerror = no })
+    } finally { db.close() }
+  }
+  window.looking = true
+  try { for (let i = 0; ; i++) try { return await read() } catch (e) { if (i === 9) throw new Error('the store could not be read'); await new Promise((r) => setTimeout(r, 100)) } } finally { window.looking = false }
+})
 // the bars that lie over the page, and how many pairs of them share a place
 const BARS = { slides: '.ed-recover', type: '.t-recover', dash: '.dxr-bar', draw: '.d-note' }
 const bars = (p, name) => p.evaluate((sel) => { const r = [...document.querySelectorAll(sel)].map((b) => b.getBoundingClientRect()).filter((b) => b.height); return [r.length, r.flatMap((a, i) => r.slice(i + 1).filter((b) => a.top < b.bottom && b.top < a.bottom)).length].join() }, BARS[name])
