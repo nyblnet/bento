@@ -1567,4 +1567,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "استئناف التقدم التلقائي (A)",
   "Pause or resume auto-advance": "إيقاف التقدم التلقائي مؤقتًا أو استئنافه",
   "Auto-advance waits while the show’s window is covered or minimised.": "ينتظر التقدم التلقائي ما دامت نافذة العرض مغطاة أو مصغّرة.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "هذا المستند أكبر من أن تُحفظ له نسخة استرداد في هذا المتصفح. احفظ الملف للاحتفاظ بتغييراتك.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "لا توجد مساحة لنسخة استرداد على هذا الجهاز. احفظ الملف للاحتفاظ بتغييراتك.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "هذا المستند أكبر من أن تُحفظ له نسخة استرداد في هذا المتصفح. هذه النسخة وحدها هي الناقصة: تغييراتك محفوظة في الملف.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "لا توجد مساحة لنسخة استرداد على هذا الجهاز. هذه النسخة وحدها هي الناقصة: تغييراتك محفوظة في الملف.",
 }

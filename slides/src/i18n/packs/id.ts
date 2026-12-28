@@ -1557,4 +1557,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Lanjutkan otomatis (A)",
   "Pause or resume auto-advance": "Jeda atau lanjutkan lanjut otomatis",
   "Auto-advance waits while the show’s window is covered or minimised.": "Lanjut otomatis menunggu selama jendela pertunjukan tertutup atau diminimalkan.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dokumen ini terlalu besar untuk salinan pemulihan di browser ini. Simpan file untuk mempertahankan perubahan Anda.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Tidak ada ruang untuk salinan pemulihan di perangkat ini. Simpan file untuk mempertahankan perubahan Anda.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Dokumen ini terlalu besar untuk salinan pemulihan di browser ini. Hanya salinan itu yang tidak ada: perubahan Anda sudah tersimpan di file.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Tidak ada ruang untuk salinan pemulihan di perangkat ini. Hanya salinan itu yang tidak ada: perubahan Anda sudah tersimpan di file.",
 }

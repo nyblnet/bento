@@ -1558,4 +1558,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Wznów auto-przejście (A)",
   "Pause or resume auto-advance": "Wstrzymaj lub wznów auto-przejście",
   "Auto-advance waits while the show’s window is covered or minimised.": "Auto-przejście czeka, gdy okno pokazu jest zasłonięte lub zminimalizowane.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Ten dokument jest za duży na kopię do odzyskiwania w tej przeglądarce. Zapisz plik, aby zachować zmiany.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Na tym urządzeniu nie ma miejsca na kopię do odzyskiwania. Zapisz plik, aby zachować zmiany.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Ten dokument jest za duży na kopię do odzyskiwania w tej przeglądarce. Brakuje tylko tej kopii: Twoje zmiany są zapisane w pliku.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Na tym urządzeniu nie ma miejsca na kopię do odzyskiwania. Brakuje tylko tej kopii: Twoje zmiany są zapisane w pliku.",
 }

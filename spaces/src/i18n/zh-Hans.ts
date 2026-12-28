@@ -1471,5 +1471,7 @@ export const zh_Hans: Catalog = {
   "Keep the file": "保留文件",
   "Restore anyway": "仍然恢复",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "此空间的崩溃恢复已关闭 — 文件太大，无法保留备份。请经常保存。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文档太大，无法在此浏览器中保留恢复副本。请保存文件以保留更改。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此设备上没有空间保留恢复副本。请保存文件以保留更改。",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中没有这张图片。当拥有该图片的人也打开此文档时，它就会显示。",
 }

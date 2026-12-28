@@ -13,7 +13,7 @@
 // gets, and never brings its own identity or mode: docId, readonly and
 // template are the OPEN FILE's, whatever the snapshot says.
 
-import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery } from '../../kernel/src/autosave.ts'
+import { addVersion, clearRecovery, clearVersions, getRecovery, pruneOld, putRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { frozenBy, keepIdentity, parseDoc, type DrawDoc } from './model.ts'
 import type { Store } from './store.ts'
@@ -60,18 +60,27 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
   }
   store.on('doc', queue)
   store.on('remote', queue)
-  void (async () => {
+  // (`late`: a copy that could not be read when the drawing was opened, as `opened`)
+  const check = async (late?: Snapshot, opened?: DrawDoc): Promise<void> => {
     const id = store.doc.docId
-    if (isBodySealed()) { await clearRecovery(id); return }
-    const snap = await getRecovery(id)
+    if (isBodySealed()) { await forgetCopies(store); return } // (it may have got its password in an older version)
+    const snap = late ?? await getRecovery(id, store.doc)
     if (!snap) return
-    const recovered = gateRestored(snap.json, store.doc)
-    if (!recovered || contentKey(recovered) === contentKey(store.doc)) return
+    const file = opened ?? store.doc, recovered = gateRestored(snap.json, file)
+    if (!recovered || contentKey(recovered) === contentKey(file)) return
     offer(
       () => { const again = gateRestored(snap.json, store.doc); if (again) store.replaceDoc(again) },
-      () => { void clearRecovery(id) },
+      () => { void clearRecovery(id, snap.at) },
     )
-  })()
+  }
+  void check()
+  onLateRecovery((snap, opened) => snap.docId === store.doc.docId && check(snap, opened as DrawDoc))
+}
+
+/** The drawing has a password now: no copy of it that can be read without one stays here. */
+export async function forgetCopies(store: Store): Promise<void> {
+  const id = store.doc.docId
+  await Promise.all([clearRecovery(id), clearVersions(id)])
 }
 
 /** After a real save the file holds everything: the recovery copy has nothing

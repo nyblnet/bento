@@ -1108,8 +1108,12 @@ async function idbHandle(op: 'get' | 'put' | 'delete', key: string, val?: unknow
       const tx = db.transaction(HANDLE_STORE, op === 'get' ? 'readonly' : 'readwrite')
       const store = tx.objectStore(HANDLE_STORE)
       const r = op === 'get' ? store.get(key) : op === 'put' ? store.put(val, key) : store.delete(key)
-      r.onsuccess = () => resolve(op === 'get' ? r.result : undefined)
+      // the transaction decides (autosave.ts run): one can end with no event on the request,
+      // and ⌘S waits for this
+      if (op === 'get') r.onsuccess = () => resolve(r.result)
+      else tx.oncomplete = () => resolve(undefined)
       r.onerror = () => reject(r.error)
+      tx.onabort = () => reject(tx.error)
     })
   } finally { db.close() }
 }

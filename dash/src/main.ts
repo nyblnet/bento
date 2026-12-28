@@ -30,10 +30,10 @@ import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, saveFile,
   parseEnvelope, decryptEnvelope, setEncryptionPassword, isBodySealed,
   canWriteInPlace, downloadFile, suggestedFileName, openedFileName, registerPreview,
-  currentFileName,
+  currentFileName, hasFileHandle,
 } from '../../kernel/src/save.ts'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { putRecovery, pruneOld, onRecoveryOff, recoveryOff } from '../../kernel/src/autosave.ts'
+import { putRecovery, pruneOld, onRecoveryOff, recoveryOff, recoveryFault, noticeRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
 import { FileWriteBack } from './writeback.ts'
 import { mountAbout, openAbout, openSettings, openVersionHistory, rememberVersion, checkAtLaunch } from './about.ts'
 import { installPalette } from './paletteui.ts'
@@ -129,7 +129,8 @@ import {
 import { rangeKeys, readAs, stylePatch } from './cellprops.ts'
 import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
-import { backupCopy, keepUnanswered, mountRecovery, recoveryOffNotice } from './recovery.ts'
+import { stackBars } from '../../kernel/src/ui/stackbars.ts'
+import { backupCopy, keepUnanswered, filesSeen, mountRecovery, onOtherFile, quietBar, recoveryOffNotice } from './recovery.ts'
 import { withUsedWords } from './words.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, formulaRefusal, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
@@ -1898,7 +1899,10 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       // NEVER write an encrypted workbook's plaintext to IndexedDB. The kernel
       // states the rule in its own header and enforces it in neither place, so
       // every app has to remember — and the second one did not.
-      if (!isBodySealed()) {
+      // Nor a copy of a workbook that is only shown: nobody is offered it, and of a file that is shown
+      // because something in it could not be read it would be a copy without that.
+      const at = filesSeen()
+      if (!isBodySealed() && !store.readOnly) {
         // THE RETURN VALUE IS THE POINT, and it was being thrown away.
         //
         // `putRecovery` resolves FALSE rather than throwing when there is no
@@ -1912,12 +1916,13 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
         // debounced edit would be noise, and the fact does not change during a
         // session — but somebody editing for an hour on the assumption that a
         // crash costs them nothing deserves to know it costs them everything.
-        void keepUnanswered(store.doc.docId, sync.edited).then((held) => held || putRecovery(backupCopy(store.doc, sync.versions))).then((stored) => {
+        copied = keepCopy().then((stored) => {
           // A REFUSED copy (too large for the per-document store) is a different
           // fact from a browser with no storage, and has its own message — see
           // onRecoveryOff below. Saying "this browser will not keep a backup"
           // there would blame the wrong thing and advise the wrong fix.
-          if (stored || warnedNoBackstop || recoveryOff(store.doc.docId)) return
+          // No room for it is another fact again (noticeRecovery below).
+          if (stored || at !== filesSeen() || warnedNoBackstop || recoveryOff(store.doc.docId) || recoveryFault(store.doc.docId) !== 'unavailable') return
           warnedNoBackstop = true
           toast(t('This browser will not keep a local backup of your work. Save the file yourself to keep changes.'))
         })
@@ -1929,10 +1934,46 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       // guard above: that guard is about writing PLAINTEXT into IndexedDB,
       // and this writes the workbook's own file through the encryption-aware
       // `serializeAuto`. See writeback.ts's header — two channels, two rules.
-      void runWriteBack()
+      void Promise.all([copied, runWriteBack()]).then(() => { if (at === filesSeen()) sayNoCopy() }, () => {})
     }, 2500)
   }
   let warnedNoBackstop = false
+  let copied: Promise<void> | undefined
+  /** the copy of an earlier visit is being read: no new one is written over it before it is offered */
+  let opening: Promise<unknown> = Promise.resolve()
+  /** A crash backup of the workbook as it is. True as well where none is due (an old one still waits for an answer). */
+  const keepCopy = async (): Promise<boolean> => {
+    const at = filesSeen(), { docId } = store.doc
+    await opening
+    // (another workbook has the window by now, or a password was set)
+    const off = (): boolean => at !== filesSeen() || store.doc.docId !== docId || isBodySealed()
+    return off() || await keepUnanswered(docId, sync.edited) || off() || putRecovery(backupCopy(store.doc, sync.versions))
+  }
+  // This browser has no room for a recovery copy. Said once, when the file was written or was
+  // not, as that decides the words; it goes when a copy is kept.
+  let noCopy: 'too-large' | 'no-room' | null = null, noCopyOf = '', noCopyBar: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = kind; noCopyOf = store.doc.docId },
+    hide: () => { noCopy = null; noCopyBar?.remove(); noCopyBar = undefined },
+  })
+  // Not said of the next workbook in this window. (Another file of the SAME one has no copy either, which the
+  // kernel says once: the next automatic save finds the words for it.)
+  onOtherFile(() => { noCopyBar?.remove(); noCopyBar = undefined; if (store.doc.docId !== noCopyOf) noCopy = null })
+  /** Are the changes in the open file? Only where it is this workbook's own, and is written: not one that was
+   *  changed when it was read, that came from a template or was dropped without leave to write, or that is only shown. */
+  const inTheFile = (): boolean => hasFileHandle() && !dirty && !saving.ask && saving.fresh === undefined && !saving.superseded && !store.readOnly
+  /** After every automatic save: whether the file has the changes can become true, or stop being so. */
+  function sayNoCopy(): void {
+    const kind = noCopy, saved = inTheFile()
+    if (!kind || isBodySealed()) { noCopyBar?.remove(); return }
+    const text = kind === 'too-large'
+      ? saved ? t('This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.') : t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.')
+      : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')
+    const msg = noCopyBar?.querySelector('.dxr-msg')
+    if (!msg) noCopyBar = quietBar(text)
+    else if (msg.textContent !== text) msg.textContent = text // (a screen reader would say it again)
+  }
   // CRASH RECOVERY OFF, said once per workbook (maintainer wording 2026-10-15,
   // slides' string with "workbook"). The kernel fires this when the
   // per-document store refuses the recovery copy; from then on there is no
@@ -1964,7 +2005,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       // Saved and closed before the timer, the backup was of the work BEFORE this
       // save, and the next opening offered it as if something had been lost.
       if (backupDue && !isBodySealed()) { backupDue = false
-        void keepUnanswered(store.doc.docId, sync.edited).then((held) => held || putRecovery(backupCopy(store.doc, sync.versions)))
+        copied = keepCopy().then(() => {})
       }
     },
   }
@@ -2244,7 +2285,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     session: sync,
     opened: () => embedded,
   }
-  void mountRecovery(openHost)
+  stackBars('.dxr-bar')
+  opening = mountRecovery(openHost).catch(() => {})
+  onLateRecovery((snap, opened) => snap.docId === store.doc.docId && mountRecovery(openHost, snap, opened as DashDoc))
   mountDropOpen({
     ...openHost,
     importText: (text: string, source: string) => applyImport(store, findingsEl, grid, text, source),

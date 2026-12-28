@@ -38,7 +38,9 @@ import { FILLS, STROKES, TIPS, createFormat } from './format.ts'
 import { createInkBar } from './inkbar.ts'
 import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
-import { savedNow, wireAutosave } from './autosave.ts'
+import { stackBars } from '../../kernel/src/ui/stackbars.ts'
+import { forgetCopies, savedNow, wireAutosave } from './autosave.ts'
+import { noticeRecovery } from '../../kernel/src/autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { elKey } from './sync/crdt.ts'
 import { wireLive } from './live.ts'
@@ -643,7 +645,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const workshop = mountWorkshop({ store, canvas, stage, toast, say })
   toolHook = workshop.onTool
 
-  function note(msg: string, actions: Array<[string, () => void]>): void {
+  function note(msg: string, actions: Array<[string, () => void]>): HTMLElement {
     const n = el('div', 'd-note')
     n.setAttribute('role', 'alert')
     n.append(el('span', '', msg))
@@ -654,6 +656,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       n.append(b)
     }
     stage.append(n)
+    return n
   }
 
   // ── the camera for this page: where the reader left it, else everything
@@ -1262,6 +1265,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       if (a.value.length < 4) { err.textContent = t('Use at least four characters.'); return }
       if (a.value !== b.value) { err.textContent = t('The two passwords differ.'); return }
       setEncryptionPassword(a.value)
+      void forgetCopies(store) // what this browser kept until now can be read without it
       store.setDirty(true)
       dlg.close()
       toast(t('Password set. Save to write the protected file.'))
@@ -1499,11 +1503,19 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (store.lastChange.gone) toast(t('The page you were on was deleted.'))
   })
 
+  stackBars('.d-note', stage)
   wireAutosave(store, (restore, discard) => {
     note(t('Unsaved changes from an earlier session were found in this browser.'), [
       [t('Restore'), () => { restore(); requestAnimationFrame(openingView) }],
       [t('Discard'), discard],
     ])
+  })
+  // this browser has no room for a recovery copy: said once, and it goes when one is kept
+  let noCopy: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = note(kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.'), [[t('Close'), () => {}]]); noCopy.setAttribute('role', 'status') },
+    hide: () => noCopy?.remove(),
   })
 
   // ── the scripting surface (docs/PLATFORM.md §7)

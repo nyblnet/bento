@@ -720,6 +720,8 @@ export const fr: Catalog = {
   "Triangle": "Triangle",
   "Turn 15° (. and , turn it back)": "Tourner de 15° (. tourne, , tourne dans l’autre sens)",
   "Unsaved changes from an earlier session were found in this browser.": "Des modifications non enregistrées d’une session précédente ont été trouvées dans ce navigateur.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Ce document est trop volumineux pour une copie de récupération dans ce navigateur. Enregistrez le fichier pour conserver vos modifications.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Il n’y a pas assez de place pour une copie de récupération sur cet appareil. Enregistrez le fichier pour conserver vos modifications.",
   "Untitled drawing": "Dessin sans titre",
   "Up to date: v{v}.": "À jour : v{v}.",
   "Update this file": "Mettre à jour ce fichier",
