@@ -25388,5 +25388,5 @@ ids, roles, hidden states and the order of focus are the ones they had.
   the document is below. A document may be as dark as the bar, or draw another line; it cannot take this one away. Keep it.
 - **No sign beside a heading where the page cannot say how it stands,** as after a request without an answer.
 - **The two answers of the consent dialog look the same,** so that the look recommends neither, and both are pale while it takes no press yet.
-- **The styles of bento/home are written tight,** one rule a line: the page has a byte budget (`scripts/lib/home-web-budget.mjs`, and the
-  identity build's in `scripts/test-home-web-identity.mjs`).
+- **The styles of bento/home are written tight,** one rule a line: the page has a byte budget (`scripts/lib/home-web-budget.mjs`).
+  The one of the build with bento/id was raised once, by 2 KB, and stands there too.
