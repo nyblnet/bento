@@ -17,6 +17,8 @@ on another domain, static files).
   changes, checks from outside).
 - **A session deploys nothing unless the owner says so for that step.** Every
   deploy, publication and signature below waits for the owner's word.
+- **Two parts are missing** before the steps that need them: a page to add or
+  remove a passkey, and the backup (part E).
 - **Ticks.** The repository is public. Copy this file out of it and tick there;
   write account names, addresses and dates only in that copy. You can stop
   after any step and go on days later.
@@ -81,6 +83,19 @@ on another domain, static files).
   *Shows:* `aws sesv2 get-email-identity` says `"VerifiedForSendingStatus":
   true` once the DNS records of A6 are there; `aws sns get-topic-attributes`
   says `"SignatureVersion": "2"`. *Undo:* the matching `delete-…` commands.
+- [ ] **A5b · OWNER · The sending key**, in the AWS console (never with `aws iam`,
+  which prints it). A user of its own with this policy and nothing else, and an
+  access key for it: one for the rehearsal, another for the real directory, and
+  a third for D3. *Needs:* A5.
+
+  ```json
+  { "Version": "2012-10-17", "Statement": [{ "Effect": "Allow", "Action": "ses:SendEmail",
+    "Resource": ["arn:aws:ses:<region>:<account>:identity/<mail subdomain>",
+                 "arn:aws:ses:<region>:<account>:configuration-set/<set>"] }] }
+  ```
+
+  *Shows:* the key once; it goes straight into the secrets file (B2, C3).
+  *Undo:* delete the key.
 - [ ] **A6 · OWNER · DNS** for the mail subdomain, which is never under
   `id.bento.page` (only the sign-in host may be): the three DKIM records from
   A5, SPF, DMARC. Up to a day or two to spread. *Undo:* delete them.
@@ -108,11 +123,13 @@ from a renamed copy.
   ```sh
   node server/directory/testnames.mjs --domain <test domain> --out <new folder>
   cd <new folder>
+  git init -q && git add -A && git commit -q -m rehearsal
   ```
 
   *Shows:* `88 files name id.<test domain> …` (about that many). *Undo:* delete
-  the folder. **Every step of part B runs in this folder.** Never merge
-  anything back from it.
+  the folder. **Every step of part B runs in this folder.** Its
+  git history is its own, for "commit" and "Go back"; the throwaway key files
+  stay outside it. Never merge anything back from it.
 - [ ] **B2 · LOCAL · Throwaway keys**, on this computer, since they are worth
   nothing: README, "The first deploy", steps 2 to 4, with a sandboxed mail
   region. The `kernel/src/directory-keys.ts` of step C8 goes into the copy as
@@ -153,16 +170,21 @@ from a renamed copy.
      it; make a passkey. The notice arrives.
   2. Sign in at `https://home.<test domain>`, open a released deck, use your
      bento/id in it; the same with the second address in another browser.
-  3. Add a second passkey: the notice arrives, and its link cancels it. Add it
-     again and leave it.
-  4. Sign out every browser.
-  5. Ask for the account's deletion and leave it.
+  3. With the first address: ask for a reset link, make a new passkey. The
+     notice arrives, and its link stops the reset. Ask again, and leave it.
+  4. Sign out every browser of the second address.
+  5. Ask for the second account's deletion, and leave it.
   6. **After 72 hours** (a deployed directory's clock cannot be moved): the
-     passkey is on the account, or the account is gone, as asked.
+     first account has only the new passkey; the second one is gone, and
+     bento/home says so.
   7. Ask for a setup link for `bounce@simulator.amazonses.com` twice, some
      minutes apart, with that address allowed by the sandbox. `npx wrangler
      tail` shows `setup mail failed: address stopped (…)` for the second:
      bounces arrive.
+
+  Adding a second passkey, or removing one, is not in this list: the directory
+  can do it, but no page offers it yet. Until one does, whoever loses their
+  only passkey needs a reset, with its 72 hours.
 - [ ] **B8 · LOCAL · The emergency moves**, once each, on the rehearsal: "Switch
   it off" and "Go back" in part E, and the lever's dry run (README, "The
   incident lever"). *Shows:* what part E says. *Undo:* part E.
@@ -181,8 +203,9 @@ mail. The code itself has no list of testers.
   this repository and Node. README, "The first deploy", step 2. *Shows:* five
   files; public lines; the witness has the `vkey`. Two copies, in two places, tried once each by reading
   them. *Undo:* free until C4: mint again.
-- [ ] **C2 · CLOUD · `[vars]`.** *Needs:* the public lines of C1, A4 to A7.
-  README, step 3, as a pull request. *Shows:* `node
+- [ ] **C2 · CLOUD · `[vars]`.** *Needs:* the public lines of C1, A5 and A6.
+  README, step 3, as a pull request, with the **sandboxed** region's mail values
+  and `LOG_WITNESSES` still `"[]"`. *Shows:* `node
   server/directory/preflight.mjs check` ends with exit 3 and no `FAIL`. *Undo:*
   revert it (until C4).
 - [ ] **C3 · OWNER · The secrets file**, made off line and put on a **second
@@ -190,23 +213,26 @@ mail. The code itself has no list of testers.
   step 4. *Shows:*
   `every needed value is there and reads`. *Undo:* delete the file.
 - [ ] **C4 · OWNER · ⛔ STOP: the directory.** From here the log's name and two
-  keys, `MIN_COUNTERSIGN_AT` and the storage in the EU are
-  permanent: anyone's first request to the log writes them. Read them once
-  more. Then, in your own terminal, on
-  the commit of C2:
+  keys, `MIN_COUNTERSIGN_AT` and the storage in the EU are permanent: anyone's
+  first request to the log writes them. Read them once more. Then, in your own
+  terminal, on the commit of C2:
 
   ```sh
   cd server/directory
+  npx wrangler whoami      # the account of A1, and no other; else `npx wrangler login`
   npx wrangler deploy --secrets-file <second stick>/secrets.json
   ```
 
   *Shows:* `id.bento.page (custom domain)`. Take the stick out, and erase it
-  after C5. *Undo:* only
-  **before the first tester and before a witness signed**: delete the Worker
-  and its storage and begin again at C1. After that, never.
+  after C5. *Undo:* only **before the first account and before a witness was
+  asked** (C5c, so `LOG_WITNESSES` is still empty here, and preflight warns of
+  it): delete the Worker and its storage and begin again at C1. After that,
+  never.
 - [ ] **C5 · LOCAL · Look at it.** README, step 6, and `where.mjs --log`,
   which must say that the log is stored in the jurisdiction `eu` (if not: stop,
-  C4's *Undo*); `npx wrangler secret list` names the seven secrets. *Undo:* nothing changed.
+  C4's *Undo*). It prints the log's two public keys: compare them with what C1
+  printed. `npx wrangler secret list` names the seven secrets. *Undo:* nothing
+  changed.
 - [ ] **C5b · LOCAL, on the owner's word · Bounces.**
 
   ```sh
@@ -216,13 +242,21 @@ mail. The code itself has no list of testers.
 
   *Shows:* a subscription ARN, not `PendingConfirmation`. *Undo:* `aws sns
   unsubscribe`.
+- [ ] **C5c · CLOUD, then OWNER · ⛔ STOP: the witness.** *Needs:* C5 all `done`.
+  From its first signature on, the log's name and keys are known outside, and
+  C4 cannot be undone. `LOG_WITNESSES` in `[vars]`, as a pull request; then the
+  owner deploys (`npx wrangler whoami`, `npx wrangler deploy`; the secrets stay).
+  *Shows:* nothing yet: the log publishes when it grows, so the witness signs
+  within the hour after the first account (C7). *Undo:* a witness can be taken
+  out again; what it signed stays.
 - [ ] **C6 · OWNER · The sign-in host's signed list**, with the release key,
   published with the site (`server/signin/README.md`, "Deploy"). *Shows:*
   `where.mjs`: C6 `done`. *Undo:* publish a later list; never a first one again.
 - [ ] **C7 · OWNER · The sign-in host**, with its own credentials: `npx wrangler
   login`, then `npx wrangler whoami` names the other account. *Shows:*
   `check-hosting.mjs`: all rows passed. Then the owner's own account, by a
-  mailed link. *Undo:* take the name off the host. **⛔ STOP before the first
+  mailed link (verify that address in the sandboxed region first), and
+  afterwards `npx wrangler login` back to the directory's account. *Undo:* take the name off the host. **⛔ STOP before the first
   account:** passkeys belong to `id.bento.page` for good.
 - [ ] **C8 · CLOUD · The kernel's pins**: one small change of its own, with
   nothing else in it, serialized like every kernel change. The new file
@@ -248,7 +282,8 @@ mail. The code itself has no list of testers.
 
   Compare both points with `curl https://id.bento.page/v1/keys`. *Shows:*
   `node scripts/check.mjs --affected` and `node scripts/test-home-web-build.mjs`
-  pass. *Undo:* revert, until C9.
+  pass (the second needs `npm ci --prefix slides`, `npm ci --prefix home/web`
+  and `npm run build:single --prefix slides` first). *Undo:* revert, until C9.
 - [ ] **C9 · OWNER · ⛔ STOP: an app's release with bento/home.**
   `home/web/README.md`, "The first deploy", steps 3 to 6. A published release
   cannot be called back, only followed by another. *Shows:* `where.mjs`: C9
@@ -265,7 +300,19 @@ mail. The code itself has no list of testers.
   node server/directory/where.mjs --frame https://<frame site> --log
   ```
 
-  *Shows:* exit 0 from both. The zone's export stays out of the repository.
+  *Shows:* exit 0 from both; `where.mjs` counts a witness only when each one
+  in `[vars]` has signed. The zone's export stays out of the repository.
+- [ ] **C12b · OWNER · ⛔ STOP: the privacy notice, before anybody else's
+  address is kept.** *Needs:* A8. The facts go into a file outside the
+  repository; the page is built into the site and published with it. The build
+  refuses while a blank is left:
+
+  ```sh
+  node scripts/build-id-pages.mjs --facts <facts.json> --out <site>
+  ```
+
+  *Shows:* `https://bento.page/id/privacy` and `/id/delete`, read once as a
+  tester would. *Undo:* publish a corrected one.
 - [ ] **C13 · OWNER · The testers.** Verify each address in the sandboxed
   region (AWS mails each one a link), then send them the page. As B7, for two
   weeks or more, one deletion and one reset among them. *Undo:* take an address
@@ -274,15 +321,16 @@ mail. The code itself has no list of testers.
 ## Part D: open
 
 - [ ] **D1 · OWNER · Ready?** The review's findings are closed; the privacy
-  notice is published; B8's moves are known; someone reads the mail at the
+  notice still says what is so (it was published at C12b); B8's moves are known; someone reads the mail at the
   contact address. A backup of accounts and log exists and was restored once in
   a drill (part E).
 - [ ] **D2 · CLOUD · The open mail region.** *Needs:* A4 granted, A5 and A6 done
   there. `SES_REGION`, `MAIL_FROM`, `SES_CONFIGURATION_SET` and
   `SES_EVENTS_TOPIC_ARN` in `[vars]`, as a pull request.
 - [ ] **D3 · OWNER · ⛔ STOP: open it.** Strangers' accounts cannot be taken
-  back. `node server/directory/preflight.mjs check`, then `npx wrangler deploy`
-  in `server/directory` (it keeps the secrets; the mail key needs the new
+  back. `node server/directory/preflight.mjs check`, then in
+  `server/directory` `npx wrangler whoami` (the account of A1) and `npx wrangler
+  deploy` (it keeps the secrets; the mail key needs the new
   region's identity and set in its policy), then C5b for the new topic. *Shows:*
   an address verified nowhere gets its setup link. *Undo:* deploy the previous
   `[vars]`: no new accounts, the old ones stay without mail.

@@ -42,7 +42,7 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
   const wrong = (await checkRows({ toml, now })).filter((r) => r.state === 'FAIL').length
   add('C2', JURISDICTION === 'eu', `this checkout stores accounts and log in the jurisdiction "${JURISDICTION}"`, 'it is to be "eu"')
   add('C2', wrong === 0, "wrangler.toml's [vars] are filled in", `${wrong} missing or wrong (preflight.mjs check)`)
-  for (const k of ['LEVER_PUBKEY', 'DIR_PUBKEYS', 'LOG_WITNESSES']) add('C2', !!vars[k] && vars[k] !== '[]', `${k} is filled in`, 'empty')
+  for (const [step, k] of [['C2', 'LEVER_PUBKEY'], ['C2', 'DIR_PUBKEYS'], ['C5c', 'LOG_WITNESSES']]) add(step, !!vars[k] && vars[k] !== '[]', `${k} is filled in`, 'empty')
 
   const pins = join(root, 'kernel/src/directory-keys.ts')
   const mod = existsSync(pins) ? await import(pathToFileURL(pins).href) : null
@@ -80,10 +80,12 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
     add('C5', r.status === 200 && !!info && String(info.minCountersignAt) === vars.MIN_COUNTERSIGN_AT && info.origin === vars.LOG_ORIGIN, 'the roster log answers, with the date and name in wrangler.toml', said(r))
     add('C5', info?.storedIn === JURISDICTION, `the log says it is stored in the jurisdiction "${JURISDICTION}"`, `it says ${JSON.stringify(info?.storedIn ?? null)}: STOP, before any account is made (RUNBOOK.md, C4, "Undo")`)
     const cp = await get(DIRECTORY_ORIGIN + '/v1/log/checkpoint')
-    const lines = cp.body.split('\n')
-    const signed = lines.filter((l) => l.startsWith('— ')).length
-    add('C5', cp.status === 200 && signed > 0, `the log published a checkpoint${signed ? ` (${lines[1]} entries, ${signed - 1} witness signatures)` : ''}`, said(cp))
-    if (signed === 1) add('C5', null, 'no witness has signed the checkpoint yet')
+    const lines = cp.body.split('\n'), signers = lines.filter((l) => l.startsWith('— ')).map((l) => l.split(' ')[1])
+    add('C5', cp.status === 200 && signers.includes(vars.LOG_KEY_NAME), `the log published a checkpoint${signers.length ? ` (${lines[1]} entries)` : ''}`, said(cp))
+    if (info) add('C5', null, `compare with what C1 printed: log vkey ${info.logKey}, VRF public key ${info.vrfPub}`)
+    let names = []
+    try { names = JSON.parse(vars.LOG_WITNESSES).map((w) => w.name) } catch { /* C5c is open */ }
+    if (names.length) add('C5c', names.every((n) => signers.includes(n)), `every witness signed the checkpoint (${names.join(', ')})`, `missing: ${names.filter((n) => !signers.includes(n)).join(', ')} (the log publishes when it grows, at most once an hour)`)
   }
   add('C3', null, 'not to be seen from here: the secrets (npx wrangler secret list, names only), the mail account, the SNS subscription')
   return rows
@@ -92,9 +94,11 @@ export async function whereRows({ root = ROOT, frame = null, log = false, fetchI
 export async function main(argv, log = console.log, seams = {}) {
   const i = argv.indexOf('--frame')
   const frame = i >= 0 ? argv[i + 1] : null
-  if (i >= 0 && !/^https?:\/\/[^/]+\/?$/.test(frame ?? '')) { log('usage: where.mjs [--frame https://<frame site>] [--log]'); return 2 }
+  // an option it does not know, --help included, asks nobody anything
+  const known = argv.every((a, n) => a === '--log' || a === '--frame' || (i >= 0 && n === i + 1))
+  if (!known || i >= 0 && !/^https?:\/\/[^/]+\/?$/.test(frame ?? '')) { log('usage: where.mjs [--frame https://<frame site>] [--log]'); return 2 }
   const rows = await whereRows({ frame, log: argv.includes('--log'), ...seams })
-  const num = (s) => Number(s.slice(1))
+  const num = (s) => parseInt(s.slice(1), 10) + (/[a-z]$/.test(s) ? (s.charCodeAt(s.length - 1) - 96) / 100 : 0) // C5, C5b, C5c, C6
   rows.sort((a, b) => num(a.step) - num(b.step))
   for (const r of rows) log(`  ${r.step.padEnd(3)}  ${r.state.padEnd(7)}  ${r.text}`)
   const next = rows.find((r) => r.state === 'not yet')

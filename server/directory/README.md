@@ -174,8 +174,10 @@ carries. Settle those first.
 
 **1. Outside, all first.** The `bento.page` zone on the Cloudflare account that
 deploys (the custom domain makes its own DNS record and certificate). Amazon
-SES in an EU region, out of its sandbox (AWS answers the request within days,
-not minutes), with SPF, DKIM and DMARC on a dedicated sending subdomain, never
+SES in an EU region: **in its sandbox** for the testers' phase (it then sends
+only to addresses verified there, which keeps everybody else out), out of it
+before opening (AWS answers that request within days, not minutes, so ask now).
+With SPF, DKIM and DMARC on a dedicated sending subdomain, never
 one under `id.bento.page` (`mail.bento.page`, say). In
 AWS, everything under "Mail" below except the topic's subscription, which is
 step 7. At least one roster-log witness off this Cloudflare account. The
@@ -203,12 +205,16 @@ them means a new log).
 **3. Fill in `[vars]` in `wrangler.toml`** and commit it. Every value is a
 quoted string: `DIR_PUBKEYS` and `LEVER_PUBKEY` as printed in step 2,
 `SES_REGION`, `MAIL_FROM`, `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN`,
-`LOG_WITNESSES`, and `MIN_COUNTERSIGN_AT`, the launch day's midnight (UTC),
+and `MIN_COUNTERSIGN_AT`, the launch day's midnight (UTC),
 which must not be in the future at the deploy:
 
 ```sh
 node -p 'Date.parse("<YYYY-MM-DD>T00:00:00Z")'   # epoch milliseconds, 13 digits
 ```
+
+`LOG_WITNESSES` stays `"[]"` until step 6 looks right: once a witness has
+signed, the log's name and keys are known outside, and nothing before it can be
+taken back. Then fill it in and deploy again.
 
 **4. Make the secrets file and check everything**, still off line, on step 3's
 commit. `secrets`
@@ -231,6 +237,7 @@ no witness, or no lever, works but is not a launch.
 
 ```sh
 cd server/directory
+npx wrangler whoami   # the account that is to hold accounts and log, for good
 npx wrangler deploy --secrets-file <deploy stick>/secrets.json
 ```
 
@@ -245,7 +252,7 @@ any request to the log does, from anyone, once the directory is up):
 
 ```sh
 curl https://id.bento.page/v1/log/info         # 200: "storedIn":"eu"; origin, logKey, vrfPub, minCountersignAt, witnesses: compare each with steps 2 and 3
-curl https://id.bento.page/v1/log/checkpoint   # 200 within a minute or two: a signed note of size 1, and a line per witness
+curl https://id.bento.page/v1/log/checkpoint   # 200 within a minute or two: a signed note of size 1 (no witness yet)
 curl https://id.bento.page/v1/keys             # 200: DIR_PUBKEYS
 curl -X POST -d '{"email":"nobody@example.com"}' https://id.bento.page/v1/roster/challenge   # 200 {"challenge": …}
 ```

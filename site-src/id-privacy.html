@@ -162,7 +162,7 @@ offer you a way to undo them. It is not public.
 <h2>The log of changes to accounts</h2>
 <p>So that it can be checked later that no account was changed unseen, the
 directory adds a line to a log when a change is asked for and when it takes
-effect, and usually also when it is stopped. A line holds what kind of step it
+effect, and in most cases also when it is stopped. A line holds what kind of step it
 was, when, a number that stands for your account, and a sealed fingerprint of
 the change. It holds no address, and nobody outside bento/id can work your
 address out of it.</p>
@@ -257,7 +257,9 @@ passkeys and every change to it, its browser sign-ins and its record of
 events. We keep one signed record that it was deleted, so that people who
 knew the account see “account deleted” rather than nothing: a hash of your
 address, a hash of the account's last list of passkeys, and when the
-deletion was asked for and carried out. Anyone who asks us about your
+deletion was asked for and carried out; and a value with which the line about
+the deletion in the log of changes can be checked. The account's lines in that
+log stay too (above). Anyone who asks us about your
 address can see that record, so someone who knows or guesses your address
 can learn that it had an account and when it was deleted. The hash does not
 hide the address from someone who already has it in mind. We keep that
@@ -278,7 +280,9 @@ passkey can then delete it.</p>
 <li><b>See what we hold:</b> your list of passkeys is what anyone with your
 address can read. For anything else, including the record of changes, write
 to <a href="mailto:__CONTACT_EMAIL__">__CONTACT_EMAIL__</a>.</li>
-<li><b>Change it:</b> add or remove passkeys from the sign-in page.</li>
+<li><b>Change it:</b> a reset gives your account a new passkey (above).</li>
+<li data-planned><span class="planned">Planned</span> Adding a second passkey,
+or removing one, on the sign-in page.</li>
 <li><b>Delete it:</b> see above.</li>
 <li>__RIGHTS_JURISDICTION__</li>
 </ul>

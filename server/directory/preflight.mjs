@@ -84,6 +84,13 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   if (!odd.length) add('ok', 'wrangler.toml: no other storage, and no Workers Logs')
   for (const k of ['workers_dev', 'preview_urls']) add(new RegExp(`^${k} = false$`, 'm').test(toml.split(/^\[/m)[0]) ? 'ok' : 'FAIL', `${k} is false: the directory has one name`)
 
+  const top = toml.split(/^\[/m)[0], line = (k) => new RegExp(`^${k} = (.*?)\\s*(?:#.*)?$`, 'm').exec(top)?.[1]
+  add(/^"bento-id-directory(-test)?"$/.test(line('name') ?? '') ? 'ok' : 'FAIL', 'name is bento-id-directory (or -test in a rehearsal): under another name the directory starts empty')
+  add(line('compatibility_flags') === '["webcrypto_modern_algorithms"]' ? 'ok' : 'FAIL', 'compatibility_flags has webcrypto_modern_algorithms: without it no seal can be made there')
+  add(line('routes') === `[{ pattern = "${RP_ID}", custom_domain = true }]` ? 'ok' : 'FAIL', `routes is ${RP_ID}, as a custom domain, and nothing else`)
+  const needed = /^\[secrets\]\s*\n(?:#.*\n)*required = (\[.*\])\s*$/m.exec(toml)?.[1]
+  await reads('[secrets] required lists every secret, so wrangler refuses a deploy without one', () => { if (JSON.stringify(JSON.parse(needed)) !== JSON.stringify(SECRETS)) throw new Error() })
+
   // --- [vars] ---
   if (await reads('MIN_COUNTERSIGN_AT (without it nothing is signed or logged)', () => floorOf(env), true)) {
     const f = floorOf(env), at = new Date(Math.min(f, 8.64e15)).toISOString()
@@ -100,7 +107,7 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   else await reads('LEVER_PUBKEY is a P-256 public key', () => point(env.LEVER_PUBKEY))
   let witnesses = null
   try { witnesses = JSON.parse(env.LOG_WITNESSES ?? '[]') } catch { /* logConfig says so */ }
-  if (Array.isArray(witnesses) && !witnesses.length) add('WARN', 'LOG_WITNESSES is empty: at least one witness off this Cloudflare account is a launch requirement')
+  if (Array.isArray(witnesses) && !witnesses.length) add('WARN', 'LOG_WITNESSES is empty: right for the very first deploy, and a launch requirement after it')
   let listed = null
   try { listed = JSON.parse(env.DIR_PUBKEYS ?? '[]') } catch { /* below */ }
   if (!Array.isArray(listed)) add('FAIL', 'DIR_PUBKEYS is not a list: /v1/keys would answer 500')

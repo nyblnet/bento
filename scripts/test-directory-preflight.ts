@@ -133,6 +133,9 @@ try {
   ok((await failsOf(toml.replace('\n[vars]\n', '\n[vars]\nDEV = "1"'), good)).some((t) => /^DEV is set/.test(t)), 'P2 DEV set is a FAIL')
   ok((await failsOf(toml.replace('\n[vars]\n', '\n[vars]\nVRF_KEY = "x"'), good)).some((t) => /VRF_KEY is in wrangler.toml, which is public/.test(t)), 'P2 a secret put into wrangler.toml is a FAIL')
   for (const [what, t, re] of [['Workers Logs on', toml.replace('enabled = false', 'enabled = true'), /observability/], ['other storage', toml + '\n[[kv_namespaces]]\nbinding = "KV"\n', /kv_namespaces/],
+    ["another Worker's name", toml.replace('name = "bento-id-directory"', 'name = "bento-directory"'), /^name is/], ['no compatibility flag', toml.replace('["webcrypto_modern_algorithms"]', '[]'), /compatibility_flags/],
+    ['another host', toml.replace('pattern = "id.bento.page"', 'pattern = "id2.bento.page"'), /^routes/], ['no route', toml.replace(/^routes = .*$/m, ''), /^routes/],
+    ['one secret not required', toml.replace('"VRF_KEY", ', ''), /\[secrets\]/], ['no [secrets]', toml.replace(/^\[secrets\]\nrequired.*$/m, ''), /\[secrets\]/],
     ['a second name', toml.replace('workers_dev = false', 'workers_dev = true'), /workers_dev/], ['preview URLs', toml.replace('preview_urls = false\n', ''), /preview_urls/]] as const)
     ok(t !== toml && (await failsOf(t, good)).some((x) => re.test(x)), `P2 ${what} is a FAIL naming it`)
   const one = { ...good, VRF_KEY: JSON.parse(good.DIR_KEY_JWK).d }
@@ -164,9 +167,11 @@ try {
   const none = await whereRows({ root: tree, now, ...down }) as Where[]
   ok(none.length > 8 && none.filter((r) => r.state === 'done').map((r) => r.text).join() === 'this checkout stores accounts and log in the jurisdiction "eu"', 'P6 nothing filled in, nothing up: no step is done, and where the storage goes is said')
   ok(await where([], () => {}, { root: tree, ...down }) === 3 && await where(['--frame'], () => {}, down) === 2, 'P6 exit 3 while a step is open; a usage error is 2')
+  const before = asked.length
+  ok(await where(['--help'], () => {}, { root: tree, ...down }) === 2 && await where(['--logs'], () => {}, { root: tree, ...down }) === 2 && before > 0 && asked.length === before, 'P6 an option it does not know is a usage error, and nothing is asked')
   writeFileSync(join(tree, 'server/directory/wrangler.toml'), set(toml, 'LOG_WITNESSES', `'[{"name":"w"}]'`))
   writeFileSync(join(tree, 'kernel/src/directory-keys.ts'), line(/^(export const DIRECTORY_KEYS = .*)$/m, dk.out))
-  const note = 'id.bento.page/roster-log/v1\n7\nAAAA\n\n— id.bento.page/roster-log/v1 AAAA\n— w AAAA\n'
+  let note = 'id.bento.page/roster-log/v1\n7\nAAAA\n\n— id.bento.page/roster-log/v1 AAAA\n— w AAAA\n'
   const answer = (u: string) => u.endsWith('/v1/keys') ? JSON.stringify({ keys: JSON.parse(pubkeys) })
     : u.endsWith('/v1/log/info') ? JSON.stringify({ origin: 'id.bento.page/roster-log/v1', minCountersignAt: Number(FLOOR), storedIn: place }) : u.endsWith('/checkpoint') ? note : 'x'
   let place: string | null = 'eu'
@@ -175,8 +180,10 @@ try {
   ok(all.every((r) => r.state !== 'not yet') && all.some((r) => /frame site answers/.test(r.text)), `P6 everything up: no step is open (${all.filter((r) => r.state === 'not yet').map((r) => r.text)})`)
   ok(asked.length > 8 && !asked.some((u) => u.includes('/v1/log')), 'P6 without --log the roster log is never asked')
   const logged = await whereRows({ root: tree, log: true, now, ...up }) as Where[]
-  ok(logged.some((r) => r.state === 'done' && /7 entries, 1 witness/.test(r.text)) && asked.some((u) => u.endsWith('/v1/log/info')), 'P6 with --log: the entries and the witness signatures')
+  ok(logged.some((r) => r.state === 'done' && /7 entries/.test(r.text)) && logged.some((r) => r.step === 'C5c' && r.state === 'done' && /signed the checkpoint \(w\)/.test(r.text)) && asked.some((u) => u.endsWith('/v1/log/info')), 'P6 with --log: the entries and the witness signatures')
   const stored = (rows: Where[]) => rows.find((r) => /is stored in the jurisdiction/.test(r.text))
+  note = note.replace('— w ', '— someone-else ')
+  ok((await whereRows({ root: tree, log: true, now, ...up }) as Where[]).some((r) => r.step === 'C5c' && r.state === 'not yet' && /missing: w/.test(r.text)), 'P6 with --log: a witness that has not signed is a step not done, whoever else signed')
   place = null
   const astray = stored(await whereRows({ root: tree, log: true, now, ...up }) as Where[])
   ok(stored(logged)?.state === 'done' && astray?.state === 'not yet' && /STOP/.test(astray.text), 'P6 with --log: the log is stored in eu, and one that is not says STOP')
