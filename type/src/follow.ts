@@ -258,9 +258,10 @@ export class RemoteChange {
 
   /**
    * The same place inside the same block. Letters that are still there say it exactly.
-   * But two edits made in one paragraph within a moment are sent as one, with all
-   * that lies between deleted and written again (crdt.ts diffText): the same words,
-   * new ids. So a stretch without its ids is compared with what stands there now.
+   * But an older copy sends two edits made in one paragraph within a moment as one,
+   * with all that lies between deleted and written again, and so does this one when
+   * they are a great many (crdt.ts diffText): the same words, new ids. So a stretch
+   * without its ids is compared with what stands there now.
    */
   #within(id: string, at: number, start = false): number {
     const was = this.was(id)!.text, now = this.#blocks.get(id)!.text;

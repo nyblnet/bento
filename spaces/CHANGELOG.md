@@ -14,6 +14,11 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Two people can change the same line at the same moment.** When both
+  formatted the same words, or one typed inside words the other had just
+  formatted, the words could be there twice or the new letters end up behind
+  them. Now each change is sent by itself. If both give a word a colour or a
+  link, an export has the one you see on the page.
 - **The recovery copy in this browser is more dependable.** When the browser had
   closed its store, or could not open it, no copy was kept until you reopened the
   space. Now one is kept again soon after. If the space is too large for a

@@ -383,7 +383,8 @@ export const elKey = (sl: string, el: string): string => sl + SEP + el
  *  node's children. */
 export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
 /** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
-interface DiffOpts { text?: boolean; lost?: Map<string, Lost> }
+/** `places`: see diffText. */
+interface DiffOpts { text?: boolean; places?: boolean; lost?: Map<string, Lost> }
 
 /** The most characters the relay takes in one frame (its MAX_FRAME). */
 export const RELAY_FRAME = 1_900_000
@@ -1138,7 +1139,7 @@ export class SyncEngine {
         // would otherwise get a last-writer-wins register here, and two people
         // typing in one paragraph would silently destroy each other's work.
         if (k === this.S.text && opts.text && typeof bp[k] === 'string' && typeof ap[k] === 'string') {
-          const t = this.diffText(id, bp[k] as string, ap[k] as string)
+          const t = this.diffText(id, bp[k] as string, ap[k] as string, opts.places)
           if (t) {
             t.forEach(push)
             continue
@@ -1187,7 +1188,7 @@ export class SyncEngine {
           if (k === 'id') continue
           if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
           if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
-            const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string)
+            const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string, opts.places)
             if (t) {
               t.forEach(push)
               continue
@@ -1323,7 +1324,7 @@ export class SyncEngine {
   // --- text RGA (M3) -------------------------------------------------------
 
   /** local html edit → txt op, several for a very large one (or null → caller falls back to set-html) */
-  private diffText(el: string, oldHtml: string, newHtml: string): TxtOp[] | null {
+  private diffText(el: string, oldHtml: string, newHtml: string, places = false): TxtOp[] | null {
     const had = !!this.txt[el]
     let st = this.txt[el]
     if (!st) {
@@ -1353,14 +1354,15 @@ export class SyncEngine {
       sOld--
       sNew--
     }
-    // What stays between two changes stays: deleted and written anew, it would be there twice
-    // as soon as somebody else does the same (two people format the same words), and what is
-    // typed into it meanwhile would land behind it.
+    // `places`: what stays between two changes stays. Deleted and written anew, it would be there
+    // twice as soon as somebody else does the same (two people format the same words), and what
+    // is typed into it meanwhile would land behind it. Without: one change from the first to the
+    // last, as every file up to slides 1.4.0 sends it (scripts/test-sync-equiv.ts).
     const del: string[] = []
     const ins: NonNullable<TxtOp['ins']> = [] // each goes as an op of its own: token ids count from the op
     let o = p
     let n = p
-    for (const [ko, kn, len] of [...keptRuns(oldT.slice(p, sOld), newT.slice(p, sNew)), [sOld - p, sNew - p, 0]]) {
+    for (const [ko, kn, len] of [...(places ? keptRuns(oldT.slice(p, sOld), newT.slice(p, sNew)) : []), [sOld - p, sNew - p, 0]]) {
       for (const t of vis.slice(o, p + ko)) del.push(t.id)
       if (p + kn > n) ins.push({ at: o > 0 ? vis[o - 1].id : '^', toks: newT.slice(n, p + kn) })
       o = p + ko + len
@@ -2520,27 +2522,41 @@ function tokCmp(x: string, y: string): number {
   return parseInt(px[2], 10) - parseInt(py[2], 10)
 }
 
-/** What is in both, in order: runs of [from in a, from in b, length]. Nothing for a large change
- *  (that one goes as a whole, as every change did): the table is a × b. */
+/** What is in both, in order: runs of [from in a, from in b, length]. Myers' greedy diff: its cost grows with
+ *  the number of changes, not with the length of what stays. Nothing for a change of more than MOST tokens:
+ *  that one goes as a whole, as every change did. */
+const MOST = 1000
 function keptRuns(a: string[], b: string[]): Array<[number, number, number]> {
-  const w = b.length + 1
-  if (!a.length || !b.length || a.length * w > 4_000_000) return []
-  const t = new Uint32Array((a.length + 1) * w)
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i * w + j] = a[i] === b[j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1])
-  const out: Array<[number, number, number]> = []
-  for (let i = 0, j = 0; i < a.length && j < b.length;) {
-    if (a[i] !== b[j]) { if (t[(i + 1) * w + j] >= t[i * w + j + 1]) i++; else j++; continue }
-    let len = 1
-    while (i + len < a.length && j + len < b.length && a[i + len] === b[j + len]) len++
-    out.push([i, j, len])
-    i += len
-    j += len
+  const n = a.length, m = b.length
+  if (!n || !m || Math.abs(n - m) > MOST) return []
+  const mid = MOST + 1, far = new Int32Array(2 * MOST + 3) // by diagonal x - y: how far in `a` one gets with d changes
+  const was: Int32Array[] = [] // the same before each round, from diagonal -d - 1 on
+  const down = (v: Int32Array, at: number, k: number, d: number) => k === -d || (k !== d && v[at + k - 1] < v[at + k + 1])
+  let done = false
+  for (let d = 0; !done && d <= MOST; d++) {
+    was.push(far.slice(mid - d - 1, mid + d + 2))
+    for (let k = -d; k <= d; k += 2) {
+      let x = down(far, mid, k, d) ? far[mid + k + 1] : far[mid + k - 1] + 1
+      while (x < n && x - k < m && a[x] === b[x - k]) x++
+      far[mid + k] = x
+      if (x >= n && x - k >= m) { done = true; break }
+    }
   }
-  // a word written over another shares letters with it by chance: single ones count only where they are most
-  // of the shorter text, and each run is one more op
-  const kept = out.reduce((n, r) => n + r[2], 0)
-  const some = kept * 2 > Math.min(a.length, b.length) && out.length <= 16 ? out : out.filter((r) => r[2] > 3)
-  return some.length > 16 ? [] : some
+  if (!done) return []
+  const out: Array<[number, number, number]> = []
+  for (let d = was.length - 1, x = n, y = m; d >= 0; d--) {
+    const k = x - y, v = was[d], from = down(v, d + 1, k, d) ? k + 1 : k - 1
+    const px = d ? v[d + 1 + from] : 0, start = d ? (from > k ? px : px + 1) : 0 // where the run that ends at x began
+    if (x > start) out.unshift([start, start - k, x - start])
+    x = px
+    y = px - from
+  }
+  // A word written over another shares letters with it by chance: single ones count only where they are most of
+  // the shorter text. And each run is one more op: many are worth it only while much stays between them.
+  const kept = out.reduce((sum, r) => sum + r[2], 0)
+  const cheap = (runs: typeof out) => runs.length <= 16 || kept > runs.length * 40
+  const some = kept * 2 > Math.min(n, m) && cheap(out) ? out : out.filter((r) => r[2] > 3)
+  return cheap(some) ? some : []
 }
 
 function applyTxtToState(st: TxtState, op: TxtOp): boolean {
