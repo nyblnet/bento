@@ -671,6 +671,10 @@ export function pageToHtml(doc: SpacesDoc, rootId: string, opts: HtmlExportOpts 
       + list.map((e) => `<li style="padding-inline-start:${Math.min(e.depth, 6) * 16}px"><a href="#${pageAnchor.get(e.page.id)}">${escText(e.page.title || t('Untitled'))}</a></li>`).join('')
       + '</ol></nav>'
     : ''
+  // Put together here on purpose. postbuild-compress.mjs finds the shell's own body
+  // by its first opening tag, and this text is ahead of it in the build: written
+  // out, it cost every space the look of its opening screen.
+  const bodyTag = ['<', 'body'].join('')
   const html = '<!doctype html>\n'
     + `<html dir="${dir}">\n<head>\n<meta charset="utf-8">\n`
     + '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -680,7 +684,7 @@ export function pageToHtml(doc: SpacesDoc, rootId: string, opts: HtmlExportOpts 
     + '<meta name="generator" content="bento/spaces">\n'
     + `<title>${escText(title)}</title>\n`
     + `<style>\n${fontFaces(doc, designs)}${SHEET}\n</style>\n</head>\n`
-    + `<body style="${escAttr(designVars(rootDesign))};--measure:${measure}px">\n${toc}${articles.join('\n')}\n</body>\n</html>\n`
+    + `${bodyTag} style="${escAttr(designVars(rootDesign))};--measure:${measure}px">\n${toc}${articles.join('\n')}\n</body>\n</html>\n`
   return { html, pages: list.length, pictures: c.pictures, remote: c.remote }
 }
 
