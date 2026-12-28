@@ -65,12 +65,12 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
       const life = rec.life
       const alive = () => { if (rec.life !== life) throw new Error('this object was stopped (rig)') }
       const st = rec.store
-      const list = async (o = {}) => { alive(); return new Map([...st].filter(([k]) => (!o.prefix || k.startsWith(o.prefix)) && (!o.startAfter || k > o.startAfter)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, o.limit ?? Infinity).map(([k, v]) => [k, structuredClone(v)])) }
+      const list = async (o = {}) => { alive(); rec.reads++; return new Map([...st].filter(([k]) => (!o.prefix || k.startsWith(o.prefix)) && (!o.startAfter || k > o.startAfter)).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, o.limit ?? Infinity).map(([k, v]) => [k, structuredClone(v)])) }
       return new Klass({
         id: { jurisdiction: 'eu', toString: () => idOf(rec.binding, rec.name) },
         blockConcurrencyWhile: (f) => here.run(undefined, f),
         storage: {
-          list, get: async (k) => { alive(); return structuredClone(st.get(k)) }, put: async (k, v) => { alive(); st.set(k, structuredClone(v)) },
+          list, get: async (k) => { alive(); rec.reads++; return structuredClone(st.get(k)) }, put: async (k, v) => { alive(); st.set(k, structuredClone(v)) },
           delete: async (k) => { alive(); for (const x of [].concat(k)) st.delete(x) },
           getAlarm: async () => { alive(); return rec.alarm }, setAlarm: async (t) => { alive(); rec.alarm = t }, deleteAlarm: async () => { alive(); rec.alarm = null },
         },
@@ -80,7 +80,7 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
     return {
       jurisdiction() { return this }, idFromName: (n) => n, idFromString: (x) => { const n = [...objs.keys()].find((k) => idOf(binding, k) === x); if (n === undefined) throw new Error('no such id (rig)'); return n },
       get(name) {
-        if (!objs.has(name)) { const rec = { name, binding, store: new Map(), alarm: null, gate: new Gate(), life: 0 }; rec.obj = make(rec); rec.make = () => make(rec); objs.set(name, rec) }
+        if (!objs.has(name)) { const rec = { name, binding, store: new Map(), alarm: null, gate: new Gate(), life: 0, reads: 0 }; rec.obj = make(rec); rec.make = () => make(rec); objs.set(name, rec) }
         const rec = objs.get(name)
         rec.fire = async () => { rec.alarm = null; await run(rec, (o) => o.alarm()) }
         return { fetch: (u, i) => outgoing(async () => { if (w.down.has(binding)) throw new TypeError(`${binding} is down (rig)`); return run(rec, (o) => o.fetch(new Request(u, i))) }) }
@@ -89,6 +89,8 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
   }
   /** The platform loses the object: its memory goes, and what it was doing stores nothing more. */
   w.stop = (binding, name) => { const rec = w.objects[binding].get(name); rec.life++; rec.gate = new Gate(); rec.obj = rec.make() }
+  /** The whole directory is lost in this instant. */
+  w.stopAll = () => { for (const [binding, m] of Object.entries(w.objects)) for (const name of m.keys()) w.stop(binding, name) }
   /** Every alarm that is due by now, and what those set for now, in time order. */
   w.alarms = async () => {
     for (let i = 0; i < 500; i++) {
@@ -100,7 +102,7 @@ export async function directoryWorld({ now = Date.parse('2027-01-05T12:00:00Z'),
   }
   /** Move the clock by `ms`, firing alarms at their times. */
   w.pass = async (ms) => {
-    const end = w.now + ms
+    const end = w.now + Math.round(ms)
     for (;;) {
       const next = Math.min(...Object.values(w.objects).flatMap((m) => [...m.values()]).map((r) => r.alarm ?? Infinity))
       if (next > end) break

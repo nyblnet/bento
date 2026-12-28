@@ -202,6 +202,8 @@ jobs:
         run: node scripts/test-directory-backup-writes.ts
       - name: bento/id directory, a restore into an empty one, and the check of the bucket
         run: node scripts/test-directory-restore.ts
+      - name: bento/id directory, fifty changing accounts lost in the middle, restored and compared
+        run: node scripts/test-directory-restore-fleet.ts
 
   share-home-web-live:
     needs: share-gate

@@ -132,6 +132,7 @@ async function body(req) {
 export const RETIRED = Object.freeze([
   '/v1/bind/start', '/v1/bind/complete', '/v1/lookup', '/v1/delete', '/v1/delete/start', '/v1/delete/complete',
 ])
+const statusReads = new WeakMap() // env -> { until, b }: the backup's status, as logReads below
 /** The backup's state, GET. */
 const BACKUP_STATUS = '/v1/backup/status'
 /** Every route anyone's page may call (CORS `*`): the ones below, and the retired ones' 410. */
@@ -206,9 +207,14 @@ async function route(req, env) {
 
   if (p === BACKUP_STATUS && req.method === 'GET') {
     // for where.mjs: on or off, since when something is owed, when something was last written; never how much
-    if (!(await ledger(env, ip, 'lookup'))) return json(429, { error: 'rate-limited' })
-    const { failed, ...st } = await backupStatus(env)
-    return json(200, { ...st, failedAt: failed?.at ?? null })
+    // the object behind it is the one every change waits for: an answer is kept for a minute, as the log's are (LOG_READS)
+    let hit = statusReads.get(env)
+    if (!hit || hit.until <= Date.now()) {
+      if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })
+      hit = { until: Date.now() + LOG_READS.ttlMs, b: await backupStatus(env) }
+      statusReads.set(env, hit)
+    }
+    return json(200, hit.b)
   }
 
   if (p === '/v1/roster' && req.method === 'GET') {

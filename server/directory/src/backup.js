@@ -42,12 +42,22 @@ import { objectById, objectIn } from './stores.js'
 
 const MIN = 60_000, DAY = 86_400_000
 export const BACKUP_LIMITS = {
-  /** noting an account as owed: a call to another object */
+  /**
+   * Noting an account as owed: a call to another object. This and
+   * backupstore.js PUT_TIMEOUT_MS (5 s) run with the account's gate closed, one
+   * after the other, up to 8 s; the log's append (rosterlog.js, 10 s) closes it
+   * again. The platform ends an object whose gate stays closed for about 30 s,
+   * and with it whatever it was doing: DO NOT RAISE either.
+   */
   OWE_TIMEOUT_MS: 3_000,
   /** a write nobody waits for */
   BACKGROUND_PUT_MS: 20_000,
-  /** how soon what is owed is written, and tried again */
+  /** how soon what is owed is written: a stop that waited for nothing is not in the backup for that long */
+  SOON_MS: 5_000,
+  /** and tried again */
   EVERY_MS: MIN,
+  /** the public status names something owed only once it is this old */
+  TELL_MS: 5 * MIN,
   /** while BACKUP is "off": how soon it is noticed that it is on */
   OFF_LOOK_MS: 60 * MIN,
   /** written once more this long after a write that may still arrive */
@@ -58,6 +68,8 @@ export const BACKUP_LIMITS = {
   LIST_MS: DAY,
   /** writes at once, and how long one run goes on */
   AT_ONCE: 5, RUN_MS: 25_000, PAGE: 500,
+  /** keys read at a time where all of them are gone through: never all in memory */
+  READ_PAGE: 1_000,
   /** names in one object of the list */
   LIST_PAGE: 20_000,
 }
@@ -242,8 +254,10 @@ const why = (e) => String((e && e.message) || 'unknown').replace(/[^\x20-\x7e]/g
  *   w:<name>   { n, at, key }        the newest write of each object; `gone` for a deleted account, and no `key` once it is struck
  *   again:<key> <time>               written once more then (LATE WRITES)
  *   strike:<key> { at, name }        a deleted account's key goes from its w: then
- *   last, fail, listAt, epoch, after   when something was last written, the last failure, the list, the
- *                                    BACKUP_EPOCH everything was written under, where the next run goes on
+ *   sum        { oldest, last, listAt, failedAt, epoch, whole }   all the status needs, in ONE value: `oldest` since
+ *              when something is owed (right after each run, never too young between), `epoch` the BACKUP_EPOCH
+ *              everything is being written under, `whole` the one under which all of it was
+ *   fail, after, noting   the last failure in words, where the next run goes on, how far a new epoch was noted
  *
  * It is the only list of accounts there is, by the platform's ids: they find an
  * account's object, and hold nothing an address could be tried against outside
@@ -260,7 +274,7 @@ export class Backup {
     if (a.op === 'owe') {
       if (a.key !== 'log' && a.key !== 'incidents' && !(typeof a.key === 'string' && KEY.test(a.key))) return json(400, { error: 'key' })
       await this.note(a.key, now)
-      await this.arm(now + BACKUP_LIMITS.EVERY_MS)
+      await this.arm(now + BACKUP_LIMITS.SOON_MS)
       return json(200, { ok: true })
     }
     if (a.op === 'restore' && a.kind === 'numbers') {
@@ -270,23 +284,37 @@ export class Backup {
       return json(200, { ok: true })
     }
     if (a.op === 'status') {
-      const mode = this.mode()
+      // ONE read, however much is owed: every change waits for this object, and anybody may ask
+      const mode = this.mode(), x = (await s.get('sum')) ?? {}
       // switched on, or a new epoch: looked at now, not at the next hour
-      if (mode === 'on' && !(await this.sameEpoch())) await this.arm(now)
-      let since = null
-      for (const [, o] of await s.list({ prefix: 'o:' })) if (since === null || o.since < since) since = o.since
-      const fail = await s.get('fail')
-      return json(200, { backup: mode ?? 'not set', owedSince: since, written: (await s.get('last')) ?? null, listed: (await s.get('listAt')) ?? null, all: mode === 'on' && (await this.sameEpoch()), failed: fail ?? null })
+      if (mode === 'on' && x.epoch !== this.epoch()) await this.arm(now)
+      const hour = (t) => (Number.isSafeInteger(t) ? t - (t % 3_600_000) : null)
+      // strangers read this: no exact time at which somebody changed something
+      return json(200, {
+        backup: mode ?? 'not set', owedSince: x.oldest !== undefined && now - x.oldest > BACKUP_LIMITS.TELL_MS ? x.oldest : null, written: hour(x.last), listed: hour(x.listAt),
+        all: mode === 'on' && x.whole === this.epoch(), failedAt: hour(x.failedAt),
+      })
     }
     return json(400, { error: 'op' })
   }
 
   mode() { try { return backupMode(this.env) } catch { return null } }
   epoch() { return `1.${typeof this.env.BACKUP_EPOCH === 'string' ? this.env.BACKUP_EPOCH : ''}` }
-  async sameEpoch() { return (await this.state.storage.get('epoch')) === this.epoch() }
+  async sum(more) { const s = this.state.storage; await s.put('sum', { ...(await s.get('sum')), ...more }) }
+  /** Every entry under `prefix`, page by page. */
+  async* pages(prefix) {
+    let after
+    for (;;) {
+      const page = [...await this.state.storage.list({ prefix, limit: BACKUP_LIMITS.READ_PAGE, ...(after ? { startAfter: after } : {}) })]
+      if (page.length) yield page
+      if (page.length < BACKUP_LIMITS.READ_PAGE) return
+      after = page.at(-1)[0]
+    }
+  }
 
   async note(key, now) {
     const s = this.state.storage, had = await s.get(`o:${key}`)
+    if ((await s.get('sum'))?.oldest === undefined) await this.sum({ oldest: now })
     await s.put(`o:${key}`, { since: had?.since ?? now, t: b64uEnc(crypto.getRandomValues(new Uint8Array(9))) })
   }
   async arm(t) {
@@ -309,17 +337,33 @@ export class Backup {
   async failed(e) {
     console.log(`backup: ${why(e)}`)
     await this.state.storage.put('fail', { at: Date.now(), why: why(e) })
+    await this.sum({ failedAt: Date.now() })
   }
 
   /** One run; answers how long until the next. */
   async run(start) {
+    const s = this.state.storage, next = await this.owed(start)
+    // since when, for the status: what was struck off may have been the oldest
+    let oldest
+    for await (const page of this.pages('o:')) for (const [, o] of page) if (oldest === undefined || o.since < oldest) oldest = o.since
+    await this.sum({ oldest, ...(oldest === undefined && !(await s.get('noting')) ? { whole: this.epoch() } : {}) })
+    return next
+  }
+  async owed(start) {
     const s = this.state.storage
-    if (!(await this.sameEpoch())) {
+    if ((await s.get('sum'))?.epoch !== this.epoch()) {
       // first time on, or BACKUP_EPOCH was changed: everything there is, the log and the incidents too
-      for (const k of ['log', 'incidents', ...new Set([...(await s.list({ prefix: 'w:' })).values()].map((w) => w.key).filter(Boolean))]) if (!(await s.get(`o:${k}`))) await this.note(k, start)
+      for (const k of ['log', 'incidents']) if (!(await s.get(`o:${k}`))) await this.note(k, start)
       await s.put('logAll', 1)
-      await s.delete('listAt')
-      await s.put('epoch', this.epoch())
+      await s.put('noting', 'w:')
+      await this.sum({ epoch: this.epoch(), listAt: undefined })
+    }
+    for (let from = await s.get('noting'); from;) {
+      const page = [...await s.list({ prefix: 'w:', limit: BACKUP_LIMITS.READ_PAGE, startAfter: from })]
+      for (const [, w] of page) if (w.key && !(await s.get(`o:${w.key}`))) await this.note(w.key, start)
+      if (page.length < BACKUP_LIMITS.READ_PAGE) { await s.delete('noting'); break }
+      await s.put('noting', (from = page.at(-1)[0]))
+      if (Date.now() - start > BACKUP_LIMITS.RUN_MS) return 1000 // the rest at once after this
     }
     for (const [k, at] of await s.list({ prefix: 'again:' })) if (at <= start) { await this.note(k.slice(6), start); await s.put(`last:${k.slice(6)}`, 1); await s.delete(k) }
 
@@ -345,7 +389,7 @@ export class Backup {
     if (page.length === BACKUP_LIMITS.PAGE || (await s.get('logAll'))) { if (page.length < BACKUP_LIMITS.PAGE) await s.delete('after'); return 1000 }
     await s.delete('after')
 
-    const listAt = (await s.get('listAt')) ?? 0
+    const listAt = (await s.get('sum'))?.listAt ?? 0
     if (start - listAt >= BACKUP_LIMITS.LIST_MS) { await this.list(start); await this.note('incidents', start) }
     const owed = (await s.list({ prefix: 'o:', limit: 1 })).size
     const soon = [...(await s.list({ prefix: 'again:' })).values(), ...[...(await s.list({ prefix: 'strike:' })).values()].map((x) => x.at)].map((t) => t - Date.now())
@@ -366,7 +410,7 @@ export class Backup {
         const struck = j.gone && had?.gone && !had.key
         if (!had || had.n < w.n) await s.put(`w:${w.name}`, { n: w.n, at: w.at, ...(struck ? {} : { key }), ...(j.gone ? { gone: true } : {}) })
         if (j.gone && !struck && !(await s.get(`strike:${key}`))) await s.put(`strike:${key}`, { at: w.at + BACKUP_LIMITS.STRIKE_MS, name: w.name })
-        await s.put('last', w.at)
+        await this.sum({ last: w.at })
       }
       if (key === 'log' && j.wrote?.length) await obj.fetch('https://backup/op', { method: 'POST', body: JSON.stringify({ op: 'backupSeen', names: j.wrote.map((w) => w.name) }) })
       if (j.more !== undefined) { if (j.more) { await s.put('logAll', j.more); return true } await s.delete('logAll') } // the log's older runs, some at a time: still owed
@@ -381,14 +425,21 @@ export class Backup {
   /** The signed list: every object's name and number, readable without the offline key (backup.mjs check). */
   async list(now) {
     const s = this.state.storage, cfg = await backupConfig(this.env)
-    const all = [...await s.list({ prefix: 'w:' })].map(([k, w]) => [k.slice(2), w.n])
-    const n = ((await s.get('listN')) ?? 0) + 1, parts = Math.max(1, Math.ceil(all.length / BACKUP_LIMITS.LIST_PAGE))
+    const n = ((await s.get('listN')) ?? 0) + 1
+    let count = 0, i = 0, part = []
+    for await (const page of this.pages('w:')) count += page.length
+    const parts = Math.max(1, Math.ceil(count / BACKUP_LIMITS.LIST_PAGE))
     await s.put('listN', n)
-    for (let i = 0; i < parts; i++) {
+    const write = async () => {
       const name = await cfg.signer.name('list', String(i))
-      await putObject(this.env, cfg.store, name, await signOpen(cfg.signer, { name, n, at: now }, { kind: 'list', part: i, parts, objects: all.slice(i * BACKUP_LIMITS.LIST_PAGE, (i + 1) * BACKUP_LIMITS.LIST_PAGE) }), BACKUP_LIMITS.BACKGROUND_PUT_MS)
+      await putObject(this.env, cfg.store, name, await signOpen(cfg.signer, { name, n, at: now }, { kind: 'list', part: i, parts, objects: part }), BACKUP_LIMITS.BACKGROUND_PUT_MS)
+      i++
+      part = []
     }
-    await s.put('listAt', now)
+    // one part in memory at a time; what comes in meanwhile is in the next list
+    for await (const page of this.pages('w:')) for (const [k, w] of page) if (i < parts) { part.push([k.slice(2), w.n]); if (part.length === BACKUP_LIMITS.LIST_PAGE) await write() }
+    while (i < parts) await write()
+    await this.sum({ listAt: now })
   }
 }
 

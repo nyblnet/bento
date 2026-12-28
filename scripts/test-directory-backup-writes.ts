@@ -288,11 +288,23 @@ const down = (b: Bucket, how: 'down' | 'refused' = 'down') => { b.fault = (async
   const off = await w.api('GET', '/v1/backup/status')
   ok(b.requests.length === 0 && off.j.backup === 'off' && off.j.owedSince && w.owed().length >= 10, 'W6 off: nothing is written, and ten accounts are owed')
   ok(!/10|t0/.test(JSON.stringify({ ...off.j, owedSince: 0, listed: 0, written: 0 })) && !('failed' in off.j), `W6 the public status gives no count (${off.text})`)
+  // the status: one read of the object every change waits for, whatever is owed, and none for a minute after it
+  const bk = w.objects.BACKUPS.get('backup'), ask = async (n: number) => { const r = bk.reads; for (let i = 0; i < n; i++) await w.api('GET', '/v1/backup/status'); return bk.reads - r }
+  await w.pass(2 * MIN)
+  const reads = [await ask(1), await ask(50)]
+  await w.pass(2 * MIN); reads.push(await ask(3))
+  ok(reads.join() === '1,0,1', `W6 the public status costs one read with ten accounts owed, and none for a minute after (${reads})`)
+  ok([off.j.written, off.j.listed, off.j.failedAt].every((t) => t === null || t % 3_600_000 === 0), 'W6 it gives strangers no exact time')
+  await w.pass(2 * MIN)
   w.env.BACKUP = 'on'
   const on = await w.api('GET', '/v1/backup/status')
   ok(on.j.backup === 'on' && on.j.all === false && on.j.owedSince, 'W6 switched on: not content yet')
   await w.pass(2 * MIN)
   const got = await Promise.all(ten.map((e) => same(b, w, e)))
+  await w.setup('eleven@example.com', await Passkey.make())
+  const busy = await w.api('GET', '/v1/backup/status')
+  ok(busy.j.owedSince === null && busy.j.written % 3_600_000 === 0, 'W6 an account changed this moment does not show in it')
+  await w.pass(2 * MIN)
   const done = await w.api('GET', '/v1/backup/status')
   ok(got.every(Boolean) && done.j.all && done.j.owedSince === null && done.j.written, `W6 two minutes later all ten are in the backup as they are stored, and nothing is owed (${got.filter(Boolean).length})`)
   const kinds = (await all(b)).map((o) => o.value.kind)

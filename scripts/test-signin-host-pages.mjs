@@ -892,16 +892,16 @@ try {
       ok(!!(await W.store(x.e)).get('pend') && s[1] === 'no-answer' && /may have gone through/.test(said) && /delete no passkey/.test(said) && !/Nothing changed/.test(said) && await x.p.locator('#failed-unused').isHidden(), `an addition that waits at the directory (${how}): the page says it does not know, and to delete no passkey (${s})`)
     }
     twist = null
-    x = await withList('bak'); await prove(x.p); await makeOther(x)
-    const b0 = await snap(x.e)
     { // restored from an older copy than the log knows (server/directory/src/restore.js)
-      const q = await fresh(), qe = addr('lok'); await setUp(q, qe)
+      await reset(); const q = await fresh(), qe = addr('lok'); await setUp(q, qe)
       ;(await W.store(qe)).set('locked', { from: 1, later: [], told: true })
       await plant(q, null); await q.goto(`${S}/account`); await settled(q)
       s = await act(q, '#signin', ['loading', 'signed-out', 'working'])
       ok(s[1] === 'locked' && /none works here until the account is reset: go back, and ask for a reset link/.test(await flat(q, '#failed-text')), `an account locked after a restore: sign-in says so, and what to do (${s})`)
       await q.close()
     }
+    x = await withList('bak'); await prove(x.p); await makeOther(x)
+    const b0 = await snap(x.e)
     W.env.BACKUPS.down = true // the directory cannot save safely (backup.js): it refuses by itself
     s = await act(x.p, '#add-approve', ['add-approve', 'working'])
     ok(s[0] === 'failed' && s[1] === 'backup' && /cannot save changes safely right now, so it refused this one. Nothing changed/.test(await flat(x.p, '#failed-text')) && await x.p.locator('#failed-unused').isVisible() && (await snap(x.e)) === b0, `the backup cannot be reached: refused in words, the new passkey is unused, nothing changed (${s})`)

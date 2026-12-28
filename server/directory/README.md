@@ -839,6 +839,25 @@ publishes no checkpoint whose lines are not in the backup.
 | cancelling, "Cancel, and remove the passkey that asked", putting one back, stopping a reset or a deletion, an incident mail's revert, signing out every browser, the incident lever | work as ever, and are written later |
 | signing in, a browser's renewal, checking work | work as ever |
 
+**One object every change depends on.** `Backup` keeps what is owed, and a
+change waits until it has noted the account (at most 3 seconds, then "backup").
+So it is kept light: noting is a few small writes, the public status is one
+read and is kept for a minute in front of it, and whatever goes through all
+accounts does so page by page in its alarm. Restarted, it loses nothing: all of
+it is stored, and the alarm comes back. Slow or gone, new changes are refused,
+while everything in the table's last two rows goes on; an account that could
+not be noted remembers that itself. Measured in the local runtime (2026-12-28):
+it takes some 330 notes a second one after the other and 700 with 50 to 300 at
+once; at 1,000 in the same instant 260, and then many wait longer than the 3
+seconds and are refused. The incident lever and the mail stops come one account
+after the other, wait for nothing, and are far below that. Cloudflare's own
+speed is not measured.
+
+**What the last seconds before a loss can cost.** A change that waited for the
+backup is in it. What waits for nothing (a cancel, a suspension, a sign-out) is
+written some 5 seconds later; if the storage is lost in between, a restore does
+not know of it. Every browser is signed out by a restore anyway.
+
 **Deleted accounts.** The deletion record replaces the account's object, and is
 written once more a day later in case an older write arrived late. The versions
 with the account in them are gone 30 days after they were replaced.
