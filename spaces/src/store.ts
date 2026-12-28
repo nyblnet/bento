@@ -13,7 +13,9 @@
 
 type Scope = 'doc' | 'page'
 
-import { type SpacesDoc, type Page, type Block, buildIndex, type SpaceIndex, homePage } from './model'
+import { ArrivalLog, capture, compare, nothing, replayDoc, replayPage, less, type Arrival, type Capture, type Extent } from './arrival.ts'
+import { type SpacesDoc, type Page, type Block, type SpaceIndex, homePage } from './model'
+import { buildLiveIndex, indexHolds } from './liveindex.ts'
 import { buildTagIndex, type TagIndex } from './tags.ts'
 import {
   FROM_LIVE, applyRestore, validateRestoreRules, type RestoreDirection, type RestoreRules,
@@ -23,7 +25,12 @@ import { trailRecover } from './trail.ts'
 import { revisionsRecover } from './history.ts'
 
 type Listener = () => void
-type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty'
+/** 'incoming' and 'remote' are the two ends of a collaborator's edit landing
+ *  (sync/session.ts): just before it is applied, and once `arrival` says what
+ *  it changed. The editor turns 'remote' into 'page' for everybody else.
+ *  'typed' is one keystroke of a run: for the session, so that others see it
+ *  before the run ends, and for nobody who would call it an edit of its own. */
+type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty' | 'incoming' | 'remote' | 'typed'
 
 /** Idle that closes a run. Autosave debounces longer, so no snapshot lands mid-run. */
 const RUN_IDLE_MS = 600
@@ -175,8 +182,12 @@ const HISTORY_KEYS: readonly string[] = Object.entries(SPACES_FIELDS)
  * caller that forgot.
  */
 type Entry =
-  | { kind: 'doc'; json: string; viewId: string }
-  | { kind: 'page'; pageId: string; json: string; viewId: string }
+  | { kind: 'doc'; json: string; viewId: string; seen: number }
+  | { kind: 'page'; pageId: string; json: string; viewId: string; seen: number }
+
+/** What changed from one state of some pages to another. */
+const changed = (was: Page[], now: Page[]): Arrival =>
+  compare(capture({ pages: was } as SpacesDoc, null), { pages: now } as SpacesDoc)
 
 export class Store {
   doc: SpacesDoc
@@ -210,6 +221,48 @@ export class Store {
   dirty = false
   /** Every mutation, even within a typing run or while already dirty. */
   revision = 0
+  /**
+   * True while undo or redo announces what it restored. Its 'page' event moves
+   * the view to where the edit was; with two pages side by side (split.ts)
+   * that is a pane to FOCUS, not a page to navigate the focused pane to.
+   */
+  restoring = false
+
+  /** What the remote change being announced changed; null when nobody can say
+   *  (a picture's bytes landing), and outside such an announcement. */
+  arrival: Arrival | null = null
+  /** True while a remote change is announced as 'page' to the panels. */
+  arriving = false
+  /** What collaborators changed since each undo step was taken. A step is a
+   *  snapshot, so putting it back would take their edits back too: `restore`
+   *  makes them again on the way (arrival.ts). */
+  private readonly sinceUndo = new ArrivalLog()
+  private readonly sinceRedo = new ArrivalLog()
+  /** ⌘Z or ⇧⌘Z was refused, because somebody else has changed the same thing since. */
+  onRefused: (() => void) | null = null
+  /** …or done but for a value somebody else has changed since. */
+  onPartly: (() => void) | null = null
+
+  /** This copy has put something of its own right in the edit being announced. */
+  mended = false
+  private landed: { a: Arrival; cap?: Capture } | null = null
+
+  /** A collaborator's edit has landed in `doc` (sync/session.ts), which was `cap`. */
+  noteArrival(a: Arrival, cap?: Capture): void {
+    this.arrival = a
+    this.landed = { a, cap }
+    this.mended = false
+  }
+  /** Logged once 'remote' has been answered: what is to be made again in an undo
+   *  step is what they changed in the end, not what was put right at once. */
+  private logArrival(): void {
+    const l = this.landed
+    this.landed = null
+    if (!l) return
+    const a = this.mended && l.cap ? compare(l.cap, this.doc) : l.a
+    if (this.undoStack.length) this.sinceUndo.push(a)
+    if (this.redoStack.length) this.sinceRedo.push(a)
+  }
 
   private undoStack: Entry[] = []
   private redoStack: Entry[] = []
@@ -219,7 +272,7 @@ export class Store {
 
   constructor(doc: SpacesDoc) {
     this.doc = doc
-    this.index = buildIndex(doc)
+    this.index = buildLiveIndex(doc)
     this.pageId = homePage(doc)?.id ?? ''
   }
 
@@ -234,11 +287,18 @@ export class Store {
   emit(ev: Event): void {
     if (ev === 'doc') this.revision++
     for (const fn of this.listeners.get(ev) ?? []) fn()
+    if (ev === 'remote') this.logArrival()
   }
 
   // ---- reads --------------------------------------------------------------
   get page(): Page | undefined {
     return this.index.page.get(this.pageId)
+  }
+
+  /** Every page outside the Trash, in document order (trash.ts). */
+  live(): Page[] {
+    const trash = this.index.trashed
+    return trash.size ? this.doc.pages.filter((p) => !trash.has(p.id)) : this.doc.pages
   }
 
   block(id: string): Block | undefined {
@@ -261,23 +321,38 @@ export class Store {
    * see and re-home beat pages that quietly stopped existing.
    */
   tree(parent = '', depth = 0, seen: Set<string> = new Set()): Array<{ page: Page; depth: number }> {
+    // THE WHOLE TREE IS ASKED FOR ON EVERY SIDEBAR PAINT, and a page switch
+    // paints the sidebar twice. It is a pure function of the index — `children`
+    // and, for the cycle fallback, which pages exist and are archived, all of
+    // which only change through a rebuild, which makes a NEW index object — so
+    // it is kept per index. The array is shared: every caller only reads it.
+    const whole = parent === '' && depth === 0 && seen.size === 0
+    if (whole && this.treeOf?.index === this.index) return this.treeOf.rows
     const out: Array<{ page: Page; depth: number }> = []
-    for (const p of this.index.children.get(parent) ?? []) {
-      if (seen.has(p.id)) continue
-      seen.add(p.id)
-      out.push({ page: p, depth })
-      out.push(...this.tree(p.id, depth + 1, seen))
+    // Pre-order into one array. The recursion used to return a fresh array per
+    // page and spread it into its parent's, which copies every row once per
+    // level above it.
+    const walk = (at: string, d: number): void => {
+      for (const p of this.index.children.get(at) ?? []) {
+        if (seen.has(p.id)) continue
+        seen.add(p.id)
+        out.push({ page: p, depth: d })
+        walk(p.id, d + 1)
+      }
     }
+    walk(parent, depth)
     // Anything a cycle kept off the root walk, listed rather than lost.
     if (parent === '' && depth === 0) {
       for (const p of this.doc.pages) {
-        if (p.archived || seen.has(p.id)) continue
+        if (p.archived || seen.has(p.id) || this.index.trashed.has(p.id)) continue
         seen.add(p.id)
         out.push({ page: p, depth: 0 })
       }
     }
+    if (whole) this.treeOf = { index: this.index, rows: out }
     return out
   }
+  private treeOf: { index: SpaceIndex; rows: Array<{ page: Page; depth: number }> } | null = null
 
   // ---- writes -------------------------------------------------------------
   /**
@@ -308,8 +383,12 @@ export class Store {
       this.checkpoint('page')
       this.runBlock = blockId
     }
+    // The page this run writes, read BEFORE the mutation (a cell's run key is
+    // `<block>:<row>:<col>` and a title's is not a block at all — both are the
+    // page in view, which touch() checks anyway).
+    const on = this.index.block.get(blockId)?.pageId
     mutate()
-    this.touch()
+    this.touch(on)
     clearTimeout(this.runTimer)
     this.runTimer = setTimeout(() => this.endRun(), RUN_IDLE_MS)
   }
@@ -324,8 +403,12 @@ export class Store {
     void id
   }
 
-  /** Model changed without a new undo entry (mid-run). */
-  touch(): void {
+  /**
+   * Model changed without a new undo entry (mid-run). `pageId` is the page
+   * the change was written to, when the caller knows it; the page in view is
+   * checked either way.
+   */
+  touch(pageId?: string): void {
     this.revision++
     // A typing run deliberately does NOT emit 'doc' per keystroke — that is the
     // whole point of the run. But the FIRST keystroke changes something the
@@ -335,8 +418,16 @@ export class Store {
     const wasClean = !this.dirty
     this.dirty = true
     this.doc.modified = new Date().toISOString()
-    this.reindex()
+    // A KEYSTROKE IS NOT A REINDEX. A run writes text into one page, and the
+    // index only has to be rebuilt when that text moved a link or the page's
+    // blocks are not the ones indexed — liveindex.ts proves which, in one
+    // pass over this page instead of one over the space. The tag index is
+    // derived from text, so it is dropped either way (it is lazy).
+    const pages = pageId && pageId !== this.pageId ? [pageId, this.pageId] : [this.pageId]
+    if (indexHolds(this.index, this.doc, pages)) this.tagIx = null
+    else this.reindex()
     if (wasClean) this.emit('doc')
+    this.emit('typed')
   }
 
   /**
@@ -370,7 +461,7 @@ export class Store {
    * the only writer was the store itself.
    */
   reindex(): void {
-    this.index = buildIndex(this.doc)
+    this.index = buildLiveIndex(this.doc)
     this.tagIx = null
     if (!this.index.page.has(this.pageId)) this.pageId = homePage(this.doc)?.id ?? ''
   }
@@ -390,28 +481,79 @@ export class Store {
   }
 
   /** An entry for the state as it is NOW, at the requested scope. */
-  private entry(scope: Scope): Entry {
+  private entry(scope: Scope, log = this.sinceUndo, pageId = this.pageId): Entry {
     if (scope === 'page') {
-      const page = this.index.page.get(this.pageId)
+      const page = this.index.page.get(pageId)
       // no page in view is not a page-scoped edit — fall back rather than
       // record an entry that restores nothing
-      if (page) return { kind: 'page', pageId: page.id, json: JSON.stringify(page), viewId: this.pageId }
+      if (page) return { kind: 'page', pageId: page.id, json: JSON.stringify(page), viewId: this.pageId, seen: log.at }
     }
-    return { kind: 'doc', json: this.snapshot(), viewId: this.pageId }
+    return { kind: 'doc', json: this.snapshot(), viewId: this.pageId, seen: log.at }
   }
 
   checkpoint(scope: Scope = 'doc'): void {
     if (this.readOnly) return
     this.undoStack.push(this.entry(scope))
     this.redoStack.length = 0
+    this.sinceRedo.clear()
+    this.sinceUndo.trim(this.undoStack[0].seen)
     let bytes = 0
     for (let i = this.undoStack.length - 1; i >= 0; i--) {
       bytes += this.undoStack[i].json.length
-      if (bytes > UNDO_BUDGET) { this.undoStack.splice(0, i + 1); break }
+      // NEVER the entry just taken. A space whose whole-document snapshot is
+      // itself over the budget (about 6,000 pages of prose) used to evict its
+      // own checkpoint here — and then ⌘Z did not fail, it undid the step
+      // BEFORE the one you meant: a rename undone by reverting a paragraph you
+      // typed a minute earlier. The newest step is always kept.
+      if (bytes > UNDO_BUDGET) { this.undoStack.splice(0, Math.min(i + 1, this.undoStack.length - 1)); break }
     }
   }
 
-  private restore(entry: Entry): void {
+  /**
+   * Take one step from `from` and put its opposite on `to`.
+   *
+   * A step is a snapshot, so what collaborators changed since it was taken is
+   * made again in it on the way back (arrival.ts). A plain value they have
+   * changed too stays theirs, and the rest of the step goes back. Where it is
+   * about what the page is made of (arrival.ts Extent) it is done whole or not at
+   * all. What was not taken back stands from then on for the steps before it, and
+   * `onPartly` or `onRefused` says so.
+   * Never is somebody else's work the price of my undo.
+   */
+  private step(from: Entry[], since: ArrivalLog, to: Entry[], sinceTo: ArrivalLog): void {
+    if (this.readOnly) return
+    this.endRun()
+    const entry = from.pop()
+    if (!entry) return
+    const news = since.since(entry.seen)
+    let left: Extent = 'all'
+    let page: Page | undefined
+    let next: SpacesDoc | undefined
+    if (news.length) {
+      let now: Arrival
+      if (entry.kind === 'page') {
+        const live = this.doc.pages.find((p) => p.id === entry.pageId)
+        page = JSON.parse(entry.json) as Page
+        for (const a of news) for (const ch of a.pages) if (ch.id === page.id) left = less(left, replayPage(page, ch))
+        now = live ? changed([page], [live]) : { pages: [], added: [], gone: [], doc: [] }
+      } else {
+        next = JSON.parse(entry.json) as SpacesDoc
+        for (const a of news) left = less(left, replayDoc(next, a))
+        now = compare(capture(next, null), this.doc)
+        now.doc = now.doc.filter(([k]) => !/^(assets|blobs)\b/.test(k))
+      }
+      // nothing left to take back, because they deleted or changed it already
+      const theirs = entry.kind === 'doc' || news.some((a) => a.gone.includes(entry.pageId) || a.pages.some((p) => p.id === entry.pageId))
+      if (left === 'none' || (theirs && nothing(now))) {
+        this.stands(entry, since)
+        this.onRefused?.()
+        return
+      }
+    }
+    // the inverse entry is taken at the SAME scope, or redo would restore a
+    // whole document over a one-page change — and of the same PAGE, which is
+    // not always the one in view
+    to.push(this.entry(entry.kind, sinceTo, entry.kind === 'page' ? entry.pageId : undefined))
     this.dirty = true
     if (entry.kind === 'page') {
       const at = this.doc.pages.findIndex((p) => p.id === entry.pageId)
@@ -419,41 +561,38 @@ export class Store {
       // order, so the step that removed it is undone FIRST and the page is back
       // by the time this entry is reached — but a hand-built history could
       // reach here, and dropping the entry is better than throwing.
-      if (at >= 0) this.doc.pages[at] = JSON.parse(entry.json) as Page
+      if (at >= 0) this.doc.pages[at] = page ?? (JSON.parse(entry.json) as Page)
     } else {
       // CONTENT moves, identity does not: the snapshot's docId/collab/readonly
       // are whatever they were when it was taken, and Stop sharing, a key
       // rotation or a mode change since then must survive ⌘Z and ⌘⇧Z alike.
       // 'back', with the pool kept live: the checkpoint has no `assets` key
       // (UNDO_RULES says why), and absent-means-dropped would empty it.
-      this.doc = applyRestore(this.doc, JSON.parse(entry.json) as SpacesDoc, 'back', UNDO_RULES)
+      this.doc = applyRestore(this.doc, next ?? (JSON.parse(entry.json) as SpacesDoc), 'back', UNDO_RULES)
     }
+    if (left === 'part') { this.stands(entry, since); this.onPartly?.() }
     this.pageId = entry.viewId
     this.reindex()
-    this.emit('doc')
-    this.emit('tree')
-    this.emit('page')
+    this.restoring = true
+    try {
+      this.emit('doc')
+      this.emit('tree')
+      this.emit('page')
+    } finally { this.restoring = false }
   }
 
-  undo(): void {
-    if (this.readOnly) return
-    this.endRun()
-    const entry = this.undoStack.pop()
-    if (!entry) return
-    // the inverse entry is taken at the SAME scope, or redo would restore a
-    // whole document over a one-page change
-    this.redoStack.push(this.entry(entry.kind))
-    this.restore(entry)
+  /** What is here now instead of `entry`'s state is part of the document for the steps before it. */
+  private stands(entry: Entry, since: ArrivalLog): void {
+    const was = JSON.parse(entry.json) as Page | SpacesDoc
+    if (entry.kind === 'page') {
+      const live = this.doc.pages.find((p) => p.id === entry.pageId)
+      since.settle(entry.seen, live ? changed([was as Page], [live]) : { pages: [], added: [], gone: [entry.pageId], doc: [] }, entry.pageId)
+    } else since.settle(entry.seen, compare(capture(was as SpacesDoc, null), this.doc))
   }
 
-  redo(): void {
-    if (this.readOnly) return
-    this.endRun()
-    const entry = this.redoStack.pop()
-    if (!entry) return
-    this.undoStack.push(this.entry(entry.kind))
-    this.restore(entry)
-  }
+  undo(): void { this.step(this.undoStack, this.sinceUndo, this.redoStack, this.sinceRedo) }
+
+  redo(): void { this.step(this.redoStack, this.sinceRedo, this.undoStack, this.sinceUndo) }
 
   get canUndo(): boolean { return this.undoStack.length > 0 }
   get canRedo(): boolean { return this.redoStack.length > 0 }

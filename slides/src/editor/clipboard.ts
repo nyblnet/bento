@@ -245,6 +245,7 @@ export function insertSlides(payload: ClipPayload, doc: BentoDoc, at: number): S
     const copy = JSON.parse(JSON.stringify(s)) as Slide
     copy.id = uid('slide')
     if (copy.stateOf) delete copy.stateOf // a pasted state becomes a normal slide
+    delete copy.section // a pasted slide joins the section it lands in, never starts one
     rewriteRefs(copy.elements, remap)
     return copy
   })

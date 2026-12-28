@@ -123,6 +123,10 @@ export function measureContrast(el: SlideElement, slide: Slide, n = 5, areas?: A
           if (e.hidden || e.type !== 'shape' || e.shape === 'line' || !covers(e, px, py)) continue
           bg = over(shapePaint(e, px, py, bg), bg, e.opacity ?? 1)
         }
+        if (el.type === 'text' && el.boxFill && el.boxFill !== 'transparent' && el.boxFill !== 'none') {
+          const bf = rgba(el.boxFill)
+          if (bf[3] > 0) bg = over(bf, bg, alpha)
+        }
         const own = ownPaint(el, px, py)
         if (!own) return null
         const fg = over(own, bg, alpha)

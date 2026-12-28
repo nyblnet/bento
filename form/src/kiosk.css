@@ -1,0 +1,54 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — kiosk mode on a collector (kiosk.ts): the start screen, the
+   "Are you still there?" warning and the countdown back to the start. Logical
+   properties throughout; nothing here animates, so nothing can stall half drawn in a throttled tab. */
+
+.fm-kiosk-start {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding-block: clamp(28px, 8vh, 72px) 40px;
+}
+.fm-kiosk-start .fm-fill-title { font-size: clamp(28px, 5vw, 40px); text-align: center; margin-block-end: 12px; }
+.fm-kiosk-start .fm-fill-desc { max-width: 56ch; margin-block-end: 28px; }
+.fm-kiosk-start .fm-fill-mode { margin: 12px 0 0; }
+.fm-kiosk-start .fm-fill-mode:empty { display: none; }
+.fm-fill .fm-kiosk-go, .fm-kiosk-card .fm-kiosk-go {
+  min-height: 56px; min-width: min(280px, 100%); padding: 12px 32px;
+  font-size: 20px; border-radius: 12px;
+}
+.fm-kiosk-count {
+  margin: 20px 0 0; padding: 4px 12px; border-radius: 999px;
+  background: var(--chrome-2); color: var(--ink-2); font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.fm-kiosk-back {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin-block-start: 16px; font-variant-numeric: tabular-nums;
+}
+.fm-kiosk-back[hidden] { display: none; }
+.fm-kiosk-back .fm-fill-mode { margin: 0; }
+.fm-kiosk-back .fm-btn { min-height: 44px; }
+
+.fm-kiosk-idle {
+  position: fixed; inset: 0; z-index: 1000;
+  display: grid; place-items: center; padding: 16px;
+  background: rgb(15 20 28 / 0.72);
+}
+.fm-kiosk-card {
+  width: min(480px, 100%); padding: 32px 24px; border-radius: 16px;
+  background: var(--surface); color: var(--ink); text-align: center;
+  border: 1px solid var(--line); box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+  font-size: 16px; line-height: 1.5;
+}
+.fm-kiosk-card .fm-fill-title { text-align: center; }
+.fm-kiosk-num {
+  margin: 8px 0; font-size: 64px; line-height: 1; font-weight: 700;
+  color: var(--accent-text); font-variant-numeric: tabular-nums;
+}
+.fm-kiosk-says { margin: 0 0 24px; color: var(--ink-2); }
+.fm-kiosk-card .fm-kiosk-go:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+@media (forced-colors: active) {
+  .fm-kiosk-card { border: 2px solid CanvasText; }
+}

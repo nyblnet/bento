@@ -503,6 +503,51 @@ try {
       'method', 'delayedSendTooFar', 'further ahead than the server holds mail is refused');
     await c2.send({ raw: outgoing(6), identityId: 'I1', draftsId: 'mb-drafts', sentId: 'mb-sent', sendAt: Date.now() - 1000 });
     eq(later.store.submissions[1].undoStatus, 'final', 'a time already past sends now');
+
+    // What the server holds, and taking one back (RFC 8621 §7.3, §7.5).
+    const lists = typeof (c2 as { scheduled?: unknown }).scheduled === 'function' && typeof (c2 as { cancelScheduled?: unknown }).cancelScheduled === 'function';
+    ok(lists, 'the client lists what the server holds (scheduled) and cancels one (cancelScheduled)');
+    if (lists) {
+    const at2 = at + 300000;
+    await c2.send({ raw: outgoing(7), identityId: 'I1', draftsId: 'mb-drafts', sentId: 'mb-sent', sendAt: at2 });
+    const held = await c2.scheduled();
+    const q = JSON.parse(later.requests.filter((r: { kind: string }) => r.kind === 'api').at(-1).body) as { using: string[]; methodCalls: Array<[string, Record<string, unknown>, string]> };
+    eq(q.methodCalls.map((c) => c[0]), ['EmailSubmission/query', 'EmailSubmission/get', 'Email/get'], 'scheduled(): query, get and the emails in ONE request');
+    eq(q.methodCalls[0][1].filter, { undoStatus: 'pending' }, 'asking only for what is still pending');
+    ok(q.using.includes('urn:ietf:params:jmap:submission'), 'with the submission capability');
+    eq(held.map((h) => [h.id, h.sendAt]), [[r2.submissionId, at], [later.store.submissions[2].id, at2]], 'the two held messages, soonest first, with their send times (not the one already sent)');
+    ok(held[0].subject.length > 0 && held[0].to.length > 0, `each with its subject and recipients (${JSON.stringify(held[0])})`);
+    await c2.cancelScheduled({ submissionId: r2.submissionId, draftsId: 'mb-drafts', sentId: 'mb-sent' });
+    const cq = JSON.parse(later.requests.filter((r: { kind: string }) => r.kind === 'api').at(-1).body) as { methodCalls: Array<[string, Record<string, unknown>, string]> };
+    eq(cq.methodCalls[0][1].update, { [r2.submissionId]: { undoStatus: 'canceled' } }, 'cancelScheduled(): EmailSubmission/set update undoStatus canceled');
+    eq([later.store.submissions[0].undoStatus, [...later.store.emails.get(r2.emailId).mailboxIds], later.store.emails.get(r2.emailId).keywords.has('$draft')],
+      ['canceled', [later.store.mailboxId('drafts')], true], 'the submission is canceled and the message is back in Drafts as a draft');
+    eq((await c2.scheduled()).map((h) => h.id), [later.store.submissions[2].id], 'and it is no longer held');
+    await rejects(c2.cancelScheduled({ submissionId: later.store.submissions[1].id, draftsId: 'mb-drafts', sentId: 'mb-sent' }),
+      'method', 'cannotUnsend', 'one the server has already sent cannot be cancelled');
+    ok(later.store.emails.get(later.store.submissions[1].emailId).mailboxIds.has(later.store.mailboxId('sent')), 'and it stays in Sent');
+    eq(await client.scheduled().then((l) => l.length), 0, 'a server that cannot hold mail holds nothing');
+    }
+  }
+
+  // Send later's presets, in the viewer's zone (mail/src/latertime.ts).
+  H('send later: the preset times');
+  {
+    type Preset = { id: string; at: number };
+    let laterPresets: ((now: number, tz: string) => Preset[]) | null = null;
+    try { ({ laterPresets } = await import('../mail/src/latertime.ts') as { laterPresets: (now: number, tz: string) => Preset[] }); } catch { /* not on this build */ }
+    ok(!!laterPresets, 'the preset times are worked out by a pure module (latertime.ts)');
+    if (laterPresets) {
+      const at = (now: string, tz: string) => laterPresets!(Date.parse(now), tz).map((p) => [p.id, new Date(p.at).toISOString()]);
+      eq(at('2026-12-21T14:00:00Z', 'Europe/Berlin'), [['hour', '2026-12-21T15:00:00.000Z'], ['tomorrow', '2026-12-22T07:00:00.000Z'], ['monday', '2026-12-28T07:00:00.000Z']],
+        'a Monday afternoon in Berlin: in an hour, Tuesday 8:00, and next Monday 8:00 (a week on)');
+      eq(at('2026-12-20T20:00:00Z', 'Europe/Berlin'), [['hour', '2026-12-20T21:00:00.000Z'], ['tomorrow', '2026-12-21T07:00:00.000Z']],
+        'on a Sunday, Monday 8:00 is tomorrow 8:00: offered once, not twice');
+      eq(at('2027-03-27T12:00:30Z', 'Europe/Berlin'), [['hour', '2027-03-27T13:01:00.000Z'], ['tomorrow', '2027-03-28T06:00:00.000Z'], ['monday', '2027-03-29T06:00:00.000Z']],
+        'across the spring clock change, 8:00 is still 8:00 on the wall, and an hour rounds up to the minute');
+      eq(at('2026-12-21T06:30:00Z', 'America/New_York'), [['hour', '2026-12-21T07:30:00.000Z'], ['tomorrow', '2026-12-22T13:00:00.000Z'], ['monday', '2026-12-28T13:00:00.000Z']],
+        'the day is the viewer\'s: at 01:30 on a Monday in New York, tomorrow is Tuesday 8:00 there and Monday is a week on');
+    }
   }
 
   // ───────────────────────────────────────────────────── token and errors

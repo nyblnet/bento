@@ -240,6 +240,35 @@ console.log('style plumbing')
     'link rides on every run rPr (#88 per-run fix) with the slide-jump action')
 }
 
+// --- the text box's own box (#571) --------------------------------------------
+console.log('text box background, border, radius, padding')
+{
+  const spPr = (sp: XElem) => kid(sp, NS.p, 'spPr')!
+  const plain = emit(el())
+  ok(kid(spPr(plain), NS.a, 'noFill') !== undefined && kid(spPr(plain), NS.a, 'ln') === undefined, 'no box fields → no fill, no outline, as before')
+  const sp = emit(el({ boxFill: '#F3F0EA', boxStroke: 'rgba(255,0,0,0.5)', boxStrokeWidth: 2, boxPadding: 12, opacity: 0.5 }))
+  const fill = descendants(kid(spPr(sp), NS.a, 'solidFill')!, NS.a, 'srgbClr')[0]
+  ok(attr(fill, 'val') === 'F3F0EA' && attr(kid(fill, NS.a, 'alpha')!, 'val') === '50000', 'boxFill → solidFill, with the element opacity')
+  const ln = kid(spPr(sp), NS.a, 'ln')!
+  ok(attr(ln, 'w') === String(2 * 9525) && attr(ln, 'algn') === 'in', 'boxStroke → an outline drawn inside the edge')
+  ok(attr(descendants(ln, NS.a, 'alpha')[0], 'val') === '25000', 'border alpha × element opacity')
+  const body = descendants(sp, NS.a, 'bodyPr')[0]
+  ok(['lIns', 'tIns', 'rIns', 'bIns'].every((k) => attr(body, k) === String(14 * 9525)), 'padding + border width → the four insets')
+  ok(kids(spPr(sp)).map((n) => n.local).join() === 'xfrm,prstGeom,solidFill,ln', 'spPr children in schema order')
+  const round = emit(el({ boxFill: '#fff', boxRadius: 30, boxPadding: 20 })) // 400×120
+  const geom = kid(spPr(round), NS.a, 'prstGeom')!
+  ok(attr(geom, 'prst') === 'roundRect' && attr(descendants(geom, NS.a, 'gd')[0], 'fmla') === 'val 25000', 'boxRadius 30 of 120 → roundRect adj 25000')
+  ok(attr(descendants(round, NS.a, 'bodyPr')[0], 'lIns') === String(Math.round((20 - 30 * (1 - Math.SQRT1_2)) * 9525)), "the roundRect's own text inset is taken off the padding")
+  const none = emit(el({ boxStroke: '#000', boxStrokeWidth: 0, boxFill: 'transparent' }))
+  ok(kid(spPr(none), NS.a, 'noFill') !== undefined && kid(spPr(none), NS.a, 'ln') === undefined, 'NEGATIVE: a transparent fill and a border of 0 draw nothing')
+  const bare = emit(el({ opacity: undefined }))
+  ok(kid(spPr(bare), NS.a, 'noFill') !== undefined, 'NEGATIVE: a text without an opacity gets no black box')
+  const bent = emit(el({ boxRadius: 40 }))
+  ok(attr(kid(spPr(bent), NS.a, 'prstGeom')!, 'prst') === 'rect', 'a radius with nothing painted leaves the text where it is')
+  const bad = emit(el({ boxFill: 'hsl(1 2 3)' }))
+  ok(kid(spPr(bad), NS.a, 'noFill') !== undefined, 'NEGATIVE: an unreadable box colour is left out, never a black box over the text')
+}
+
 // --- placeholder skip and shape identity -------------------------------------
 console.log('shape identity')
 

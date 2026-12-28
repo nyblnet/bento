@@ -7,9 +7,9 @@ import type { Store } from '../store'
 import {
   FORMAT_VERSION,
   MEDIA_EMBED_BUDGET,
-  applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
+  BACKDROP_LAYOUT_ID, applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
   instantiateLayout, isLightBg, layoutElementIds, newDocId, parseDoc, readableInk, syncLinkedChart, uid,
-  paginates, inLinearFlow,
+  paginates,
   type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
 import { THEME_CHOICES, onThemeChange, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
 import { isEqual, renderTopbarBrand, resolveBrand, type Brand } from './brand'
@@ -17,32 +17,44 @@ import type { InPlaceOutcome } from '../update'
 import { APP_VERSION, applyUpdate, applyUpdateInPlace, autoCheckEnabled, canUpdateInPlace, checkForUpdates, compareVersions, offlineEnabled, sandboxed, setAutoCheck, setOffline } from '../update'
 import { CHART_PRESETS } from '../charts'
 import { cssColor, renderSlide, renderThumbnail } from '../render'
+import { printPages } from '../printpages'
 import { openExportImagesDialog } from './exportimages'
+import { openTemplateGallery } from './templategallery'
+import { openIconPicker } from './iconpicker'
+import { iconElement } from '../iconlib'
+import { isCompoundPath } from './lineedit'
+import { openReplaceFontsDialog } from './fontswap'
 import { adoptComponents, components, detach, mainsLost, makeComponent, promoteCopy, resetOverrides } from '../components'
 import { goToMain, selectedComponent } from './inspector/component'
 import { activeMode, bindToken, modesOf } from '../tokens'
 import { derive, deriveMemory, type DeriveMemory } from '../derive'
 import { TokensPane } from './tokenspane'
+import { openA11yCheck } from './a11ycheck'
+import { wireAnnouncer } from './srannounce'
 import { SlideCanvas } from './canvas'
 import { PropsPanel } from './panels'
 import { fitTabNames, iconTab, ownsArrows, slidingPill, tabBarNeed } from './inspector/controls'
 import { openCtxMenu, type CtxItem } from './ctxmenu'
 import { mountNotesPane } from './notespane'
+import { mountFindBar, isFindChord, isReplaceChord, type FindBar } from './findbar'
 import { mountHints } from './hints'
 import { labelIn } from './layerrows'
 import { startPresentation } from '../present'
 import { walkSource, wouldPair } from './morph'
+import { mountSuggestions } from './suggestui'
+import { canSuggest } from '../suggest'
 // serializeFile (plain output) is deliberately NOT imported here: every path
 // in this file writes a real file for a person, so all of them must inherit an
 // active password. serializeAuto is the only encryption-aware serializer.
 import { adoptFileHandle, canWriteInPlace, currentFileName, decryptEnvelope, embeddedDocBlock, fileBase, fileChangedOnDisk, hasFileHandle, hostCan, isBodySealed, isEncryptionActive, keepMineOverDisk, onFileChangedOnDisk, openedFileName, parseEnvelope, readDiskVersion, saveFile, serializeAuto, setEncryptionPassword, suggestedFileName, writeUpdatedFile, writeUpdatedFileAs, type EncEnvelope } from '../save'
-import { createSaveQueue, saveRevision } from '../saving'
+import { afterPendingWrites, createSaveQueue, saveRevision } from '../saving'
 import type { SaveQueue } from '../../../kernel/src/savequeue.ts'
 import { noteSavedFromWeb } from './returngate'
 import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, listVersions, onRecoveryOff, pruneOld, putRecovery, recoveryLooksOlder, type Snapshot } from '../autosave'
 import { freshGroups, insertElements, insertSlides, parseClip, serializeElements, serializeSlides } from './clipboard'
 import { estimatedFrames, fencedElements, splitFences } from './codefence'
 import { keepSpaces } from './markdown'
+import { installAutofit, autofitCommand } from './autofit'
 import { openSpeakerWindow, speakerIdleBody, speakerWindow } from '../screens'
 import { neutralWindowTitle, speakerWindowTitle, titleSealed } from '../wintitle'
 import { ICONS } from '../icons'
@@ -53,37 +65,45 @@ import { openShortcuts } from './shortcuts'
 import { stepOf } from '../steps'
 import { availablePacks, fetchPack, markFileSaved, packCoverage, packsInFile, stageForFile, unstageFromFile } from '../packs'
 import { injectFonts } from '../fonts'
+import { mountStatusChips, slideStatusRows, statusCommands, type StatusHost } from './slidestatus'
+import { stripWorkflow } from '../slidestatus'
 import { appConfig } from '../../../kernel/src/app.ts'
-import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, onlineTransport, rotateKeys, sharingOn, startSharing, stopSharing } from '../sync/online'
+import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, settleShare, shareState, sharingOn, startSharing, stopSharing } from '../sync/online'
+import { ShowStartError } from '../sync/session'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
-import { stripCollabSecrets } from '../envelope'
+import { hideOnSlides, stripCollabSecrets, PRESENT_ONLY_HIDES, TEMPLATE_HIDES } from '../envelope'
 import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
-import { lsGet, lsJson, lsSet } from '../../../kernel/src/storage.ts'
-import { hostRelay } from '../../../kernel/src/net.ts'
+import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
+import { hostRelay, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
-import { deletePlan, expand, moveBlock, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
+import { deletePlan, expand, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
 import { createDialog } from '../../../kernel/src/ui/dialog.ts'
+import { modalOpen } from './keyowner'
+import { openThemeGallery, setThemeGalleryOpener } from './themegallery'
+import { dressLayouts } from '../themes'
+import { paletteOf, setColor } from '../palette'
 import '../../../kernel/src/ui/dialog.css'
 import { PresenceToasts } from './presencetoasts'
+import { looksLikeOutline, OUTLINE_LIMITS } from '../outline'
+import { addOutlineSlides, openOutlineDialog } from './outlinedialog'
 import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release } from './booleans'
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
 import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
+import { SlideSorter, type SorterHost } from './sorter'
+import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
+import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'
+import { openDiagramPicker } from './diagrampicker'
 
 const i18nT = t
 
 /** Per-BROWSER, not per-deck: whether the "this browser can't rewrite files"
  *  notice has been acknowledged. It is a property of the browser. */
-/** What owns the keyboard while it shows: the editor's sheets and dialogs,
- *  the return gate, a context menu or an open topbar menu. (The ⌘K palette
- *  keeps its keys to itself — its field stops them — and must still list
- *  the commands, so it is not one of these.) */
-const MODAL = '.ed-about-overlay, .ed-gate-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open]'
 
 const SAVE_NOTICE_KEY = 'bento-save-notice'
 
@@ -196,17 +216,31 @@ export class Editor {
    *  is the anchor and the canvas slide; this set is what a drag moves and
    *  Delete removes. Empty = just the current slide, as before. */
   private thumbSel: number[] = []
+  /** the slide sorter (sorter.ts), made on first use */
+  private sorter: SlideSorter | null = null
+  private centre!: HTMLElement
+  /** The last click landed in the slide list (and none since elsewhere):
+   *  a paste then means slides, not a text box. The thumbnails are not
+   *  focusable, so focus alone cannot say where the user is working. */
+  private inSlideList = false
   private sidebar!: HTMLElement
   /** the side column's two views: slide thumbnails, and the current slide's layers */
   private thumbs!: HTMLElement
   private sideLayers!: HTMLElement
   private sideTokens!: HTMLElement
   private tokensPane!: TokensPane
+  private findBar?: FindBar
   private props!: HTMLElement
   private dirtyDot!: HTMLElement
   private fileChip?: HTMLElement
   /** Name of a deck opened by DROP when no writable handle came with it. */
   private openedAs?: string
+  /** This deck has no file of its own yet: a new deck made from a template or a
+   *  duplicate, or a dropped file that may not be written. Whatever file the
+   *  window or a host offers for it is another document's, so no save may take
+   *  it: ⌘S asks (writeDeck), and that answer ends this state. `name` is the
+   *  name to propose, else the title's, but never `not`. */
+  private fileless?: { name?: string; not?: string | null }
   private thumbTimer = 0
   /** The slide the list last scrolled into view (highlightSidebar). */
   private thumbRevealed = -1
@@ -226,13 +260,15 @@ export class Editor {
   constructor(
     private root: HTMLElement,
     private store: Store,
+    fromTemplate = false,
   ) {
+    if (fromTemplate) this.fileless = { not: openedFileName() }
     this.build()
     this.wireKeyboard()
     // a slide-list change makes the sidebar selection's indices stale: drop it
     // (a drag re-selects the moved block by id right after its commit)
     store.on('slides', () => { this.thumbSel = []; this.rebuildSidebar() })
-    store.on('current', () => this.highlightSidebar())
+    store.on('current', () => { revealCurrent(this.sectionHost()); this.highlightSidebar() })
     store.on('doc', () => this.scheduleThumbs())
     store.on('dirty', () => {
       this.dirtyDot.classList.toggle('on', store.dirty)
@@ -255,9 +291,11 @@ export class Editor {
     store.on('doc', () => this.syncDerived())
     store.on('doc', () => this.offerMorph())
     this.tokensPane = new TokensPane(store, { toast: (m) => this.toast(m) })
+    setThemeGalleryOpener(() => this.openThemes())
     // an undo or redo leaves in place what it added if someone has changed it since
     store.on('kept', () => this.toast(t('Kept because someone else changed it')))
     this.tokensPane.mount(this.sideTokens)
+    wireAnnouncer(store, this.root)
     store.on('doc', () => this.tokensPane.refresh())
     store.on('current', () => this.tokensPane.refresh())
     store.on('doc', () => this.syncFonts())
@@ -269,6 +307,16 @@ export class Editor {
     document.addEventListener('bento:apply-layout', ((ev: CustomEvent) => {
       this.openLayoutPicker(ev.detail.anchor as HTMLElement, { kind: 'apply' })
     }) as EventListener)
+    // "Shrink text on overflow": after the derive listener, so frame layout has
+    // settled every box before it is measured. It writes only inside a local
+    // step (autofit.ts); what it writes can move a component main, so derive
+    // runs again for its copies, inside the same step.
+    installAutofit(store, { changed: () => {
+      derive(this.store.doc, this.derived)
+      this.canvas.render()
+      this.scheduleThumbs()
+      this.panel.rebuild()
+    } })
     this.rebuildSidebar()
   }
 
@@ -279,6 +327,17 @@ export class Editor {
     // arrival and departure (presencetoasts.ts: a departure must last, a
     // return within minutes is a flap of a throttled tab, not a join), and
     // not at all in a crowded room, where the per-peer toasts would storm
+    session.onSharing((on) => {
+      this.wireOnlineStatus()
+      this.renderSharePanel()
+      if (!this.presenting) this.toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
+    })
+    session.onOldKeys((own) => {
+      this.wireOnlineStatus()
+      this.renderSharePanel()
+      const say = () => this.toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'), undefined, STANDS)
+      if (this.presenting) this.afterShow = say; else { say(); this.oldKeysSaid = { say, toast: standing() } }
+    })
     const toasts = new PresenceToasts({
       toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
     }, session.peers())
@@ -306,6 +365,10 @@ export class Editor {
     // opted in). A never-saved demo/template stays off the relay.
     this.tryJoin()
     this.store.on('doc', () => this.tryJoin())
+    // offline mode turned here or in another tab: a deck that is shared connects again,
+    // also one opened meanwhile, and the button says what holds now
+    onOfflineSwitch((offline) => { if (!offline) this.tryJoin(); this.wireOnlineStatus() })
+    if (offlineEnabled()) this.wireOnlineStatus()
   }
 
   /** Connect to the relay if the current doc is live AND share-eligible. */
@@ -376,12 +439,13 @@ export class Editor {
   private wireOnlineStatus() {
     this.useIdentityHere()
     const tr = onlineTransport()
-    if (!tr) {
+    if (tr) tr.onStatus = () => this.wireOnlineStatus()
+    if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
-      this.shareB.title = t('Not sharing yet — click to start a live session')
+      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session')
+      if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       return
     }
-    tr.onStatus = () => this.wireOnlineStatus()
     this.shareB.classList.toggle('ed-btn-live', tr.status === 'open')
     this.shareB.classList.toggle('ed-btn-connecting', tr.status !== 'open')
     this.shareB.title = tr.status === 'open'
@@ -512,10 +576,12 @@ export class Editor {
       tool('tool-frame', ICONS.frameRow, t('Frame'), t('Add a frame — what you put in it lines up in a row, a column or a grid')),
       tool('insert-text', ICONS.text, t('Text'), t('Add a text box — double-click it to edit; **bold**, *italic*, `code` and “- ” bullets format as you type')),
       this.shapeDropdown(),
+      tool('insert-icon', ICONS.iconLib, t('Icon'), t('Add an icon — search a library of line icons drawn in the deck’s accent colour; they recolour with the theme')),
       tool('insert-image', ICONS.image, t('Image'), t('Add an image — or just paste one (⌘V) straight onto the slide')),
       this.mediaDropdown(),
       tool('insert-table', ICONS.table, t('Table'), t('Add a table — edit cells inline; turn it into a live chart from the panel')),
       tool('insert-chart', ICONS.chart, t('Chart'), t('Add a chart — edit it visually or link it to a table so it updates live')),
+      tool('insert-diagram', ICONS.diagram, t('Diagram'), t('Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph')),
       tool('insert-code', ICONS.code, t('Code'), t('Add a code snippet')),
     )
     const commentB = tool('comment', ICONS.comment, t('Comment'), t('Comment — click an element or a spot on the slide'))
@@ -566,7 +632,7 @@ export class Editor {
         this.updatesB.innerHTML = `${ICONS.sync}<span>v${r.release.version}</span>`
         this.updatesB.title = t('Version {v} is available — click to update', { v: r.release.version })
         this.toast(t('Update available: v{v} — click the peach button to update', { v: r.release.version }))
-      } else if (r.status === 'current' && !document.querySelector(MODAL)) {
+      } else if (r.status === 'current' && !modalOpen()) {
         // passive news: never over a dialog the author has opened meanwhile
         this.toast(t('Up to date — v{v}', { v: APP_VERSION }))
       }
@@ -658,6 +724,7 @@ export class Editor {
     // list used to sit at the top of the inspector, on every tab.
     this.thumbs = div('ed-thumbs')
     this.wireThumbDrop()
+    mountStatusChips(this.statusHost())
     this.sideLayers = div('ed-side-layers')
     this.sideTokens = div('ed-side-tokens')
     this.sidebar.append(this.sideTabs(), this.thumbs, this.sideLayers, this.sideTokens)
@@ -727,8 +794,10 @@ export class Editor {
     this.props = div('ed-props')
     // the canvas over its speaker notes, as in every slide editor
     const centre = div('ed-centre')
+    this.centre = centre
     centre.appendChild(canvasWrap)
-    mountNotesPane(this.store, centre, corner, this.buildScope.signal)
+    const notes = mountNotesPane(this.store, centre, corner, this.buildScope.signal)
+    this.findBar = mountFindBar({ store: this.store, host: canvasWrap, notes, toast: (m) => this.toast(m), signal: this.buildScope.signal })
     main.append(this.sidebar, this.makeResizer('left'), centre, this.makeResizer('right'), this.props)
 
     this.root.append(bar, main)
@@ -1270,15 +1339,26 @@ export class Editor {
     const sep = () => into.appendChild(tag(div('ed-menu-sep')))
     // every group under a caption — all or none
     cap(t('New'))
+    // the dialog explains itself; a tooltip here would say the same twice
+    if (!this.store.readOnly) item(ICONS.catalog, t('New from template…'), '', () => this.openTemplates(), 'new-from-template')
     item(ICONS.template, t('Start from scratch…'),
       t('Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.'),
       () => this.startFromScratch(), 'start-scratch')
+    if (!this.store.readOnly) {
+      item(ICONS.template, t('Slides from outline…'),
+        t('Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.'),
+        () => this.openOutline(), 'slides-from-outline')
+      item(ICONS.palette, t('Themes…'),
+        t('Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.'),
+        () => this.openThemes(), 'themes')
+    }
     item(ICONS.importDoc, t('Import PowerPoint…'),
       t('Opens the PowerPoint importer on bento.page in a new tab — it turns a .pptx into a Bento deck. Needs an internet connection.'),
       () => { window.open(IMPORT_PPTX_URL, '_blank', 'noopener,noreferrer') }, 'import-pptx')
     sep()
     cap(t('Export'))
     item(ICONS.pdf, t('Print or save as PDF…'), t('Every slide on its own page — your browser’s print dialog saves a PDF.'), () => this.exportPdf(), 'export-pdf')
+    item(ICONS.pdf, t('Print with click steps…'), t('Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.'), () => this.exportPdf(true), 'export-pdf-steps')
     // the dialog explains itself; a tooltip here would say the same twice
     item(ICONS.image, t('Export slides as images…'), '', () => this.exportImages(), 'export-images')
     item(ICONS.exportDoc, t('Export for PowerPoint…'),
@@ -1295,6 +1375,9 @@ export class Editor {
     item(ICONS.compress, t('Compress pictures in this deck…'),
       t('Re-encodes every photo already in the deck at up to 2560 px; screenshots and logos stay sharp. Undo restores them until you save.'),
       () => void this.compressDeckPictures(), 'compress-images')
+    // the pane explains itself; a tooltip here would say the same twice
+    item(ICONS.a11y, t('Check accessibility'), '', () => this.checkAccessibility(), 'a11y-check')
+    if (!this.store.readOnly) item(ICONS.text, t('Replace fonts…'), t('Swap one font for another on every slide, in one step. ⌘Z undoes.'), () => this.replaceFonts(), 'replace-fonts')
     sep()
     cap(t('Advanced'))
     item(ICONS.code, t('Copy document JSON'),
@@ -1373,7 +1456,7 @@ export class Editor {
   private startFromScratch() {
     const n = this.store.doc.slides.length
     if (!window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
-    const blank = builtinLayouts().find((l) => l.id === 'layout-blank')
+    const blank = dressLayouts(this.store.doc, builtinLayouts(this.store.doc.size, paletteOf(this.store.doc))).find((l) => l.id === 'layout-blank')
     if (!blank) return
     this.canvas.commitTextEdit() // a live text edit would commit ONTO the new slide
     this.store.commit(() => {
@@ -1381,11 +1464,23 @@ export class Editor {
     }, 'slides')
   }
 
+  /** The theme gallery: restyle the whole deck, one click = one undo step. */
+  private openThemes() {
+    if (this.store.readOnly) return
+    this.sorter?.close() // it covers the canvas the live preview is drawn on
+    openThemeGallery(this.store, {
+      beforeApply: () => this.canvas.commitTextEdit(),
+      toast: (m) => this.toast(m),
+      preview: (d, f) => this.canvas.showThemePreview(d, f),
+    })
+  }
+
   /** A sealed hand-out: present-only player file, no editor, no live session. */
   private async savePresentationPackage() {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.readonly = true
-    stripCollabSecrets(clone) // a sealed package must not join (or leak) the live room
+    hideOnSlides(clone, PRESENT_ONLY_HIDES) // a hand-out: comments, status and assignees are the team's; notes stay, whoever presents needs them
+    stripCollabSecrets(clone, { hides: PRESENT_ONLY_HIDES }) // a sealed package must not join (or leak) the live room
     try {
       const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'presentonly' })
       if (ok) this.toast(t('Presentation package saved — it opens straight into the show'))
@@ -1419,25 +1514,28 @@ export class Editor {
    *  or any private half; blobs are inlined because a show-key copy cannot
    *  open room-key blobs. Between shows it is a plain, working deck. */
   private async saveAudienceCopy() {
-    await this.goLive()
-    const ticket = await this.audienceTicket()
-    if (!ticket) {
-      this.toast(t('Only the deck owner can issue audience tickets'))
-      return
-    }
-    this.canvas.commitTextEdit()
-    const { doc: copy, missingAssets } = projectDoc(this.store.doc, ticket)
-    copy.docId = this.store.doc.docId // same document: the audience follows THIS deck
-    if (missingAssets.length) this.toast(t('Some offloaded images are not on this machine yet and will be missing from the copy'))
-    try {
-      // serializeAuto, like every other copy written for a person: an active
-      // password reaches the file. A viewer of an encrypted deck needs the
-      // password, which is what encrypting the deck meant.
-      const ok = await writeUpdatedFileAs(await serializeAuto(copy), copy, { suffix: 'audience', keepHandle: false })
-      if (ok) this.toast(t('Audience copy saved — it opens into the show and follows you while you are live'))
-    } catch {
-      this.toast(t('Saving failed'))
-    }
+    await this.sharing(async () => {
+      const ticket = await this.audienceTicket()
+      if (!ticket) {
+        this.toast(t('Only the deck owner can issue audience tickets'))
+        return false
+      }
+      this.canvas.commitTextEdit()
+      const { doc: copy, missingAssets } = projectDoc(this.store.doc, ticket)
+      copy.docId = this.store.doc.docId // same document: the audience follows THIS deck
+      if (missingAssets.length) this.toast(t('Some offloaded images are not on this machine yet and will be missing from the copy'))
+      try {
+        // serializeAuto, like every other copy written for a person: an active
+        // password reaches the file. A viewer of an encrypted deck needs the
+        // password, which is what encrypting the deck meant.
+        const ok = await writeUpdatedFileAs(await serializeAuto(copy), copy, { suffix: 'audience', keepHandle: false })
+        if (ok) this.toastLive(t('Audience copy saved — it opens into the show and follows you while you are live'))
+        return !!ok
+      } catch {
+        this.toast(t('Saving failed'))
+        return false
+      }
+    })
   }
 
   /** Re-mint the audience ticket. Every audience copy handed out so far is
@@ -1464,19 +1562,22 @@ export class Editor {
    *  key + writer PUBKEY (so the relay knows the room's writer) but drops the
    *  writer PRIVATE key — the relay then rejects any op it tries to send. */
   private async saveReaderCopy() {
-    await this.goLive() // a viewer copy follows the live session — make sure there is one
-    const c = this.store.doc.collab
-    if (!c?.room || !c.key) {
-      this.toast(t('This deck has no live session to follow'))
-      return
-    }
-    const clone = readerCopy(this.store.doc)
-    try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' })
-      if (ok) this.toast(t('Read-only copy saved — it follows the live session, view only'))
-    } catch {
-      this.toast(t('Saving failed'))
-    }
+    await this.sharing(async () => {
+      const c = this.store.doc.collab
+      if (!c?.room || !c.key) {
+        this.toast(t('This deck has no live session to follow'))
+        return false
+      }
+      const clone = readerCopy(this.store.doc)
+      try {
+        const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' })
+        if (ok) this.toastLive(t('Read-only copy saved — it follows the live session, view only'))
+        return !!ok
+      } catch {
+        this.toast(t('Saving failed'))
+        return false
+      }
+    })
   }
 
   /** v2 share-with-edit-access: the copy carries an owner-signed INVITE (a
@@ -1485,25 +1586,28 @@ export class Editor {
    *  chain — so the owner can later revoke this invite (cutting off every copy
    *  descended from it) or a single member key, without re-keying the room. */
   private async saveEditorCopy() {
-    await this.goLive()
-    const c = this.store.doc.collab
-    if (!(c?.room && c.key && c.v === 2 && c.ownerPriv)) {
-      this.toast(t('Only the deck owner can mint editor invites'))
-      return
-    }
-    this.canvas.commitTextEdit()
-    this.session?.stampInto(this.store.doc) // copies rejoin as true forks
-    // The invite is the only private material an editor copy may carry: the kernel
-    // allowlist (share.ts inviteCopy) drops every private half AND a legacy
-    // writerPriv, then attaches a FRESH owner-signed invite and takes the role from
-    // it — a v2 room is verified through the owner→invite→member chain.
-    const clone = await inviteCopy(this.store.doc, c.ownerPriv)
-    try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' })
-      if (ok) this.toast(t('Editor copy saved — recipients join live with edit access'))
-    } catch {
-      this.toast(t('Saving failed'))
-    }
+    await this.sharing(async () => {
+      const c = this.store.doc.collab
+      if (!(c?.room && c.key && c.v === 2 && c.ownerPriv)) {
+        this.toast(t('Only the deck owner can mint editor invites'))
+        return false
+      }
+      this.canvas.commitTextEdit()
+      this.session?.stampInto(this.store.doc) // copies rejoin as true forks
+      // The invite is the only private material an editor copy may carry: the kernel
+      // allowlist (share.ts inviteCopy) drops every private half AND a legacy
+      // writerPriv, then attaches a FRESH owner-signed invite and takes the role from
+      // it — a v2 room is verified through the owner→invite→member chain.
+      const clone = await inviteCopy(this.store.doc, c.ownerPriv)
+      try {
+        const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' })
+        if (ok) this.toastLive(t('Editor copy saved — recipients join live with edit access'))
+        return !!ok
+      } catch {
+        this.toast(t('Saving failed'))
+        return false
+      }
+    })
   }
 
   /**
@@ -1523,6 +1627,33 @@ export class Editor {
     } catch {
       this.toast(t('Couldn’t access the clipboard'))
     }
+  }
+
+  /** Slides from an outline or Markdown (outline.ts): the dialog. */
+  private openOutline() {
+    if (this.store.readOnly) return
+    this.canvas.commitTextEdit() // a live text edit must land before the slides move under it
+    openOutlineDialog((text) => this.pasteOutline(text))
+  }
+
+  /** Insert an outline's slides after the current one — the dialog and a
+   *  paste into the slide list both come here. One commit, one undo step. */
+  private async pasteOutline(text: string): Promise<boolean> {
+    const made = await addOutlineSlides(this.store, text)
+    if (!made) return false
+    this.rebuildSidebar()
+    this.store.goTo(made.at)
+    const pasted = made.n === 1 ? t('Pasted 1 slide') : t('Pasted {n} slides', { n: made.n })
+    // text the fit could not place (one line too long for an empty slide, a
+    // body past the continuation cap) still overflows: say so, never silently;
+    // and a linked picture was not downloaded: say where its link went; an
+    // embedded picture left out (unreadable, too large, past the limit) too
+    const parts = [pasted]
+    if (made.overflowing) parts.push(t('Some text is still too long for its box'))
+    if (made.linked) parts.push(t('Linked images are not downloaded: their links are in the speaker notes'))
+    if (made.dropped) parts.push(t('Some embedded images were left out: unreadable, too large, or more than {n} in one paste', { n: OUTLINE_LIMITS.images }))
+    this.toast(parts.join('. '))
+    return true
   }
 
   /** Paste-and-apply document JSON (the counterpart of Copy document JSON). */
@@ -1638,18 +1769,28 @@ export class Editor {
   }
 
   private async saveAsNewDeck() {
-    const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
-    clone.docId = newDocId()
-    clone.collab = await mintCollab()
-    this.store.replaceDoc(clone)
+    const collab = await mintCollab() // switched off: a new deck is not shared until someone shares it
+    const not = currentFileName() ?? this.openedAs ?? openedFileName()
+    // copied when its turn comes: what is typed behind a slow write comes along
+    await this.takeOver(() => {
+      // The original's file stays as last saved. An edit its auto-save has not
+      // reached yet is offered back when the original is opened again.
+      if (this.store.dirty) void putRecovery(this.store.doc)
+      const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
+      clone.docId = newDocId()
+      clone.collab = collab
+      return clone
+    }, { fileless: { not } })
+    this.syncWindowTitle()
     this.toast(t('This is now a new deck — save it under a new name'))
-    void this.save(true)
+    void this.save(false)
   }
 
   private async saveAsTemplate() {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.template = true
-    stripCollabSecrets(clone) // instances mint their own credentials
+    stripWorkflow(clone) // status and assignees belong to this deck's team, not to every deck made from it
+    stripCollabSecrets(clone, { hides: TEMPLATE_HIDES }) // instances mint their own credentials
     delete (clone as { docId?: string }).docId
     try {
       // serializeAuto, never serializeFile: a template is the copy people hand
@@ -1844,7 +1985,7 @@ export class Editor {
 
     if (offlineEnabled()) {
       note(t('Offline mode is on — nothing leaves this computer.'))
-      note(t('Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.'))
+      note(t('Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.'))
       return
     }
 
@@ -1876,6 +2017,7 @@ export class Editor {
       status.classList.toggle('ok', tr!.status === 'open')
     } else {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
+      if (neverShared(this.store)) note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
     }
 
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and
@@ -1890,7 +2032,7 @@ export class Editor {
       action(ICONS.eye, t('View-only copy…'), () => void this.saveReaderCopy(),
         t('A live viewer: follows every edit as it happens but can never change the deck — the relay enforces it.'))
       action(ICONS.slideshow, t('Present-only file…'), () => void this.savePresentationPackage(),
-        t('A sealed hand-out that opens straight into the show — no editor, no live connection.'))
+        t('A sealed hand-out that opens straight into the show — no editor, no live connection.') + ' ' + t('The file holds your speaker notes and hidden slides, but no comments.'))
       action(ICONS.broadcast, t('Audience copy…'), () => void this.saveAudienceCopy(),
         t('A hand-out for a live show: opens into the presentation and follows your slides while you are live. Never carries your speaker notes or comments.'))
       if (this.store.doc.collab?.audience) {
@@ -1914,14 +2056,16 @@ export class Editor {
           this.renderSharePanel()
         }, t('Disconnect this deck from the live session. Copies keep their last state and can rejoin if you go live again.'))
       } else {
-        action(ICONS.live, t('Go live'), () => void this.goLive().then(() => this.renderSharePanel()),
-          t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'))
+        action(ICONS.live, t('Go live'), () => void this.goLive().then(() => { this.session?.tellTabs(); this.toastLive(); this.renderSharePanel() }),
+          neverShared(this.store)
+            ? t('Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.')
+            : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'))
       }
-      action(ICONS.key, t('Reset access…'), async () => {
+      if (!neverShared(this.store)) action(ICONS.key, t('Reset access…'), async () => {
         if (!this.session) return
         if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return
         await rotateKeys(this.session, this.store)
-        this.toast(t('Access reset — only copies saved from now on can join'))
+        this.toast(sharingOn(this.store) ? t('Access reset — only copies saved from now on can join') : t('Access reset — copies you sent before can no longer join'))
         this.renderSharePanel()
       }, t('Mints brand-new keys. Every previously sent copy stops syncing for good; share fresh copies afterwards.'))
     }
@@ -1929,24 +2073,67 @@ export class Editor {
 
   /** Turn the live session on (idempotent). Sharing a copy calls this first, so
    *  "share" is one action for users — no separate start-a-session step. */
-  private async goLive() {
-    if (!this.session || offlineEnabled()) return
+  private async goLive(): Promise<void> {
+    if (!this.session || this.session.staysOff(true)) return
+    // offline: nothing goes live, but a copy made now has the keys the deck keeps
+    if (offlineEnabled()) { if (this.shareBusy) await startSharing(this.session, this.store); return }
     // An audience copy holds the SHOW key, not the room key, and must never
     // mint or join a session of its own — its only path is the show (main.ts).
     if (this.store.doc.collab?.role === 'audience') return
+    const first = neverShared(this.store)
     this.session.enableSharing()
     await startSharing(this.session, this.store)
     this.wireOnlineStatus()
+    // The deck on disk is still switched off: until it is saved, its owner is
+    // missing from the session the next time they open it.
+    if (first) this.saveSoon = true
+  }
+
+  /** Go live, then write a copy to send; without a copy the deck is as it was. */
+  private async sharing(write: () => Promise<boolean>): Promise<void> {
+    // one at a time: settling a first, cancelled one would switch off what a
+    // second had just sent a copy of
+    if (this.shareBusy) return
+    this.shareBusy = true
+    try {
+      const settle = this.settleAfter()
+      await this.goLive()
+      if (this.session?.staysOff()) { settle(false); return } // access was reset: no copy, and it said why
+      let written = false
+      try { written = await write() } finally { settle(written) }
+    } finally { this.shareBusy = false }
+  }
+  private shareBusy = false
+
+  /** Note how sharing stands; the answer settles it once the action is over. */
+  private settleAfter(): (done: boolean) => void {
+    const before = shareState(this.store), docId = this.store.doc.docId
+    return (done) => {
+      if (!done) this.saveSoon = false
+      // another deck was opened meanwhile: its sharing is its own
+      if (this.session && this.store.doc.docId === docId) settleShare(this.session, this.store, before, done)
+      this.wireOnlineStatus()
+    }
+  }
+
+  /** this deck went live for the first time and its own file does not know yet */
+  private saveSoon = false
+  /** Say so once, after the message `text` (or alone). */
+  private toastLive(text = '') {
+    if (this.session?.staysOff(!!text)) { this.saveSoon = false; return } // access was reset while the copy was written: it leads nowhere
+    const soon = this.saveSoon && this.store.dirty ? t('Save this file too, so it is live the next time you open it.') : ''
+    this.saveSoon = false
+    if (text || soon) this.toast([text, soon].filter(Boolean).join(' '))
   }
 
   /** "Invite to edit": ONE button for every copy type. v2 owners mint a
    *  revocable invite; legacy decks and member copies pass their own
    *  capability along (a copy of the file IS the invite there). */
   private async inviteToEdit() {
-    await this.goLive()
     const c = this.store.doc.collab
-    if (c?.v === 2 && c.ownerPriv) return this.saveEditorCopy()
-    await this.save(true)
+    if (!c || (c.v === 2 && c.ownerPriv)) return this.saveEditorCopy()
+    // no copy, no sharing: cancelled or failed, the deck is as it was
+    await this.sharing(() => this.save(true))
   }
 
   /**
@@ -2162,7 +2349,7 @@ export class Editor {
         wrap.classList.remove('open')
         // line / curve / connector arm a draw tool — drag on the canvas to draw
         // (or click to drop a default); other shapes insert straight away.
-        if (item.draw) { this.canvas.armDraw(item.draw); return }
+        if (item.draw) { this.sorter?.close(); this.canvas.armDraw(item.draw); return }
         this.canvas.insert(defaultShape(item.kind, item.heads ? { heads: item.heads } : {}))
       }, t(item.tip))
       menu.appendChild(b)
@@ -2241,6 +2428,25 @@ export class Editor {
     return this.store.doc.slides.slice(0, i + 1).filter((s) => paginates(s, this.store.doc)).length
   }
 
+  /** What the slide-status UI (editor/slidestatus.ts) needs from the editor.
+   *  Getters: build() replaces the slide list and its scope. */
+  private statusHost(): StatusHost {
+    const ed = this
+    return {
+      store: this.store,
+      get thumbs() { return ed.thumbs },
+      get signal() { return ed.buildScope.signal },
+      peerNames: () => this.session?.peers().map((p) => p.name) ?? [],
+      targetsFor: (i) => this.thumbTargets(i).map((k) => this.store.doc.slides[k]?.id).filter((id): id is string => !!id),
+    }
+  }
+
+  /** The slides a status command acts on: the sidebar selection, else the current slide. */
+  private statusTargetIds(): string[] {
+    const slides = this.store.doc.slides
+    return this.thumbSel.length ? this.thumbSel.map((k) => slides[k]?.id).filter((id): id is string => !!id) : [this.store.slide.id]
+  }
+
   /** Slides | Layers, in the same tab look as the inspector's. */
   private sideTabs(): HTMLElement {
     const bar = div('ed-tabs ed-side-tabs ed-icon-tabs')
@@ -2262,8 +2468,11 @@ export class Editor {
     show(saved === 'layers' || saved === 'tokens' ? saved : 'slides')
     slidingPill(bar)
     // the inspector's band (panels.ts mountTabs): sticky, edge to edge
-    const band = div('ed-tabs-band ed-side-band')
-    band.appendChild(bar)
+    const band = div('ed-tabs-band ed-side-band ed-side-band-sorter')
+    const sorterB = this.cmdButton('toggle-sorter', ICONS.sorter, '', t('Slide sorter'))
+    sorterB.classList.add('ed-side-sorter')
+    sorterB.setAttribute('aria-pressed', 'false')
+    band.append(bar, sorterB)
     return band
   }
 
@@ -2286,17 +2495,31 @@ export class Editor {
     add.classList.add('ed-add-slide')
     add.title = t('New slide at the end, from a layout')
     this.thumbs.appendChild(add)
+    decorateSidebarSections(this.thumbs, this.sectionHost())
     this.sidebar.scrollTop = scroll
     this.highlightSidebar()
   }
 
   // --- layouts ---------------------------------------------------------------
 
+  /** Insert ▸ Diagram (diagrampicker.ts): under its button, or centred under
+   *  the bar when that is folded into the phone ＋ menu or ⌘K opened it. */
+  private openDiagrams() {
+    if (this.store.readOnly) return
+    for (const d of this.topbar?.querySelectorAll('.ed-dropdown.open') ?? []) d.classList.remove('open')
+    openDiagramPicker({
+      store: this.store,
+      anchor: this.topbar?.querySelector<HTMLElement>('[data-cmd="insert-diagram"]') ?? null,
+      beforeInsert: () => this.canvas.commitTextEdit(),
+      signal: this.buildScope.signal,
+    })
+  }
+
   /** Layout popover. Serves three flows: the New-slide button, the
    *  insert-gaps (both insert at a position), and Apply-to-current-slide. */
   private openLayoutPicker(
     anchor: HTMLElement,
-    action: { kind: 'insert'; at: number } | { kind: 'apply' } = { kind: 'insert', at: this.store.currentIndex + 1 },
+    action: { kind: 'insert'; at: number; intoSection?: boolean } | { kind: 'apply'; focus?: boolean } = { kind: 'insert', at: this.store.currentIndex + 1 },
   ) {
     document.querySelector('.ed-layoutpick')?.remove()
     const pick = div('ed-layoutpick')
@@ -2306,8 +2529,10 @@ export class Editor {
       t.textContent = i18nT('Apply layout to this slide')
       pick.appendChild(t)
     }
-    const sections: Array<[string, Slide[], boolean]> = [[t('Built-in'), builtinLayouts(doc.size), false]]
-    if (doc.layouts?.length) sections.push([t('This document'), doc.layouts, true])
+    const sections: Array<[string, Slide[], boolean]> = [[t('Built-in'), dressLayouts(doc, builtinLayouts(doc.size, paletteOf(doc))), false]]
+    // the theme's own layout is for older builds (model.ts BACKDROP_LAYOUT_ID)
+    const own = (doc.layouts ?? []).filter((l) => l.id !== BACKDROP_LAYOUT_ID)
+    if (own.length) sections.push([t('This document'), own, true])
     for (const [label, layouts, custom] of sections) {
       const h = div('ed-layoutpick-h')
       h.textContent = label
@@ -2321,7 +2546,7 @@ export class Editor {
         item.appendChild(name)
         item.addEventListener('click', () => {
           pick.remove()
-          if (action.kind === 'insert') this.insertSlideFromLayout(ly, action.at)
+          if (action.kind === 'insert') this.insertSlideFromLayout(ly, action.at, !!action.intoSection)
           else this.applyLayoutToCurrent(ly)
         })
         if (custom) {
@@ -2343,6 +2568,15 @@ export class Editor {
       }
       pick.appendChild(grid)
     }
+    if (action.kind === 'apply') mountSuggestions(pick, { store: this.store, beforeApply: () => this.canvas.commitTextEdit(), close: () => pick.remove(), focus: !!action.focus })
+    // a whole starter deck is a bigger "new slide": its slides land at this gap
+    if (action.kind === 'insert' && !this.store.readOnly) {
+      const more = document.createElement('button')
+      more.className = 'ed-btn ed-layoutpick-more'
+      more.textContent = t('New from template…')
+      more.addEventListener('click', () => { pick.remove(); this.openTemplates(action.at, action.intoSection) })
+      pick.appendChild(more)
+    }
     // Open beside the anchor, clamped on-screen. The bottom-of-sidebar button
     // used to open the picker upward from itself, which pushed a picker with
     // a handful of custom layouts above the viewport (measured: top = -7px at
@@ -2361,10 +2595,18 @@ export class Editor {
     setTimeout(() => document.addEventListener('pointerdown', close, true))
   }
 
-  private insertSlideFromLayout(layout: Slide, at: number) {
+  /** `intoSection`: only the sidebar gap UNDER a section's header passes it —
+   *  that gap inserts into the section below (the new slide starts it and
+   *  takes the name). Every other insert (New slide after X, the picker's
+   *  default) lands after X and stays in X's section, even when X is the last
+   *  slide of its section. */
+  private insertSlideFromLayout(layout: Slide, at: number, intoSection = false) {
     const slide = instantiateLayout(layout)
     this.store.commit(() => {
-      this.store.doc.slides.splice(at, 0, slide)
+      const slides = this.store.doc.slides
+      const head = slides[at]
+      if (intoSection && head && !head.stateOf && head.section && sectionsOf(slides).some((sec) => sec.start === at)) { slide.section = head.section; delete head.section }
+      slides.splice(at, 0, slide)
     }, 'slides')
     this.store.goTo(at)
   }
@@ -2376,7 +2618,8 @@ export class Editor {
     this.store.commit(() => {
       const s = this.store.slide
       s.elements = applyLayout(s, layout, known)
-      s.background = layout.background
+      // the layout's background and where it came from (a theme slot), together
+      setColor(s as unknown as Parameters<typeof setColor>[0], 'background', layout.background, layout.themeRefs?.background ?? null)
     })
     this.store.select([])
   }
@@ -2391,7 +2634,7 @@ export class Editor {
     plus.textContent = '＋'
     plus.tabIndex = -1
     gap.appendChild(plus)
-    gap.addEventListener('click', () => this.openLayoutPicker(gap, { kind: 'insert', at }))
+    gap.addEventListener('click', () => this.openLayoutPicker(gap, { kind: 'insert', at, intoSection: true }))
     return gap
   }
 
@@ -2399,6 +2642,7 @@ export class Editor {
   private setThumbSel(sel: number[]) {
     this.thumbSel = selParents(this.store.doc.slides, sel)
     this.highlightSidebar()
+    this.sorter?.paint(false)
   }
 
   /** What a sidebar action acts on: the selection when the thumb is in it,
@@ -2443,24 +2687,28 @@ export class Editor {
    * list, so the line follows the pointer across thumbnails and gaps alike.
    */
   private wireThumbDrop() {
-    const at = (ev: DragEvent): number | null => {
+    // the upper half of a thumbnail = before its unit, joining its section;
+    // the lower half = after it, staying in its section (sections.ts planMove)
+    const at = (ev: DragEvent): { to: number; join: 'next' | 'prev' } | null => {
       if (!this.dragFrom || !ev.dataTransfer?.types.includes('text/bento-slide')) return null // only a slide drag
       const slides = this.store.doc.slides
       for (const item of this.thumbs.querySelectorAll<HTMLElement>('.ed-thumb')) {
         const r = item.getBoundingClientRect()
-        if (ev.clientY > r.bottom) continue
+        if (ev.clientY > r.bottom) continue // a collapsed section's thumbs are all zero
         const i = Number(item.dataset.index)
         const unit = expand(slides, [i])
-        return ev.clientY < r.top + r.height / 2 ? unit[0] : unit[unit.length - 1] + 1
+        // a thumbnail that is itself moving is no drop target (see sorter.ts)
+        if (expand(slides, this.dragFrom).includes(i)) return null
+        return ev.clientY < r.top + r.height / 2 ? { to: unit[0], join: 'next' } : { to: unit[unit.length - 1] + 1, join: 'prev' }
       }
-      return slides.length
+      return { to: slides.length, join: 'prev' }
     }
     this.thumbs.addEventListener('dragover', (ev) => {
       const to = at(ev)
       if (to === null) return
       ev.preventDefault()
       ev.dataTransfer!.dropEffect = 'move'
-      this.showDropLine(moveBlock(this.store.doc.slides, this.dragFrom!, to) === this.store.doc.slides ? null : to)
+      this.showDropLine(planMove(this.store.doc.slides, this.dragFrom!, to.to, to.join) ? to.to : null, to.join)
     })
     this.thumbs.addEventListener('dragleave', (ev) => {
       if (!this.thumbs.contains(ev.relatedTarget as Node | null)) this.showDropLine(null)
@@ -2470,33 +2718,65 @@ export class Editor {
       this.showDropLine(null)
       if (to === null) return
       ev.preventDefault()
-      this.dropSlides(ev.dataTransfer!.getData('text/bento-slide'), to)
+      this.dropSlides(ev.dataTransfer!.getData('text/bento-slide'), to.to, to.join)
     })
   }
 
-  private showDropLine(at: number | null) {
-    this.thumbs.querySelectorAll('.ed-insertgap.drop').forEach((g) => { if (g.getAttribute('data-at') !== String(at)) g.classList.remove('drop') })
-    if (at !== null) this.thumbs.querySelector(`.ed-insertgap[data-at="${at}"]`)?.classList.add('drop')
+  private showDropLine(at: number | null, join: 'next' | 'prev' = 'next') {
+    // at a section's start the gap sits UNDER its header, which reads as
+    // "into this section"; staying in the section above is drawn on the
+    // header's top edge instead
+    const head = at !== null && join === 'prev' ? this.thumbs.querySelector<HTMLElement>(`.ed-sec-head[data-start="${at}"]`) : null
+    this.thumbs.querySelectorAll('.ed-sec-head.drop-above').forEach((h) => { if (h !== head) h.classList.remove('drop-above') })
+    head?.classList.add('drop-above')
+    this.thumbs.querySelectorAll('.ed-insertgap.drop').forEach((g) => { if (head || g.getAttribute('data-at') !== String(at)) g.classList.remove('drop') })
+    if (at !== null && !head) this.thumbs.querySelector(`.ed-insertgap[data-at="${at}"]`)?.classList.add('drop')
     this.thumbs.classList.toggle('ed-thumbs-dragging', at !== null)
   }
 
   /** Move the dragged units (a JSON list of parent indices, or one index
    *  from an older payload) as a block to sit where `index` is; one commit. */
-  private dropSlides(payload: string, index: number) {
+  private dropSlides(payload: string, index: number, join: 'next' | 'prev' = 'next') {
     let from: number[]
     try { const v = JSON.parse(payload); from = Array.isArray(v) ? v.map(Number) : [Number(v)] } catch { from = [parseInt(payload)] }
     from = from.filter((n) => Number.isInteger(n) && n >= 0)
     if (!from.length) return
+    this.moveSlides(from, index, join)
+  }
+
+  /** Move units (parent indices) as a block to sit where `index` is, with
+   *  the section labels that keeps (sections.ts planMove); one commit. */
+  private moveSlides(from: number[], index: number, join: 'next' | 'prev' = 'next', asSections = false) {
     const before = this.store.doc.slides
-    const after = moveBlock(before, from, index)
-    if (after === before) return
+    const plan = planMove(before, from, index, join, { asSections })
+    if (!plan) return
+    const after = plan.order
     const currentId = before[this.store.currentIndex]?.id
     const movedIds = expand(before, from).map((i) => before[i].id)
-    this.store.commit(() => { this.store.doc.slides = after }, 'slides')
+    this.store.commit(() => {
+      this.store.doc.slides = after
+      this.applyLabels(plan.labels)
+    }, 'slides')
     // the selection follows the slides, by id; the canvas stays on its slide
     const at = after.findIndex((s) => s.id === currentId)
     if (at >= 0 && at !== this.store.currentIndex) this.store.goTo(at)
-    this.setThumbSel(after.map((s, i) => (movedIds.includes(s.id) ? i : -1)).filter((i) => i >= 0))
+    this.reselect(movedIds)
+  }
+
+  /** Set or clear section labels by slide id (inside a commit). */
+  private applyLabels(labels: LabelChange[]) {
+    for (const [id, name] of labels) {
+      const s = this.store.doc.slides.find((x) => x.id === id)
+      if (!s) continue
+      if (name) s.section = name
+      else delete s.section
+    }
+  }
+
+  /** Select these slides by id after a commit (which cleared the selection). */
+  private reselect(ids: string[]) {
+    const want = new Set(ids)
+    this.setThumbSel(this.store.doc.slides.map((s, i) => (want.has(s.id) ? i : -1)).filter((i) => i >= 0))
   }
 
   private highlightSidebar() {
@@ -2555,6 +2835,7 @@ export class Editor {
     // get PowerPoint-Morph behaviour for free.
     const clone = JSON.parse(JSON.stringify(this.store.doc.slides[i]))
     clone.id = uid('slide')
+    delete clone.section // a copy sits in its original's section; it never starts one
     adoptComponents(clone.elements, this.store.doc) // one main per component: the duplicate's main becomes a copy
     this.store.commit(() => {
       this.store.doc.slides.splice(i + 1, 0, clone)
@@ -2602,8 +2883,10 @@ export class Editor {
     ].filter(Boolean).join('; ')
     if (!window.confirm(parts ? t('Delete {n} slides? {parts}.', { n: String(n), parts }) : t('Delete {n} slides?', { n: String(n) }))) return
     const doomed = plan.doomed
+    const labels = labelsAfterDelete(this.store.doc.slides, doomed)
     this.store.commit(() => {
       this.store.doc.slides = this.store.doc.slides.filter((s) => !doomed.has(s.id))
+      this.applyLabels(labels) // a section whose first slide went keeps its name
       for (const s of this.store.doc.slides) for (const el of s.elements) if (el.link && doomed.has(el.link)) delete el.link
     }, 'slides')
     this.setThumbSel([])
@@ -2635,8 +2918,10 @@ export class Editor {
       ].filter(Boolean).join('; ')
       if (!window.confirm(t('Delete this slide? {parts}.', { parts }))) return
     }
+    const labels = labelsAfterDelete(this.store.doc.slides, doomedIds)
     this.store.commit(() => {
       this.store.doc.slides = this.store.doc.slides.filter((s) => !doomedIds.has(s.id))
+      this.applyLabels(labels) // a section whose first slide went keeps its name
       for (const s of this.store.doc.slides) {
         for (const el of s.elements) {
           if (el.link && doomedIds.has(el.link)) delete el.link
@@ -2645,13 +2930,205 @@ export class Editor {
     }, 'slides')
   }
 
+  // --- many slides at once, and sections (the sorter, the sidebar headers) ----
+
+  /** Duplicate several units, each copy (with its states) right after its
+   *  original; one commit, and the copies become the selection. */
+  private duplicateSlides(indices: number[]) {
+    const slides = this.store.doc.slides
+    const ps = selParents(slides, indices)
+    if (!ps.length || this.store.readOnly) return
+    if (ps.length === 1 && expand(slides, ps).length === 1) {
+      this.duplicateSlide(ps[0])
+      this.reselect([this.store.slide.id])
+      return
+    }
+    const copies: string[] = []
+    this.store.commit(() => {
+      const list = this.store.doc.slides
+      // last unit first, so the earlier indices stay true
+      for (const p of [...ps].reverse()) {
+        const unit = expand(list, [p])
+        const ids = new Map<string, string>()
+        const clones = unit.map((i) => {
+          const c = JSON.parse(JSON.stringify(list[i])) as Slide
+          ids.set(c.id, uid('slide'))
+          return c
+        })
+        for (const c of clones) {
+          c.id = ids.get(c.id)!
+          if (c.stateOf) c.stateOf = ids.get(c.stateOf) ?? c.stateOf
+          delete c.section
+          adoptComponents(c.elements, this.store.doc)
+        }
+        list.splice(unit[unit.length - 1] + 1, 0, ...clones)
+        copies.unshift(clones[0].id)
+      }
+    }, 'slides')
+    this.reselect(copies)
+  }
+
+  /** Hide several slides from the show — or show them all again when every
+   *  one is already hidden; one commit. States are never hidden this way. */
+  private hideSlides(indices: number[]) {
+    const slides = this.store.doc.slides
+    const ps = selParents(slides, indices).filter((i) => !slides[i].stateOf)
+    if (!ps.length || this.store.readOnly) return
+    const ids = ps.map((i) => slides[i].id)
+    const show = ps.every((i) => slides[i].hidden)
+    const keep = this.thumbSel.length ? ids : []
+    this.store.commit(() => {
+      for (const s of this.store.doc.slides) {
+        if (!ids.includes(s.id)) continue
+        if (show) delete s.hidden
+        else s.hidden = true
+      }
+    }, 'slides')
+    if (keep.length) this.reselect(keep)
+  }
+
+  /** Start a section named `name` at the unit of `at`; one commit. */
+  private addSection(at: number, name: string) {
+    const slides = this.store.doc.slides
+    const p = selParents(slides, [at])[0]
+    if (p === undefined || this.store.readOnly) return
+    const id = slides[p].id
+    this.store.commit(() => {
+      const s = this.store.doc.slides.find((x) => x.id === id)
+      if (s) s.section = name.trim() || t('New section')
+    }, 'slides')
+  }
+
+  /** Rename a section; the untitled one becomes a real section at its first slide. */
+  private renameSection(key: string, name: string) {
+    const slides = this.store.doc.slides
+    const sec = sectionsOf(slides).find((x) => x.key === key)
+    const first = sec?.parents[0]
+    if (first === undefined || !name.trim()) return
+    const id = slides[first].id
+    this.store.commit(() => {
+      const s = this.store.doc.slides.find((x) => x.id === id)
+      if (s) s.section = name.trim()
+    }, 'slides')
+  }
+
+  /** Remove a section's name (its slides stay, and join the section before). */
+  private removeSection(key: string) {
+    if (!key) return
+    this.store.commit(() => {
+      const s = this.store.doc.slides.find((x) => x.id === key)
+      if (s) delete s.section
+    }, 'slides')
+  }
+
+  /** Swap a section with its neighbour; one commit; its slides stay selected. */
+  private moveSection(key: string, dir: -1 | 1) {
+    const before = this.store.doc.slides
+    const order = planMoveSection(before, key, dir)
+    if (!order) return
+    const sec = sectionsOf(before).find((x) => x.key === key)!
+    const ids = expand(before, sec.parents).map((i) => before[i].id)
+    this.store.commit(() => { this.store.doc.slides = order }, 'slides')
+    this.reselect(ids)
+  }
+
+  /** Name a new section at the unit of `at`: a header with a field, in the
+   *  sorter when it is open, else in the slide list. One commit on Enter. */
+  private promptAddSection(at: number) {
+    if (this.store.readOnly) return
+    if (this.sorter?.open) return this.sorter.promptAddSection(at)
+    if (this.sidebar.classList.contains('ed-collapsed')) this.togglePanel('left')
+    this.showSideView('slides')
+    const p = selParents(this.store.doc.slides, [at])[0] ?? 0
+    // the slide already starts a section: name that one instead
+    const own = this.store.doc.slides[p]?.section ? sectionsOf(this.store.doc.slides).find((x) => x.start === p && x.key) : undefined
+    const ownHead = own && this.thumbs.querySelector<HTMLElement>(`.ed-sec-head[data-key="${CSS.escape(own.key)}"]`)
+    if (own && ownHead) return renameSection(ownHead, own, this.sectionHost())
+    // in front of the header already there, if the slide starts a section
+    const gap = this.thumbs.querySelector(`.ed-insertgap[data-at="${p}"]`)
+    const prev = gap?.previousElementSibling
+    promptNewSection(this.thumbs, prev?.classList.contains('ed-sec-head') ? prev : gap, 'ed-side-sec', (name) => this.addSection(p, name))
+  }
+
+  /** Collapsed sections, per viewer and per deck — never in the document. */
+  private static FOLD_KEY = 'bento-sections-collapsed'
+  private folded(): string[] {
+    const all = lsJson<Record<string, string[]>>(Editor.FOLD_KEY, {})
+    const v = all?.[this.store.doc.docId]
+    return Array.isArray(v) ? v : []
+  }
+
+  private setFolded(key: string, on: boolean) {
+    const all = { ...lsJson<Record<string, string[]>>(Editor.FOLD_KEY, {}) }
+    const id = this.store.doc.docId
+    const set = new Set(this.folded())
+    if (on) set.add(key); else set.delete(key)
+    delete all[id]
+    if (set.size) all[id] = [...set]
+    // the newest 50 decks; the oldest drop off
+    const keys = Object.keys(all)
+    for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete all[k]
+    lsSetJson(Editor.FOLD_KEY, all)
+  }
+
+  /** this session's fold state, which also holds when storage is unavailable */
+  private foldLocal = new Map<string, boolean>()
+
+  private sectionHost(): SectionHost {
+    return {
+      store: this.store,
+      readOnly: () => this.store.readOnly,
+      select: (ps) => {
+        // the section's slides, with the current slide moved into it
+        if (ps.length && !ps.includes(selParents(this.store.doc.slides, [this.store.currentIndex])[0])) this.store.goTo(ps[0])
+        this.setThumbSel(ps)
+      },
+      rename: (key, name) => this.renameSection(key, name),
+      remove: (key) => this.removeSection(key),
+      moveSection: (key, dir) => this.moveSection(key, dir),
+      isCollapsed: (key) => this.foldLocal.get(key) ?? this.folded().includes(key),
+      setCollapsed: (key, v) => { this.foldLocal.set(key, v); this.setFolded(key, v) },
+      refold: () => { foldSidebar(this.thumbs, this.sectionHost()); this.sorter?.refresh() },
+    }
+  }
+
+  private sorterHost(): SorterHost {
+    return {
+      ...this.sectionHost(),
+      getSel: () => this.thumbSel,
+      setSel: (ps) => this.setThumbSel(ps),
+      goTo: (i) => this.store.goTo(i),
+      moveSlides: (from, to, join, asSections) => this.moveSlides(from, to, join, asSections),
+      removeSlides: (idx) => { if (!this.store.readOnly) this.deleteSlides(idx) },
+      duplicateSlides: (idx) => this.duplicateSlides(idx),
+      hideSlides: (idx) => this.hideSlides(idx),
+      addSection: (at, name) => this.addSection(at, name),
+      slideNumber: (i) => {
+        const s = this.store.doc.slides[i]
+        return s.hidden && !paginates(s, this.store.doc) ? '—' : String(this.linearNumber(i))
+      },
+      closed: () => {
+        this.sidebar.querySelector('.ed-side-sorter')?.setAttribute('aria-pressed', 'false')
+        this.highlightSidebar()
+        ;(this.centre.querySelector<HTMLElement>('.ed-scroll') ?? this.centre).focus?.({ preventScroll: true })
+      },
+    }
+  }
+
+  /** G: the slide sorter over the canvas, or back to the canvas. */
+  toggleSorter() {
+    this.sorter ??= new SlideSorter(this.sorterHost(), this.centre)
+    this.sorter.toggle()
+    this.sidebar.querySelector('.ed-side-sorter')?.setAttribute('aria-pressed', String(this.sorter.open))
+  }
+
   /**
    * Export the deck to PDF via the browser's print pipeline: every linear
    * slide becomes one exact 1600×900 page. Anything outside the linear flow
    * stays off the paper: a state is reachable only through interaction, and a
    * hidden slide is material the audience was not meant to be handed.
    */
-  exportPdf() {
+  exportPdf(expandSteps = false) {
     this.canvas.commitTextEdit()
     document.getElementById('bento-print')?.remove()
     const box = div('')
@@ -2661,10 +3138,9 @@ export class Editor {
     const pageCss = document.createElement('style')
     pageCss.textContent = `@page { size: 1600px ${pageH}px; margin: 0; } #bento-print .bp-page { height: ${pageH}px; }`
     box.appendChild(pageCss)
-    for (const slide of this.store.doc.slides) {
-      if (!inLinearFlow(slide)) continue
+    for (const { slide, step } of printPages(this.store.doc, expandSteps)) {
       const page = div('bp-page')
-      const surface = renderSlide(slide, this.store.doc, { svgAsImage: true, hidePlaceholders: true })
+      const surface = renderSlide(slide, this.store.doc, { svgAsImage: true, hidePlaceholders: true, step })
       // normalise to the print page size regardless of doc size
       const s = 1600 / this.store.doc.size.width
       surface.style.transformOrigin = '0 0'
@@ -2680,6 +3156,14 @@ export class Editor {
     window.addEventListener('afterprint', cleanup)
     // give the freshly-inserted images a beat to decode before printing
     setTimeout(() => window.print(), 250)
+  }
+
+  /** Complete starter decks: use one, or add its slides (editor/templategallery.ts).
+   *  `at` is the layout picker's insert gap, when opened from there. */
+  private openTemplates(at?: number, intoSection = false) {
+    if (this.store.readOnly) return
+    this.canvas.commitTextEdit()
+    openTemplateGallery(this.store, { toast: (m) => this.toast(m), beforeApply: () => this.canvas.commitTextEdit(), at, intoSection })
   }
 
   /** Slides as PNG/JPEG files (discussions #243, #261) — editor/exportimages.ts. */
@@ -2726,6 +3210,18 @@ export class Editor {
     const note = shrinkNote(r)
     if (note) this.toast(note.photo ? t('Photo stored at {px} px — {before} → {after}', note.vars) : t('Image stored at {px} px — {before} → {after}', note.vars))
     return r
+  }
+
+  /** Insert ▸ Icon (iconpicker.ts): a centred modal; picking inserts at the
+   *  slide's centre in accent 1 — one commit, one undo step. */
+  private openIcons() {
+    if (this.store.readOnly) return
+    for (const d of this.topbar?.querySelectorAll('.ed-dropdown.open') ?? []) d.classList.remove('open')
+    openIconPicker({ onPick: (icon) => {
+      if (this.store.readOnly) return // demoted to reader while the picker was open
+      this.canvas.commitTextEdit()
+      this.canvas.insert(iconElement(icon, this.store.doc)) // one store.commit; selects it; joins a hover preview set
+    } })
   }
 
   // --- insert media (video / audio) --------------------------------------------------
@@ -2828,18 +3324,26 @@ export class Editor {
     if (!w) this.toast(t('Couldn’t open the speaker view — allow pop-ups for this site.'))
   }
 
+  /** a message that came up during the show, which nothing is drawn over */
+  private afterShow: (() => void) | null = null
+  private oldKeysSaid: { say: () => void; toast: Element | null } | null = null
+
   present(fromStart = false, fullscreen = true, at = fromStart ? 0 : this.store.currentIndex) {
     if (this.presenting) return null
     // They've started a slideshow — retire the first-run nudge for good.
     lsSet('bento-slideshow-started', '1')
     document.querySelector('.ed-hint-pulse')?.classList.remove('ed-hint-pulse')
     this.canvas.commitTextEdit()
-    document.querySelector('.ed-toast')?.remove() // never drawn over the show
+    const up = standing()
+    if (up && up === this.oldKeysSaid?.toast) this.afterShow = this.oldKeysSaid.say // hardly seen yet: again when the show ends
+    for (const t of document.querySelectorAll('.ed-toast')) t.remove() // never drawn over the show
     this.presenting = true
     return startPresentation(this.store.doc, at, (last) => {
       this.presenting = false
       this.store.goTo(last)
       this.canvas.render()
+      this.afterShow?.()
+      this.afterShow = null
     }, { fullscreen, broadcast: this.presenterBroadcast() })
   }
 
@@ -2869,23 +3373,50 @@ export class Editor {
     return {
       onShow: (fn) => session.onShow(fn),
       presenter: {
-        start: async () => {
-          await this.goLive()
-          const ticket = await this.audienceTicket()
-          if (!ticket) throw new Error('only the deck owner can broadcast')
-          await session.startShow({
-            showKey: ticket.key,
-            projectOp,
-            // the PROJECTED document only — the session builds a fresh
-            // adopt-shaped state itself (a saved state's internals carry
-            // deleted slides' notes and the whole text history)
-            snapshot: () => ({ doc: projectDoc(this.store.doc, ticket).doc }),
-          })
+        start: () => {
+          const mine = ++this.showStarts, before = this.showOver
+          void session.endShow() // cancels a start still under way
+          // not before that one has put sharing back: it would take ours down
+          const run = before.then(() => this.startBroadcast(session, () => {
+            if (mine !== this.showStarts) throw new ShowStartError('cancelled')
+          }))
+          this.showOver = run.catch(() => {})
+          return run
         },
-        stop: () => session.endShow(),
+        stop: () => { this.showStarts++; return session.endShow() },
         verbs: () => session.show,
       },
     }
+  }
+  /** counts starts and stops: a start that is no longer the latest is cancelled */
+  private showStarts = 0
+  /** the latest start has ended, one way or the other */
+  private showOver: Promise<unknown> = Promise.resolve()
+
+  /** `still` throws once this start is cancelled. */
+  private async startBroadcast(session: import('../sync/session').SyncSession, still: () => void) {
+    still()
+    // no show, no sharing: refused, failed or cancelled, the deck is as it was
+    const c = this.store.doc.collab
+    if (c && !(c.v === 2 && c.ownerPriv)) throw new Error('only the deck owner can broadcast')
+    const settle = this.settleAfter()
+    let started = false
+    try {
+      await this.goLive(); still()
+      if (session.staysOff()) throw new Error('access was reset')
+      const ticket = await this.audienceTicket(); still()
+      if (!ticket) throw new Error('only the deck owner can broadcast')
+      await session.startShow({
+        showKey: ticket.key,
+        projectOp,
+        // the PROJECTED document only — the session builds a fresh
+        // adopt-shaped state itself (a saved state's internals carry
+        // deleted slides' notes and the whole text history)
+        snapshot: () => ({ doc: projectDoc(this.store.doc, ticket).doc }),
+      })
+      still()
+      started = true
+    } finally { settle(started) } // tells this deck's other tabs, once it is live
   }
 
   // --- paste: external objects + cross-deck elements/slides ---------------------
@@ -2921,10 +3452,15 @@ export class Editor {
     })
     document.addEventListener('drop', (ev: DragEvent) => { void this.openDroppedDeck(ev) })
 
+    document.addEventListener('pointerdown', (ev) => {
+      this.inSlideList = this.thumbs.contains(ev.target as Node | null)
+    }, true)
     document.addEventListener('paste', (ev: ClipboardEvent) => {
       if (this.presenting) return
       const a = document.activeElement as HTMLElement | null
       if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return // text edit owns it
+      // ⌘V is a paste event, not a keydown: a dialog or menu up owns it too
+      if (modalOpen()) return
       if (this.canvas.ghost) { ev.preventDefault(); this.moveGhost(); return }
       const dt = ev.clipboardData
       if (!dt) return
@@ -2965,7 +3501,14 @@ export class Editor {
       this.toast(made.length === 1 ? t('Pasted 1 slide') : t('Pasted {n} slides', { n: made.length }))
       return true
     }
-    // 3) plain text → a text element; a ``` fenced block in it → a Code
+    // 3) an outline pasted into the SLIDE LIST → slides (outline.ts); with
+    // the canvas focused the same text is a text box, as it always was
+    const inList = this.inSlideList || this.thumbs.contains(document.activeElement)
+    if (inList && !this.store.readOnly && looksLikeOutline(text)) {
+      void this.pasteOutline(text)
+      return true
+    }
+    // 4) plain text → a text element; a ``` fenced block in it → a Code
     // element (with any text around it as text boxes above and below)
     if (text && text.trim()) {
       const { width } = this.store.doc.size
@@ -3166,7 +3709,7 @@ export class Editor {
     // and do not flash "Backed up" over a banner saying the file is not being
     // saved. The snapshot above is still the backstop.
     const refusedOnDisk = fileChangedOnDisk()
-    if (hasFileHandle()) {
+    if (this.ownHandle()) {
       if (refusedOnDisk) return
       const out = await saveRevision(this.store, this.saveQueue,
         async (snapshot) => { await writeUpdatedFile(await serializeAuto(snapshot)); return 'saved' as const },
@@ -3302,7 +3845,8 @@ export class Editor {
     // is named by the file it came from — the URL is stale the moment a drop
     // replaces the document, and would otherwise label this deck with the name
     // of the file still sitting in the address bar.
-    const file = currentFileName() ?? this.openedAs ?? openedFileName()
+    const held = this.ownHandle()
+    const file = currentFileName() ?? this.openedAs ?? (this.fileless ? null : openedFileName())
     const named = file && fileBase(file) !== this.store.doc.title
     // Two segments, never three: a tab is narrow, and once a file name is
     // shown the app name is the least informative thing competing for it.
@@ -3327,9 +3871,48 @@ export class Editor {
     // asks first and only then owns a file.
     this.fileChip.title = !canWriteInPlace()
       ? t('⌘S saves a copy — this browser can’t rewrite the file in place')
-      : hasFileHandle()
+      : held
         ? t('⌘S rewrites this file in place')
         : t('⌘S asks where to save, then rewrites that file in place')
+  }
+
+  /** counts them, for work that waits and must not land in the next deck */
+  private takeOvers = 0
+
+  /**
+   * ANOTHER document takes this window: the one way in for it. (Content put into
+   * the SAME document, a restore or Replace from JSON, is store.replaceDoc.)
+   * Behind the writes already queued, and in one step, the held handle is set or
+   * CLEARED: it is the file of the deck that goes, and left in place it would
+   * have this one written over it.
+   */
+  private async takeOver(next: () => import('../model').BentoDoc, to: {
+    named?: string; handle?: Parameters<typeof adoptFileHandle>[0]; fileless?: Editor['fileless']
+  }) {
+    await afterPendingWrites(this.saveQueue, () => {
+      this.takeOvers++
+      this.canvas.commitTextEdit() // what is being typed belongs to the deck that goes
+      adoptFileHandle(to.handle ?? null)
+      this.openedAs = to.named
+      this.fileless = to.fileless
+      this.store.openDoc(next())
+    })
+    // offers made for the deck that went (Restore, Version history, the file
+    // changed on disk) would put its content into this one
+    this.closeDiskBanner()
+    this.recoveryBar?.remove()
+    document.querySelectorAll('.ed-about-overlay, .ed-disk-pw').forEach((el) => el.remove())
+  }
+
+  private asking = false
+
+  /** Is the open deck's OWN file held? A host hands over the file the window was
+   *  opened with whenever it is ready; for a deck without a file that one is let
+   *  go again (it is the template). */
+  private ownHandle(): boolean {
+    if (this.asking) return false // the first save has its answer, but not yet its file
+    if (this.fileless && hasFileHandle()) adoptFileHandle(null)
+    return hasFileHandle()
   }
 
   /**
@@ -3355,6 +3938,7 @@ export class Editor {
     if (!item || !/\.bento\.html$/i.test(named)) return false
     ev.preventDefault()
 
+    this.canvas.commitTextEdit() // what is being typed counts as unsaved
     if (this.store.dirty && !confirm(t('Open {name}? Unsaved changes in this deck will be lost.', { name: named }))) return true
 
     // The handle is the prize; a plain File still opens, just without write-back.
@@ -3398,9 +3982,14 @@ export class Editor {
     const neutralised = guardOpenedDoc(next)
     if (neutralised.length) console.info('[bento] opened file: neutralised', neutralised)
 
-    if (writable) adoptFileHandle(handle)
-    this.openedAs = named
-    this.store.replaceDoc(next)
+    // A template is only ever read: parseDoc made a new deck of it, which has no
+    // file until ⌘S asks for one.
+    const template = !!(parsed as { template?: unknown }).template
+    await this.takeOver(() => next, {
+      named,
+      handle: writable && !template ? handle : null,
+      fileless: template ? { not: named } : writable ? undefined : { name: named },
+    })
     this.canvas.render()
     this.syncWindowTitle()
     this.flashSaved(hasFileHandle() ? t('Opened {name}', { name: named }) : t('Opened {name} — ⌘S will save a copy', { name: named }))
@@ -3475,6 +4064,7 @@ export class Editor {
    *  dropped file is opened (openDroppedDeck), and swap it in as one undoable
    *  step. Writing resumes (accept()) only once it has actually loaded. */
   private async loadDiskVersion(name: string) {
+    const deck = this.takeOvers
     let disk: { html: string; accept(): void }
     try {
       disk = await readDiskVersion()
@@ -3528,6 +4118,7 @@ export class Editor {
       } catch (err) { console.error(err) }
     }
 
+    if (deck !== this.takeOvers) return // another deck was opened meanwhile
     if (password !== undefined) {
       const wasSealed = isBodySealed()
       setEncryptionPassword(password)
@@ -3605,9 +4196,11 @@ export class Editor {
     })
   }
 
+  private recoveryBar?: HTMLElement
+
   private showRecoveryBanner(snap: Snapshot) {
     document.querySelector('.ed-recover')?.remove()
-    const bar = div('ed-recover')
+    const bar = this.recoveryBar = div('ed-recover')
     const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     // The kernel's SIGNAL (recoveryLooksOlder): the snapshot is older than the
     // file now open. It only changes the words and the default — the snapshot is
@@ -3725,7 +4318,30 @@ export class Editor {
     this.savedTimer = window.setTimeout(() => tag!.classList.remove('show'), holdMs)
   }
 
-  async save(forcePicker: boolean) {
+  /** saveFile, except for a deck without a file of its own: saveFile (and a host,
+   *  by the `in-place` picker id) would take the window's file for it. */
+  private async writeDeck(snapshot: import('../model').BentoDoc, forcePicker: boolean) {
+    if (this.ownHandle() || !this.fileless || !canWriteInPlace()) return saveFile(snapshot, forcePicker)
+    const { name, not } = this.fileless
+    const titled = suggestedFileName(snapshot)
+    let ok = false
+    this.asking = true
+    try {
+      ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
+        keepHandle: !forcePicker, purpose: 'copy',
+        suggestedName: name ?? (titled === not ? suggestedFileName(snapshot, 'copy') : titled),
+      })
+    } finally { this.asking = false }
+    if (!ok) return 'cancelled'
+    if (forcePicker) return 'copied' // "Save a copy…": this deck still has no file
+    if (!hasFileHandle()) return 'downloaded' // the browser blocked the dialog
+    this.fileless = undefined
+    return 'saved-as'
+  }
+
+  /** Resolves true when a file was written (a download is one), false when none
+   *  was: the dialog was cancelled, the write failed, the deck was swapped. */
+  async save(forcePicker: boolean): Promise<boolean> {
     this.canvas.commitTextEdit()
     // Through the save queue (saving.ts): serialised with auto-save and
     // Update this file, written from a snapshot taken as the write starts, and
@@ -3734,9 +4350,9 @@ export class Editor {
     // the saved copy can rejoin as a true fork later (offline edits merge both
     // ways) and a save queued behind another carries the state of its own start.
     const out = await saveRevision(this.store, this.saveQueue,
-      (snapshot) => saveFile(snapshot, forcePicker),
+      (snapshot) => this.writeDeck(snapshot, forcePicker),
       () => this.session?.stampInto(this.store.doc))
-    if (out.kind === 'discarded' || out.kind === 'cancelled') return
+    if (out.kind === 'discarded' || out.kind === 'cancelled') return false
     if (out.kind === 'failed') {
       // Refused because another program changed the file: not a failure to
       // report on the console but a choice to put back in front of the author.
@@ -3745,11 +4361,11 @@ export class Editor {
       if (isDiskChange(out.error)) {
         this.showDiskChangedBanner(out.error.fileName)
         this.toast(t('Not saved — {name} was changed by another program', { name: out.error.fileName }))
-        return
+        return false
       }
       console.error(out.error)
       this.toast(t('Save failed — see console'))
-      return
+      return false
     }
     const result = out.result
     // "Save a copy…" wrote ANOTHER file and leaves you editing this one (#705):
@@ -3758,7 +4374,7 @@ export class Editor {
     // retitling to the copy, would claim the deck had become the copy.
     if ((result as string) === 'copied') {
       this.toast(t('Copy saved — you are still editing the original'))
-      return
+      return true
     }
     try {
       // the file name is knowable from here on — put it in the tab and the chip
@@ -3777,13 +4393,6 @@ export class Editor {
       this.toast(result === 'downloaded'
         ? t('This browser can’t rewrite files in place — a fresh copy went to Downloads')
         : t('Saved'))
-      // Saving is the opt-in: a named, saved deck is "live by default" from
-      // now on (the recipient of a copy already joins on open). Connect this
-      // session too so author and recipient meet without another click.
-      if (sharingOn(this.store)) {
-        this.session?.enableSharing()
-        this.tryJoin()
-      }
       // The recovery baseline, the version checkpoint and the web note run when
       // the page is idle, so the toast and the next paint are not held behind
       // two IndexedDB writes (a large deck stalled the compositor on Wayland).
@@ -3805,6 +4414,7 @@ export class Editor {
       console.error(err)
       this.toast(t('Save failed — see console'))
     }
+    return true // the bytes were out before anything above could throw
   }
 
   /** Run `task` when the page is idle, and at most `timeout` ms later. */
@@ -3828,7 +4438,7 @@ export class Editor {
     const key = (ev: KeyboardEvent) => ev.key.toLowerCase()
     // Nothing modal is up: a sheet, dialog, the palette or an open menu owns the
     // keyboard while it shows, so R or ⌘Z must not reach the slide behind it.
-    const canvasFree = () => !this.canvas.isCropEditing && !document.querySelector(MODAL)
+    const canvasFree = () => !this.canvas.isCropEditing && !modalOpen()
     const writable = () => canvasFree() && !this.store.readOnly
     // the tools and selection verbs also wait while a path is being edited
     const toolFree = () => writable() && !this.canvas.isPathEditing
@@ -3848,6 +4458,10 @@ export class Editor {
       { id: 'present', label: 'Present', keys: 'F5', scope: 'always', inField: true, match: (ev) => ev.key === 'F5', run: (ev) => this.present(!ev?.shiftKey) },
       { id: 'palette', label: 'Command palette', keys: `${MOD}K`, scope: 'always', when: canvasFree, match: (ev, mod) => mod && !ev.altKey && key(ev) === 'k', run: () => openPalette(this.commands) },
       { id: 'help', label: 'Keyboard shortcuts', keys: `? or ${MOD}/`, scope: 'always', when: canvasFree, match: (ev, mod) => (!mod && (ev.key === '?' || (ev.key === '/' && ev.shiftKey))) || (mod && !ev.shiftKey && ev.key === '/'), run: () => this.openHelp() },
+      // ⌘F is the editor's, not the browser's: the browser's find cannot see
+      // other slides, the notes or a table, and cannot replace (findbar.ts)
+      { id: 'find', label: 'Find', keys: `${MOD}F`, scope: 'always', inField: true, yields: true, when: canvasFree, match: (ev) => isFindChord(ev), run: () => this.findBar?.open() },
+      { id: 'find-replace', label: 'Find and replace', keys: MOD === '⌘' ? '⌥⌘F' : 'CtrlH', scope: 'always', inField: true, yields: true, when: canvasFree, match: (ev) => isReplaceChord(ev), run: () => this.findBar?.open({ replace: true }) },
       // The tools, one letter each as in Figma and Penpot (C stays Comment)
       { id: 'tool-select', label: 'Move', keys: 'V', scope: 'canvas', when: canvasFree, match: tool('v'), run: () => this.useTool(false) },
       // S: Select only — a drag selects and never moves (the Move tool moves).
@@ -3860,7 +4474,7 @@ export class Editor {
       { id: 'tool-line', label: 'Line', keys: 'L', scope: 'canvas', when: toolFree, match: tool('l'), run: () => this.arm('tool-line', () => this.canvas.armDraw('line')) },
       { id: 'tool-pen', label: 'Pen', keys: 'P', scope: 'canvas', when: toolFree, match: tool('p'), run: () => this.arm('tool-pen', () => this.canvas.armDraw('pen')) },
       { id: 'insert-text', label: 'Add a text box', keys: 'T', scope: 'canvas', when: toolFree, match: tool('t'), run: () => this.arm('insert-text', () => this.placeTool(() => defaultText({ color: readableInk(this.store.slide.background) }), true)) },
-      { id: 'comment', label: 'Comment mode', keys: 'C', scope: 'canvas', when: canvasFree, match: (ev, mod) => !mod && key(ev) === 'c', run: () => this.canvas.toggleCommentMode() },
+      { id: 'comment', label: 'Comment mode', keys: 'C', scope: 'canvas', when: canvasFree, match: (ev, mod) => !mod && key(ev) === 'c', run: () => { this.sorter?.close(); this.canvas.toggleCommentMode() } },
       { id: 'ungroup', label: 'Ungroup', keys: `⇧${MOD}G`, scope: 'canvas', when: () => writable() && sel().some((e) => e.groupId), match: (ev, mod) => mod && ev.shiftKey && key(ev) === 'g', run: () => this.panel.ungroup(sel()) },
       // ⌘L / Ctrl+L locks the selection, or unlocks it when all of it is locked (#838);
       // only with a selection, so the browser keeps its address-bar key otherwise
@@ -3887,6 +4501,7 @@ export class Editor {
       { id: 'token-new-number', label: 'New number token', scope: 'canvas', when: writable, run: () => { this.showSideView('tokens'); this.tokensPane.newToken('number') } },
       { id: 'token-bind', label: 'Bind to token…', scope: 'canvas', when: () => writable() && sel().length > 0, run: () => this.bindToTokenMenu() },
       { id: 'tokens-show', label: 'Show tokens and components', scope: 'always', run: () => this.showSideView('tokens') },
+      ...statusCommands(this.statusHost(), () => this.statusTargetIds(), writable),
       { id: 'redo', label: 'Redo', keys: `⇧${MOD}Z`, scope: 'always', when: canvasFree, match: (ev, mod) => mod && ((ev.shiftKey && key(ev) === 'z') || key(ev) === 'y'), run: () => this.store.redo() },
       { id: 'undo', label: 'Undo', keys: `${MOD}Z`, scope: 'always', when: canvasFree, match: (ev, mod) => mod && key(ev) === 'z', run: () => this.store.undo() },
       { id: 'duplicate', label: 'Duplicate', keys: `${MOD}D`, scope: 'canvas', when: writable, match: (ev, mod) => mod && key(ev) === 'd', run: () => this.duplicateSelection() },
@@ -3905,12 +4520,17 @@ export class Editor {
       } },
       { id: 'toggle-left', label: 'Show or hide the slide list', keys: '[', scope: 'always', when: canvasFree, match: (ev) => ev.key === '[', run: () => this.togglePanel('left') },
       { id: 'toggle-right', label: 'Show or hide the Format panel', keys: ']', scope: 'always', when: canvasFree, match: (ev) => ev.key === ']', run: () => this.togglePanel('right') },
+      // G: the slide sorter; inside it the sorter's own keys take G back (sorter.ts)
+      { id: 'toggle-sorter', label: 'Slide sorter', keys: 'G', scope: 'always', when: canvasFree, match: (ev, mod) => !mod && !ev.altKey && !ev.shiftKey && key(ev) === 'g', run: () => this.toggleSorter() },
+      { id: 'add-section', label: 'Add section', scope: 'always', when: writable, run: () => this.promptAddSection(this.thumbSel[0] ?? this.store.currentIndex) },
       { id: 'next-slide', label: 'Next slide', keys: 'PageDown', scope: 'canvas', when: canvasFree, match: (ev) => ev.key === 'PageDown', run: () => this.store.goToLinear(1) },
       { id: 'prev-slide', label: 'Previous slide', keys: 'PageUp', scope: 'canvas', when: canvasFree, match: (ev) => ev.key === 'PageUp', run: () => this.store.goToLinear(-1) },
       // palette only: what the topbar inserts, and its other one-click actions
       { id: 'insert-image', when: toolFree, label: 'Add an image', scope: 'canvas', run: () => this.pickImage() },
+      { id: 'insert-icon', when: toolFree, label: 'Add an icon…', scope: 'canvas', run: () => this.openIcons() },
       { id: 'insert-table', when: toolFree, label: 'Add a table', scope: 'canvas', run: () => this.canvas.insert(this.newTable()) },
       { id: 'insert-chart', when: toolFree, label: 'Add a chart', scope: 'canvas', run: () => this.canvas.insert(defaultChart(applyChartPalette(CHART_PRESETS.bar(), this.store.doc.theme))) },
+      { id: 'insert-diagram', when: toolFree, label: 'Add a diagram…', scope: 'canvas', run: () => this.openDiagrams() },
       { id: 'insert-code', when: toolFree, label: 'Add a code snippet', scope: 'canvas', run: () => this.canvas.insert(defaultCode({ color: readableInk(this.store.slide.background) }), true) },
       { id: 'copy', label: 'Copy', keys: `${MOD}C`, scope: 'canvas', when: () => sel().length > 0, run: () => this.copySelection() },
       { id: 'delete', label: 'Delete', keys: '⌫', scope: 'canvas', when: () => writable() && sel().length > 0, run: () => this.deleteSelection() },
@@ -3926,23 +4546,31 @@ export class Editor {
       } },
       { id: 'select-parent', label: 'Select parent', keys: 'Esc', scope: 'canvas', when: () => canvasFree() && sel().length > 0 && sel().every((e) => !!e.parentId && !!this.store.element(e.parentId)), run: () => this.store.select([...new Set(sel().map((e) => e.parentId!))]) },
       { id: 'play-transition', label: 'Play transition', scope: 'always', when: () => !!walkSource(this.store.doc, this.store.slide), run: () => this.playTransition() },
+      { id: 'suggest-layouts', label: 'Suggest layouts', scope: 'canvas', when: () => toolFree() && canSuggest(this.store.slide, this.store.doc), run: () => this.openLayoutPicker((this.root.querySelector('.ed-sidebar') as HTMLElement | null) ?? this.root, { kind: 'apply', focus: true }) },
       { id: 'export-pdf', label: 'Print or save as PDF…', keys: `${MOD}P`, scope: 'always', inField: true, match: (ev, mod) => mod && !ev.shiftKey && !ev.altKey && key(ev) === 'p', run: () => this.exportPdf() },
+      { id: 'export-pdf-steps', label: 'Print with click steps…', scope: 'always', inField: true, run: () => this.exportPdf(true) },
       { id: 'preferences', label: 'Preferences', keys: `${MOD},`, scope: 'always', inField: true, match: (ev, mod) => mod && ev.key === ',', run: () => this.openPreferences() },
       { id: 'doc-props', label: 'Document properties…', scope: 'always', run: () => this.openDocProps() },
       { id: 'version-history', label: 'Version history…', scope: 'always', run: () => void this.openVersionHistory() },
+      { id: 'replace-fonts', label: 'Replace fonts…', scope: 'always', when: writable, run: () => this.replaceFonts() },
       { id: 'export-images', label: 'Export slides as images…', scope: 'always', run: () => this.exportImages() },
       { id: 'import-pptx', label: 'Import PowerPoint…', scope: 'always', run: () => { window.open(IMPORT_PPTX_URL, '_blank', 'noopener,noreferrer') } },
       { id: 'export-pptx', label: 'Export for PowerPoint…', scope: 'always', run: () => { window.open(EXPORT_PPTX_URL, '_blank', 'noopener,noreferrer') } },
       { id: 'compress-images', label: 'Compress pictures in this deck…', scope: 'always', when: writable, run: () => void this.compressDeckPictures() },
+      { id: 'a11y-check', label: 'Check accessibility', scope: 'always', when: canvasFree, run: () => this.checkAccessibility() },
       { id: 'copy-json', label: 'Copy document JSON', scope: 'always', run: () => void this.copyDocJson() },
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
+      { id: 'new-from-template', label: 'New from template…', scope: 'always', when: writable, run: () => this.openTemplates() },
       { id: 'start-scratch', label: 'Start from scratch…', scope: 'always', when: writable, run: () => this.startFromScratch() },
+      { id: 'slides-from-outline', label: 'Slides from outline…', scope: 'always', when: writable, run: () => this.openOutline() },
+      { id: 'themes', label: 'Themes…', scope: 'always', when: writable, run: () => this.openThemes() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },
       { id: 'language', label: 'Language', scope: 'always', run: () => this.openPreferences() },
       { id: 'speaker', label: 'Speaker view', scope: 'always', run: () => this.openSpeakerView() },
       { id: 'about', label: 'About bento/slides', scope: 'always', run: () => this.openAbout() },
     ]
+    list.push(autofitCommand(this.store, sel, writable))
     this.commandList = list
     return [...list, ...this.modeCommands()]
   }
@@ -3979,6 +4607,13 @@ export class Editor {
       // Crop mode owns the keyboard: Enter/Esc are its (cropedit.ts), and a
       // Delete meant for the picture being cropped must not remove it.
       if (this.canvas.isCropEditing) return
+      // A sheet, dialog or open menu owns the keyboard (keyowner.ts): Delete,
+      // the arrows, ⌘C and Esc below act on the slide BEHIND it, so they wait.
+      // Esc still closes an open topbar menu, as it would a context menu.
+      if (modalOpen()) {
+        if (ev.key === 'Escape') document.querySelectorAll('.ed-dropdown.open').forEach((d) => d.classList.remove('open'))
+        return
+      }
 
       if (mod && ev.key.toLowerCase() === 'c') {
         this.canvas.ghost = null // a fresh copy is what ⌘V should paste now
@@ -4085,7 +4720,7 @@ export class Editor {
     if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing || [...ev.key].length !== 1) return false
     const sel = this.store.selectedElements
     if (sel.length !== 1 || sel[0].type !== 'text' || this.store.readOnly || flagged(this.store.slide, 'locked').has(sel[0].id)) return false
-    if (document.querySelector(MODAL) || this.canvas.isCropEditing || this.canvas.isPathEditing) return false
+    if (modalOpen() || this.canvas.isCropEditing || this.canvas.isPathEditing) return false
     // Space is the pan gesture; a shifted key or a symbol bound to a command ([ ] the panels) runs it
     if (ev.key === ' ') return false
     if ((ev.shiftKey || !/[\p{L}\p{N}]/u.test(ev.key)) && this.commands.some((c) => c.match?.(ev, false))) return false
@@ -4119,6 +4754,7 @@ export class Editor {
 
   /** Arm a draw/place tool by command id, so the topbar can show it pressed. */
   private arm(id: string, go: () => void) {
+    this.sorter?.close() // a tool draws on the canvas the sorter covers
     go()
     this.armed = this.canvas.isDrawing ? id : null
     this.refreshTools()
@@ -4267,6 +4903,16 @@ export class Editor {
     if (target.closest('input, textarea, a, [contenteditable="true"]')) return false
     if (this.store.readOnly || this.presenting) return false
 
+    // the slide sorter's tiles and headers
+    const sorterItems = this.sorter?.menuAt(target)
+    if (sorterItems) { openCtxMenu(x, y, sorterItems); return true }
+    // a section header in the slide list
+    const head = target.closest<HTMLElement>('.ed-sidebar .ed-sec-head')
+    if (head) {
+      const sec = sectionsOf(this.store.doc.slides).find((s) => s.key === head.dataset.key)
+      if (sec) openCtxMenu(x, y, sectionMenuItems(sec, this.sectionHost(), head))
+      return true
+    }
     const thumb = target.closest<HTMLElement>('.ed-sidebar .ed-thumb')
     if (thumb) {
       openCtxMenu(x, y, this.slideMenuItems(Number(thumb.dataset.index), thumb))
@@ -4397,7 +5043,9 @@ export class Editor {
     bar.setAttribute('aria-label', t('Path'))
     const one = () => {
       const els = this.store.selectedElements
-      return els.length === 1 && els[0].type === 'shape' && els[0].shape === 'path' ? els[0] : null
+      // not on a compound path (icons, boolean results, imports): the node
+      // tools would merge its subpaths, and the bezier editor declines it anyway
+      return els.length === 1 && els[0].type === 'shape' && els[0].shape === 'path' && !isCompoundPath(els[0].d) ? els[0] : null
     }
     const kinds: Array<[NodeKind, string, string]> = [
       ['corner', ICONS.nodeCorner, t('Corner — sharp, no handles')],
@@ -4542,10 +5190,13 @@ export class Editor {
   }
 
   private slideMenuItems(i: number, thumb: HTMLElement): CtxItem[] {
+    const isState = !!this.store.doc.slides[i]?.stateOf
     return [
       { label: t('New slide'), run: () => this.openLayoutPicker(thumb, { kind: 'insert', at: i + 1 }) },
       { label: t('Duplicate slide'), run: () => this.duplicateSlide(i) },
+      ...(isState ? [] : [{ label: t('Add section'), run: () => this.promptAddSection(i) }]),
       'sep',
+      ...slideStatusRows(this.statusHost(), this.statusHost().targetsFor(i)),
       { label: t('Delete slide'), danger: true, run: () => this.deleteSlide(i) },
     ]
   }
@@ -4726,7 +5377,8 @@ export class Editor {
           else if (out.kind === 'failed') fail(out.error)
           else { inPlaceB.disabled = false; inPlaceB.textContent = t('Update this file…') }
         })
-        actions.appendChild(inPlaceB)
+        // a deck without a file of its own: "this file" would be another one's
+        if (!this.fileless) actions.appendChild(inPlaceB)
 
         const getB = document.createElement('button')
         getB.className = 'ed-btn'
@@ -4975,8 +5627,34 @@ export class Editor {
     dlg.open()
   }
 
+  /** File ▸ Check accessibility: the deck's findings, each with a jump and its fixes (a11ycheck.ts). Toggles. */
+  private checkAccessibility() {
+    // the pane lives on the canvas, which the sorter covers: show it, never
+    // toggle one off that nobody could see
+    if (this.sorter?.open) { this.sorter.close(); if (this.root.querySelector('.ed-a11y-pane')) return }
+    openA11yCheck({
+      store: this.store,
+      root: this.root,
+      props: this.props,
+      openRight: () => { if (this.props.classList.contains('ed-collapsed')) this.togglePanel('right') },
+      deleteSelection: () => this.deleteSelection(),
+      toast: (m) => this.toast(m),
+    }, document.activeElement as HTMLElement | null)
+  }
+
+  /** File ▸ Replace fonts…: every family the deck uses, swapped deck-wide in
+   *  one commit (editor/fontswap.ts, ../fontswap.ts). */
+  private replaceFonts() {
+    if (this.store.readOnly) return
+    this.canvas.commitTextEdit()
+    openReplaceFontsDialog(this.store, (m) => this.toast(m))
+  }
+
+  /** One message at a time: a new one replaces the last. A message of the kind STANDS stays
+   *  its 8 s whatever else is said; the others, errors too, come up right below it meanwhile. */
   toast(message: string, action?: { label: string; run: () => void }, kind?: string) {
-    document.querySelector('.ed-toast')?.remove()
+    const stands = kind === STANDS ? null : standing()
+    for (const old of document.querySelectorAll('.ed-toast')) if (old !== stands) old.remove()
     const t = div('ed-toast')
     if (kind) t.dataset.kind = kind
     t.textContent = message
@@ -4998,12 +5676,34 @@ export class Editor {
       t.style.left = `${canvas.left + canvas.width / 2}px`
     }
     document.body.appendChild(t)
+    if (kind === STANDS) keepReadable(t)
+    else if (stands) t.style.top = `${stands.offsetTop + stands.offsetHeight + 8}px`
     setTimeout(() => t.classList.add('show'))
     setTimeout(() => {
       t.classList.remove('show')
       setTimeout(() => t.remove(), 300)
-    }, action ? 8000 : 2200)
+    }, action || kind === STANDS ? 8000 : 2200)
   }
+}
+
+/** The kind of a toast that has to be read: nothing replaces it (Editor.toast). */
+const STANDS = 'stands'
+const standing = () => document.querySelector<HTMLElement>(`.ed-toast[data-kind="${STANDS}"]`)
+
+/** Keeps it below the notices with buttons (.ed-recover), which lie over the toasts and come and go meanwhile. */
+function keepReadable(t: HTMLElement) {
+  const top = t.offsetTop
+  const place = () => {
+    if (!t.isConnected) return seen.disconnect()
+    const bars = [...document.querySelectorAll('.ed-recover')].map((b) => b.getBoundingClientRect().bottom + 8)
+    t.style.bottom = 'auto'
+    t.style.top = `${Math.max(top, ...bars)}px`
+    const below = document.querySelector<HTMLElement>('.ed-toast:not([data-kind])')
+    if (below && below.style.top) below.style.top = `${t.offsetTop + t.offsetHeight + 8}px`
+  }
+  const seen = new MutationObserver(place)
+  seen.observe(document.body, { childList: true })
+  place()
 }
 
 /**
@@ -5041,13 +5741,13 @@ function syncNoticeText(n: import('../sync/session').SyncNotice): string {
       // "that change" would blame an edit that is fine. The count of pictures
       // still uploading is informational (the transient offload window), not
       // the cause.
-      // One change too large on its own: it used a sequence number, so this
-      // session's later changes wait behind it for everyone else. A reopened deck
-      // starts a new session, whose changes go through.
+      // One change too large on its own is held back alone: a stand-in takes its
+      // place in the log, so everything else still arrives, and it goes too once
+      // it is small enough (kernel session.ts refused, #1384).
       if (n.snapshot) return t('This deck is too large to share live in one piece. Your changes are saved in your copy, but a collaborator joining now may not receive the whole deck.')
       return n.media
-        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
-        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
+        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it. Your other changes still reach them. To share it, use a smaller image.')
+        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it. Your other changes still reach them. To share it, make it smaller or split it up.')
     case 'room-full':
       return t('This live session is full, so your latest change hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.')
     case 'storage-failed':

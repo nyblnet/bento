@@ -62,6 +62,14 @@ CI runs its negative control first.
 
 - **Live** is a toggle in the speaker view, **off on every show**. Presenting
   locally never broadcasts by itself.
+- Going live waits up to 45 s for the relay. The speaker view says it is
+  connecting, and the same button cancels; without a connection it says that the
+  broadcast did not start. Nothing goes to the audience before it is live, or
+  after a cancel or the end of the show.
+- A lost connection does not end the show. The speaker view says that the audience
+  is not receiving; once back, the presenter goes live again by itself, and the
+  audience gets the deck, the slide and the black screen as they are then. After
+  10 minutes away it stays ended, and says so.
 - Three verbs ride the room, signed like ops: `nav` (slide **id** first, the
   visible index only as a fallback, so an insert mid-talk costs nothing),
   `black`, and `laser` (≤ 20 fps at the source; the viewer's dot glides
@@ -81,7 +89,8 @@ CI runs its negative control first.
 - **Follow** is the viewer's toggle: un-follow to re-read a slide, snap back.
   Under lock the toggle is disabled and says why.
 - Presenter gone: after a 60 s grace the show ends; the copy keeps the deck as
-  last delivered. Presenter not live yet: "waiting", with reconnection.
+  last delivered, and waits for the presenter to come back (up to slides 1.3.2 it
+  says that the show has ended, and has to be reopened). Presenter not live yet: "waiting", with reconnection.
   Tickets re-issued: the copy says it is no longer valid.
 
 ## What this replaced, and why

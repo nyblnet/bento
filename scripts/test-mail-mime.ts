@@ -11,12 +11,14 @@
 //      subject cannot smuggle a header in.
 //   3. HOSTILE INPUT COSTS LINEAR TIME AND NEVER THROWS. A 1MB header line, a
 //      5,000-deep multipart, and 500 seeded mutations of valid messages.
+//   4. WHAT AN IMPORT TAKES (screenMessage, IMPORT_CAPS): a message over a cap
+//      is named by the cap it is over, just over each cap and just under it.
 
 import assert from 'node:assert';
 import { buildMbox, exportedFolders } from '../mail/src/mail-export.ts';
 import {
   parseMessage, summarize, splitMbox, looksLikeMbox, bytesToBinary, binaryToBytes,
-  decodeWords, parseAddressList, buildMessage, type Outgoing,
+  decodeWords, parseAddressList, buildMessage, screenMessage, IMPORT_CAPS, type Outgoing,
 } from '../mail/src/mime.ts';
 
 let checks = 0, failures = 0;
@@ -664,6 +666,34 @@ H('seeded fuzz — parseMessage never throws');
     }
   }
   ok(threw === 0, `${N} mutated messages: none throws, every result is well-formed${first ? ' — ' + first : ''}`);
+}
+
+
+H('screenMessage: what an import takes, cap by cap');
+{
+  const hdr = (n: number) => 'From: a@x\r\n' + 'X-H: v\r\n'.repeat(n - 1) + '\r\nbody\r\n';
+  const nest = (n: number) => {
+    let m = 'Content-Type: text/plain\r\n\r\nleaf\r\n';
+    for (let d = 0; d < n; d++) m = `Content-Type: multipart/mixed; boundary="b${d}"\r\n\r\n--b${d}\r\n${m}--b${d}--\r\n`;
+    return 'From: a@x\r\n' + m;
+  };
+  const parts = (n: number) => 'From: a@x\r\nContent-Type: multipart/mixed; boundary="p"\r\n\r\n' + '--p\r\nContent-Type: text/plain\r\n\r\nx\r\n'.repeat(n) + '--p--\r\n';
+  const line = (n: number) => 'From: a@x\r\nX-L: ' + 'a'.repeat(n - 5) + '\r\n\r\nb\r\n';
+  const folded = (n: number) => 'From: a@x\r\nX-L: a' + '\r\n aaaaaaaaa'.repeat(n) + '\r\n\r\nb\r\n';
+  eq(screenMessage(crlf('From: a@x\nSubject: hi\n\nbody\n')), '', 'ordinary mail is taken');
+  eq([screenMessage(hdr(IMPORT_CAPS.headers)), screenMessage(hdr(IMPORT_CAPS.headers + 1)), screenMessage(hdr(10_000))], ['', 'headers', 'headers'], '1,000 header fields are taken; 1,001 and 10,000 are not');
+  eq([screenMessage(line(IMPORT_CAPS.headerLine)), screenMessage(line(IMPORT_CAPS.headerLine + 1))], ['', 'header-line'], 'a 1 MB header line is taken; one byte more is not');
+  eq(screenMessage(folded(120_000)), 'header-line', 'a field folded over 120,000 lines is one field, over the cap');
+  eq(screenMessage('From: a@x\r\n' + ('X-A: ' + 'a'.repeat(900_000) + '\r\n').repeat(3) + '\r\nb'), 'header-bytes', 'three 900 KB fields: each under the line cap, together over 2 MB of headers');
+  eq([screenMessage(nest(IMPORT_CAPS.depth)), screenMessage(nest(IMPORT_CAPS.depth + 1)), screenMessage(nest(5000))], ['', 'depth', 'depth'], 'multiparts nested 20 deep are taken; 21 and 5,000 deep are not');
+  eq([screenMessage(parts(IMPORT_CAPS.parts - 1)), screenMessage(parts(IMPORT_CAPS.parts))], ['', 'parts'], '1,000 entities (the top one and 999 parts) are taken; 1,001 are not');
+  eq(screenMessage('From: a@x\r\n\r\n' + 'x'.repeat(IMPORT_CAPS.message)), 'size', 'a source over 50 MB is not');
+  const t0 = performance.now();
+  screenMessage(nest(5000)); screenMessage(hdr(10_000)); screenMessage(line(3_000_000)); screenMessage(parts(20_000));
+  const ms = performance.now() - t0;
+  ok(ms < 2000, `the hostile ones are judged in linear time (${ms.toFixed(0)} ms for all four)`);
+  const noClose = 'From: a@x\r\nContent-Type: multipart/mixed; boundary="q"\r\n\r\n--q\r\nContent-Type: text/plain\r\n\r\none\r\n--q\r\n\r\ntwo\r\n';
+  eq(screenMessage(noClose), '', 'a multipart with no final boundary is mail, and is taken');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

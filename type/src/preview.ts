@@ -46,19 +46,24 @@
 
 import { registerPreview, isBodySealed } from '../../kernel/src/save.ts';
 import type { Block, TypeDoc } from './model.ts';
-import { safeFontFamily, readPage } from './model.ts';
+import { safeFontFamily, readPage, isKnownKind } from './model.ts';
 import { registerReady } from './features.ts';
 import { groupBlocks, blockHtml, renderBody, TAG } from './render.ts';
 import { paginate } from './paginate.ts';
 import { margins, blockStyle } from './layout.ts';
 import { docStyleCss } from './docstyles.ts';
-import { captionIndex, docLang, fillXrefsHtml } from './xref.ts';
+import { fillXrefsHtml, refIndex } from './xref.ts';
 import { embedHtml } from './embed.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
 import { displayMathHtml } from './math.ts';
+import { imageFraction } from './forward.ts';
+
+/** A kind this build does not know (model.ts isKnownKind) prints as a paragraph — its words, never its kind as a tag. */
+const tagOf = (b: Block): string => (isKnownKind(b.kind) ? TAG[b.kind] : 'p');
 
 /** Above this the preview is trimmed, then dropped to a title card. A preview
  *  is a courtesy; it must never be why a file is large. */
+
 export const PREVIEW_BUDGET = 64 * 1024;
 
 const byteLength = (s: string): number => new TextEncoder().encode(s).length;
@@ -156,7 +161,8 @@ function flowHtml(body: Block[], doc: TypeDoc): string {
     else if (tok.block.kind === 'image') {
       const b = tok.block, im = b.image;
       if (!im) continue;
-      const w = im.w ? ` style="width:${Math.round(im.w * 100)}%"` : '';
+      const wf = imageFraction(im.w);
+      const w = wf ? ` style="width:${Math.round(wf * 100)}%"` : '';
       const al = im.align === 'left' || im.align === 'right' ? ` data-align="${im.align}"` : '';
       out.push(`<figure class="typ-fig"${al}><img src="${esc(im.src)}" alt="${esc(im.alt ?? '')}"${w}></figure>`);
     } else if (tok.block.kind === 'math') {
@@ -164,7 +170,7 @@ function flowHtml(body: Block[], doc: TypeDoc): string {
     } else {
       const b = tok.block;
       const st = [docStyleCss(doc, b), blockStyle(b)].filter(Boolean).join(';');
-      out.push(`<${TAG[b.kind]}${st ? ` style="${esc(st)}"` : ''}>${blockHtml(b)}</${TAG[b.kind]}>`);
+      out.push(`<${tagOf(b)}${st ? ` style="${esc(st)}"` : ''}>${blockHtml(b)}</${tagOf(b)}>`);
     }
   }
   // Caption numbers and cross-references are filled from the FULL document's
@@ -174,7 +180,7 @@ function flowHtml(body: Block[], doc: TypeDoc): string {
   // Same two-pass fill as print.ts, and for the same reason: a thumbnail is
   // read by someone who cannot run the app, so it must show values rather than
   // `{{tokens}}` — and nothing at all for a field with no value.
-  return fillFieldsHtml(fillXrefsHtml(out.join(''), captionIndex(doc.body, docLang(doc))),
+  return fillFieldsHtml(fillXrefsHtml(out.join(''), refIndex(doc)),
                         fieldContext(doc, pagination()));
 }
 

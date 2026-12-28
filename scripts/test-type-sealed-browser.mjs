@@ -52,13 +52,17 @@ const edit = async (page, text = MARKER) => {
   await page.waitForTimeout(4500)   // past the 2.5s autosave debounce, and its write
 }
 
-// an envelope type does not open, in a shell whose own <title> names the document
+// a document type does not open (another app's), in a shell whose own <title>
+// names the document. This was a bento/enc envelope until type gained its
+// password gate; an envelope now opens behind the gate
+// (scripts/test-type-password-browser.mjs), so the refusal is reached with a
+// format type cannot read at all.
 const refusalUrl = () => {
   const shell = readFileSync(sealtestShell('type'), 'utf8')
-  const env = JSON.stringify({ format: 'bento/enc', v: 1, it: 300000, salt: 'AAAA', iv: 'AAAA', data: 'AAAA' })
+  const env = JSON.stringify({ format: 'bento/slides', version: 1, slides: [] })
   const html = shell.replace(/<title>[^<]*<\/title>/, '<title>Secret memo — bento/type</title>')
     .replace(/(<script[^>]*id="bento-doc"[^>]*>)[\s\S]*?(<\/script>)/, (_m, a, b) => a + '\n' + env + '\n' + b)
-  if (!html.includes('<title>Secret memo') || !html.includes('bento/enc')) throw new Error('could not build the refusal fixture')
+  if (!html.includes('<title>Secret memo') || !html.includes('bento/slides')) throw new Error('could not build the refusal fixture')
   const f = join(mkdtempSync(join(tmpdir(), 'bento-type-sealed-')), 'refused.html'); writeFileSync(f, html)
   return 'file://' + f
 }

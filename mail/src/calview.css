@@ -213,6 +213,14 @@
   width: 100%; padding: 6px 8px; background: none; border: 0; border-radius: 8px;
 }
 .cal-ag-row:hover { background: var(--chrome); }
+.cal-search {
+  flex: 0 1 200px; min-width: 64px; height: 30px; padding: 4px 10px; font: inherit; font-size: 13px;
+  color: var(--ink); background: var(--chrome); border: 1px solid transparent; border-radius: 8px;
+}
+.cal-search:focus { outline: none; background: var(--field); border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
+.cal-results-head { margin: 8px 0 4px; }
+.cal-hit.cal-active { background: color-mix(in srgb, var(--blue) 14%, var(--field)); box-shadow: inset 3px 0 0 var(--blue); }
+.cal-found { outline: 2px solid var(--blue); outline-offset: 1px; z-index: 6; }
 .cal-ag-row .cal-dot { align-self: center; }
 .cal-ag-time { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cal-ag-text { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
@@ -333,8 +341,30 @@ textarea.cal-memo { resize: vertical; min-height: 64px; margin: 0; max-height: 4
 .cal-narrow .cal-ag-day { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .cal-narrow .cal-ag-row { grid-template-columns: 96px 8px minmax(0, 1fr); }
 .cal-narrow .cal-ag-cal { display: none; }
+.cal-narrow .cal-search { flex: 1 1 96px; order: 1; }
 .cal-narrow .cal-ag-text { flex-direction: column; gap: 0; }
 .cal-narrow .cal-ag-sub { flex: none; max-width: 100%; }
 .cal-narrow .cal-loadmore { margin-inline-start: 0; }
 .cal-narrow .cal-check { margin-inline-start: 0; }
 .cal-narrow .cal-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+
+/* quick add (cal-quickadd.ts): one line of words and what they make */
+.cal-pop.cal-quickadd { width: min(460px, calc(100vw - 16px)); max-width: min(460px, calc(100vw - 16px)); gap: 10px; padding: 12px; }
+.cal-qa-input {
+  font: inherit; font-size: 16px; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; box-sizing: border-box;
+}
+.cal-qa-input:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; border-color: transparent; }
+.cal-qa-preview { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--chrome-2); border-inline-start: 3px solid var(--blue); }
+.cal-qa-preview[hidden], .cal-qa-more[hidden] { display: none; }
+.cal-qa-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.cal-qa-when { color: var(--ink); font-variant-numeric: tabular-nums; }
+.cal-qa-more { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.cal-qa-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cal-qa-hint { color: var(--muted); font-size: 12px; }
+/* between the phone layout and a roomy bar, the Quick add button gives its
+   place back to the title and the zone; ⋯ (which lists it) stands in */
+@media (max-width: 1040px) {
+  .cal-bar .cal-btn[data-act="quick"] { display: none; }
+  .cal-bar .cal-btn[data-act="more"] { display: inline-flex; }
+}

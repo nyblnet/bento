@@ -17,13 +17,15 @@
 // place that already has the tests for it.
 
 // `.ts` extensions ON PURPOSE: node resolves this module directly for the rig.
-import { type SpacesDoc, type Page, type Block, repairId, pageAssetKeys } from './model.ts'
+import { type SpacesDoc, type Page, type Block, repairId, pageAssetKeys, refTarget } from './model.ts'
 import { designAssetKeys, designSource } from './designs.ts'
 import { esc } from './sanitize.ts'
 import { isPageRef } from './embed.ts'
 import { allNotes, mergeNotes, renameRefs } from './footnotes.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
+import { relIds } from './fieldkinds.ts'
 import { SPACES_FIELDS } from './docclass.ts'
+import { trashedIds, withoutTrash } from './trash.ts'
 
 /** An `<a href="#p/…">` in a block, however many attributes it carries. */
 const PAGE_LINK = /<a\s([^>]*?)href="#p\/([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g
@@ -43,6 +45,51 @@ const PAGE_LINK = /<a\s([^>]*?)href="#p\/([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g
 function literalLink(name: string, label: string): string {
   const shown = esc(name)
   return label === shown || !label ? `[[${shown}]]` : `[[${shown}|${label}]]`
+}
+
+/**
+ * The keys of a document's RELATION fields — whose prop values are page ids
+ * (relations.ts). Read off the raw schema: this module stays free of fields.ts.
+ */
+function relationKeys(doc: SpacesDoc): Set<string> {
+  const out = new Set<string>()
+  const fields = (doc as { fields?: unknown }).fields
+  if (Array.isArray(fields)) {
+    for (const f of fields) {
+      if (f && typeof f === 'object' && (f as { vt?: unknown }).vt === 'relation' && typeof (f as { key?: unknown }).key === 'string') {
+        out.add((f as { key: string }).key)
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * A RELATION VALUE IS A LIST OF PAGE REFERENCES, and follows the pages exactly
+ * as a link does: an id that travelled takes its new name, and one that did
+ * not is DROPPED — the same reason a link to it becomes text: left in, it
+ * names nothing here, or, after a graft, a STRANGER page that happens to hold
+ * that id. The block's readable html still names every page by title, so
+ * nothing the author can read is lost. Returns how many ids changed and how
+ * many were dropped; leaves a value it cannot read as ids alone.
+ */
+function remapRelation(
+  b: Block, keys: Set<string>, map: (id: string) => string | null,
+): { changed: number; cut: number } {
+  if (b.type !== 'prop' || !keys.has(String((b as { key?: unknown }).key ?? ''))) return { changed: 0, cut: 0 }
+  const raw = (b as { value?: unknown }).value
+  if (!Array.isArray(raw) && typeof raw !== 'string') return { changed: 0, cut: 0 }
+  let changed = 0
+  let cut = 0
+  const next: string[] = []
+  for (const id of relIds(raw)) {
+    const to = map(id)
+    if (to === null) { cut++; continue }
+    if (to !== id) changed++
+    if (!next.includes(to)) next.push(to)
+  }
+  if (changed || cut) (b as { value?: unknown }).value = next
+  return { changed, cut }
 }
 
 /**
@@ -170,14 +217,37 @@ export function extractSpace(
   rootId: string,
   opts: ExtractOpts,
 ): { doc: SpacesDoc; stats: ExtractStats } {
+  // THE TRASH STAYS BEHIND. An extract is a file for somebody else, so a
+  // deleted subpage, a picture only a deleted page used and a link into one
+  // must not travel (trash.ts dropTrash). When the page asked for is itself in
+  // the Trash, that is a person exporting the deleted page on purpose: it is
+  // taken as it is here and arrives as an ORDINARY page below — carrying its
+  // mark across would hand over a file whose every page is deleted.
+  const rootBinned = trashedIds(doc).has(rootId)
+  const worn = rootBinned ? designSource(doc, rootId) : null
+  if (rootBinned) {
+    // out of the Trash first, so that whatever ELSE is in it stays behind
+    doc = { ...doc, pages: doc.pages.map((p) => {
+      if (p.id !== rootId) return p
+      const { trashed: _t, parent: _p, ...page } = p
+      if (page.design === undefined && worn?.from === 'ancestor' && typeof worn.name === 'string') page.design = worn.name
+      return page as Page
+    }) }
+  }
+  doc = withoutTrash(doc)
   const ids = subtreeIds(doc, rootId, opts.subtree !== false)
   const inSet = new Set(ids)
   const titleOf = new Map(doc.pages.map((p) => [p.id, p.title]))
   const pages: Page[] = doc.pages.filter((p) => inSet.has(p.id)).map((p) => clone(p))
 
   let unlinked = 0
-  const target = (id: string): { id: string } | { text: string } =>
-    inSet.has(id) ? { id } : { text: titleOf.get(id) ?? id }
+  // A BLOCK LINK (`#p/<page>/<block>`) travels with its PAGE: the block is
+  // on that page, so it is in the extract exactly when the page is.
+  const target = (raw: string): { id: string } | { text: string } => {
+    const at = refTarget(raw, (id) => titleOf.has(id))
+    return inSet.has(at.page) ? { id: raw } : { text: titleOf.get(at.page) ?? at.page }
+  }
+  const rels = relationKeys(doc)
 
   for (const p of pages) {
     // A DESIGN INHERITED FROM A PAGE THAT DOES NOT TRAVEL is pinned on the page
@@ -203,6 +273,7 @@ export function extractSpace(
         b.html = r.html
         unlinked += r.cut
       }
+      unlinked += remapRelation(b, rels, (id) => (inSet.has(id) ? id : null)).cut
       if (isPageRef(b) && !inSet.has(String(b.page))) {
         // a pagelink IS its target; with the target gone there is no block left
         // to be, so it becomes the same honest text an inline link becomes.
@@ -218,6 +289,7 @@ export function extractSpace(
         b.html = literalLink(titleOf.get(String(b.page)) ?? String(b.page), '')
         delete b.page
         delete b.anchor
+        delete b.block
       }
     }
   }
@@ -274,9 +346,9 @@ export function extractSpace(
   return {
     doc: out,
     stats: {
-      pages: pages.length,
-      blocks: pages.reduce((n, p) => n + p.blocks.length, 0),
-      assets: Object.keys(assets).length,
+      pages: out.pages.length,
+      blocks: out.pages.reduce((n, p) => n + p.blocks.length, 0),
+      assets: Object.keys(out.assets ?? {}).length,
       unlinked,
     },
   }
@@ -334,6 +406,9 @@ export function planGraft(
   incoming: SpacesDoc,
   opts: { under?: string } = {},
 ): GraftPlan {
+  // what the sender deleted does not land in this space's Trash, and an import
+  // never opens on a deleted page
+  incoming = withoutTrash(incoming, { dead: false })
   const taken = new Set<string>()
   for (const p of host.pages) {
     taken.add(p.id)
@@ -380,10 +455,16 @@ export function planGraft(
   // ---- links ---------------------------------------------------------------
   let relinked = 0
   let dropped = 0
-  const target = (id: string): { id: string } | { text: string } => {
-    if (!arrived.has(id)) return { text: titleOf.get(id) ?? id }
-    return { id: idMap.get(id) ?? id }
+  // A block link follows BOTH renames — its page's and its block's — or a
+  // grafted `[[Plan#^decision]]` would land on the page and lose the block.
+  const target = (raw: string): { id: string } | { text: string } => {
+    const at = refTarget(raw, (id) => titleOf.has(id))
+    if (!arrived.has(at.page)) return { text: titleOf.get(at.page) ?? at.page }
+    const pid = idMap.get(at.page) ?? at.page
+    return { id: at.block ? `${pid}/${idMap.get(at.block) ?? at.block}` : pid }
   }
+  // the relations the ARRIVING space declares: their values are its page ids
+  const rels = relationKeys(incoming)
   for (const p of pages) {
     for (const b of p.blocks) {
       if (b.html) {
@@ -392,6 +473,9 @@ export function planGraft(
         dropped += r.cut
         relinked += r.changed
       }
+      const rr = remapRelation(b, rels, (id) => (arrived.has(id) ? (idMap.get(id) ?? id) : null))
+      dropped += rr.cut
+      relinked += rr.changed
       // Both kinds of page reference, by the one predicate — an embed grafted
       // into another space that kept pointing at the ORIGINAL space's page id
       // would render "that page is not here" in a document where the page
@@ -401,12 +485,15 @@ export function planGraft(
         if (arrived.has(ref)) {
           const next = idMap.get(ref) ?? ref
           if (next !== ref) { b.page = next; relinked++ }
+          // a one-block embed names a block id too, and it may have been renamed
+          if (typeof b.block === 'string' && idMap.has(b.block) && idMap.get(b.block) !== b.block) b.block = idMap.get(b.block)
         } else {
           dropped++
           b.type = 'p'
           b.html = literalLink(titleOf.get(ref) ?? ref, '')
           delete b.page
           delete b.anchor
+          delete b.block
         }
       }
     }

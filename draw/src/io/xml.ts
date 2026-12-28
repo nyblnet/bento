@@ -14,6 +14,9 @@
 //   - It is bounded in depth and in elements, and refuses past either.
 
 export class XmlError extends Error {}
+/** Refused for its size (too many elements, nested too deeply), not because
+ *  it is malformed: an importer can say "too large" rather than "damaged". */
+export class XmlTooBig extends XmlError {}
 
 export interface XmlNode {
   tag: string
@@ -133,12 +136,12 @@ export function parseXml(src: string): XmlNode {
       continue
     }
     const { node, next, closed } = startTag(src, lt)
-    if (++count > MAX_NODES) throw new XmlError('it has too many elements')
+    if (++count > MAX_NODES) throw new XmlTooBig('it has too many elements')
     if (top) top.kids.push(node)
     else if (root) throw new XmlError('it has more than one root')
     else root = node
     if (!closed) {
-      if (open.length >= MAX_DEPTH) throw new XmlError('it is nested too deeply')
+      if (open.length >= MAX_DEPTH) throw new XmlTooBig('it is nested too deeply')
       open.push(node)
     }
     i = next

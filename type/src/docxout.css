@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* docxout.ts — the Word export's report. Reuses the house dialog chrome
+   (.t-overlay + .t-dlg + .t-btn); this adds only the list of losses. CHROME
+   tokens only: the dialog follows the reader's theme, so a --paper token here
+   would be a white box in the dark theme (scripts/test-type-theme.mjs). */
+
+.t-docx { width: min(480px, 100%); }
+.t-docx h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.t-docx .t-dlg-h { margin-top: 14px; }
+.t-docx-list { list-style: none; margin: 0; padding: 0; }
+.t-docx-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 7px 0; border-top: 1px solid var(--line);
+  font-size: 13px; line-height: 1.45; color: var(--ink);
+}
+.t-docx-row:first-child { border-top: 0; }
+.t-docx-row::before {
+  content: ''; flex: 0 0 6px; height: 6px; border-radius: 50%;
+  align-self: center; margin-right: -4px;
+  background: var(--warnc);
+}
+.t-docx-dropped::before { background: var(--bad); }
+.t-docx-what { flex: 1 1 auto; }
+.t-docx-where { flex: 0 0 auto; color: var(--muted); font-size: 12px; white-space: nowrap; }

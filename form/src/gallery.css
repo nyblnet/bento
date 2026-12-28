@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the template gallery (gallery.ts). A card per template, in the
+   shared dialog; the palette is styles.css's. */
+
+.bkd-card.fm-gallery-card { max-width: min(760px, 100%); width: 760px; }
+/* the body scrolls and the actions row stays below it: the shared card is a
+   flex column whose body may shrink, so without this the cards would run on
+   under Cancel on a short screen */
+.fm-gallery { min-width: 0; overflow-y: auto; }
+.fm-tpl-grid {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  /* room for the focus ring of the cards at the edges */
+  padding: 3px;
+}
+.fm-tpl {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  min-height: 44px; padding: 12px 14px;
+  text-align: start; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.fm-tpl:hover { border-color: var(--accent); }
+.fm-tpl:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; border-color: var(--blue); }
+.fm-tpl-name { font-weight: 650; font-size: 14px; }
+.fm-tpl-blurb { color: var(--ink-2); font-size: 12.5px; line-height: 1.4; flex: 1; }
+.fm-tpl-meta {
+  margin-block-start: 4px; font-size: 11.5px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+  .bkd-card.fm-gallery-card { width: 100%; }
+  .fm-tpl-grid { grid-template-columns: 1fr; gap: 8px; }
+  .fm-tpl { padding: 10px 12px; }
+}

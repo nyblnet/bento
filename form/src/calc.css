@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — calculations: the Calculations editor in Settings, the
+   "adds" rows under an option, a yes/no and a number/scale/rating question,
+   and the computed columns and stat blocks of the results. Palette variables
+   and logical properties only, as in views.css. */
+
+.fm-calc {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+}
+.fm-calc-var {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; width: 100%;
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+}
+.fm-calc-show { display: flex; flex-direction: column; gap: 4px; }
+.fm-calc-token {
+  padding: 5px 8px; border-radius: 6px; background: var(--chrome-2);
+  font-size: 12px; user-select: all; overflow-wrap: anywhere;
+}
+
+/* what an answer adds: one small number per calculation */
+.fm-calc-adds {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  margin-block-end: 4px; padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--line);
+}
+.fm-calc-item { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.fm-calc-item > .fm-calc-adds, .fm-build-card > .fm-calc-adds { padding-top: 0; }
+.fm-calc-cap { font-size: 12px; font-weight: 650; color: var(--ink-2); }
+.fm-calc-one { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.fm-calc-name { max-inline-size: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-input.fm-calc-in { inline-size: 84px; flex: none; font-variant-numeric: tabular-nums; }
+
+/* results */
+.fm-res-calc-h { margin-block-start: 8px; }
+.fm-res-num { text-align: end; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 560px) {
+  .fm-calc-adds { padding-inline-start: 10px; }
+  .fm-input.fm-calc-in { min-height: 44px; }
+}

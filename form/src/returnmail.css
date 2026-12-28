@@ -1,0 +1,8 @@
+/* "Email my response to …" on the done screen (returnmailview.ts). */
+.fm-fill-done a.fm-fill-mail { text-decoration: none; }
+.fm-fill-mail { max-inline-size: 100%; overflow-wrap: anywhere; }
+.fm-fill-done .fm-fill-mailnote { margin: 10px 0 0; color: var(--ink-2); font-size: 14px; }
+.fm-fill-maildemo { margin: 8px 0 20px; }
+.fm-fill-maildemo .fm-fill-mail { min-height: 44px; padding: 8px 18px; font-size: 16px; }
+.fm-res-empty > .fm-res-dim:last-child { margin-top: 12px; }
+.fm-build-returnto .fm-build-hint { margin-top: 4px; }

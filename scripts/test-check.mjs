@@ -23,7 +23,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APPS, keyFiles, releaseShells, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
+import { APPS, SCANS, keyFiles, releaseShells, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
 import { keyOf, workBlobs } from './lib/check-cache.mjs'
 import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
@@ -233,6 +233,13 @@ jobs:
     ok(!!step && step.needs.includes('browser') && step.tier.tier === 'full', 'a rig driving a browser is full unless it is a headless load')
     ok(by('gate').tier.pin === true, 'the splice gate is pinned: run whenever reached, whatever the budget')
   }
+  {
+    const view = treeView(root), graph = buildGraph(view), cat = loadCatalog(view); annotate(cat, graph)
+    const blind = SCANS.filter((x) => { const files = graph.files.filter((f) => x.files.test(f)), steps = cat.steps.filter((s) => s.reads && entryMatches({ rig: x.rig }, s)); return !x.why || !files.length || !steps.length || steps.some((s) => files.some((f) => !(s.reads.get(f) <= 1))) })
+    ok(SCANS.length && !blind.length, `a rig that finds its files by listing folders is reached by each of them (${blind.map((x) => x.rig).join(', ') || 'all'})`)
+    const offline = cat.steps.find((s) => s.scripts?.includes('scripts/test-offline.ts'))
+    ok(APPS.every((a) => offline.reads.get(`${a}/src/main.ts`) <= 1), 'the offline policy runs when any app\'s source changes')
+  }
   ok(ENTRIES.every((e) => e.why && e.tier), 'every tier entry has a tier and a reason')
   ok(matchTier({ scripts: ['scripts/test-x.ts'], run: 'node scripts/test-x.ts', job: 'home-android-unit', needs: [] }).tier === 'deep', 'a step that needs an Android SDK is deep')
   ok(entryMatches({ rig: '*-engines.{ts,mjs}' }, { scripts: ['scripts/test-a-engines.mjs'], run: '', job: '' }) && !entryMatches({ rig: '*-engines.{ts,mjs}' }, { scripts: ['scripts/test-enginesx.ts'], run: '', job: '' }), 'tier globs match whole names')
@@ -355,6 +362,15 @@ jobs:
     const every = { builds: [...APPS], needs: APPS.map((a) => `build:${a}`) }
     ok(releaseShells(every, 'slides').builds.join() === 'slides' && releaseShells(every, 'slides').needs.join() === 'build:slides', 'a rig whose shell path names no app (every app\'s) reads only this app\'s')
     ok(releaseShells({ builds: ['dash', 'spaces'], needs: [], perShell: true }, 'slides').builds.join() === 'dash,spaces', 'a per-shell rig that does not read this app\'s shell keeps what it reads')
+
+    // the rigs that boot the apps of a table of their own: the shells the plan builds are the
+    // table's, in a release too (a shell missing is a red row; none read left them out of it)
+    for (const rig of ['test-offline-tabs-browser.mjs', 'test-deleted-content-browser.mjs', 'test-sharing-tabs-browser.mjs', 'test-share-opt-in-browser.mjs']) {
+      const [s] = by(rig), table = /^const APPS = \{\n([\s\S]*?)^\}/m.exec(readFileSync(join(root, 'scripts', rig), 'utf8'))?.[1] ?? ''
+      const apps = [...table.matchAll(/^  (\w+):/gm)].map((m) => m[1]).sort().join()
+      const built = releaseShells(s, 'slides').builds.join()
+      ok(!!apps && [...new Set([...apps.split(','), 'slides'])].sort().join() === built, `${rig}: a slides release builds every shell it opens (table ${apps}; built ${built})`)
+    }
 
     // ...and that rig's --require-built follows the same scope: in slides' release
     // (check.mjs names the app in BENTO_RELEASE_APP) slides' shell is the one it

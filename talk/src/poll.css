@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/talk — polls (poll.ts). The suite's tokens from styles.css; the card
+   sits in a message row like a file card does. */
+
+.tk-poll {
+  display: flex; flex-direction: column; gap: 5px; width: min(420px, 100%); margin: 4px 0;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.tk-poll-head { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.tk-poll-icon { display: inline-flex; color: var(--accent-text); }
+.tk-poll-q { font-weight: 600; overflow-wrap: anywhere; }
+.tk-poll-opt {
+  position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px;
+  padding: 5px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--chrome);
+  text-align: start; cursor: pointer; overflow: hidden;
+}
+.tk-poll-opt:hover:not(:disabled) { border-color: var(--ink-2); }
+.tk-poll-opt:disabled { cursor: default; }
+.tk-poll-opt:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.tk-poll-opt.mine { border-color: var(--accent); }
+.tk-poll-bar {
+  position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--hover);
+  transition: width 160ms ease-out; pointer-events: none;
+}
+.tk-poll-opt.mine .tk-poll-bar { background: var(--own); }
+.tk-poll-text { position: relative; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tk-poll-opt.mine .tk-poll-text::after { content: ' ✓'; color: var(--accent-text); }
+.tk-poll-n { position: relative; flex: none; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tk-poll-foot { color: var(--muted); font-size: 12px; }
+.tk-form .tk-check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
+.tk-form .tk-check input { width: auto; }
+@media (prefers-reduced-motion: reduce) { .tk-poll-bar { transition: none; } }

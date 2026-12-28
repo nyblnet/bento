@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: MIT */
+/* The "+" past a selected mind-map topic (mindmap-ui.ts). Canvas pixels: it is
+   the same size at every zoom, as the selection handles are. */
+.d-mm-add {
+  position: absolute; z-index: 4; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0;
+  border: 1.5px solid #2f6fed; border-radius: 50%; background: #fff; color: #2f6fed;
+  font: 600 16px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+.d-mm-add[hidden] { display: none; }
+.d-mm-add:hover { background: #2f6fed; color: #fff; }
+/* a finger needs more than 22 px */
+@media (pointer: coarse) {
+  .d-mm-add { width: 32px; height: 32px; margin: -16px 0 0 -16px; font-size: 20px; }
+}

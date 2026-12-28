@@ -22,8 +22,12 @@
 
 import type { Block } from './model'
 import { effectiveParents, tableOf, writeTable, linkCard } from './model.ts'
-import { anchorOf, embedToMd } from './embed.ts'
+import { anchorOf, blockOf, embedToMd } from './embed.ts'
+import { tocToMd, plainOf, type TocEntry } from './nav.ts'
+import { escSource, sourceOf } from './mathtex.ts'
 import type { IconName } from './icons'
+import { codeHtmlOf, diagramHtml, diagramSource } from './diagram/source.ts'
+import { starterDiagram } from './diagram/starter.ts'
 
 export interface BlockSpec {
   type: string
@@ -92,6 +96,13 @@ export interface BlockSpec {
    * nested list or code.
    */
   mdLevelChildren?: boolean
+  /**
+   * In markdown, this type is a Pandoc FENCED DIV: its own line opens it
+   * (`::: columns`) and mdLayout() writes the closing `:::` after the last of
+   * its descendants. Pandoc and markdown-it-container read it; anything else
+   * shows the fence lines as text around content that is still all there.
+   */
+  mdFence?: boolean
   /** Rendered by a dedicated case in render.ts, not by tag + inline host. */
   custom?: boolean
   /** Carries editable inline html. False for divider, image, pagelink. */
@@ -132,6 +143,15 @@ export interface MdCtx {
   /** a canvas's cards' positions, in order: `[x, y]`, or null for a card
    *  with none (it takes a slot at read time) */
   cardsOf?: (b: Block) => Array<[number, number] | null>
+  /** a `toc` block's headings with the anchors this export gave them (nav.ts
+   *  slugger, fed every heading of the file in order) */
+  headingsOf?: (b: Block) => TocEntry[]
+  /** a prop block's own lines, when its readable form needs the document
+   *  (a relation's pages, by their current titles); undefined = use `text` */
+  propMd?: (b: Block) => string[] | undefined
+  /** a column's width as a whole percentage of its layout, or undefined when
+   *  every column of that layout is the same width (columns.ts widthPct) */
+  widthOf?: (b: Block) => number | undefined
 }
 
 export const SPECS: BlockSpec[] = [
@@ -142,17 +162,17 @@ export const SPECS: BlockSpec[] = [
   {
     type: 'h1', label: 'Heading 1', hint: '#', icon: 'h1',
     tag: 'h1', text: true, md: [/^# $/],
-    toMd: (_b, text) => [`# ${text}`],
+    toMd: (b, text, indent) => headingMd(b, text, indent, '#'),
   },
   {
     type: 'h2', label: 'Heading 2', hint: '##', icon: 'h2',
     tag: 'h2', text: true, md: [/^## $/],
-    toMd: (_b, text) => [`## ${text}`],
+    toMd: (b, text, indent) => headingMd(b, text, indent, '##'),
   },
   {
     type: 'h3', label: 'Heading 3', hint: '###', icon: 'h3',
     tag: 'h3', text: true, md: [/^### $/],
-    toMd: (_b, text) => [`### ${text}`],
+    toMd: (b, text, indent) => headingMd(b, text, indent, '###'),
   },
   {
     type: 'bullet', label: 'Bulleted list', hint: '-', icon: 'bullet',
@@ -241,14 +261,80 @@ export const SPECS: BlockSpec[] = [
     // The tag is stored VERBATIM, never normalised. `lang` is document data, so
     // a language this build cannot highlight still round-trips, still exports
     // as ```rust, and lights up by itself the day the lexer learns it.
-    md: [/^```(\w*) $/],
-    init: (b, m) => { const lang = m?.[1]; if (lang) b.lang = lang },
+    // …except ```mermaid, which is the diagram block's trigger (below): the
+    // fence that GitHub and Obsidian DRAW should draw here too.
+    md: [/^```(?!mermaid $)(\w*) $/],
+    // A block TURNED INTO code keeps its lines: `<br>` (a diagram's line
+    // separator, a paragraph's soft break) becomes the `\n` a code block's
+    // text is made of (diagram/source.ts codeHtmlOf).
+    init: (b, m) => {
+      const lang = m?.[1]; if (lang) b.lang = lang
+      if (typeof b.html === 'string' && /<br\s*\/?>/i.test(b.html)) b.html = codeHtmlOf(b.html)
+    },
     toMd: (b, text) => ['```' + String(b.lang ?? ''), text, '```'],
+  },
+  {
+    // A FLOWCHART WRITTEN IN MERMAID, drawn as an inline svg (diagram/). The
+    // SOURCE IS THE BLOCK'S `html` — the text the CRDT merges — one escaped
+    // line per `<br>` (diagram/source.ts says why `<br>` and not `\n`). That is
+    // also the whole of what a build without this type needs: it renders an
+    // unknown block's html, so it shows the source one statement to a line,
+    // and it keeps the block, type and all, on re-save.
+    //
+    // `text: false`: the html is SOURCE, not inline rich text, so no format
+    // bar, no caret host, no `[[`. It is edited in diagramedit.ts's textarea.
+    type: 'diagram', label: 'Diagram', hint: 'A flowchart you write in Mermaid', icon: 'diagram',
+    tag: 'div', custom: true,
+    md: [/^```mermaid $/],
+    // A NEW diagram starts as a small flowchart to edit, in the reader's
+    // language, rather than an empty box; a MARKDOWN trigger (```mermaid, so
+    // `m` is set) starts empty, because whoever typed the fence is about to
+    // write their own. A block converted INTO a diagram keeps its words as the
+    // source — init never clobbers.
+    init: (b, m) => { if (!m && !b.html) b.html = diagramHtml(starterDiagram()) },
+    // ```mermaid, the fence GitHub, GitLab and Obsidian draw — and the one
+    // this app's importer reads back into a diagram block (markdown.ts).
+    toMd: (b) => ['```mermaid', ...diagramSource(b.html).split('\n'), '```'],
+  },
+  {
+    // A DISPLAYED FORMULA (maths.ts, mathtex.ts). Its html is the TeX source as
+    // html-escaped plain text — a code block's storage, for a code block's
+    // reasons: what is stored is what was typed, so collaboration merges the
+    // typing and an older build, which renders an unknown type's html, shows
+    // the source as a line of text and loses nothing on a re-save.
+    //
+    // Two triggers: `$$ ` on an empty line opens an empty one, and a line that
+    // is nothing but `$$…$$` becomes one holding that formula — the shape
+    // Obsidian and GitHub read as display maths. `text: true` so the block menu
+    // offers it as a conversion; the source is the text.
+    type: 'math', label: 'Equation', hint: 'A formula, typed in TeX', icon: 'sigma',
+    tag: 'div', text: true, custom: true,
+    md: [/^\$\$ $/, /^\$\$([^$]*[^$\s][^$]*)\$\$$/],
+    // MUST NOT CLOBBER (see BlockSpec.init): a paragraph turned into an
+    // equation keeps its words as the source, without their marks — the
+    // stored form is escaped plain text, never inline html.
+    init: (b, m) => {
+      if (m?.[1] !== undefined) b.html = escSource(m[1].trim())
+      else if (b.html) b.html = escSource(sourceOf(b.html))
+    },
+    // `$$` on its own line, the source, `$$` — read back by markdown.ts as
+    // this block. The text is the source, so nothing in it is escaped.
+    toMd: (_b, text) => ['$$', text, '$$'],
   },
   {
     type: 'divider', label: 'Divider', hint: '---', icon: 'divider',
     tag: 'div', custom: true, md: [/^--- $/],
     toMd: () => ['---'],
+  },
+  {
+    // A TABLE OF CONTENTS — the page's own h1–h3, drawn live (src/toc.ts).
+    // Nothing is stored but the type and a readable `html` fallback, which is
+    // what a build without this type shows (nav.ts TOC_FALLBACK says why it is
+    // a sentence and not a copy of the links). Out to Markdown as GitHub's
+    // heading anchors under a marker the importer reads back as this block.
+    type: 'toc', label: 'Table of contents', hint: 'Links to the headings on this page', icon: 'toc',
+    tag: 'div', custom: true,
+    toMd: (b, _text, indent, ctx) => tocToMd(ctx.headingsOf?.(b) ?? [], indent, plainOf(b.html)),
   },
   {
     // A CONTENT table: rows and columns of inline html, no formulas and nothing
@@ -302,7 +388,7 @@ export const SPECS: BlockSpec[] = [
     // into a plain link — so a vault lost every embed on the way in and the
     // export had nothing to write back. The two halves are one round trip and
     // scripts/test-spaces-model.ts asserts it in both directions.
-    toMd: (b, _text, _indent, ctx) => [embedToMd(ctx.titleOf(String(b.page)), anchorOf(b))],
+    toMd: (b, _text, _indent, ctx) => [embedToMd(ctx.titleOf(String(b.page)), anchorOf(b), blockOf(b))],
   },
   {
     // A LINK TO SOMEWHERE ON THE WEB — the outward-facing sibling of pagelink.
@@ -366,7 +452,11 @@ export const SPECS: BlockSpec[] = [
     //
     // The label is bolded by splitting at the first ": " the readable form
     // itself uses; anything unexpected is emitted whole rather than guessed at.
-    toMd: (b, text) => {
+    toMd: (b, text, _indent, ctx) => {
+      // a type whose readable form is worked out from the DOCUMENT (a
+      // relation names pages by their titles NOW) says so through the context
+      const own = ctx?.propMd?.(b)
+      if (own) return own
       const at = text.indexOf(': ')
       const raw = String((b as { value?: unknown }).value ?? '')
       if (at < 0) return [`**${text || String((b as { key?: unknown }).key ?? 'field')}**`]
@@ -461,6 +551,42 @@ export const SPECS: BlockSpec[] = [
     // lines, and the importer hands it the next `cards.length` blocks at its
     // level. Outside this app: a code block, then the cards as text.
     toMd: (b, text, _indent, ctx) => ['```bento-canvas', fenceJson(b, text, ctx.cardsOf?.(b)), '```'],
+  },
+  {
+    // BLOCKS SIDE BY SIDE (columns.ts). A layout owns columns and a column owns
+    // blocks, through `parent`, like a callout's body — so everything in a
+    // column is an ordinary block, and an older build that has never heard of
+    // either type shows it in sequence: column one's blocks, then column two's
+    // (render.ts opens no body for an unknown type), with nothing lost.
+    //
+    // MARKDOWN: the fenced divs docs/spaces-agents.md reserved —
+    //
+    //   ::: columns
+    //   ::: column
+    //   the first column's blocks
+    //   :::
+    //   ::: {.column width="40%"}
+    //   the second's
+    //   :::
+    //   :::
+    //
+    // which is Pandoc's own spelling of columns (its beamer and reveal.js
+    // writers lay them out), and which markdown-it-container reads. The width
+    // is written only when the columns are not all the same.
+    type: 'columns', label: 'Columns', hint: 'Blocks side by side', icon: 'columns',
+    tag: 'div', custom: true, container: 'always', mdLevelChildren: true, mdFence: true,
+    toMd: () => ['::: columns'],
+  },
+  {
+    // `unlisted`: a column is only ever made as part of a layout
+    type: 'column', label: 'Column', hint: 'One column of a layout', icon: 'columns',
+    tag: 'div', custom: true, container: 'always', mdLevelChildren: true, mdFence: true, unlisted: true,
+    // a column's own `html` is normally empty; one an older build typed into is
+    // kept, as the column's first line
+    toMd: (b, text, _indent, ctx) => {
+      const pct = ctx.widthOf?.(b)
+      return [pct === undefined ? '::: column' : `::: {.column width="${pct}%"}`, ...(text ? [text] : [])]
+    },
   },
   {
     type: 'image', label: 'Image', hint: 'Embedded in the file', icon: 'image',
@@ -565,15 +691,18 @@ export function sizeAttrs(b: Block, extra: string[] = []): string {
  */
 export const BLOCK_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 /** The id goes on the FIRST line of these (a fence's info line, the
- *  `<details>` tag), the LAST non-empty line of anything else. */
-const ID_ON_FIRST = new Set(['code', 'toggle', 'view', 'canvas'])
+ *  `<details>` tag, a toc's marker — its last line is a derived link the
+ *  importer reads past, and an id there came back as a stray bullet holding
+ *  the toc's id), the LAST non-empty line of anything else. */
+const ID_ON_FIRST = new Set(['code', 'diagram', 'toggle', 'view', 'canvas', 'toc'])
 /** A trailing `{#id}` would break these: a table row becomes a ragged row,
  *  a `---` stops being a rule. Their ids are not written (a known loss). */
-export const NO_MD_ID = new Set(['table', 'divider'])
+export const NO_MD_ID = new Set(['table', 'divider', 'columns', 'column'])
 
 export function withBlockId(b: Block, lines: string[]): string[] {
   if (NO_MD_ID.has(b.type) || !BLOCK_ID.test(b.id) || b.id in Object.prototype) return lines
-  let k = ID_ON_FIRST.has(b.type) ? 0 : -1
+  // a toggle heading's first line is its `<details>` tag, as a toggle's is
+  let k = ID_ON_FIRST.has(b.type) || isToggleHeading(b) ? 0 : -1
   if (k < 0) for (let j = lines.length - 1; j >= 0; j--) if (lines[j].replace(/^[>\s]*/, '')) { k = j; break }
   if (k < 0) return lines
   const out = [...lines]
@@ -752,6 +881,55 @@ export const CALLOUT_TONES: ToneSpec[] = [
 
 export const TONE: ReadonlyMap<string, ToneSpec> = new Map(CALLOUT_TONES.map((t) => [t.tone, t]))
 
+/** The three heading types. A toggle heading is one of these with `toggle`. */
+export const HEADING_TYPES: ReadonlySet<string> = new Set(['h1', 'h2', 'h3'])
+
+/** A heading's level, 1–3, or 0 for anything that is not a heading. */
+export const headingLevel = (b: { type: string } | undefined): number =>
+  b && HEADING_TYPES.has(b.type) ? Number(b.type.slice(1)) : 0
+
+/**
+ * A TOGGLE HEADING: a heading that owns and folds its children (model.ts
+ * `Block.toggle`). Strictly `=== true`, the same reading the renderer gives
+ * `open`: a hand-written `"toggle": "no"` is not a fold.
+ */
+export const isToggleHeading = (b: Block | undefined): boolean =>
+  !!b && HEADING_TYPES.has(b.type) && b.toggle === true
+
+/**
+ * What a BLOCK owns, which is the registry's answer for its type — except for
+ * a heading, whose answer depends on the block: a toggle heading is a `'fold'`
+ * like the toggle it borrows its machinery from, and a plain heading owns
+ * nothing (its section is positional, sections.ts, and reader-local).
+ *
+ * Every question "is this block a container, and which kind" goes through
+ * here rather than `SPEC.get(type).container`, or a toggle heading is a fold
+ * in the renderer and a plain line to whichever consumer asked the type.
+ */
+export function containerOf(b: Block | undefined): 'always' | 'fold' | undefined {
+  if (!b) return undefined
+  return SPEC.get(b.type)?.container ?? (isToggleHeading(b) ? 'fold' : undefined)
+}
+
+/**
+ * A heading in Markdown. A plain one is `## text`, as it always was. A TOGGLE
+ * heading follows the toggle's precedent and is a `<details>` fold — GitHub and
+ * Obsidian draw it collapsible — whose summary IS the heading element, so the
+ * fold reads as a heading there and comes back as one here (markdown.ts). Its
+ * children sit between the summary and the `</details>` mdLayout() closes
+ * after the last of them, exactly like a toggle's.
+ *
+ * The summary is inline MARKDOWN, as a toggle's is: one converter for every
+ * line, at the price of GitHub showing `**` literally inside a summary. An
+ * older build's importer drops the `<hN>` it does not allow and keeps the
+ * fold: a toggle holding the same words and the same children.
+ */
+function headingMd(b: Block, text: string, indent: string, hashes: string): string[] {
+  if (!isToggleHeading(b)) return [`${hashes} ${text}`]
+  const tag = `h${hashes.length}`
+  return [`${indent}<details${b.open === true ? ' open' : ''}>`, `${indent}<summary><${tag}>${text}</${tag}></summary>`]
+}
+
 /** Lookup by type. An UNKNOWN type returns undefined and must still render — a
  *  file written by a newer build opens here, and it opens as text. */
 export const SPEC: ReadonlyMap<string, BlockSpec> = new Map(SPECS.map((s) => [s.type, s]))
@@ -824,7 +1002,9 @@ export function mdLayout(blocks: Block[]): MdLine[] {
   const alert = (b: Block): string | undefined => owners(b).find(wraps)?.id
   const depth = (b: Block): number => owners(b).filter(wraps).length
 
-  const folds = (b: Block | undefined): boolean => !!b && SPEC.get(b.type)?.mdDetails === true
+  // a toggle heading is a `<details>` fold too (headingMd), per BLOCK not per type
+  const folds = (b: Block | undefined): boolean => !!b && (SPEC.get(b.type)?.mdDetails === true || isToggleHeading(b))
+  const fenced = (b: Block | undefined): boolean => !!b && SPEC.get(b.type)?.mdFence === true
   const out: MdLine[] = []
   const at = new Map(blocks.map((b, i) => [b.id, i]))
   blocks.forEach((b, i) => {
@@ -835,7 +1015,7 @@ export function mdLayout(blocks: Block[]): MdLine[] {
     // indent, for the same reason. (Effective parent for the fold case: the
     // fold's line is already laid out, because a parent is always earlier.)
     const effParent = eff.get(b.id)
-    const level = (x: Block | undefined): boolean => !!x && SPEC.get(x.type)?.mdLevelChildren === true
+    const level = (x: Block | undefined): boolean => !!x && (SPEC.get(x.type)?.mdLevelChildren === true || isToggleHeading(x))
     const fold = effParent !== undefined && level(byId.get(effParent)) ? at.get(effParent) : undefined
     const indent = fold !== undefined ? out[fold].indent : parent && !wraps(parent) ? '  ' : ''
     const next = blocks[i + 1]
@@ -850,9 +1030,10 @@ export function mdLayout(blocks: Block[]): MdLine[] {
     const nextOwners = next ? new Set(owners(next).map((o) => o.id)) : new Set<string>()
     const close: MdLine['close'] = []
     for (const f of [b, ...owners(b)]) {
-      if (!folds(f) || nextOwners.has(f.id)) continue
+      if (!(folds(f) || fenced(f)) || nextOwners.has(f.id)) continue
       const q = '> '.repeat(depth(f))
-      close.push({ quote: q, line: '' }, { quote: q, line: `${out[at.get(f.id)!]?.indent ?? indent}</details>` })
+      const shut = fenced(f) ? ':::' : '</details>'
+      close.push({ quote: q, line: '' }, { quote: q, line: `${out[at.get(f.id)!]?.indent ?? indent}${shut}` })
     }
     out.push({ quote: '> '.repeat(depth(b)), indent, sep, close })
   })

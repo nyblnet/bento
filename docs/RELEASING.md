@@ -71,9 +71,10 @@ matters. Neither needs the signing key.
 ## Cutting a release
 
 0. **Get the CHANGELOG right first — it is not just prose any more.** The
-   first SIX bold lead-ins of the version's section become the `notes` in the
-   SIGNED manifest, which shipped files show inline in the About dialog while
-   the reader decides whether to update.
+   first EIGHT bold lead-ins of the version's section go into the SIGNED manifest
+   (`notesFrom`), and shipped files show all eight inline in the About dialog
+   while the reader decides whether to update. (Files older than 1.0.13 show
+   `notes`: the first six.)
 
    **Each app has its own changelog** (`scripts/apps.mjs` → `changelog`):
    slides reads the root `CHANGELOG.md`, spaces reads `spaces/CHANGELOG.md`,

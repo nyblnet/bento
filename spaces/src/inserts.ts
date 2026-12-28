@@ -24,6 +24,9 @@ import type { Block } from './model'
 import type { IconName } from './icons'
 import { SPEC, MENU_SPECS } from './blocks.ts'
 import { VIEW_LAYOUTS } from './fields.ts'
+import { TOC_FALLBACK, plainOf } from './nav.ts'
+import { escText } from './sanitize.ts'
+import { t } from './i18n.ts'
 
 export interface InsertItem {
   /** unique within the table: the type, or `type:variant` */
@@ -63,11 +66,46 @@ const view = ({ layout, label, hint }: { layout: string; label: string; hint: st
   when: () => (VIEW_LAYOUTS as readonly string[]).includes(layout),
 })
 
+/**
+ * A toggle heading of one level: the heading type with `toggle` set, born open
+ * like a toggle (an absent `open` reads as shut). As a Turn into row, setType
+ * then runs sections.ts applyToggleHeading, which takes a converted heading's
+ * section with it. Written `label:`/`hint:` for the catalog sweep, like `view`.
+ */
+const toggleHeading = ({ level, label, hint }: { level: 1 | 2 | 3; label: string; hint: string }): Entry => ({
+  type: `h${level}`, key: `h${level}:toggle`, label, hint, icon: `th${level}` as IconName,
+  init: (b) => { b.toggle = true; if (b.open === undefined) b.open = true },
+})
+
 const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
   {
     id: 'text', label: 'Text', icon: 'text',
     tip: 'Add text — a heading, a list, a quote, a callout or a divider',
-    items: ['p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle', 'bullet', 'number', 'todo', 'divider'],
+    items: [
+      'p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle',
+      // A TOGGLE HEADING is a heading with `toggle` (model.ts) — a variant of
+      // its type, like a clip's kind, so it is a row here and not a type in
+      // the registry. Beside the toggle, its nearest kind. The hint is the
+      // shortcut: `> ` then `# ` (sections.ts toggleHeadingTrigger).
+      toggleHeading({ level: 1, label: 'Toggle heading 1', hint: '> #' }),
+      toggleHeading({ level: 2, label: 'Toggle heading 2', hint: '> ##' }),
+      toggleHeading({ level: 3, label: 'Toggle heading 3', hint: '> ###' }),
+      'bullet', 'number', 'todo', 'divider',
+      // the page's headings as links — written in the author's language as its
+      // fallback line, which is what a build without the type shows (nav.ts).
+      // ONLY ON AN EMPTY LINE: "Turn into" runs this on a block that has words
+      // in it, and overwriting them threw the paragraph away; kept, they are
+      // the fallback, and turning the block back gives them back.
+      { type: 'toc', init: (b) => { if (!plainOf(b.html)) b.html = escText(t(TOC_FALLBACK)) } },
+      // BLOCKS SIDE BY SIDE (columns.ts), behind a rule: a layout, not a kind
+      // of text. The count is the KEY's suffix, which the editor reads back
+      // (columns.ts countFromKey) — a layout is several blocks, so it cannot
+      // be made by `init` on one. Notion offers two to five; four is where a
+      // 720px measure stops being readable, and five stays reachable by drag.
+      { type: 'columns', key: 'columns:2', label: '2 columns', hint: 'Blocks side by side', rule: true },
+      { type: 'columns', key: 'columns:3', label: '3 columns', hint: 'Blocks side by side' },
+      { type: 'columns', key: 'columns:4', label: '4 columns', hint: 'Blocks side by side' },
+    ],
   },
   {
     id: 'image', label: 'Image', icon: 'image',
@@ -114,11 +152,16 @@ const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
       { type: 'canvas', rule: true },
     ],
   },
-  // THE DIAGRAM BLOCK goes here, as one entry — a family with id 'diagram',
-  // its label, icon and tip, and items: ['diagram'].
+  // THE DIAGRAM BLOCK: a flowchart written in Mermaid, drawn in the page and
+  // carried into a deck as real shapes and connectors (diagram/, todeck.ts).
+  {
+    id: 'diagram', label: 'Diagram', icon: 'diagram',
+    tip: 'Add a diagram — a flowchart you write in Mermaid',
+    items: ['diagram'],
+  },
   {
     id: 'code', label: 'Code', icon: 'code',
-    tip: 'Add a code block',
+    tip: 'Add a code block or an equation',
     items: ['code', 'math'],
   },
 ]

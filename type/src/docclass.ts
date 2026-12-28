@@ -73,9 +73,19 @@ export const TYPE_FIELDS = {
   body: 'content',
   footnotes: 'content',
   layout: 'content',
+  lineNumbers: 'content',
+  // read by cite.ts, sections.ts and xref.ts all along and declared by nobody,
+  // so every projected copy (view-only, invite, mail merge, copied JSON) lost
+  // them: citations with no sources, unnumbered clauses, broken signatures
+  bibliography: 'content',
+  citeStyle: 'content',
+  sections: 'content',
+  lang: 'content',
   styles: 'content',
   type: 'content',
   optical: 'content',
+  running: 'content',
+  watermark: 'content',
   track: 'content',
   merge: 'content',
   fonts: 'content',
@@ -124,5 +134,18 @@ export function keepLiveHistory<T extends object>(live: T, next: T): T {
     if (Object.hasOwn(l, k) && l[k] !== undefined) n[k] = structuredClone(l[k]);
     else delete n[k];
   }
+  return next;
+}
+
+/**
+ * A paste of THIS document (the same docId) that says nothing about sharing keeps
+ * the live session. "Copy document JSON" leaves `collab` out on purpose, so
+ * without this the ordinary AI round trip took the keys off a document people were
+ * working in together: the connection stayed up until the tab closed, and the file
+ * saved next joined nobody. A paste that brings a `collab`, or another docId, is a
+ * document the person chose and keeps its own. Mutates and returns `next`.
+ */
+export function keepLiveSession<T extends { docId?: string; collab?: object }>(live: T, next: T): T {
+  if (live.collab && !next.collab && next.docId === live.docId) next.collab = structuredClone(live.collab);
   return next;
 }

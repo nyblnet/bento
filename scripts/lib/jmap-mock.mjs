@@ -6,6 +6,7 @@
 // never talks to anything: no real account, host or credential is involved.
 //
 //   const mock = await startJmapMock({ futureRelease: 3600 })
+//   (`now: () => ms` sets the server's clock for FUTURERELEASE; default Date.now)
 //   mock.sessionUrl, mock.wellKnownUrl, mock.token, mock.accountId
 //   mock.store        the mailbox: addEmail / updateEmail / destroyEmail / ...
 //   mock.requests     every request received, in order (headers and body)
@@ -14,8 +15,8 @@
 //
 // What it implements: the session document, Core/echo, Mailbox/get|changes,
 // Email/get|changes|query|set (update, destroy)|import, Identity/get,
-// EmailSubmission/get|set (with onSuccessUpdateEmail and, when configured,
-// FUTURERELEASE), blob upload and download, result references, per-call
+// EmailSubmission/get|query|set (with onSuccessUpdateEmail and, when
+// configured, FUTURERELEASE; an update may only cancel a pending one), blob upload and download, result references, per-call
 // method errors, request-level errors (notJSON, notRequest, unknownCapability,
 // limit), 401 for a wrong or missing bearer token, and CORS for any origin
 // including `null` (a file:// page).
@@ -198,7 +199,7 @@ function bodyPart(part, props) {
 
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-function createStore({ futureRelease }) {
+function createStore({ futureRelease, now = () => Date.now() }) {
   const state = { Mailbox: 0, Email: 0, EmailSubmission: 0, Identity: 0 };
   const log = { Mailbox: [], Email: [], EmailSubmission: [], Identity: [] };
   const floor = { Mailbox: 0, Email: 0, EmailSubmission: 0, Identity: 0 };
@@ -215,7 +216,9 @@ function createStore({ futureRelease }) {
   const touchBoxes = (ids) => { for (const id of new Set(ids)) if (mailboxes.has(id)) bump('Mailbox', id, 'u'); };
 
   const store = {
-    mailboxes, emails, blobs, identities, submissions, futureRelease,
+    mailboxes, emails, blobs, identities, submissions, futureRelease, now,
+    /** A submission's undoStatus now: a held one is pending until its time. */
+    undoStatus: (sub) => (sub.undoStatus === 'canceled' ? 'canceled' : sub.sendAt > now() ? 'pending' : 'final'),
     state: (type) => String(state[type]),
     touch: bump,
     /** Drop the change log: every earlier state now gets cannotCalculateChanges. */
@@ -522,9 +525,33 @@ const METHODS = {
   'EmailSubmission/get': { cap: SUBMISSION, run(ctx, args) {
     needAccount(ctx, args);
     const { store } = ctx;
-    const all = store.submissions.map((s) => ({ id: s.id, emailId: s.emailId, identityId: s.identityId, threadId: s.threadId, envelope: s.envelope, sendAt: iso(s.sendAt), undoStatus: s.undoStatus }));
+    const all = store.submissions.map((s) => ({ id: s.id, emailId: s.emailId, identityId: s.identityId, threadId: s.threadId, envelope: s.envelope, sendAt: iso(s.sendAt), undoStatus: store.undoStatus(s) }));
     const ids = getIds(ctx, args, all.map((s) => s.id));
     return { accountId: ctx.accountId, state: store.state('EmailSubmission'), list: all.filter((s) => ids.includes(s.id)), notFound: ids.filter((id) => !all.some((s) => s.id === id)) };
+  } },
+
+  'EmailSubmission/query': { cap: SUBMISSION, run(ctx, args) {
+    needAccount(ctx, args);
+    const { store } = ctx;
+    const f = args.filter ?? {};
+    if (!isObj(f) || Object.keys(f).some((k) => !['identityIds', 'emailIds', 'threadIds', 'undoStatus', 'before', 'after'].includes(k))) throw new MethodError('unsupportedFilter');
+    let list = store.submissions.filter((s) => {
+      if (f.undoStatus !== undefined && store.undoStatus(s) !== f.undoStatus) return false;
+      if (Array.isArray(f.emailIds) && !f.emailIds.includes(s.emailId)) return false;
+      if (Array.isArray(f.identityIds) && !f.identityIds.includes(s.identityId)) return false;
+      if (Array.isArray(f.threadIds) && !f.threadIds.includes(s.threadId)) return false;
+      if (f.before !== undefined && !(s.sendAt < Date.parse(f.before))) return false;
+      if (f.after !== undefined && !(s.sendAt >= Date.parse(f.after))) return false;
+      return true;
+    });
+    for (const c of args.sort ?? []) {
+      if (!isObj(c) || !['emailId', 'threadId', 'sentAt'].includes(c.property)) throw new MethodError('unsupportedSort');
+    }
+    list = list.slice().sort((a, b) => a.sendAt - b.sendAt);
+    const position = Number.isInteger(args.position) && args.position >= 0 ? args.position : 0;
+    const limit = Math.min(Number.isInteger(args.limit) && args.limit >= 0 ? args.limit : ctx.limits.maxQueryLimit, ctx.limits.maxQueryLimit);
+    const ids = list.slice(position, position + limit).map((s) => s.id);
+    return { accountId: ctx.accountId, queryState: store.state('EmailSubmission'), canCalculateChanges: false, position, ids, total: list.length };
   } },
 
   'EmailSubmission/set': { cap: SUBMISSION, run(ctx, args) {
@@ -543,7 +570,7 @@ const METHODS = {
         const identity = store.identities.get(spec.identityId);
         if (!identity) throw new SetError('invalidProperties', { properties: ['identityId'] });
         let envelope = spec.envelope ?? null;
-        let sendAt = Date.now();
+        let sendAt = store.now();
         if (envelope !== null) {
           if (!isObj(envelope) || !isObj(envelope.mailFrom) || !Array.isArray(envelope.rcptTo)) throw new SetError('invalidProperties', { properties: ['envelope'] });
           const params = envelope.mailFrom.parameters ?? {};
@@ -551,8 +578,8 @@ const METHODS = {
           if (until !== undefined || holdFor !== undefined) {
             // FUTURERELEASE (RFC 4865) only when the account advertises it.
             if (!(store.futureRelease > 0)) throw new SetError('invalidProperties', { properties: ['envelope'], description: 'FUTURERELEASE is not offered' });
-            sendAt = until !== undefined ? Date.parse(until) : Date.now() + Number(holdFor) * 1000;
-            if (!Number.isFinite(sendAt) || sendAt - Date.now() > store.futureRelease * 1000) throw new SetError('invalidProperties', { properties: ['envelope'] });
+            sendAt = until !== undefined ? Date.parse(until) : store.now() + Number(holdFor) * 1000;
+            if (!Number.isFinite(sendAt) || sendAt - store.now() > store.futureRelease * 1000) throw new SetError('invalidProperties', { properties: ['envelope'] });
           }
         } else {
           const rcpt = [...(e.parsed.to ?? []), ...(e.parsed.cc ?? []), ...(e.parsed.bcc ?? [])];
@@ -561,8 +588,8 @@ const METHODS = {
         if (!envelope.rcptTo.length) throw new SetError('noRecipients');
         const id = `S${store.submissions.length + 1}`;
         store.touch('EmailSubmission', id, 'c');
-        store.submissions.push({ id, emailId: e.id, identityId: identity.id, threadId: e.threadId, envelope, sendAt, undoStatus: sendAt > Date.now() ? 'pending' : 'final' });
-        (out.created ??= {})[cid] = { id, threadId: e.threadId, sendAt: iso(sendAt), undoStatus: sendAt > Date.now() ? 'pending' : 'final' };
+        store.submissions.push({ id, emailId: e.id, identityId: identity.id, threadId: e.threadId, envelope, sendAt, undoStatus: sendAt > store.now() ? 'pending' : 'final' });
+        (out.created ??= {})[cid] = { id, threadId: e.threadId, sendAt: iso(sendAt), undoStatus: sendAt > store.now() ? 'pending' : 'final' };
         made[cid] = { id, emailId: e.id };
         ctx.createdIds[cid] = id;
       } catch (err) {
@@ -570,13 +597,27 @@ const METHODS = {
         (out.notCreated ??= {})[cid] = { type: err.type, ...err.more };
       }
     }
+    // update: RFC 8621 §7.5, only undoStatus, and only pending → canceled.
+    for (const [id, patch] of Object.entries(args.update ?? {})) {
+      const sub = store.submissions.find((x) => x.id === id);
+      if (!sub) { (out.notUpdated ??= {})[id] = { type: 'notFound' }; continue; }
+      if (!isObj(patch) || Object.keys(patch).some((k) => k !== 'undoStatus') || patch.undoStatus !== 'canceled') {
+        (out.notUpdated ??= {})[id] = { type: 'invalidProperties', properties: ['undoStatus'] };
+        continue;
+      }
+      if (store.undoStatus(sub) !== 'pending') { (out.notUpdated ??= {})[id] = { type: 'cannotUnsend' }; continue; }
+      sub.undoStatus = 'canceled';
+      store.touch('EmailSubmission', id, 'u');
+      (out.updated ??= {})[id] = null;
+    }
     out.newState = store.state('EmailSubmission');
     // onSuccessUpdateEmail / onSuccessDestroyEmail: keyed by a submission id,
     // or by "#creationId"; applied through an implicit Email/set whose answer
     // follows this one under the same call id.
     const emailOf = (key) => (key[0] === '#' ? made[key.slice(1)]?.emailId : store.submissions.find((s) => s.id === key)?.emailId);
+    const succeeded = (key) => key[0] === '#' || (out.updated && Object.prototype.hasOwnProperty.call(out.updated, key));
     const update = {};
-    for (const [key, patch] of Object.entries(args.onSuccessUpdateEmail ?? {})) { const id = emailOf(key); if (id) update[id] = patch; }
+    for (const [key, patch] of Object.entries(args.onSuccessUpdateEmail ?? {})) { const id = succeeded(key) && emailOf(key); if (id) update[id] = patch; }
     const destroy = (args.onSuccessDestroyEmail ?? []).map(emailOf).filter(Boolean);
     if (!Object.keys(update).length && !destroy.length) return out;
     return [['EmailSubmission/set', out], ['Email/set', emailSet(ctx, { update, destroy })]];
@@ -664,7 +705,7 @@ export async function startJmapMock(opts = {}) {
     maxSizeUpload: opts.maxSizeUpload ?? 10 * 1024 * 1024,
     maxQueryLimit: opts.maxQueryLimit ?? 100,
   };
-  const store = createStore({ futureRelease: opts.futureRelease ?? 0 });
+  const store = createStore({ futureRelease: opts.futureRelease ?? 0, now: opts.now });
   if (opts.seed !== false) {
     store.addMailbox({ id: 'mb-inbox', name: 'Inbox', role: 'inbox', sortOrder: 1 });
     store.addMailbox({ id: 'mb-drafts', name: 'Drafts', role: 'drafts', sortOrder: 2 });

@@ -4,10 +4,12 @@
 // editor canvas, sidebar thumbnails, and Reveal.js sections.
 
 import { flagged, frameClip } from './layout'
+import { hasAsset } from '../../kernel/src/sync/pictures.ts'
 import { offlineEnabled, isRemoteUrl, remoteSrcBlocked } from '../../kernel/src/net.ts'
-import type { BentoDoc, EmbedElement, Slide, SlideElement, SvgElement, TableElement } from './model'
+import type { BentoDoc, EmbedElement, ShapeElement, Slide, SlideElement, SvgElement, TableElement, TextElement } from './model'
 import { morphKey, paginates, isWebUrl, visiblePaint } from './model'
 import { chartSnapshotSvg } from './charts'
+import { shownAt } from './steps'
 import { renderMath as mathsLite, mathError } from './maths/index.ts'
 import { resolveMathHtml } from './maths/delimiters.ts'
 import { renderCodeInto } from './code'
@@ -37,6 +39,12 @@ export interface RenderOpts {
    *  "spaces" for `$ x^2 $`). Thumbnails, present, print and the static
    *  preview never pass it, so the hint never leaves the editor. */
   mathHint?: (what: string) => string
+  /** EDITOR CANVAS only: what to say in place of a picture this copy does not
+   *  have (pictures.ts in the kernel). Elsewhere its place stays empty. */
+  missingPicture?: string
+  /** PRINT only: draw the slide at this click step (elements above it
+   *  hidden). Absent draws every element — the final state. */
+  step?: number
 }
 
 /** Values dynamic field tokens resolve against, computed per slide. */
@@ -574,6 +582,21 @@ export function paintSafeShape<T extends {
 }
 
 /**
+ * strokeCap/strokeJoin: kernel shapeSvg predates them, so they are set on its
+ * output — every drawn node, never a defs/marker/clip/mask child, and never a
+ * cap shapeSvg chose itself (a hollow line tip needs butt). The values are
+ * enums the document gate checked.
+ */
+function strokeEnds(svg: Element, el: ShapeElement) {
+  if (!el.strokeCap && !el.strokeJoin) return
+  for (const n of svg.querySelectorAll('path,line,polyline,polygon,rect,ellipse,circle')) {
+    if (n.closest('defs,marker,clipPath,mask')) continue
+    if (el.strokeCap && !n.hasAttribute('stroke-linecap')) n.setAttribute('stroke-linecap', el.strokeCap)
+    if (el.strokeJoin && !n.hasAttribute('stroke-linejoin')) n.setAttribute('stroke-linejoin', el.strokeJoin)
+  }
+}
+
+/**
  * A chart option for the engine, with every string that could load something
  * removed (the engine writes option colours into svg fill/stroke attributes).
  * A copy; labels, names and template formatters pass unchanged unless they
@@ -692,6 +715,35 @@ export function renderTableHtml(el: TableElement, doc: BentoDoc): string {
  * element's `morphId` when set, else its `id` — so morph pairing can be
  * re-targeted without disturbing the stable identity used everywhere else.
  */
+/** Apply a text element's optional box styling (fill, border, radius, padding)
+ *  through the render-sink gates, clearing any previous box styles so morph
+ *  reset/completion always lands on the model's exact values. */
+export function applyTextBoxStyle(
+  node: HTMLElement,
+  el: Pick<TextElement, 'boxFill' | 'boxStroke' | 'boxStrokeWidth' | 'boxRadius' | 'boxPadding'>,
+) {
+  const bf = el.boxFill ? cssColor(el.boxFill, '') : ''
+  const hasFill = !!bf && bf !== 'transparent' && bf !== 'none'
+  const bsw = cssNum(el.boxStrokeWidth, 0, 1000)
+  const bs = el.boxStroke ? cssColor(el.boxStroke, '') : ''
+  const hasBorder = bsw > 0 && !!bs && bs !== 'transparent' && bs !== 'none'
+  const brad = cssNum(el.boxRadius, 0, 1e5)
+  const bpad = cssNum(el.boxPadding, 0, 1000)
+  node.style.boxSizing = hasFill || hasBorder || brad > 0 || bpad > 0 ? 'border-box' : ''
+  node.style.backgroundColor = hasFill ? bf : ''
+  if (hasBorder) {
+    node.style.borderStyle = 'solid'
+    node.style.borderWidth = `${bsw}px`
+    node.style.borderColor = bs
+  } else {
+    node.style.borderStyle = ''
+    node.style.borderWidth = ''
+    node.style.borderColor = ''
+  }
+  node.style.borderRadius = brad > 0 ? `${brad}px` : ''
+  node.style.padding = bpad > 0 ? `${bpad}px` : ''
+}
+
 export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts = {}): HTMLElement {
   el = visiblePaint(el) // the inspector's eye: paint switched off but kept
   const node = document.createElement('div')
@@ -709,6 +761,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       node.style.display = 'flex'
       node.style.flexDirection = 'column'
       node.style.justifyContent = VALIGN[el.valign]
+      applyTextBoxStyle(node, el)
       const inner = document.createElement('div')
       inner.className = 'bento-text-inner'
       // Base direction from the text itself. Without it every box is LTR, and
@@ -755,14 +808,20 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
         } else {
           inner.textContent = el.placeholder
           inner.style.opacity = '0.38'
+          inner.dataset.placeholder = '1'
         }
       }
       node.appendChild(inner)
       break
     }
-    case 'shape':
-      node.appendChild(shapeSvg(paintSafeShape(el)))
+    case 'shape': {
+      // a hand-written shape may leave the stroke width out: none, not NaN,
+      // which drew the whole shape as nothing
+      const svg = shapeSvg({ ...paintSafeShape(el), strokeWidth: cssNum(el.strokeWidth, 0, 1e6) })
+      strokeEnds(svg, el)
+      node.appendChild(svg)
       break
+    }
     case 'table':
       node.dataset.table = '1'
       node.innerHTML = renderTableHtml(el, doc)
@@ -772,6 +831,14 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       const imgSrc = assetSrc(doc, el.src)
       if (imgSrc) img.src = imgSrc
       else img.dataset.bentoOffline = '1'
+      if (opts.missingPicture && el.src?.startsWith('asset:') && !hasAsset(doc, el.src.slice(6))) {
+        const box = document.createElement('div')
+        box.dataset.missingPicture = '1'
+        box.textContent = opts.missingPicture
+        box.style.cssText = `width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:8px;text-align:center;font:14px/1.35 system-ui,sans-serif;color:#5b6675;background:#eef2f8;border:1px dashed #aeb8c6;border-radius:${cssNum(el.radius, 0)}px`
+        node.appendChild(box)
+        break
+      }
       img.draggable = false
       if (el.crop && !isIdentityCrop(el.crop)) {
         // A crop: the frame clips and carries the radius; the picture inside
@@ -986,7 +1053,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       // transform and a sensible rect, all true, all outside a clipping box.
       if (!renderCodeInto(inner, el, doc)) {
         // Fallback to unformatted text
-        inner.innerText = el.content
+        inner.innerText = el.content ?? ''
       }
       node.appendChild(inner)
       break
@@ -1057,6 +1124,7 @@ export function renderSlide(slide: Slide, doc: BentoDoc, opts: RenderOpts = {}):
   const hidden = flagged(slide, 'hidden') // a hidden frame hides what is inside it
   for (const el of slide.elements) {
     if (hidden.has(el.id)) continue
+    if (opts.step !== undefined && !shownAt(el, opts.step)) continue
     const node = renderElement(el, doc, { ...opts, fields })
     // a child of a clipping frame (layout.ts) shows only what lies inside it
     const clip = frameClip(el, byId)

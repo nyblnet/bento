@@ -4,8 +4,9 @@
 // selected, element properties otherwise. Bursts of 'input' events collapse
 // into a single undo checkpoint.
 
+import { buildAutofit } from './inspector/autofit'
 import type { Store } from '../store'
-import { uid, type Slide, type SlideElement } from '../model'
+import { backdropFirst, uid, type Slide, type SlideElement } from '../model'
 import { morphPairs } from './morph'
 
 import { revealInOrder, revealTogether, removeReveal } from './reveal'
@@ -21,15 +22,15 @@ import { buildSlidePanel } from './inspector/slide'
 import { fitTabNames, iconTab, roving, slidingPill } from './inspector/controls'
 import { layerBlock, buildLayoutRole } from './inspector/arrange'
 import { section, opBtn } from './inspector/fields'
-import { revealRow, buildPresentingProps, buildMorphProps, applySteps } from './inspector/animate'
-import { buildTextProps, buildTextFill, buildTextStroke } from './inspector/text'
+import { revealRow, buildPresentingProps, buildMultiAnimation, buildMorphProps, applySteps } from './inspector/animate'
+import { buildTextProps, buildTextFill, buildTextStroke, buildTextBoxStyle } from './inspector/text'
 import { buildShapeProps, buildShapeFill, buildShapeStroke, buildSharedPaint } from './inspector/shape'
 import { buildImageProps, buildMediaProps, buildCodeProps, buildEmbedProps } from './inspector/media'
 import { buildChartProps } from './inspector/chart'
 import { buildTableProps } from './inspector/table'
 import { buildAutoLayout, wrapInFrame } from './inspector/layout'
 import { reflowByArray, moveIntoFrame, moveOutBeside } from '../layout'
-import { buildShadow, buildBlur } from './inspector/effects'
+import { buildShadow, buildBlur, buildMultiShadow, buildMultiBlur } from './inspector/effects'
 
 export class PropsPanel {
   private burst = false
@@ -280,6 +281,7 @@ export class PropsPanel {
       const slide = this.store.slide
       if ('frame' in to) moveIntoFrame(slide, ids, to.frame, to.slot)
       else moveOutBeside(slide, ids, to.beside, to.above)
+      slide.elements = backdropFirst(slide.elements)
     }),
     rename: (id, name) => this.store.commit(() => {
       const el = this.store.element(id)
@@ -398,8 +400,9 @@ export class PropsPanel {
     componentHeader(this, els)
     layerBlock(this, els)
     buildSharedPaint(this, els)
-    section(this, t('Animation'))
-    revealRow(this, els)
+    buildMultiShadow(this, els)
+    buildMultiBlur(this, els)
+    buildMultiAnimation(this, els, () => revealRow(this, els))
   }
 
   private buildElementPanel(el: SlideElement) {
@@ -411,6 +414,7 @@ export class PropsPanel {
     section(this, t({ text: 'Text', shape: 'Shape', image: 'Image', svg: 'Diagram', chart: 'Chart', table: 'Table', code: 'Code', media: el.type === 'media' && el.kind === 'audio' ? 'Audio' : 'Video', embed: 'Embed' }[el.type]))
     const kindHead = this.host.lastElementChild!
     if (el.type === 'text') buildTextProps(this, el)
+    if (el.type === 'text') buildAutofit(this, el)
     if (el.type === 'shape') buildShapeProps(this, el)
     if (el.type === 'image') buildImageProps(this, el)
     if (el.type === 'chart') buildChartProps(this, el)
@@ -423,7 +427,7 @@ export class PropsPanel {
     // code) does not get the kind's name twice
     const next = kindHead.nextElementSibling
     if (!next || next.classList.contains('ed-section')) kindHead.remove()
-    if (el.type === 'text') { buildTextFill(this, el); buildTextStroke(this, el) }
+    if (el.type === 'text') { buildTextFill(this, el); buildTextStroke(this, el); buildTextBoxStyle(this, el) }
     if (el.type === 'shape') { buildShapeFill(this, el); buildShapeStroke(this, el) }
     buildShadow(this, el)
     buildBlur(this, el)
@@ -434,7 +438,7 @@ export class PropsPanel {
   }
 
   toast(message: string) {
-    document.querySelector('.ed-toast')?.remove()
+    document.querySelector('.ed-toast:not([data-kind="stands"])')?.remove() // (that one stays: Editor.toast)
     const t = document.createElement('div')
     t.className = 'ed-toast'
     t.textContent = message
@@ -587,7 +591,7 @@ export class PropsPanel {
       const slide = this.store.slide
       const picked = slide.elements.filter((e) => ids.has(e.id))
       const rest = slide.elements.filter((e) => !ids.has(e.id))
-      slide.elements = where === 'front' ? [...rest, ...picked] : [...picked, ...rest]
+      slide.elements = backdropFirst(where === 'front' ? [...rest, ...picked] : [...picked, ...rest])
     })
   }
 

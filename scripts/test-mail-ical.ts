@@ -384,6 +384,11 @@ H('iTIP: REQUEST in, REPLY out');
   const B = 'TZID=Europe/Berlin';
   const inst = parseIcs(cal(...vev('UID:series', `RECURRENCE-ID;${B}:20260108T100000`, `DTSTART;${B}:20260109T140000`, `DTEND;${B}:20260109T150000`, 'ORGANIZER:mailto:a@example.com'))).events[0];
   ok(/\r\nRECURRENCE-ID;TZID=Europe\/Berlin:20260108T100000\r\n/.test(makeReply(inst, 'b@example.com', 'accepted')), 'a reply to one instance of a series names that instance');
+  const noted = makeReply(e, 'bo.lee@example.com', 'tentative', undefined, ' Running late, ok; see you\r\nthere \u0007 ' + 'x'.repeat(90));
+  const unfolded = noted.replace(/\r\n[ \t]/g, '');
+  ok(/\r\nCOMMENT:Running late\\, ok\\; see you\\nthere  x{90}\r\n/.test(unfolded) && !/\u0007/.test(noted), 'a note is one COMMENT, escaped, folded, control characters dropped');
+  ok(noted.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75), 'and every line of it fits 75 octets');
+  ok(!/COMMENT/.test(makeReply(e, 'bo.lee@example.com', 'accepted', undefined, '  ')) && !/COMMENT/.test(text), 'no note, or only spaces: no COMMENT');
 }
 
 H('serialize -> parse round trip');

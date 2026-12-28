@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/draw — Change shape: the kind picker opened at a point (kindpicker.ts)
+   and the small outlines on the right-click menu's rows. The picker is the
+   Shapes menu's popup (styles.css .d-shapes, the kernel's .bkm-menu) placed
+   by its own left and top instead of under a button. */
+
+.d-kindpick { position: fixed; inset: 0 auto auto 0; width: 0; height: 0; z-index: 900; }
+.d-kindpick > .bkm-menu.d-shapes { position: fixed; top: 0; left: 0; width: min(420px, calc(100vw - 16px)); z-index: 900; }
+@media (pointer: coarse) { .d-kindpick .bkm-item { min-height: 44px; } }
+
+/* a row's outline in the right-click menu, between the tick and the words */
+.d-ctx-ico { flex: 0 0 24px; display: inline-grid; place-items: center; color: var(--ink-2); }
+.d-ctx-ico svg { display: block; }

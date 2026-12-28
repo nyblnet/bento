@@ -115,9 +115,42 @@ try {
     say('\n2. typing at a selected text box\n')
     await load([text('t', 200, 100, 600, 80, '', { placeholder: 'Click to add title' })])
     await deselect()
+    // double-clicking a placeholder clears the dimmed prompt straight away (#921):
+    // leaving without typing restores the placeholder instead of committing it
+    await p.mouse.dblclick(...(await centre('t'))); await p.waitForTimeout(150)
+    const editState = await p.evaluate(() => {
+      const inner = document.querySelector('.ed-stage-scale [data-el-id="t"] .bento-text-inner')
+      return inner ? { opacity: getComputedStyle(inner).opacity, text: inner.textContent ?? '' } : null
+    })
+    ok(editState?.opacity === '1' && editState.text === '', `double-clicking a placeholder uses final colour immediately and clears the prompt (${JSON.stringify(editState)})`)
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200)
+    const afterEsc = await p.evaluate(() => {
+      const inner = document.querySelector('.ed-stage-scale [data-el-id="t"] .bento-text-inner')
+      return inner ? { opacity: parseFloat(getComputedStyle(inner).opacity), text: inner.textContent ?? '' } : null
+    })
+    ok((await els())[0].html === '' && (afterEsc?.opacity ?? 1) < 0.5 && afterEsc?.text === 'Click to add title',
+      `Escape without typing leaves the box empty and restores the dimmed placeholder (html=${JSON.stringify((await els())[0].html)}, after=${JSON.stringify(afterEsc)})`)
+    // double-clicking and typing a bullet list stays at full opacity while editing
+    await p.mouse.dblclick(...(await centre('t'))); await p.waitForTimeout(150)
+    await p.keyboard.type('- First point', { delay: 20 })
+    const bulletOpacity = await p.evaluate(() => {
+      const inner = document.querySelector('.ed-stage-scale [data-el-id="t"] .bento-text-inner')
+      return inner ? getComputedStyle(inner).opacity : null
+    })
+    ok(bulletOpacity === '1', `typing a bullet list into a placeholder uses full opacity before blur (opacity ${bulletOpacity})`)
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200)
+    ok(/<li>First point<\/li>/.test((await els())[0].html), `bullet list committed (${JSON.stringify((await els())[0].html)})`)
+
+    await load([text('t', 200, 100, 600, 80, '', { placeholder: 'Click to add title' })])
+    await deselect()
     await p.mouse.click(...(await centre('t'))); await p.waitForTimeout(250)
     ok((await selection()).join() === 't', 'one click selects the placeholder')
     await p.keyboard.type('Revenue', { delay: 30 })
+    const typedOpacity = await p.evaluate(() => {
+      const inner = document.querySelector('.ed-stage-scale [data-el-id="t"] .bento-text-inner')
+      return inner ? getComputedStyle(inner).opacity : null
+    })
+    ok(typedOpacity === '1', `typing on a selected placeholder uses full opacity before blur (opacity ${typedOpacity})`)
     await p.keyboard.press('Escape'); await p.waitForTimeout(250)
     const after2 = await els()
     ok(after2.length === 1, `no rectangle was inserted (${after2.length} elements)`)

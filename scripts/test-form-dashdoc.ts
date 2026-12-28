@@ -21,6 +21,7 @@
 import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
 import { toCSV } from '../form/src/results.ts'
 import { toDashDoc } from '../form/src/dashdoc.ts'
+import { encodeFile } from '../form/src/attach.ts'
 import {
   FORMAT as DASH_FORMAT, FORMAT_VERSION as DASH_VERSION, parseDoc, rowCount,
   type DashDoc, type TableSheet,
@@ -238,7 +239,7 @@ H('an item type this build does not know degrades to text')
     { id: 'name', type: 'text', label: 'Name' },
     { id: 'rank', type: 'ranking', label: 'Rank these', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
     { id: 'grid', type: 'matrix', label: 'Grid', options: 'not an array' },
-    { id: 'sig', type: 'signature', label: '' },
+    { id: 'sig', type: 'hologram', label: '' },
     { id: 'pet', type: 'choice', label: 'Pet', options: 'gone' },
     { id: 'likes', type: 'multi', label: 'Likes' },
   ] as unknown as Item[]
@@ -314,6 +315,46 @@ H('the later question types: typed where dash has a type, text otherwise')
     `their values ${J([col(l.sheet, 'Coming'), col(l.sheet, 'Stars'), col(l.sheet, 'Agree')])}`)
   ok(col(l.sheet, 'Email')[0] === '=x@example.com' && col(l.sheet, 'Rank')[0] === '["b","a"]' && col(l.sheet, 'Grid')[0] === '{"r1":"g"}',
     'a ranking and a grid arrive as the stored answer in text; an address starting with = stays text')
+}
+
+H('calculations: a number column per variable, as in the CSV')
+{
+  const items: Item[] = [
+    { id: 'size', type: 'choice', label: 'Size', options: [{ id: 's', label: 'Small', add: { price: 10 } }, { id: 'l', label: 'Large', add: { price: 20.5 } }] },
+    { id: 'qty', type: 'number', label: 'Qty', addAnswer: { price: 0.5 } },
+  ]
+  const d: FormDoc = { ...form(items, [resp('a', 0, { size: 's', qty: 2 }), resp('b', 1, { size: 'l' })]), vars: [{ id: 'price', name: 'Total' }] }
+  const l = land(d)
+  clean(l, 'a form with a calculation')
+  ok(names(l.sheet).at(-1) === 'Total' && types(l.sheet).at(-1) === 'number', 'the variable is the last column, a number, named by its name')
+  ok(J(col(l.sheet, 'Total')) === J([11, 20.5]), 'its values are the computed totals')
+  ok(J(names(l.sheet).slice(4)) === J(toCSV(d).split('\r\n')[0].split(',').slice(3)), 'the same headers as the CSV')
+}
+
+H('a signature and a file: what the dataset gets')
+{
+  const file = encodeFile({ name: '=evil().txt', type: 'text/plain', size: 3, data: 'YWJj' })
+  const d = form([{ id: 's', type: 'signature', label: 'Sig' }, { id: 'f', type: 'file', label: 'Doc' }], [
+    resp('r1', 0, { s: 'M1 1L2 2', f: file }),
+    resp('r2', 1, { s: 'typed:Ada' }),
+    resp('r3', 2, { s: '<svg onload=x>', f: { name: 'x' } }),
+  ])
+  const l = land(d)
+  clean(l, 'signature and file')
+  ok(J(types(l.sheet).slice(4)) === J(['text', 'text']) && J(col(l.sheet, 'Sig')) === J(['signed', 'signed', null]) && J(col(l.sheet, 'Doc')) === J(['=evil().txt', null, null])
+    && !l.json.includes('YWJj') && !l.json.includes('M1 1'),
+  'a signature is "signed" or blank, a file its name as text; no stroke and no byte reaches the dataset')
+}
+
+H('a form in several languages: the language column is the CSV\'s')
+{
+  const items: Item[] = [{ id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }] }]
+  const d = { ...form(items, [resp('r1', 0, { pet: 'c' }, { lang: 'de' }), resp('r2', 1, { pet: 'c' })]), languages: ['en', 'de'] } as FormDoc
+  const l = land(d)
+  clean(l, 'a multilingual form')
+  ok(names(l.sheet).includes('language') && names(l.sheet).indexOf('language') === names(l.sheet).indexOf('revision') + 1, 'a language column after the revision')
+  const at = names(l.sheet).indexOf('language')
+  ok(J((l.sheet.data[l.sheet.columns[at].id] as { v: unknown[] }).v) === J(['de', null]), 'holding the language, blank where none was recorded')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

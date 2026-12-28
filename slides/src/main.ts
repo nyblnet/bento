@@ -9,7 +9,7 @@ import { anim } from './anim'
 import { configureApp } from '../../kernel/src/app.ts'
 import { deckWindowTitle } from './wintitle'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { allowHostRelay, startNetGuard } from '../../kernel/src/net.ts'
+import { allowHostRelay, onOfflineSwitch, startNetGuard } from '../../kernel/src/net.ts'
 import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, downloadFile,
   suggestedFileName, parseEnvelope, decryptEnvelope, setEncryptionPassword,
@@ -19,7 +19,7 @@ import { maybeShowReturnGate } from './editor/returngate'
 import { buildSlidePreview } from './preview'
 import { APP_VERSION, checkForUpdates, buildUpdatedFile, applyUpdate, sandboxed } from './update'
 import { i18nApi, t, applyDirection } from './i18n'
-import { parseDoc, type BentoDoc, type TextElement } from './model'
+import { isTemplate, parseDoc, type BentoDoc, type TextElement } from './model'
 import { compactDoc, compactJson } from './compact'
 import { agentCopy } from './envelope'
 import { parseDocInputReport, fitAutoHeights, restack, type LoadReport } from './compactload'
@@ -108,7 +108,7 @@ if (envelope) {
   // Whether this is OUR starter or someone's document is knowable only here —
   // downstream the two are indistinguishable, and the difference is what stops
   // the return gate appearing over real work.
-  bootWith(parsed || starterDoc(), !parsed)
+  bootWith(parsed || starterDoc(), !parsed, !!parsed && isTemplate(embedded!))
 }
 
 /** Encrypted file: ask for the password (looping on failure), then boot. */
@@ -145,7 +145,7 @@ async function passwordGate() {
     reportGuard(guardOpenedDoc(doc)) // the password proves who can read it, not what it holds
     setEncryptionPassword(pass) // saves + updates keep writing encrypted
     gate.remove()
-    bootWith(doc)
+    bootWith(doc, false, isTemplate(json))
   }
   button.addEventListener('click', () => void tryUnlock())
   input.addEventListener('keydown', (e) => {
@@ -154,7 +154,7 @@ async function passwordGate() {
   input.focus()
 }
 
-function bootWith(doc: BentoDoc, docIsFresh = false) {
+function bootWith(doc: BentoDoc, docIsFresh = false, fromTemplate = false) {
   // Every derived value once, before anything renders (derive.ts): palette
   // and token literals, component copies, frame layout, connector endpoints,
   // stack fallbacks. A file saved by this app already carries them, so this
@@ -166,7 +166,7 @@ function bootWith(doc: BentoDoc, docIsFresh = false) {
   derive(doc, deriveMemory(doc))
   if (doc.collab?.role === 'audience') audienceMode(doc)
   else if (doc.readonly) playerMode(doc)
-  else editorMode(doc, docIsFresh)
+  else editorMode(doc, docIsFresh, fromTemplate)
 }
 
 /**
@@ -188,30 +188,42 @@ function audienceMode(doc: BentoDoc) {
 
   const store = new Store(doc)
   const session = new SyncSession(store)
+  let ended = false // access to the deck was reset in this browser: this copy follows no show any more
+  session.onOldKeys(() => { ended = true })
   joinFromDoc(session, store)
+  // opened while offline mode was on: it joins once that is off
+  const unSwitch = onOfflineSwitch((offline) => { if (!offline) joinFromDoc(session, store) })
 
   let exited = false
   let unsubscribeDoc: (() => void) | null = null
   const exitCard = () => {
     if (exited) return
     exited = true
+    unSwitch()
     disconnectOnline(session)
     unsubscribeDoc?.()
     const card = document.createElement('div')
     card.className = 'ed-player'
     card.innerHTML =
       `<div class="ed-playercard"><h1>${doc.title.replace(/</g, '&lt;')}</h1>` +
-      `<p>${t('You left the show — reopen this file to rejoin')}</p></div>`
+      `<p>${ended ? t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.') : t('You left the show — reopen this file to rejoin')}</p></div>`
     document.body.appendChild(card)
   }
 
+  const looks = () => ({
+    ids: doc.slides.map((s) => s.id),
+    shared: JSON.stringify([doc.theme, doc.size, Object.keys(doc.assets ?? {})]), // what every slide is drawn with
+    slides: doc.slides.map((s) => JSON.stringify(s)),
+  })
+  let drawn = looks() // as startPresentation draws it now; the first snapshot can come before onDocChange
   const show = startPresentation(doc, 0, exitCard, {
     broadcast: { audience: true, onShow: (fn) => session.onShow(fn) },
-    onDocChange: ({ slidesEl, deck, buildSection }) => {
+    onDocChange: ({ slidesEl, deck, buildSection, redrawn }) => {
       const applyDoc = () => {
         const cur = deck.getIndices().h
-        const curId = doc.slides[cur]?.id
-        if (doc.slides.length !== slidesEl.children.length) {
+        const was = drawn, curId = was.ids[cur]
+        drawn = looks()
+        if (drawn.ids.join('\n') !== was.ids.join('\n')) {
           // structural change: rebuild the section list and re-settle on the
           // same slide BY ID (an insert before it must not move the audience)
           slidesEl.replaceChildren(...doc.slides.map(buildSection))
@@ -219,16 +231,18 @@ function audienceMode(doc: BentoDoc) {
           const back = doc.slides.findIndex((sl) => sl.id === curId)
           show.goTo(back >= 0 ? back : Math.min(cur, doc.slides.length - 1))
         } else {
-          // content change: re-render the current slide in place (no fx replay —
-          // the slide is already shown; entrance fx run on slidechange only).
+          // content change: re-render each changed slide in place, shown or not (no
+          // fx replay — entrance fx run on slidechange only).
           // The CONTENTS of a fresh section, not the section itself: a
           // <section> nested inside a <section> is a vertical slide to Reveal,
           // and the next arrow would descend into it instead of advancing.
-          const section = slidesEl.children[cur] as HTMLElement | undefined
-          const slide = doc.slides[cur]
-          if (section && slide) section.replaceChildren(...buildSection(slide, cur).childNodes)
+          doc.slides.forEach((slide, i) => {
+            if (drawn.slides[i] !== was.slides[i] || drawn.shared !== was.shared) slidesEl.children[i]?.replaceChildren(...buildSection(slide, i).childNodes)
+          })
         }
+        redrawn()
       }
+      applyDoc()
       unsubscribeDoc = store.on('doc', applyDoc)
     },
   })
@@ -266,7 +280,7 @@ function playerMode(doc: BentoDoc) {
   start()
 }
 
-function editorMode(doc: BentoDoc, docIsFresh = false) {
+function editorMode(doc: BentoDoc, docIsFresh = false, fromTemplate = false) {
 
 document.title = deckWindowTitle(doc.title)
 
@@ -275,7 +289,7 @@ document.title = deckWindowTitle(doc.title)
 if (doc.fonts?.length) injectFonts(doc)
 
 const store = new Store(doc)
-const editor = new Editor(document.getElementById('app')!, store)
+const editor = new Editor(document.getElementById('app')!, store, fromTemplate)
 
 // A returning visitor who saved from this origin before is told so, rather
 // than handed a silent blank starter that reads as lost work. No-ops off the
@@ -358,12 +372,14 @@ dismissSplash()
     /**
      * Start an online session (mints doc.collab, connects the relay). Returns
      * status only — `{ started, online }` — never the session block: the keys
-     * stay in the document, where the share copies take them from.
+     * stay in the document, where the share copies take them from. The first share
+     * gives the deck its keys, which takes a moment: wait until `online()` is not
+     * 'off' before you serialize a copy to send.
      */
     share: () => {
       // same guard as editor.goLive(): an audience copy never mints a session
       const started = store.doc.collab?.role !== 'audience'
-      if (started) void startSharing(session, store)
+      if (started) void startSharing(session, store).then(() => session.tellTabs())
       return { started, online: onlineTransport()?.status ?? 'off' }
     },
     unshare: () => stopSharing(session, store),

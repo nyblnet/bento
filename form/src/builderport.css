@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the editors ported into the builder's inspector (builder.ts:
+   Question | Logic | Form). The inspector is a column about 312px wide, so
+   what was laid out for the full-width builder goes to one column here.
+   Logical properties only; palette variables only. */
+
+/* a section that brings its own heading (endings, calculations, the flow) */
+.fmb-sec-bare > .fm-build-h:first-child { margin-block-start: 0; }
+.fmb-insp .fm-build-h { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 8px; }
+
+/* Insert answer…: the caption, then the menu under it */
+.fmb-recall .fm-recall-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.fmb-recall + .fmb-recall { margin-block-start: 8px; }
+
+/* Design: one column, the preview under the controls */
+.fmb-insp .fm-design-body { grid-template-columns: minmax(0, 1fr); }
+.fmb-insp .fm-design-swatches { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.fmb-insp .fm-design .fm-build-field, .fmb-insp .fm-design .fm-build-field.fm-build-narrow { flex: 1 1 100%; }
+.fmb-insp .fm-design { padding: 0; border: 0; background: none; }
+
+/* rules after a page and endings: each rule reads on its own lines */
+.fmb-insp .fm-flow-rule { grid-template-columns: auto 1fr; }
+.fmb-insp .fm-flow-rule > * { min-width: 0; }
+.fmb-insp .fm-flow-rule > .fm-input { grid-column: 2; width: 100%; }
+.fmb-insp .fm-flow-rule > .fm-flow-word { grid-column: 1; }
+.fmb-insp .fm-flow-rule > .fm-btn { grid-column: 1 / -1; justify-self: start; }
+.fmb-insp .fm-flow-ending, .fmb-insp .fm-calc-var { padding: 10px; border-radius: 8px; background: var(--chrome); }
+.fmb-insp .fm-flow-ending + .fm-flow-ending, .fmb-insp .fm-calc-var + .fm-calc-var { margin-block-start: 8px; }
+.fmb-insp .fm-calc-adds { padding-inline-start: 0; }
+.fmb-insp .fm-flow-list { padding-inline-start: 18px; font-size: 13px; }
+
+/* the canvas: a signature's box */
+.fmb-pv-sig { height: 64px; max-width: 420px; align-items: flex-end; padding-bottom: 8px; }
+
+/* a field edited in place draws a real outline when focused, so forced
+   colours (which drop box-shadow) show it too */
+.fmb-ghost:focus-visible, .fmb-card .fm-build-opt > .fm-input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }

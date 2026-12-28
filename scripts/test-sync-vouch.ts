@@ -86,7 +86,10 @@ class FakeSocket {
   constructor(url: string) { this.url = url; FakeSocket.last = this; FakeSocket.all.push(this) }
   addEventListener(t: string, fn: Listener) { this.ls.set(t, [...(this.ls.get(t) ?? []), fn]) }
   removeEventListener(t: string, fn: Listener) { this.ls.set(t, (this.ls.get(t) ?? []).filter((f) => f !== fn)) }
-  send(s: string) { this.sent.push(s); FakeSocket.relay?.(this, s) }
+  send(s: string) {
+    if (s === 'ping') { setTimeout(() => this.onmessage?.({ data: 'pong' } as never), 0); return } // as the relay answers it
+    this.sent.push(s); FakeSocket.relay?.(this, s)
+  }
   /** a fake relay's answer to each frame the client sends */
   static relay: ((ws: FakeSocket, text: string) => void) | null = null
   close() { this.readyState = 3; this.fire('close', {}) }
@@ -101,6 +104,14 @@ class FakeSocket {
   deliver(env: Record<string, unknown>) { this.fire('message', { data: JSON.stringify(env) }) }
 }
 ;(globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket
+// A browser that stores. One that does not makes a copy wait before it connects, which has a row
+// of its own at the end.
+const stored = new Map<string, string>()
+let storing = true
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (k: string) => stored.get(k) ?? null, removeItem: (k: string) => void stored.delete(k),
+  setItem: (k: string, v: string) => { if (!storing) throw new Error('blocked'); stored.set(k, String(v)) },
+} })
 
 const { OnlineTransport: KernelTransport } = await import('../kernel/src/sync/online.ts')
 const { OnlineTransport: DashTransport } = await import('../dash/src/sync/online.ts')
@@ -396,12 +407,15 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
       return ws
     }
     // edit frames sent on every socket so far, and the ops in each
-    const frames = async () => {
+    // (without the empty ones, which say that a snapshot sent before them arrived: `proofs`)
+    const frames = async () => (await sentFrames()).flat().filter((f) => f.length)
+    const proofs = async () => (await sentFrames()).map((f) => f.filter((o) => !o.length).length)
+    const sentFrames = async () => Promise.all(sockets.map(async (ws) => {
       const out: number[][] = []
-      for (const ws of sockets) for (const t of ws.sent) if ((JSON.parse(t) as { p?: number }).p === 1) out.push((await open(t)).ops.map((o) => o.s))
+      for (const t of ws.sent) if ((JSON.parse(t) as { p?: number }).p === 1) out.push((await open(t)).ops.map((o) => o.s))
       return out
-    }
-    return { s, notices, sockets, edit, connect, frames }
+    }))
+    return { s, notices, sockets, edit, connect, frames, proofs }
   }
   const need = (w: Awaited<ReturnType<typeof world>>, a: string, vv: Record<string, number>) => w.s.onFrame({ t: 'need', a, vv, pv: 2 })
 
@@ -449,6 +463,7 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
     ok(last.length === 2 && last[0].join() === '1,2,3' && last[1].join() === '4', `${label}, then room again: all four arrive (${JSON.stringify(last)})`)
     await wait(1200)
     ok((await w.frames()).length === after + 3, `${label}, then room again: and nothing is sent twice after that`)
+    ok((await w.proofs()).every((n) => n <= 1), `${label}: at most one empty frame on each connection (${await w.proofs()})`)
   }
   {
     // one edit frame at a time: the next waits for this one's ack
@@ -504,15 +519,17 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
     ok((await w.frames()).length === mid + 1, `${label}: another copy's hello is answered (${(await w.frames()).length - mid})`)
   }
   {
+    // this relay refuses everything, so also the small stand-in sent in the edit's place (test-sync-large.ts has the real one)
     const label = 'one edit too large on its own'
     const w = await world('too-large')
     w.edit('one')
     await w.connect()
     await wait(600)
-    ok(w.s.log.length === 0 && w.notices[0]?.code === 'too-large' && w.notices[0].permanent === true, `${label}: it leaves the log, and the notice says it won't be shared`)
+    ok(w.s.log.length === 0 && w.notices.length === 1 && w.notices[0]?.code === 'too-large' && w.notices[0].permanent === true, `${label}: it leaves the log, and the notice says it won't be shared`)
     for (let i = 0; i < 5; i++) need(w, 'new-copy', { other: i })
     await wait(1200)
-    ok((await w.frames()).length === 1, `${label}: it is never sent again`)
+    const sent = (await Promise.all(w.sockets.flatMap((ws) => ws.sent).filter((t) => (JSON.parse(t) as { p?: number }).p === 1).map(open))).flatMap((f) => f.ops)
+    ok(sent.length === 2 && sent[0].op === 'set' && sent[1].op === 'del' && sent[1].s === sent[0].s, `${label}: it is never sent again, nor is its stand-in (${sent.map((o) => o.op)})`)
     // what its notice says: later changes in this session wait behind it for
     // everyone else; a reopened deck (a new session) goes through
     const { SyncState } = await import('../slides/src/sync/crdt.ts')
@@ -705,6 +722,27 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
   const r = JSON.parse(line) as { connecting: number; built: number }
   ok(r.built === 0, `no socket is constructed in a sandboxed embed — netWebSocket refuses first (built=${r.built})`)
   ok(r.connecting === 1, `connect() runs once then stops — SandboxedError is terminal, no retry flap (connecting=${r.connecting}; a retry loop climbs past 1)`)
+}
+
+// ——— where nothing can be stored, a copy asks the other windows before it connects ———
+{
+  console.log('a browser that stores nothing: a copy waits for the other windows before it connects…')
+  const connects = async () => {
+    FakeSocket.last = null
+    const t0 = performance.now()
+    const tr = new KernelTransport('wss://relay.test/d/rWAITWAITWAITWAITWAITWAITWAITWAITWAITWAITWAI', keyB64, 'doc-1', () => {},
+      { onSnap() {}, getSnapshot: () => ({ doc: { docId: 'doc-1' }, state: { v: 2 } as never }), onOpen() {}, onReady: () => false }, undefined)
+    while (!FakeSocket.last && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 5))
+    const ms = FakeSocket.last ? performance.now() - t0 : Infinity
+    tr.close()
+    return ms
+  }
+  const at = await connects()
+  storing = false
+  const later = await connects()
+  storing = true
+  // (a timer may fire a moment early, never late enough to matter here)
+  ok(at < later && later >= 290 && later < 5000, `it connects after 0.3 s there, and does not wait where it can store (${Math.round(later)} ms, ${Math.round(at)} ms)`)
 }
 
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)

@@ -5,7 +5,7 @@ import { tokenBind } from './tokenbind'
 import type { PropsPanel } from '../panels'
 import type { ShapeElement, LineEnding, PaintLayer, StrokeLayer, SlideElement, TextElement } from '../../model'
 import { TIPS } from '../../tips'
-import { optLabel, parseColor, SHADOW_PRESETS, roving, relOf } from './controls'
+import { optLabel, parseColor, relOf } from './controls'
 import { applyRel } from './numexpr'
 import { row, labeledSelect, toggle, section, field, mini, opBtn } from './fields'
 import { ICONS } from '../../icons'
@@ -15,6 +15,7 @@ import { colorAlpha, gradientRows, gradientChip, paintHost, sharedLink } from '.
 import { segmented } from './fields'
 import { BOOL_OPS, boolUi, flatten, release, setOp } from '../booleans'
 import { openCtxMenu } from '../ctxmenu'
+import { isCompoundPath } from '../lineedit'
 import { paintRow, colorCatalog } from './paintrow'
 
 /** What only some shapes have: line tips, a second arrow head, a boolean's operation. */
@@ -40,8 +41,9 @@ export function buildShapeProps(p: PropsPanel, el: ShapeElement) {
   }
   // Tips: lines, and open paths (a curved line or connector, #302). The
   // options are tips.ts's catalogue — display labels localized, values the
-  // model's words. A closed path (polygon) has no ends to tip.
-  if (el.shape === 'line' || (el.shape === 'path' && !/z\s*$/i.test(el.d ?? ''))) {
+  // model's words. A closed path (polygon) has no ends to tip, nor has a
+  // compound one (an icon, a boolean result): its "ends" are subpath seams.
+  if (el.shape === 'line' || (el.shape === 'path' && !/z\s*$/i.test(el.d ?? '') && !isCompoundPath(el.d))) {
     // start · swap · end, each a glyph that opens the catalogue as previews
     const set = (k: 'lineStart' | 'lineEnd', v: string) =>
       p.mutate(el.id, (e) => { (e as ShapeElement)[k] = v === 'none' ? undefined : (v as LineEnding) }, true)
@@ -445,12 +447,12 @@ function tipPicker(name: string, kind: string | undefined, atStart: boolean, pic
 }
 
 /**
- * Fill, Stroke and Shadow for several elements at once — shown when they all
- * have that property in the same form (every one a closed shape with a single
- * fill, every one a text box…), so recolouring three cards is one edit, not
- * three. A value they disagree on reads Mixed; a pick sets them all, one undo
- * step. A paint stack or a gradient is the element's own: such a selection
- * shows no shared Fill rather than one that would flatten it.
+ * Fill and Stroke for several elements at once — shown when they all have that
+ * property in the same form (every one a closed shape with a single fill,
+ * every one a text box…), so recolouring three cards is one edit, not three.
+ * A value they disagree on reads Mixed; a pick sets them all, one undo step.
+ * A paint stack or a gradient is the element's own: such a selection shows no
+ * shared Fill rather than one that would flatten it.
  */
 export function buildSharedPaint(p: PropsPanel, els: SlideElement[]) {
   const shapes = els.every((e) => e.type === 'shape') ? els as ShapeElement[] : null
@@ -511,33 +513,4 @@ export function buildSharedPaint(p: PropsPanel, els: SlideElement[]) {
       field(p, w)
     }
   }
-  // Shadow: added to every element, removed from every one, a preset for all
-  const shadowed = els.filter((e) => e.shadow)
-  section(p, t('Shadow'), shadowed.length
-    ? { add: false, hint: t('Remove shadow'), run: () => each((e) => { delete e.shadow }, true) }
-    : { add: true, hint: t('Add shadow'), run: () => each((e) => { e.shadow = { ...Object.values(SHADOW_PRESETS)[0] } }, true) })
-  if (!shadowed.length) return
-  const same = els.every((e) => JSON.stringify(e.shadow) === JSON.stringify(els[0].shadow))
-  const current = same ? Object.entries(SHADOW_PRESETS).find(([, s]) => JSON.stringify(s) === JSON.stringify(els[0].shadow))?.[0] : undefined
-  const tiles = document.createElement('div')
-  tiles.className = 'ed-shadow-tiles'
-  tiles.setAttribute('role', 'radiogroup')
-  tiles.setAttribute('aria-label', t('Shadow'))
-  for (const [key, sh] of Object.entries(SHADOW_PRESETS)) {
-    const b = document.createElement('button')
-    b.type = 'button'
-    b.className = 'ed-shadow-tile'
-    b.setAttribute('role', 'radio')
-    b.setAttribute('aria-checked', String(key === current))
-    const swatch = document.createElement('span')
-    swatch.className = 'ed-shadow-swatch'
-    swatch.style.boxShadow = `${(sh.x ?? 0) / 4}px ${(sh.y ?? 0) / 4}px ${sh.blur / 4}px ${sh.color}`
-    const name = document.createElement('span')
-    name.textContent = optLabel(key)
-    b.append(swatch, name)
-    b.addEventListener('click', () => each((e) => { e.shadow = { ...SHADOW_PRESETS[key] } }, true))
-    tiles.appendChild(b)
-  }
-  roving(tiles, 'radio')
-  p.host.appendChild(tiles)
 }

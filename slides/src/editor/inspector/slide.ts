@@ -16,11 +16,14 @@ import {
   MORPH_DURATION_MIN,
   resolveMorphDuration,
 } from '../../blueprint'
+import { AUTO_ADVANCE_MAX, AUTO_ADVANCE_MIN, isDeckAutoAdvanceEnabled } from '../../autoadvance'
 import { ROW_TIPS } from './controls'
 import { slideLabel, syncStateFromParent } from './animate'
 import { ICONS } from '../../icons'
 import { CODE_SCOPES, DEFAULT_CODE_COLORS } from '../../code'
 import { buildBrandProps } from './brand'
+import { requestThemeGallery } from '../themegallery'
+import { dropBackdrop, fitBackdrops } from '../../themes'
 
   // --- builders ---------------------------------------------------------------
 
@@ -40,7 +43,8 @@ export function buildSlidePanel(p: PropsPanel) {
   const slideId = slide.id
   section(p, t('Slide'))
   row(p, 'Background', color(p, slide.background, (v, fin) =>
-    p.editSlideAttrs(slideId, (slide: Slide) => { slide.background = v }, fin),
+    // the slide's own colour shows: a theme backdrop over it would hide it
+    p.editSlideAttrs(slideId, (slide: Slide) => { slide.background = v; dropBackdrop(slide) }, fin),
     { id: null, path: 'background', slide }))
   // Hidden slides stay in the deck and stay editable; they drop out of the
   // walk, the PDF and the file thumbnail. Offered only on ordinary slides —
@@ -64,6 +68,43 @@ export function buildSlidePanel(p: PropsPanel) {
       hint.className = 'ed-hint'
       hint.textContent = t('Stays in the show without a number of its own — its page-number field shows the previous slide’s. Use it for build-up steps or a divider that shouldn’t count.')
       p.host.appendChild(hint)
+    }
+    const deckAuto = p.store.doc.present?.autoAdvance
+    const hasDeckAuto = typeof deckAuto === 'number' && Number.isFinite(deckAuto) && deckAuto > 0
+    // a hidden slide never takes the deck's time (autoadvance.ts), only its own
+    if (hasDeckAuto && !slide.hidden) {
+      const mode = slide.autoAdvance === undefined ? 'deck' : slide.autoAdvance <= 0 ? 'off' : 'custom'
+      row(p, 'Slide timing', labeledSelect(
+        [['deck', t('Deck default')], ['off', t('Off (manual)')], ['custom', t('Custom')]],
+        mode,
+        (v) => p.editSlideAttrs(slideId, (slide: Slide) => {
+          if (v === 'deck') delete slide.autoAdvance
+          else if (v === 'off') slide.autoAdvance = 0
+          else slide.autoAdvance = deckAuto
+        }, true),
+      ))
+      if (mode === 'custom') {
+        row(p, 'Advance after (s)', number(
+          slide.autoAdvance ?? deckAuto,
+          1,
+          (v, fin) => p.editSlideAttrs(slideId, (slide: Slide) => {
+            const clamped = Math.round(Math.min(AUTO_ADVANCE_MAX, Math.max(AUTO_ADVANCE_MIN, v)) * 100) / 100
+            slide.autoAdvance = clamped
+          }, fin),
+          { min: AUTO_ADVANCE_MIN, max: AUTO_ADVANCE_MAX },
+        ))
+      }
+    } else {
+      row(p, 'Advance after (s)', number(
+        slide.autoAdvance && slide.autoAdvance > 0 ? slide.autoAdvance : 0,
+        1,
+        (v, fin) => p.editSlideAttrs(slideId, (slide: Slide) => {
+          const clamped = Math.round(Math.min(AUTO_ADVANCE_MAX, Math.max(AUTO_ADVANCE_MIN, v)) * 100) / 100
+          if (clamped <= 0) delete slide.autoAdvance
+          else slide.autoAdvance = clamped
+        }, fin),
+        { min: AUTO_ADVANCE_MIN, max: AUTO_ADVANCE_MAX },
+      ))
     }
   }
 
@@ -131,7 +172,8 @@ export function buildSlidePanel(p: PropsPanel) {
     b.append(shape, cap)
     b.addEventListener('click', () => {
       const s = PAGE_PRESETS[key]
-      if (s) p.edit(() => { p.store.doc.size = { width: s.w, height: s.h } }, true)
+      // a theme backdrop stays full-bleed on the new page, in the same step
+      if (s) p.edit(() => { p.store.doc.size = { width: s.w, height: s.h }; fitBackdrops(p.store.doc) }, true)
       else { size.hidden = false; for (const x of tiles.children) x.setAttribute('aria-checked', String(x === b)) }
     })
     tiles.appendChild(b)
@@ -147,9 +189,9 @@ export function buildSlidePanel(p: PropsPanel) {
   size.className = 'ed-grid2'
   size.append(
     mini(t('W'), dw, (v, fin) =>
-      p.edit(() => { p.store.doc.size.width = Math.round(v) }, fin), undefined, { min: 320, max: 4000 }),
+      p.edit(() => { p.store.doc.size.width = Math.round(v); fitBackdrops(p.store.doc) }, fin), undefined, { min: 320, max: 4000 }),
     mini(t('H'), dh, (v, fin) =>
-      p.edit(() => { p.store.doc.size.height = Math.round(v) }, fin), undefined, { min: 320, max: 4000 }),
+      p.edit(() => { p.store.doc.size.height = Math.round(v); fitBackdrops(p.store.doc) }, fin), undefined, { min: 320, max: 4000 }),
   )
   size.firstElementChild!.setAttribute('title', t('Custom slide width in pixels'))
   size.lastElementChild!.setAttribute('title', t('Custom slide height in pixels'))
@@ -163,7 +205,7 @@ export function buildSlidePanel(p: PropsPanel) {
   // Each writes `undefined` at its default rather than the default value, so a
   // deck that never touches these carries no `present` block at all.
   const pres = p.store.doc.present ?? {}
-  const setPresent = (k: 'slideNumber' | 'progress' | 'controls' | 'numberHidden', v: boolean, dflt: boolean) =>
+  const setPresent = (k: 'slideNumber' | 'progress' | 'controls' | 'numberHidden' | 'loop', v: boolean, dflt: boolean) =>
     p.edit(() => {
       const d = p.store.doc
       const cur = { ...(d.present ?? {}) }
@@ -198,6 +240,28 @@ export function buildSlidePanel(p: PropsPanel) {
     }, fin),
     { min: MORPH_DURATION_MIN, max: MORPH_DURATION_DECK_MAX },
   ))
+  row(p, 'Auto-advance (s)', number(
+    pres.autoAdvance && pres.autoAdvance > 0 ? pres.autoAdvance : 0,
+    1,
+    (v, fin) => p.edit(() => {
+      const d = p.store.doc
+      const cur = { ...(d.present ?? {}) }
+      const clamped = Math.round(Math.min(AUTO_ADVANCE_MAX, Math.max(AUTO_ADVANCE_MIN, v)) * 100) / 100
+      if (clamped <= 0) delete cur.autoAdvance
+      else cur.autoAdvance = clamped
+      if (Object.keys(cur).length) d.present = cur
+      else delete d.present
+    }, fin),
+    { min: AUTO_ADVANCE_MIN, max: AUTO_ADVANCE_MAX },
+  ))
+  row(p, 'Loop slideshow', toggle(pres.loop ?? false,
+    (v) => setPresent('loop', v, false)))
+  if (isDeckAutoAdvanceEnabled(p.store.doc)) {
+    const hint = document.createElement('p')
+    hint.className = 'ed-hint ed-status ed-auto-wait'
+    hint.textContent = t('Auto-advance waits while the show’s window is covered or minimised.')
+    p.host.appendChild(hint)
+  }
   // the editor's top bar for this deck: name and logos (theme.brand)
   buildBrandProps(p)
 
@@ -302,6 +366,16 @@ export function buildThemeProps(p: PropsPanel) {
   // This section only points there — listing them again here made "theme" and
   // "tokens" look like two systems.
   section(p, t('Theme'))
+  // the whole look in one click: the gallery restyles every slide (one undo step)
+  if (!p.store.readOnly) {
+    const gallery = document.createElement('button')
+    gallery.type = 'button'
+    gallery.className = 'ed-btn ed-btn-block ed-theme-gallery-btn'
+    gallery.textContent = t('Themes…')
+    gallery.title = t('Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.')
+    gallery.addEventListener('click', () => requestThemeGallery(p.store, { toast: (m) => p.toast(m) }))
+    p.host.appendChild(gallery)
+  }
   const link = document.createElement('button')
   link.type = 'button'
   link.className = 'ed-btn ed-btn-block ed-theme-tokens'

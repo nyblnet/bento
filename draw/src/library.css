@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/draw — the shape library panel (libpanel.ts). The suite's tokens
+   (styles.css), nothing of its own. A floating shelf at the end of the stage
+   on a computer, a sheet from the bottom on a phone. The thumbnails sit on
+   the paper colour in every theme: a drawing's colours are the author's. */
+
+.d-lib {
+  position: absolute; z-index: 16; top: 10px; bottom: 64px; inset-inline-end: 10px;
+  width: 300px; max-width: calc(100% - 20px);
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--pop-shadow);
+}
+.d-lib[hidden] { display: none; }
+.d-lib-head { display: flex; align-items: center; justify-content: space-between; }
+.d-lib-head h2 { font-size: 14px; font-weight: 600; margin: 0 4px; }
+.d-lib-tabs { display: flex; gap: 2px; padding: 2px; background: var(--chrome-2); border-radius: 9px; }
+.d-lib-tab {
+  flex: 1 1 0; font: inherit; color: var(--muted); background: transparent; border: 0; border-radius: 7px;
+  padding: 6px 8px; min-height: 30px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.d-lib-tab.on { color: var(--ink); background: var(--chrome); font-weight: 600; box-shadow: 0 1px 2px rgb(20 30 45 / 0.12); }
+.d-lib-tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.d-lib-count { font-size: 11px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.d-lib-where { font-size: 11.5px; padding: 0 2px; }
+.d-lib-find {
+  width: 100%; font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin: 0;
+}
+.d-lib-find:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.d-lib-grid {
+  flex: 1 1 auto; min-height: 0; overflow: auto; align-content: start;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 2px;
+}
+.d-lib-tile { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; border-radius: 10px; }
+.d-lib-tile.new .d-lib-pic { box-shadow: 0 0 0 2px var(--accent); }
+.d-lib-pic {
+  display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; padding: 8px;
+  background: #F7F8FA; border: 1px solid var(--line); border-radius: 10px; cursor: grab;
+}
+.d-lib-pic:hover { border-color: var(--blue); }
+.d-lib-pic:disabled { cursor: default; }
+.d-lib-pic:disabled:hover { border-color: var(--line); }
+.d-lib-pic:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.d-lib-pic img { max-width: 100%; max-height: 100%; pointer-events: none; }
+.d-lib-name {
+  width: 100%; font: inherit; font-size: 12px; color: var(--ink); text-overflow: ellipsis;
+  background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 5px;
+}
+.d-lib-name:hover:not([readonly]) { background: var(--chrome-2); }
+.d-lib-name:focus { outline: none; border-color: var(--blue); background: var(--field); }
+.d-lib-acts {
+  position: absolute; top: 4px; inset-inline-end: 4px; display: flex; gap: 2px;
+  opacity: 0; transition: opacity 0.12s;
+}
+.d-lib-tile:hover .d-lib-acts, .d-lib-tile:focus-within .d-lib-acts { opacity: 1; }
+.d-lib-acts .d-btn { min-width: 26px; min-height: 26px; padding: 3px; background: var(--chrome); border-color: var(--line); }
+.d-lib-acts .d-btn:hover { background: var(--chrome-2); }
+.d-lib-acts svg { width: 15px; height: 15px; }
+.d-lib-empty { margin: 0; line-height: 1.5; }
+.d-lib-empty[hidden] { display: none; }
+.d-lib-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 8px; border-radius: 8px; background: var(--chrome-2); }
+.d-lib-undo[hidden] { display: none; }
+.d-lib-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-lib-foot { display: flex; justify-content: stretch; }
+.d-lib-foot[hidden] { display: none; }
+.d-lib-foot .d-btn { flex: 1 1 auto; }
+
+/* the "Add to library" dialog */
+.d-lib-field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.d-lib-shelves { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.d-lib-shelves legend { color: var(--muted); padding: 0; margin-bottom: 4px; }
+.d-lib-shelf { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.d-lib-shelf:has(input:checked) { border-color: var(--blue); }
+.d-lib-shelf:has(input:disabled) { opacity: 0.5; cursor: default; }
+.d-lib-shelf input { margin: 2px 0 0; }
+.d-lib-shelf span { display: flex; flex-direction: column; gap: 2px; }
+.d-lib-shelf small { color: var(--muted); }
+
+@media (pointer: coarse) {
+  .d-lib-acts { opacity: 1; }
+  .d-lib-acts .d-btn { min-width: 44px; min-height: 44px; }
+}
+
+/* a phone: a sheet from the bottom, over the page bar; the bar's button
+   waits in More, as the other wide-only buttons do */
+@media (max-width: 700px) {
+  .d-bar .d-lib-btn { display: none; }
+  .d-lib {
+    top: auto; bottom: 0; inset-inline: 0; width: auto; max-width: none; max-height: 70%;
+    border-radius: 14px 14px 0 0; border-bottom: 0; z-index: 22;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .d-lib-grid { min-height: 120px; }
+  .d-lib-tab, .d-lib-name, .d-lib-head .d-btn, .d-lib-foot .d-btn { min-height: 44px; }
+  .d-lib-head .d-btn { min-width: 44px; }
+  .d-lib-find { min-height: 44px; font-size: 16px; }
+  .d-lib-name { font-size: 16px; }
+  .d-lib-acts { opacity: 1; }
+  .d-lib-acts .d-btn { min-width: 44px; min-height: 44px; }
+}
+
+@media print { .d-lib { display: none !important; } }
+@media (forced-colors: active) { .d-lib-tab.on, .d-lib-tile.new .d-lib-pic { outline: 2px solid Highlight; } }
+
+/* (integration) Find sits beside the open library, not under it */
+@media (min-width: 701px) { .d-stage:has(.d-lib:not([hidden])) .d-findbar { inset-inline-end: 320px; } }

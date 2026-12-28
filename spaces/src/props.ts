@@ -56,6 +56,8 @@ export interface PropsHost {
   openIconPicker(pageId: string, anchor: HTMLElement): void
   /** the editor owns popovers; the panel only says which page wants one */
   openAddProperty(pageId: string, anchor: HTMLElement): void
+  /** the page's TYPE, as a button that opens the Type menu (collectionsui.ts) */
+  typeButton(pageId: string, locked: boolean): HTMLElement
   /** this page's design choices — the same menu the page ⋯ menu opens */
   openPageDesign(pageId: string, anchor: HTMLElement): void
   /** the editor owns the icon set and the emoji fallback */
@@ -83,7 +85,9 @@ export class PropsPanel {
 
   constructor(private host: HTMLElement, private app: PropsHost) {
     const s = app.store
-    s.on('page', () => this.rebuild(true))
+    // a collaborator's edit is not a reason to take a field from under the
+    // person typing in it, nor to build the panel once per letter of theirs
+    s.on('page', () => { if (s.arriving) this.later(); else this.rebuild(true) })
     s.on('selection', () => this.rebuild(true))
     s.on('doc', () => this.rebuild())
     // Slides' rule: a rebuild must not rip the field out from under the person
@@ -99,6 +103,15 @@ export class PropsPanel {
   /** Rebuild now — for the changes no store event announces (the reading view
    *  flipping, which changes what is editable but not what is in the file). */
   refresh(): void { this.rebuild(true) }
+
+  private laterTimer: ReturnType<typeof setTimeout> | undefined
+  private later(): void {
+    clearTimeout(this.laterTimer)
+    this.laterTimer = setTimeout(() => {
+      if (this.host.contains(document.activeElement)) this.stale = true
+      else this.rebuild()
+    }, 250)
+  }
 
   /** The caret moved to another block — same panel, different subject. */
   retarget(): void {
@@ -413,6 +426,10 @@ export class PropsPanel {
     if (typeof page.journal === 'string') {
       this.row(t('Journal date'), mk('span', 'sp-mono', page.journal))
     }
+
+    // WHAT KIND OF PAGE THIS IS — a Task, a Book (collections.ts). Above the
+    // properties, because the type decides which of them the page shows.
+    this.row(t('Page type'), this.app.typeButton(page.id, this.app.locked()))
 
     // A PAGE IS A RECORD when it wants to be. The properties themselves live in
     // the page's header strip, where they are read and edited; this is the way

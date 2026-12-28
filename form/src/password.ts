@@ -18,7 +18,7 @@
 import {
   decryptEnvelope, setEncryptionPassword, isEncryptionActive, isBodySealed, type EncEnvelope,
 } from '../../kernel/src/save.ts'
-import { clearRecovery } from '../../kernel/src/autosave.ts'
+import { clearRecovery, clearVersions } from '../../kernel/src/autosave.ts'
 import { lsGet, lsSet } from '../../kernel/src/storage.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import type { Menu } from '../../kernel/src/ui/menu.ts'
@@ -156,8 +156,10 @@ export function passwordFeature(host: PasswordHost): PasswordFeature {
       if (a.value !== b.value) { err.textContent = t('The two passwords do not match.'); b.focus(); return }
       setEncryptionPassword(a.value)
       // What an unprotected session left in the browser is plaintext: delete
-      // it (PLATFORM §4). Nothing is written there again while a password is set.
+      // it, the recovery copy and every version (PLATFORM §4). Nothing is
+      // written there again while a password is set.
       void clearRecovery(host.docId())
+      void clearVersions(host.docId())
       lsSet(askedKey(host.docId()), '1')
       dropSuggestion()
       d.close()

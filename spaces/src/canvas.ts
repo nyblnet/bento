@@ -356,11 +356,16 @@ export function wireCanvas(root: HTMLElement, hooks: CanvasHooks): void {
   }
 }
 
-function addCard(hooks: CanvasHooks, canvasId: string, fresh: Block): void {
+/**
+ * Put a new card on a canvas, as one commit. `pos` is where the context menu
+ * was opened ("Add a card here", ctxmenu.ts); without one the card takes the
+ * first free slot, as the canvas's own buttons always have.
+ */
+export function addCard(hooks: Pick<CanvasHooks, 'page' | 'commit' | 'repaint'>, canvasId: string, fresh: Block, at0?: CardPos): void {
   const page = hooks.page()
   if (!page) return
   const at = lastOfCanvas(page, canvasId)
-  const pos = freeSlot(cardsOf(page, canvasId))
+  const pos = at0 ? { x: clampPct(at0.x), y: clampPct(at0.y) } : freeSlot(cardsOf(page, canvasId))
   fresh.parent = canvasId
   fresh.x = pos.x
   fresh.y = pos.y

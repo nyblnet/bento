@@ -101,7 +101,7 @@ const collab = {
 const OWNER_PRIV = (collab as Obj).ownerPriv as string
 
 /** Content fields of the fixture — everything the map classes 'content'. */
-const CONTENT = ['format', 'version', 'title', 'home', 'pages', 'theme', 'modified', 'assets', 'footnotes', 'design', 'journalTemplate', 'periods']
+const CONTENT = ['format', 'version', 'title', 'home', 'pages', 'theme', 'modified', 'assets', 'footnotes', 'design', 'journalTemplate', 'periods', 'fields', 'types']
 function source(extra: Obj = {}): SpacesDoc {
   return {
     format: FORMAT, version: 1,
@@ -122,6 +122,11 @@ function source(extra: Obj = {}): SpacesDoc {
     revisions: realRevisions(),
     trail: realTrail(),
     periods: realPeriods(),
+    // the field schema and the page types (collections.ts): content, so every
+    // copy that carries content carries them — `fields` was undeclared once,
+    // and a reader copy of a tracker arrived without its schema
+    fields: [{ key: 'status', label: 'Status', vt: 'select', options: [{ id: 'todo', label: 'Todo' }] }],
+    types: { 'ty-task': { name: 'Task', fields: ['status'] } },
     futureField: 'FROM-A-NEWER-BUILD',
     ...extra,
   } as unknown as SpacesDoc

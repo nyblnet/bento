@@ -31,7 +31,7 @@
 
 import 'fake-indexeddb/auto'
 import { configureApp } from '../kernel/src/app.ts'
-import { putRecovery, getRecovery, addVersion, listVersions, recoveryLooksOlder } from '../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, addVersion, listVersions, clearVersions, recoveryLooksOlder } from '../kernel/src/autosave.ts'
 
 const APP = process.env.BENTO_TEST_APP || 'bento-slides'
 const EXPECTED_DB = `${APP}-autosave`
@@ -169,6 +169,73 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
   ok(recoveryLooksOlder(snap(123), iso('not a date')) === false, 'an unparseable modified → say nothing')
   ok(recoveryLooksOlder(snap(200), { modified: 100 }) === false && recoveryLooksOlder(snap(100), { modified: 200 }) === true,
     'a numeric modified is compared directly (both-ms path)')
+}
+
+// ---- every write settles, and "stored" means committed ----------------------
+// Chromium refuses a value over 127 MiB by aborting the TRANSACTION, with no
+// event on the request (measured in Chromium 158: transaction error, then abort,
+// about 0.3 s after the put). Waiting on the request alone never settled, so an
+// app that awaits its recovery write stopped there: no more copies, and in
+// slides no write back to the file either. The faults are planted on the store's
+// methods; each call is raced against a clock, so a hang fails its own row.
+{
+  const proto = IDBObjectStore.prototype as any
+  const PENDING = 'never settled'
+  const settle = (p: Promise<unknown>) => Promise.race([
+    p.then((v) => v, (e) => `rejected: ${e?.name}`),
+    new Promise((r) => setTimeout(() => r(PENDING), 400)),
+  ])
+  /** Run `f` with one store method replaced, then put the method back. */
+  const planted = async (method: string, fault: (this: any, real: Function, args: any[]) => unknown, f: () => Promise<unknown>) => {
+    const real = proto[method]
+    proto[method] = function (...args: any[]) { return fault.call(this, real, args) }
+    try { return await settle(f()) } finally { proto[method] = real }
+  }
+  // the transaction aborts and the request never hears of it
+  const silentAbort = function (this: any) { const t = this.transaction; queueMicrotask(() => t.abort()); return {} }
+  const throws = function () { throw new DOMException('planted', 'DataCloneError') }
+  // the request succeeds, then the transaction aborts instead of completing
+  const abortAfter = function (this: any, real: Function, args: any[]) {
+    const q = real.apply(this, args)
+    q.addEventListener('success', () => this.transaction.abort())
+    return q
+  }
+  // a real request error: the key is already there
+  const constraint = function (this: any, _real: Function, args: any[]) { return this.add(...args) }
+  const doc = (title: string) => ({ docId: 'deck-tx', title }) as any
+  const held = async () => (await settle(getRecovery('deck-tx')) as any)?.title
+
+  ok(await settle(putRecovery(doc('first'))) === true && await held() === 'first', 'control: an ordinary write reports stored, and is')
+  for (const [what, fault] of [
+    ['a transaction that aborts with no request event', silentAbort],
+    ['a put() that throws at once', throws],
+    ['a request that succeeds in a transaction that then aborts', abortAfter],
+    ['a request error, which reaches the request, the transaction and its abort', constraint],
+  ] as const) {
+    const got = await planted('put', fault, () => putRecovery(doc('lost')))
+    ok(got === false, `${what}: not stored, and says so (got ${got})`)
+    ok(await held() === 'first', `${what}: the copy already held is still there (${await held()})`)
+    ok(await settle(putRecovery(doc('first'))) === true, `${what}: the next write stores`)
+  }
+
+  // the other calls that go through the same transaction, or their own
+  ok(await planted('get', silentAbort, () => getRecovery('deck-tx')) === null, 'a read whose transaction aborts offers nothing')
+  ok(await planted('get', throws, () => getRecovery('deck-tx')) === null, 'nor does a read that throws')
+  ok(await planted('delete', silentAbort, () => clearRecovery('deck-tx')) === undefined, 'a delete whose transaction aborts still settles')
+  ok(await planted('add', silentAbort, () => addVersion(doc('v'))) === undefined, 'so does adding a version')
+  ok(await planted('add', throws, () => addVersion(doc('v'))) === undefined, 'and adding one that throws')
+  ok((await settle(listVersions('deck-tx')) as any).length === 0, 'neither left a version behind')
+  const cursor = IDBIndex.prototype as any, realCursor = cursor.openCursor
+  cursor.openCursor = function () { const t = this.objectStore.transaction; queueMicrotask(() => t.abort()); return {} }
+  const listed = await settle(listVersions('deck-tx'))
+  cursor.openCursor = realCursor
+  ok(Array.isArray(listed) && listed.length === 0, `listing versions settles when its transaction aborts (got ${JSON.stringify(listed)})`)
+
+  // controls: the ordinary path of each, after all those faults
+  await addVersion(doc('v1')); await addVersion(doc('v2'))
+  ok((await listVersions('deck-tx')).length === 2, 'control: versions still add and list')
+  await clearVersions('deck-tx'); await clearRecovery('deck-tx')
+  ok((await listVersions('deck-tx')).length === 0 && await getRecovery('deck-tx') === null, 'control: and still delete')
 }
 
 console.log(`\n[${APP}] ${checks - failures}/${checks} checks passed`)

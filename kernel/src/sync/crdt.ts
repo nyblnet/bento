@@ -44,6 +44,7 @@
  * under two keys named by the DocShape below. Every app's model satisfies it.
  */
 import type { FieldClass, FieldsOfClass } from '../docfields.ts'
+import { assetsInUse, dataSize, hasAsset } from './pictures.ts'
 
 type BentoDoc = object
 type Slide = { id: string }
@@ -267,7 +268,11 @@ const setC = (S: DocShape, p: Slide, v: SlideElement[]): void => {
 export interface CollabCreds {
   room: string
   key: string
+  /** false = this file does not join its room; absent (v0.8.0 files) = true */
   on?: boolean
+  /** false from creation until someone shares the document, then gone. A file that
+   *  is off WITHOUT it was shared once and stopped, or is from before 2026-12. */
+  shared?: false
   sync?: SyncStateJSON
   writerPub?: string
   writerPriv?: string
@@ -372,6 +377,24 @@ function protoOp(op: Op): boolean {
   return hasProtoKey(op)
 }
 export const elKey = (sl: string, el: string): string => sl + SEP + el
+
+/** A node, or its text, that this copy has and its peers were never sent
+ *  (session.refused): how large what was refused was, and whether that counted the
+ *  node's children. */
+export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
+/** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
+interface DiffOpts { text?: boolean; lost?: Map<string, Lost> }
+
+/** The most characters the relay takes in one frame (its MAX_FRAME). */
+export const RELAY_FRAME = 1_900_000
+/** Is this JSON past what one frame can carry? Encrypted, its UTF-8 bytes grow by a third. */
+export function tooLargeForFrame(json: string): boolean {
+  const most = ((RELAY_FRAME - 1000) * 3) / 4 // less the envelopes: ids, a signature
+  if (json.length > most) return true
+  return json.length * 3 > most && new TextEncoder().encode(json).length > most
+}
+/** An op no frame can carry is minted as several, each of about this many characters (diff). */
+const OP_PART = 300_000
 export const keySlide = (key: string): string => key.slice(0, key.indexOf(SEP))
 export const keyEl = (key: string): string => key.slice(key.indexOf(SEP) + 1)
 
@@ -388,6 +411,14 @@ const isStamp = (r: unknown): r is Reg => Array.isArray(r) && isClock(r[0]) && i
 /** Peers move our clock freely to 2^52 (142,000 years at 1,000 edits a second). Past it
  *  we follow a value within REACH, and anything further moves us only by STEP, so it
  *  cannot jump to 2^53 (+ 1 stops counting). A joiner can follow one jump, not many steps. */
+/** A delete of something nobody has: it stands in for an edit whose number is needed and
+ *  whose content is not. Every version takes it. */
+export const STAND_IN = `undelivered${'\u001f'}undelivered`
+/** Characters of waiting edits that a copy sends again when it stores: about one frame. */
+const WAIT_SIZE = 1_000_000
+/** An edit still without its place when the room's clock has moved this far is not sent
+ *  again: about as many batches of typing, weeks of a team's work, and nobody had what it waits for. */
+const WAIT_AGE = 500_000
 const CLOCK_FREE = 2 ** 52, CLOCK_REACH = 2 ** 24, CLOCK_STEP = 2 ** 20
 const strs = (x: unknown): boolean => x == null || (Array.isArray(x) && x.every(isStr))
 /** Can `id` go into an element key? A missing or numeric one can: a file may hold those. */
@@ -609,7 +640,17 @@ export interface SyncStateJSON {
   stash: Record<string, Record<string, { v?: unknown; r: Reg }>>
   /** live nodes whose winning parent is dead/absent (invisible but kept) */
   limbo: Record<string, SlideElement>
+  /**
+   * Of the numbers that `vv` covers, those whose edit is NOT in this state: it waited for a
+   * box or a text that had not come. Numbers only, never what the edit said. A copy that has
+   * such an edit sends it again, and it is taken then. Only there when there are any; versions
+   * before 2026-12 ignore it, and go by `vv` alone, as ever.
+   */
+  lack?: Lack
 }
+
+/** edit numbers by actor */
+export type Lack = Record<string, number[]>
 
 export interface ApplyResult {
   /** anything changed at all */
@@ -645,6 +686,8 @@ export class SyncEngine {
   // intake guards (applyOne / applyEffect).
   /** ops targeting nodes we haven't seen yet, keyed by node id */
   private pending: Record<string, Op[]> = Object.create(null)
+  /** numbers `vv` covers whose edit never reached this copy (a snapshot said so) */
+  private lacks: Record<string, Set<number>> = Object.create(null)
   /** out-of-order ops per actor awaiting their gap to fill */
   private gap: Record<string, Op[]> = Object.create(null)
 
@@ -770,6 +813,7 @@ export class SyncEngine {
         'SyncStateJSON.txt note and docs/DECISIONS.md 2026-09-17. No shipping stamp path may use ' +
         'it; a rig that intends the lean shape passes { text: false, unsafeOmitTextHistory: true }.',
       )
+    const { txt, stash } = withoutDeleted(this), lack = this.lack(true)
     return {
       v: SYNC_V,
       lamport: this.lamport,
@@ -780,21 +824,54 @@ export class SyncEngine {
       pos: this.pos,
       births: this.births,
       tombs: this.tombs,
-      ...(opts.text === false ? {} : { txt: this.txt }),
-      stash: this.stash,
+      ...(opts.text === false ? {} : { txt }),
+      stash,
       limbo: this.limbo,
+      ...(lack ? { lack } : {}),
     }
   }
 
+  /** What `vv` covers and this copy does not have; `waiting`: nor its state, as the edit
+   *  is here and still waits. */
+  lack(waiting = false): Lack | undefined {
+    const out: Lack = {}
+    for (const [a, ns] of Object.entries(this.lacks)) if (ns.size) out[a] = [...ns]
+    if (waiting) for (const ops of Object.values(this.pending)) for (const o of ops) if (this.matters(o)) (out[o.a] ??= []).push(o.s)
+    const as = Object.keys(out).sort()
+    return as.length ? Object.fromEntries(as.map((a) => [a, [...new Set(out[a])].sort((x, y) => x - y)])) : undefined
+  }
+
+  /** Can this waiting edit still have an effect? Not when its node was deleted since, or
+   *  something newer is in its place. */
+  private matters(o: Op): boolean {
+    if (!this.goodOp(o)) return true // junk after a gap: whoever takes it only counts it
+    const node = o.op === 'set' ? o.el ?? o.sl ?? DOC_NODE : o.op === 'txt' ? o.el : o.id
+    const beaten = (r: Reg | undefined) => !!r && !newer(o.l, o.a, r)
+    const born = this.births[node], tomb = this.tombs[node]
+    if (o.op === 'txt') {
+      const set = this.regs[`${node} ${this.S.text}`]
+      return !(this.dead(node) && cmpReg(tomb, o.sd) > 0) && !(born && o.sd[0] < born[0]) && !(set && setBeatsSeed(set, o.sd))
+    }
+    // deleted: what is newer than the delete stays. Who made it had not heard of that
+    if (this.dead(node) && beaten(tomb)) return false
+    if (o.op === 'set') return !beaten(this.regs[`${node} ${o.k}`]) && !beaten(born)
+    return o.op !== 'ord' || !beaten(this.pos[node]?.r)
+  }
+
   /**
-   * `new this(actor)`, not `new SyncState(actor)`.
-   *
-   * The literal construction meant a SUBCLASS could not be produced through
-   * fromJSON — it silently handed back the base class. That is why
-   * scripts/test-sync-equiv.ts re-points prototypes to build its mutants, a
-   * harness liberty its own comment flags; with this, a mutant (and every
-   * app binding) restores as itself.
+   * The edits that wait here, to be sent again: the room is about to drop them, as a
+   * snapshot covers their numbers and does not hold them. Not without end (WAIT_SIZE,
+   * WAIT_AGE); what is left out, the snapshot's `lack` still names.
    */
+  waiting(): Op[] {
+    const all = new Map<string, Op>()
+    for (const m of [this.pending, this.gap]) for (const ops of Object.values(m)) for (const o of ops)
+      if (!protoOp(o) && !(this.lamport - o.l > WAIT_AGE) && this.matters(o)) all.set(`${o.a} ${o.s}`, o)
+    let size = 0
+    return [...all.values()].sort((x, y) => (x.a < y.a ? -1 : x.a > y.a ? 1 : x.s - y.s))
+      .filter((o, i) => (size += JSON.stringify(o).length) <= WAIT_SIZE || !i)
+  }
+
   static fromJSON<T extends SyncEngine>(this: new (actor: string) => T, actor: string, j: SyncStateJSON): T {
     const s = new this(actor)
     if (j.v !== SYNC_V) return s // pre-v2 state keyed elements by bare id — unusable
@@ -816,6 +893,7 @@ export class SyncEngine {
     s.txt = j.txt ?? {}
     s.stash = j.stash ?? {}
     s.limbo = j.limbo ?? {}
+    for (const [a, ns] of Object.entries(goodLack(j.lack))) s.lacks[a] = new Set(ns.filter((n) => a !== actor && n <= (s.vv[a] ?? 0)))
     return s
   }
 
@@ -851,13 +929,89 @@ export class SyncEngine {
    * Structural diff between two document snapshots → ops, updating our own
    * registers as it mints (own ops are "pre-applied"; apply() skips them).
    */
-  diff(before: BentoDoc, after: BentoDoc, opts: { text?: boolean } = {}): Op[] {
+  /**
+   * What changed between two views of the document, as edits for a reader of it (a live
+   * show's audience). NEVER for a room: they are nobody's, and all at clock 0. The reader
+   * puts a mark of its own on each batch, and the later one wins. Text goes whole, and places are this room's own order keys, for every
+   * node of a list that changed: the reader's may be from another day.
+   */
+  editsFor(before: BentoDoc, after: BentoDoc, mark: string): Op[] {
+    const ops: Op[] = [], same = (x: unknown, y: unknown) => x === y || JSON.stringify(x) === JSON.stringify(y)
+    const add = (o: Record<string, unknown>) => ops.push({ a: mark, s: ops.length + 1, l: 0, ...o } as unknown as Op)
+    const fields = (x: object, y: object, at: Record<string, unknown>, skip: (k: string) => boolean) => {
+      const was = x as Record<string, unknown>, now = y as Record<string, unknown>
+      for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (k !== 'id' && !skip(k) && !same(was[k], now[k])) add({ op: 'set', ...at, k, v: now[k] })
+    }
+    fields(before, after, {}, (k) => k === this.S.parents || !this.outboundDocKey(k) || this.S.maps.has(k))
+    for (const m of this.S.maps) {
+      const was = ((before as unknown as Record<string, object>)[m] ?? {}) as Record<string, unknown>, now = ((after as unknown as Record<string, object>)[m] ?? {}) as Record<string, unknown>
+      for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (!same(was[k], now[k])) add({ op: 'set', k: `${m}.${k}`, v: now[k] })
+    }
+    const list = (was: string[], now: string[], kind: 'slide' | 'element', sl?: string) => {
+      const had = new Set(was), has = new Set(now)
+      if (now.some((id) => !had.has(id)) || !same(was.filter((id) => has.has(id)), now))
+        for (const id of now) add({ op: 'ord', kind, id, ord: this.pos[id].o, ...(sl ? { sl } : {}) })
+    }
+    const old = new Map(P(this.S, before).map((s) => [s.id, s])), now = new Set(P(this.S, after).map((s) => s.id))
+    const kids = (s: Slide) => C(this.S, s).map((e) => elKey(s.id, e.id))
+    for (const [id, s] of old) if (!now.has(id)) add({ op: 'del', kind: 'slide', id, cas: kids(s) })
+    for (const s of P(this.S, after)) {
+      const was = old.get(s.id)
+      if (!was) { add({ op: 'ins', kind: 'slide', id: s.id, ord: this.pos[s.id]?.o ?? 'V', node: s }); list([], kids(s), 'element', s.id); continue }
+      fields(was, s, { sl: s.id }, (k) => k === this.S.children)
+      const els = new Map(C(this.S, was).map((e) => [e.id, e])), here = new Set(C(this.S, s).map((e) => e.id))
+      for (const id of els.keys()) if (!here.has(id)) add({ op: 'del', kind: 'element', id: elKey(s.id, id) })
+      for (const e of C(this.S, s)) {
+        const x = els.get(e.id), id = elKey(s.id, e.id)
+        if (x) fields(x, e, { sl: s.id, el: id }, () => false)
+        else add({ op: 'ins', kind: 'element', id, sl: s.id, ord: this.pos[id]?.o ?? 'V', node: e })
+      }
+      list(kids(was), kids(s), 'element', s.id)
+    }
+    list([...old.keys()], P(this.S, after).map((s) => s.id), 'slide')
+    return ops
+  }
+
+  /** The register keys of `doc`'s synced document fields. */
+  private docKeys(doc: BentoDoc): string[] {
+    return Object.keys(doc).flatMap((k) => (k === this.S.parents || !this.outboundDocKey(k) ? []
+      : this.S.maps.has(k) ? Object.keys((doc as unknown as Record<string, object>)[k] ?? {}).map((ak) => `${k}.${ak}`) : [k]))
+  }
+
+  /** Make `doc` the snapshot's, on an engine that has seen nothing: for a reader with
+   *  no edits of its own. A refused snapshot changes nothing. */
+  takeSnapshot(doc: BentoDoc, rdoc: BentoDoc, rstate: SyncStateJSON): ApplyResult {
+    const was = P(this.S, doc).splice(0)
+    // it has no stamps: its document fields count as the oldest there are, and so does
+    // the lack of one that is held here
+    if (isObj(rdoc) && isObj(rstate.regs) && !Object.keys(rstate.regs).some((k) => k.startsWith(`${DOC_NODE} `)))
+      rstate = { ...rstate, regs: { ...rstate.regs, ...Object.fromEntries([...this.docKeys(doc).filter((k) => !this.mapKey(k)), ...this.docKeys(rdoc)].map((k) => [`${DOC_NODE} ${k}`, [0, ''] as Reg])) } }
+    const res = this.mergeSnapshot(doc, rdoc, rstate)
+    if (!P(this.S, doc).length) { P(this.S, doc).push(...was); res.changed = false }
+    return res
+  }
+
+  diff(before: BentoDoc, after: BentoDoc, opts: DiffOpts = {}): Op[] {
     const from = this.seq
     // a throw means none of these ops is sent, so none may keep its number
     try { return this.mint(before, after, opts) } catch (err) { this.vv[this.actor] = this.seq = from; throw err }
   }
 
-  private mint(before: BentoDoc, after: BentoDoc, opts: { text?: boolean }): Op[] {
+  /** How large a node, or its text, is now, measured as `Lost.size` was. */
+  private lostSize(node: Record<string, unknown>, { what, kids }: Pick<Lost, 'what' | 'kids'>): number {
+    return JSON.stringify(what === 'text' ? node[this.S.text] ?? null : kids || !this.S.children ? node : { ...node, [this.S.children]: 0 }).length
+  }
+
+  /** The `Lost` for an op of ours that no peer got; undefined when a later op makes it good. */
+  lostBy(op: Op): [id: string, Lost] | undefined {
+    if (op.op === 'txt') return [op.el, { what: 'text', size: JSON.stringify(op).length }]
+    if (op.op !== 'ins') return undefined
+    const node = op.node as unknown as Record<string, unknown>
+    const kids = op.kind === 'slide' && this.S.children !== null && C(this.S, op.node as Slide).length > 0
+    return [op.id, { what: 'node', kids, size: this.lostSize(node, { what: 'node', kids }) }]
+  }
+
+  private mint(before: BentoDoc, after: BentoDoc, opts: DiffOpts): Op[] {
     const ops: Op[] = []
     this.seededInDiff.length = 0
     const push = <T extends Op>(o: T): T => {
@@ -905,6 +1059,29 @@ export class SyncEngine {
     P(this.S, before).forEach((s) => C(this.S, s).forEach((el) => bEls.set(elKey(s.id, el.id), { sl: s.id, el })))
     P(this.S, after).forEach((s) => C(this.S, s).forEach((el) => aEls.set(elKey(s.id, el.id), { sl: s.id, el })))
 
+    // What peers never got (DiffOpts.lost) goes whole once it fits, not as a
+    // change to something they lack.
+    const whole = new Set<string>()
+    for (const [id, was] of opts.lost ?? []) {
+      const child = id.includes(SEP), from = child ? bEls.get(id) : undefined
+      const old = (child ? from?.el : bSlides.get(id)) as Record<string, unknown> | undefined
+      const now = (child ? aEls.get(id)?.el : aSlides.get(id)) as Record<string, unknown> | undefined
+      if (old && now) {
+        // smaller than what was refused, or a relay with a smaller limit would be sent it for ever
+        if (this.lostSize(now, was) >= was.size) continue
+        if (was.what === 'text') { // no text before: the differ sets the whole of it
+          const bare = { ...old, [this.S.text]: null }
+          if (child) bEls.set(id, { sl: from!.sl, el: bare as unknown as SlideElement })
+          else bSlides.set(id, bare as unknown as Slide)
+        } else {
+          if (tooLargeForFrame(JSON.stringify(child || !this.S.children ? now : { ...now, [this.S.children]: [] }))) continue
+          whole.add(id)
+          ;(child ? bEls : bSlides).delete(id)
+        }
+      } else if (!old && !now && !this.dead(id)) continue // its parent is deleted, which may be taken back
+      opts.lost!.delete(id)
+    }
+
     // deleted slides (cascade the elements the deleter saw, minus survivors)
     for (const [id, sl] of bSlides) {
       if (aSlides.has(id)) continue
@@ -921,13 +1098,18 @@ export class SyncEngine {
       })
     }
     // inserted (or resurrected) slides
+    /** children of a large new slide, by key → order key: each goes as an op of its own */
+    const apart = new Map<string, string>()
     const afterIds = P(this.S, after).map((s) => s.id)
     for (let i = 0; i < afterIds.length; i++) {
       const id = afterIds[i]
       if (bSlides.has(id)) continue
       const sl = aSlides.get(id)!
       const ord = this.keyAround(DOC_NODE, afterIds, i)
-      const o = push<InsOp>({ ...this.stamp(), op: 'ins', kind: 'slide', id, ord, node: clone(sl) })
+      const node = clone(sl)
+      const split = this.S.children !== null && C(this.S, sl).length > 0 && tooLargeForFrame(JSON.stringify(sl))
+      if (split) setC(this.S, node, [])
+      const o = push<InsOp>({ ...this.stamp(), op: 'ins', kind: 'slide', id, ord, node })
       this.births[id] = [o.l, o.a]
       this.pos[id] = { p: DOC_NODE, o: ord, r: [o.l, o.a] }
       delete this.txt[id]
@@ -935,6 +1117,7 @@ export class SyncEngine {
       const ne = C(this.S, sl).length
       C(this.S, sl).forEach((el, j) => {
         const k = elKey(id, el.id)
+        if (split) { apart.set(k, spreadKey(j, ne)); return }
         this.births[k] = [o.l, o.a]
         this.pos[k] = { p: id, o: spreadKey(j, ne), r: [o.l, o.a] }
         delete this.txt[k] // rebirth voids stale text generations
@@ -957,7 +1140,7 @@ export class SyncEngine {
         if (k === this.S.text && opts.text && typeof bp[k] === 'string' && typeof ap[k] === 'string') {
           const t = this.diffText(id, bp[k] as string, ap[k] as string)
           if (t) {
-            push(t)
+            t.forEach(push)
             continue
           }
         }
@@ -983,10 +1166,13 @@ export class SyncEngine {
     }
     for (const [id, { sl, el }] of aEls) {
       const prev = bEls.get(id)
-      if (!prev) {
-        if (this.births[id] && !this.dead(id) && this.pos[id]?.p === sl) continue // came with a fresh slide ins above
-        const sib = C(this.S, aSlides.get(sl)!).map((e) => elKey(sl, e.id))
-        const ord = this.keyAround(sl, sib, sib.indexOf(id))
+      if (!prev || apart.has(id)) {
+        let ord = apart.get(id)
+        if (ord === undefined) {
+          if (!whole.has(id) && this.births[id] && !this.dead(id) && this.pos[id]?.p === sl) continue // came with a fresh slide ins above
+          const sib = C(this.S, aSlides.get(sl)!).map((e) => elKey(sl, e.id))
+          ord = this.keyAround(sl, sib, sib.indexOf(id))
+        }
         const o = push<InsOp>({ ...this.stamp(), op: 'ins', kind: 'element', id, sl, ord, node: clone(el) })
         this.births[id] = [o.l, o.a]
         this.pos[id] = { p: sl, o: ord, r: [o.l, o.a] }
@@ -1003,7 +1189,7 @@ export class SyncEngine {
           if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
             const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string)
             if (t) {
-              push(t)
+              t.forEach(push)
               continue
             }
           }
@@ -1100,10 +1286,44 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * After a LOCAL diff: `ord` ops for what this copy shows in an order that its own
+   * keys do not give. Two copies that insert at one spot mint the SAME key for both
+   * nodes, and every copy sorts those by id. No key fits between them, so a node put
+   * there got one past both: only its author saw it in between. Here the second of
+   * the two is re-keyed past it. Runs apart from `diff`, whose ops for a
+   * given change stay those of every shipped file (scripts/test-sync-equiv.ts).
+   *
+   * Nobody moved that node, so its stamp is only just past the position it
+   * replaces: someone who drags it meanwhile wins. Ops are added to `ops` as they are
+   * minted, so none is lost with its number if a later one throws.
+   */
+  untie(doc: BentoDoc, ops: Op[]) {
+    const walk = (ids: string[], parent: string, kind: 'slide' | 'element') => {
+      // an id twice in one list (a damaged file) has one key for two places: nothing to repair
+      if (ids.some((id) => this.pos[id]?.p !== parent) || new Set(ids).size < ids.length) return
+      let last = '' // the key and id before this one, as every copy sorts them (rematerialize)
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i], key = this.pos[id].o + ' ' + id
+        if (key > last) { last = key; continue }
+        const lo = this.pos[ids[i - 1]].o
+        const next = ids.slice(i + 1).find((x) => this.pos[x].o > lo)
+        const ord = keyBetween(lo, next ? this.pos[next].o : '')
+        const l = this.pos[id].r[0] + 1
+        const o: OrdOp = { ...this.stamp(), l, op: 'ord', kind, id, ord, ...(kind === 'element' ? { sl: parent } : {}) }
+        ops.push(o)
+        this.pos[id] = { p: parent, o: ord, r: [o.l, o.a] }
+        last = ord + ' ' + id
+      }
+    }
+    walk(P(this.S, doc).map((s) => s.id), DOC_NODE, 'slide')
+    if (this.S.children) for (const s of P(this.S, doc)) walk(C(this.S, s).map((e) => elKey(s.id, e.id)), s.id, 'element')
+  }
+
   // --- text RGA (M3) -------------------------------------------------------
 
-  /** local html edit → txt op (or null → caller falls back to set-html) */
-  private diffText(el: string, oldHtml: string, newHtml: string): TxtOp | null {
+  /** local html edit → txt op, several for a very large one (or null → caller falls back to set-html) */
+  private diffText(el: string, oldHtml: string, newHtml: string): TxtOp[] | null {
     const had = !!this.txt[el]
     let st = this.txt[el]
     if (!st) {
@@ -1144,13 +1364,54 @@ export class SyncEngine {
       ...(del.length ? { del } : {}),
       ...(insToks.length ? { ins: [{ at: p > 0 ? vis[p - 1].id : '^', toks: insToks }] } : {}),
     }
-    applyTxtToState(st, op)
+    const ops = this.splitText(op)
+    if (!ops) {
+      delete this.txt[el]
+      return null // one piece no frame can carry: never send only the others
+    }
+    for (const o of ops) applyTxtToState(st, o)
     if (materialize(st) !== newHtml) {
       delete this.txt[el]
       return null // self-heal: fall back to whole-value set
     }
-    this.vv[this.actor] = ++this.seq // only now is it sure to be sent
-    return op
+    this.vv[this.actor] = this.seq += ops.length // only now are they sure to be sent
+    return ops
+  }
+
+  /** One text op as several that each fit a frame; itself, untouched, when it already does; null when no split can. */
+  private splitText(op: TxtOp): TxtOp[] | null {
+    if (!tooLargeForFrame(JSON.stringify(op))) return [op]
+    const { del = [], ins = [], ...head } = op
+    const out: TxtOp[] = []
+    const add = (part: Pick<TxtOp, 'del' | 'ins'>) => {
+      const { base: _base, ...rest } = head
+      out.push(out.length ? { ...rest, s: op.s + out.length, l: ++this.lamport, ...part } : { ...head, ...part })
+      return out[out.length - 1]
+    }
+    const chunks = <T>(list: T[]): T[][] => {
+      const cut: T[][] = []
+      // the first op also carries `base`: a large one goes with a single entry
+      let size = out.length ? 0 : (op.base ?? '').length
+      for (const x of list) {
+        const n = JSON.stringify(x).length + 1
+        if (!cut.length || (cut[cut.length - 1].length && size + n > OP_PART)) {
+          if (cut.length) size = 0
+          cut.push([])
+        }
+        cut[cut.length - 1].push(x)
+        size += n
+      }
+      return cut
+    }
+    for (const part of chunks(del)) add({ del: part })
+    for (const { at, toks } of ins) {
+      let after = at
+      for (const part of chunks(toks)) {
+        const o = add({ ins: [{ at: after, toks: part }] })
+        after = `${o.l}.${o.a}.${part.length - 1}` // the last one just added (applyTxtToState names them)
+      }
+    }
+    return out.some((o) => tooLargeForFrame(JSON.stringify(o))) ? null : out
   }
 
   // --- applying remote ops -------------------------------------------------
@@ -1246,7 +1507,11 @@ export class SyncEngine {
     // peer, so it is dropped before it can touch either table.
     if (protoName(op.a)) return
     const seen = this.vv[op.a] ?? 0
-    if (op.s <= seen) return // duplicate
+    if (op.s <= seen) {
+      // a duplicate, unless it is one that a snapshot counted without having it
+      if (this.lacks[op.a]?.delete(op.s)) this.applyEffect(doc, op, res)
+      return
+    }
     if (op.s > seen + 1) {
       // gap — buffer until the missing ops arrive (catch-up fills them)
       const g = (this.gap[op.a] ??= [])
@@ -1258,10 +1523,16 @@ export class SyncEngine {
     }
     this.vv[op.a] = op.s
     this.applyEffect(doc, op, res)
-    const g = this.gap[op.a]
-    while (g && g.length && g[0].s === this.vv[op.a] + 1) {
+    this.closeGap(doc, op.a, res)
+  }
+
+  /** The edits after a gap whose turn has come. */
+  private closeGap(doc: BentoDoc, a: string, res: ApplyResult) {
+    const g = this.gap[a]
+    while (g && g.length && g[0].s <= (this.vv[a] ?? 0) + 1) {
       const next = g.shift()!
-      this.vv[op.a] = next.s
+      if (next.s <= (this.vv[a] ?? 0)) continue // came another way
+      this.vv[a] = next.s
       this.applyEffect(doc, next, res)
     }
   }
@@ -1410,7 +1681,7 @@ export class SyncEngine {
     dbg(nodeId, `set ${op.k}@${op.l},${op.a} APPLY ${String(JSON.stringify(op.v)).slice(0, 40)}`)
     if (nodeId !== DOC_NODE && op.k === this.S.text) {
       const gen = this.txt[nodeId]
-      if (gen && cmpReg([op.l, op.a], gen.sd) < 0) {
+      if (gen && !setBeatsSeed([op.l, op.a], gen.sd)) {
         // a live text generation outranks this set — value loses, reg advances
         this.regs[rk] = [op.l, op.a]
         return
@@ -1465,6 +1736,19 @@ export class SyncEngine {
       P(this.S, doc).push(sl)
       this.replayStash(sl as unknown as Record<string, unknown>, id, stamp)
     }
+    this.showText(doc, id)
+  }
+
+  /** A text generation that is there before its node, or survived the node's death, is what
+   *  the node says, whatever the node came with. Left as it came, the next edit here would
+   *  find that the two differ, and replace the text for everybody. */
+  private showText(doc: BentoDoc, id: string): boolean {
+    const gen = this.txt[id], node = gen && this.findNode(doc, id) as Record<string, unknown> | undefined
+    if (!node) return false
+    const text = materialize(gen)
+    if (node[this.S.text] === text) return false
+    node[this.S.text] = text
+    return true
   }
 
   private insertElement(doc: BentoDoc, id: string, parent: string, ord: string, node: SlideElement, stamp: Reg, res: ApplyResult) {
@@ -1499,9 +1783,10 @@ export class SyncEngine {
       live = el
     }
     // a text generation that survived the node's death (it out-ranked the
-    // tomb) is the html authority — re-materialize over the ins payload
+    // tomb) is the html authority — re-materialize over the ins payload, with
+    // or without the key in it (see applyTxt)
     const g = this.txt[id]
-    if (g && this.S.text in live) (live as unknown as Record<string, string>)[this.S.text] = materialize(g)
+    if (g) (live as unknown as Record<string, string>)[this.S.text] = materialize(g)
   }
 
   /**
@@ -1679,7 +1964,7 @@ export class SyncEngine {
       return
     }
     const rr = this.regs[`${op.el} ${this.S.text}`]
-    if (rr && cmpReg(op.sd, rr) < 0) {
+    if (rr && setBeatsSeed(rr, op.sd)) {
       dbg(op.el, `txt@${op.l},${op.a} DROP reg ${JSON.stringify(rr)}`)
       return
     }
@@ -1727,7 +2012,12 @@ export class SyncEngine {
     }
     const advanced = applyTxtToState(st!, op)
     const el = this.findNode(doc, op.el)
-    if (el && this.S.text in el) {
+    // A live generation IS the text, whether or not the key exists here yet.
+    // The key is absent when the set that created it has not arrived, or lost
+    // to this generation (it was stamped at or below the seed): writing only
+    // into an existing key left this copy without the text for good, while
+    // copies that took the set first showed it.
+    if (el) {
       ;(el as unknown as Record<string, string>)[this.S.text] = materialize(st!)
       res.changed = true
     } else if (!el && edits) {
@@ -1840,8 +2130,20 @@ export class SyncEngine {
     for (const r of [...[rstate.births, rstate.tombs, rstate.regs].flatMap((m) => Object.values(m)),
       ...Object.values(rstate.pos).map((e) => e.r), ...Object.values(rstate.txt ?? {}).map((t) => t.sd)])
       if (r[0] <= CLOCK_FREE) this.witness(r[0])
+    // a number counts as here when either side has its edit
+    const rlack = goodLack(rstate.lack), late: Op[] = []
+    for (const [a, ns] of Object.entries(this.lacks)) {
+      const theirs = new Set(rlack[a])
+      for (const n of ns) if (n <= (rstate.vv?.[a] ?? 0) && !theirs.has(n)) { ns.delete(n); res.changed = true }
+    }
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
+        const news = a === this.actor || protoName(a) ? [] : (rlack[a] ?? []).filter((n) => n > (this.vv[a] ?? 0) && n <= s)
+        if (news.length) {
+          const set = (this.lacks[a] ??= new Set())
+          for (const n of news) set.add(n)
+          late.push(...(this.gap[a] ?? []).filter((o) => set.has(o.s))) // waited here for a number before it
+        }
         this.vv[a] = s
         if (a === this.actor) this.seq = s
         this.gap[a] = (this.gap[a] ?? []).filter((o) => o.s > s)
@@ -1965,6 +2267,7 @@ export class SyncEngine {
       res.changed = true
       if (isSlide) res.structure = true
     }
+    const lacked: [string, string][] = [], unused: [string, string][] = []
     for (const [rk, rr] of Object.entries(rstate.regs ?? {})) {
       const sp = rk.indexOf(' ')
       const nodeId = rk.slice(0, sp)
@@ -1972,7 +2275,12 @@ export class SyncEngine {
       // The snapshot path writes doc fields too, so it obeys the same receive
       // rule as applySet: a key this peer knows as non-content never lands.
       if (nodeId === DOC_NODE && this.ignoreInboundDocKey(this.docField(key))) continue
-      if (!regNewer(rr, this.regs[rk])) continue
+      if (!regNewer(rr, this.regs[rk])) {
+        // a picture only the other still has: this file was saved while nothing named it
+        const mk = nodeId === DOC_NODE ? this.mapKey(key) : undefined
+        if (mk && (mk[0] === 'assets' || mk[0] === 'blobs')) lacked.push(mk)
+        continue
+      }
       this.regs[rk] = clone(rr) // registers advance even for dead nodes
       if (nodeId !== DOC_NODE) {
         const b = this.births[nodeId]
@@ -1992,7 +2300,7 @@ export class SyncEngine {
       if (!src || !dst) continue
       if (key === this.S.text) {
         const gen = this.txt[nodeId]
-        if (gen && cmpReg(rr, gen.sd) < 0) continue // generation outranks the set
+        if (gen && !setBeatsSeed(rr, gen.sd)) continue // generation outranks the set
         if (gen) delete this.txt[nodeId]
       }
       const mk = nodeId === DOC_NODE ? this.mapKey(key) : undefined
@@ -2000,8 +2308,11 @@ export class SyncEngine {
         const [field, ak] = mk
         const rm = ((rdoc as unknown as Record<string, Record<string, unknown>>)[field] ?? {})
         const lm = ((doc as unknown as Record<string, Record<string, unknown>>)[field] ??= {})
-        if (rm[ak] === undefined) delete lm[ak]
-        else lm[ak] = clone(rm[ak])
+        if (rm[ak] !== undefined) lm[ak] = clone(rm[ak])
+        // Newer there, and no value: deleted, or left out of their file as nothing there used
+        // it. If something here does, it stays (below).
+        else if (field === 'assets' || field === 'blobs') unused.push([field, ak])
+        else delete lm[ak]
       } else if (src[key] === undefined) delete dst[key]
       else dst[key] = clone(src[key])
       res.changed = true
@@ -2011,7 +2322,7 @@ export class SyncEngine {
     for (const el of Object.keys(this.txt)) {
       const b = this.births[el]
       const rr = this.regs[`${el} ${this.S.text}`]
-      if ((b && this.txt[el].sd[0] < b[0]) || (rr && cmpReg(this.txt[el].sd, rr) < 0))
+      if ((b && this.txt[el].sd[0] < b[0]) || (rr && setBeatsSeed(rr, this.txt[el].sd)))
         delete this.txt[el]
     }
     for (const [el, rt] of Object.entries(rstate.txt ?? {})) {
@@ -2019,27 +2330,88 @@ export class SyncEngine {
       const b = this.births[el]
       if (b && rt.sd[0] < b[0]) continue
       const rr = this.regs[`${el} ${this.S.text}`]
-      if (rr && cmpReg(rt.sd, rr) < 0) continue
+      if (rr && setBeatsSeed(rr, rt.sd)) continue
       const lt = this.txt[el]
       const c = lt ? cmpReg(rt.sd, lt.sd) : 1
       if (c > 0) this.txt[el] = clone(rt)
       else if (c === 0) mergeToks(lt!, rt)
       else continue
       const node = this.findNode(doc, el)
-      if (node && this.S.text in node) (node as unknown as Record<string, string>)[this.S.text] = materialize(this.txt[el])
+      if (node) (node as unknown as Record<string, string>)[this.S.text] = materialize(this.txt[el]) // key or not, as in applyTxt
       res.changed = true
     }
+    // text that reached this copy before its node did, and that the other has not seen
+    for (const el of Object.keys(this.txt)) if (!rstate.txt?.[el] && !this.dead(el) && this.showText(doc, el)) res.changed = true
+    for (const op of late) this.applyOne(doc, op, res)
+    for (const a of this.gappedActors) this.closeGap(doc, a, res)
+    // edits that were waiting for something this brought: nobody sends them again, as they count as seen
+    for (const id of Object.keys(this.pending)) if (!this.dead(id) && this.findNode(doc, id)) { this.drainPending(doc, id); res.changed = true }
     if (res.structure) this.rematerialize(doc)
+    if (lacked.length || unused.length) {
+      const inUse = assetsInUse(doc as never, this.S.skipDoc, this.S.parents)
+      for (const [field, k] of unused) if (!inUse.has(k)) delete (doc as unknown as Record<string, Record<string, unknown> | undefined>)[field]?.[k]
+      for (const [field, k] of lacked) {
+        const theirs = (rdoc as unknown as Record<string, Record<string, unknown>>)[field]
+        if (hasAsset(doc as never, k) || !inUse.has(k) || !theirs || !Object.hasOwn(theirs, k)) continue
+        ;((doc as unknown as Record<string, Record<string, unknown>>)[field] ??= {})[k] = clone(theirs[k])
+        res.changed = true
+      }
+    }
     return res
   }
 
+  /**
+   * The picture under `key` once more, as edits like any other: for a copy that knows of it
+   * and does not have it. A large one goes as the reference to where its bytes are kept;
+   * none yet: nothing, the session makes one.
+   */
+  resendAsset(doc: BentoDoc, key: string): Op[] {
+    const out: Op[] = []
+    const { assets, blobs } = doc as unknown as { assets?: Record<string, unknown>; blobs?: Record<string, BlobRef> }
+    const ref = blobs?.[key], bytes = assets?.[key], small = typeof bytes === 'string' && bytes.length <= BLOB_INLINE_MAX
+    // Beside a reference, bytes in the document may be from before it (a compression that was
+    // taken back): then they have another size. If they are the ones, they go: what a
+    // reference points to may be gone from the relay.
+    const [field, v] = small && (!ref || dataSize(bytes) === ref.size) ? ['assets', bytes] : ['blobs', ref]
+    if (v !== undefined) {
+      const o: SetOp = { ...this.stamp(), op: 'set', k: `${field}.${key}`, v: clone(v) }
+      this.regs[`${DOC_NODE} ${o.k}`] = [o.l, o.a]
+      out.push(o)
+    }
+    return out
+  }
+
   /** ops from our log that this version vector is missing (peer catch-up) */
-  missingFor(log: Op[], vv: Record<string, number>): Op[] {
-    return log.filter((o) => o.s > (vv[o.a] ?? 0))
+  missingFor(log: Op[], vv: Record<string, number>, lack?: Lack): Op[] {
+    const no = lackSets(lack)
+    return log.filter((o) => o.s > (vv[o.a] ?? 0) || no[o.a]?.has(o.s))
   }
 }
 
+/** What a peer says it lacks: junk out. */
+export const goodLack = (l: unknown): Lack => pick(isObj(l) ? l as Lack : {}, (a, ns) => !protoName(a) && Array.isArray(ns) && ns.every((n) => Number.isSafeInteger(n) && n > 0))
+export const lackSets = (l: unknown): Record<string, Set<number> | undefined> =>
+  // no prototype: it is asked for any author in the log, and one can be called "constructor"
+  Object.assign(Object.create(null), Object.fromEntries(Object.entries(goodLack(l)).map(([a, ns]) => [a, new Set(ns)])))
+
 const cmpReg = (x: Reg, y: Reg): number => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)
+
+/**
+ * Does a whole-value set of a text key, stamped `set`, out-rank the text
+ * generation seeded at `sd`? Only a set at a HIGHER lamport does: a seed
+ * out-ranks the register it was derived from.
+ *
+ * Not cmpReg. A seed is [max(register, birth) lamport, contentHash], minted
+ * from the very register it then duels, so their lamports are equal and
+ * cmpReg fell through to comparing 'h…' with the setter's actor id. The
+ * replica that minted the seed never asks (diffText applies its own op), so
+ * whenever the setter's id sorted above 'h' — about half of all actors —
+ * every other replica dropped the edits the minter kept: permanent, silent
+ * divergence. Comparing lamports alone matches the birth rule beside it
+ * (`sd[0] < birth[0]` voids) and is what the minter already assumed. See
+ * DECISIONS "a text seed out-ranks the register it was derived from".
+ */
+const setBeatsSeed = (set: Reg, sd: Reg): boolean => set[0] > sd[0]
 
 /** FNV-1a — deterministic content hash for RGA seed identity */
 export function contentHash(s: string): string {
@@ -2091,6 +2463,36 @@ export function materialize(st: TxtState): string {
   let out = ''
   for (const t of st.toks) if (!t.d) out += t.t
   return out
+}
+
+/**
+ * What was deleted leaves its identity behind, never its content: the two parts of a
+ * state that may hold any, without it.
+ *   - A deleted letter keeps its id, which is where a copy that has not heard of the
+ *     delete anchors what it typed, and loses the letter: nothing reads that again.
+ *     In place, as it is true of the engine too.
+ *   - A deleted node's parked values go when the delete is newer than they are. One is
+ *     only ever replayed by a re-insert older than it (replayStash), and a re-insert
+ *     older than the delete does not bring the node back. A value newer than the
+ *     delete stays: it was set by someone who had not heard of it.
+ *   - So does the text of a deleted node, by the same rule: a delete ends the texts
+ *     that began before it (applyDel, mergeSnapshot).
+ */
+export function withoutDeleted({ txt: all = {}, stash = {}, tombs = {}, births = {} }: Partial<Pick<SyncStateJSON, 'txt' | 'stash' | 'tombs' | 'births'>>) {
+  const ended = ([id, st]: [string, TxtState]) => {
+    const tomb = tombs[id], born = births[id]
+    return isStamp(tomb) && isStamp(st?.sd) && cmpReg(tomb, st.sd) > 0 && !(isStamp(born) && cmpReg(born, tomb) > 0)
+  }
+  const txt = Object.fromEntries(Object.entries(all).filter((e) => !ended(e)))
+  for (const st of Object.values(txt)) for (const t of st?.toks ?? []) if (t.d && t.t) t.t = ''
+  const kept: SyncStateJSON['stash'] = {}
+  for (const [id, vals] of Object.entries(stash)) {
+    const tomb = tombs[id]
+    if (!isStamp(tomb)) { kept[id] = vals; continue }
+    const left = Object.entries(vals ?? {}).filter(([, e]) => isStamp(e?.r) && cmpReg(e.r, tomb) > 0)
+    if (left.length) kept[id] = Object.fromEntries(left)
+  }
+  return { txt, stash: kept }
 }
 
 /** (lamport, actor, i) comparison for token ids `<l>.<a>.<i>` / `s<l>.<a>.<i>` */

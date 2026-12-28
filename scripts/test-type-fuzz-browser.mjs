@@ -25,18 +25,22 @@
 //
 //   HOLDS   — op classes the editor gets right today. A fuzz over all of them
 //             must be clean. Any divergence is a regression.
-//   BROKEN  — op classes known to desync (bold across blocks, paste, typing
-//             after Insert ▸ Table, whitespace). Each must STILL be caught:
+//   BROKEN  — op classes known to desync (bold across blocks, typing
+//             after Insert ▸ Table). Each must STILL be caught:
 //             this is the rig's positive control, proving the comparison has
 //             teeth. The PR that fixes one sees its row go red
 //             ("no longer diverges") and moves the op into HOLDS, so the fuzz
 //             guards it from then on. That is how Phase 1 is measured.
+//
+// THEN THE PASTE SHAPES (section 3): what a paste from Word, Google Docs or a
+// web page puts in the document, the sanitizer's rows, and copy/cut out.
 //
 // Environment:
 //   SEEDS (16)  STEPS (60)  SEED (first seed, 1)  — the HOLDS fuzz
 //   FUZZ_OPS=a,b,c     fuzz only these ops (any tier); the run reports, and
 //                      exits 1 on a divergence
 //   FUZZ_REPLAY=<json> replay one printed op list and report
+//   PASTE_ONLY=1       run only the paste-shape rows (section 3)
 //   TYPE_SHELL         the shell under test (default: the type build)
 //   CHROME_PATH        a system Chrome; unset = Playwright's bundled browser
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -56,13 +60,10 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 // ─────────────────────────────────────────────────────────── op classes
 
 /** Op classes the editor handles correctly today; the fuzz must stay clean. */
-const HOLDS = ['type', 'enter', 'backspace', 'delete', 'deljoin', 'overtype', 'xdelete', 'xtype', 'xedge', 'selall', 'bold', 'paste1', 'undo', 'redo', 'undoredo']
+const HOLDS = ['type', 'enter', 'backspace', 'delete', 'deljoin', 'overtype', 'xdelete', 'xtype', 'xedge', 'selall', 'bold', 'paste1', 'pastesp', 'pasteN', 'undo', 'redo', 'undoredo', 'spaces', 'autoformat']
 /** Known divergences, and the roadmap PR that owns each. */
 const BROKEN = {
-  spaces: 'whitespace: a space at the edge of a block, or two in a row, is collapsed on screen and lost on the next edit',
   xbold: 'A2 marks over ranges: bold over a selection that crosses blocks',
-  pastesp: 'A3 paste: a one-line paste right before a space drops that space (inside a mark that ends in it, it also adds a paragraph)',
-  pasteN: 'A3 paste: multi-paragraph plain-text paste',
   table: 'A6 caret after Insert: Insert ▸ Table, then type into its first cell',
 }
 
@@ -96,6 +97,8 @@ function rng(seed) {             // mulberry32: small, seedable, the same everyw
   }
 }
 const WORDS = ['and', 'the', 'notice', 'x', 'clause', 'fee', 'a b', 'term', 'zq']
+/** Markdown-style markers that restyle a paragraph, and the kind each asks for. */
+const MARKERS = [['# ', 'h1'], ['## ', 'h2'], ['### ', 'h3'], ['- ', 'ul'], ['* ', 'ul'], ['1. ', 'ol'], ['1) ', 'ol'], ['> ', 'quote']]
 
 /**
  * An op is a class plus raw random numbers. Positions are resolved against
@@ -235,7 +238,9 @@ function install() {
   let last = JSON.stringify(body())
   /** Did the document change since the last ask? Proof that a step did something. */
   const changed = () => { const now = JSON.stringify(body()); const c = now !== last; last = now; return c }
-  window.__fz = { picture, blocks, shapes, select, text, cells, boldOver, changed, rerender: () => window.bento.editor.render() }
+  /** The kind of each editable text block, in the order `blocks()` lists them. */
+  const kinds = () => body().filter((b) => textKinds.has(b.kind)).map((b) => b.kind)
+  window.__fz = { picture, blocks, kinds, shapes, select, text, cells, boldOver, changed, rerender: () => window.bento.editor.render() }
 }
 
 // ─────────────────────────────────────────────────────────── driving
@@ -320,7 +325,6 @@ async function apply(p, { op, r }) {
         intent: docIs(edit(idx, 1, txt.slice(0, at) + word + txt.slice(at))) }
     }
     case 'enter': {
-      if (txt[at - 1] === ' ' || txt[at] === ' ') return { what: `enter: would leave an edge space at ${id}:${at}: no-op` }
       const listExit = len === 0 && /^(ul|ol)$/.test(await p.evaluate((x) => window.bento.store.block(x)?.kind, id))
       await caret([id, at]); await p.keyboard.press('Enter')
       return { what: `Enter at ${id}:${at}`,
@@ -328,7 +332,6 @@ async function apply(p, { op, r }) {
     }
     case 'backspace': {
       const k = r[3] < 0.3 ? 0 : at
-      if (k > 0 && spaceLeft(txt, k - 1)) return { what: `backspace: would leave an edge or double space at ${id}:${k}: no-op` }
       const want = k > 0 ? edit(idx, 1, txt.slice(0, k - 1) + txt.slice(k))
         : idx > 0 ? edit(idx - 1, 2, texts[idx - 1] + txt) : texts
       await caret([id, k]); await p.keyboard.press('Backspace')
@@ -343,7 +346,6 @@ async function apply(p, { op, r }) {
         await caret([id, k]); await p.keyboard.press('Delete')
         return { what: `Delete at ${id}:${k}, before a footnote marker`, intent: docIs(texts) }
       }
-      if (spaceLeft(txt, k)) return { what: `delete: would leave an edge or double space at ${id}:${k}: no-op` }
       await caret([id, k]); await p.keyboard.press('Delete')
       return { what: `Delete at ${id}:${k}`, intent: docIs(edit(idx, 1, txt.slice(0, k) + txt.slice(k + 1))) }
     }
@@ -357,6 +359,22 @@ async function apply(p, { op, r }) {
         const t = await textOf(id)
         return t === head + word ? null : `${id} should read ${JSON.stringify(head + word)}: ${JSON.stringify(t)}`
       } }
+    }
+    case 'autoformat': {        // Enter at the end of a block, then a marker and a word
+      const kind = await p.evaluate((x) => window.bento.store.block(x)?.kind, id)
+      if (len === 0 || !/^(para|h1|h2|h3|ul|ol|quote)$/.test(kind)) return { what: `autoformat: ${kind} block ${id}: no-op` }
+      const [mark, want] = MARKERS[pick(r[2], MARKERS.length)]
+      // Enter after a paragraph or a heading opens a paragraph, and the marker
+      // restyles it; after a list item or a quote it opens another of those,
+      // which a marker never restyles (it is typed as text)
+      const fires = /^(para|h1|h2|h3)$/.test(kind)
+      await caret([id, len]); await p.keyboard.press('Enter'); await p.keyboard.type(mark + word)
+      return { what: `Enter at the end of ${id}, type ${JSON.stringify(mark + word)}`,
+        intent: all(docIs(edit(idx, 1, txt, fires ? word : mark + word)), async () => {
+          const got = await p.evaluate((k) => window.__fz.kinds()[k], idx + 1)
+          const expect = fires ? want : kind
+          return got === expect ? null : `the new block should be ${expect}: ${got}`
+        }) }
     }
     case 'deljoin': {           // forward Delete at the END of a block joins the next one onto it
       await caret([id, len]); await p.keyboard.press('Delete')
@@ -385,7 +403,6 @@ async function apply(p, { op, r }) {
       const k = pick(r[0], blocks.length)
       if (k + 1 >= blocks.length) return { what: 'xedge: last block: no-op' }
       const a = Math.round(r[1] * len), want = edit(k, 2, texts[k].slice(0, a) + texts[k + 1])
-      if (badSpaces(want[k])) return { what: `xedge: would leave an edge or double space: no-op` }
       await p.evaluate(([x, y]) => window.__fz.select(x, y, true), [[blocks[k][0], a], [blocks[k + 1][0], 0]])
       await p.keyboard.press('Backspace')
       return { what: `Backspace over ${blocks[k][0]}:${a}…<${blocks[k + 1][0]}>:0`,
@@ -397,9 +414,6 @@ async function apply(p, { op, r }) {
       // what the range leaves behind: the first block's head joined to the last block's tail
       const i = blocks.findIndex(([x]) => x === a[0]), j = blocks.findIndex(([x]) => x === b[0])
       const joined = (mid) => edit(i, j - i + 1, texts[i].slice(0, a[1]) + mid + texts[j].slice(b[1]))
-      if (op !== 'xbold' && badSpaces(joined(op === 'xtype' ? word : '')[i])) {
-        return { what: `${op}: would leave an edge or double space at ${a.join(':')}…${b.join(':')}: no-op` }
-      }
       const before = op === 'xbold' ? await p.evaluate(([x, y]) => window.__fz.boldOver(x, y), [a, b]) : null
       await range(a, b)
       const span = `${a.join(':')}…${b.join(':')}`
@@ -426,9 +440,14 @@ async function apply(p, { op, r }) {
         k = txt.indexOf(' ', at) >= 0 ? txt.indexOf(' ', at) : txt.indexOf(' ')
         if (k < 0) return { what: 'pastesp: no space in the block: no-op' }
       }
+      // several lines split the block around them, as Enter would; a heading
+      // takes them inline (no new structure inside a heading)
+      const inline = op === 'pasteN' && /^h[1-3]$/.test(await p.evaluate((x) => window.bento.store.block(x)?.kind, id))
       await caret([id, k]); await paste(p, text)
       return { what: `paste ${JSON.stringify(text)} at ${id}:${k}`,
-        intent: op === 'pasteN' ? null : docIs(edit(idx, 1, txt.slice(0, k) + text + txt.slice(k))) }
+        intent: docIs(op !== 'pasteN' ? edit(idx, 1, txt.slice(0, k) + text + txt.slice(k))
+          : inline ? edit(idx, 1, txt.slice(0, k) + text.replace(/\n/g, ' ') + txt.slice(k))
+          : edit(idx, 1, txt.slice(0, k) + `one ${word}`, 'two', 'three' + txt.slice(k))) }
     }
     case 'undo': await caret([id, at]); await p.keyboard.press(`${MOD}+z`); return { what: 'undo' }
     case 'redo': await caret([id, at]); await p.keyboard.press(`${MOD}+Shift+z`); return { what: 'redo' }
@@ -458,24 +477,14 @@ async function apply(p, { op, r }) {
 }
 
 /**
- * A real paste: the system clipboard, then the paste shortcut. The browser
- * does its own default insertion (bento/type has no paste handler), which is
- * exactly what a user gets.
+ * A real paste: the system clipboard, then the paste shortcut — exactly what
+ * a user does. (bento/type's paste handler puts it in the model; the shapes
+ * a paste can take are test-type-paste-browser.mjs's.)
  */
 async function paste(p, text) {
   await p.evaluate((t) => navigator.clipboard.writeText(t), text)
   await p.keyboard.press(`${MOD}+v`)
 }
-
-/**
- * Would deleting the character at k leave a space at either edge of the
- * block, or two in a row? The paper collapses those (see BROKEN.spaces), so
- * the HOLDS ops steer around them; the 'spaces' class tests them head on.
- */
-function spaceLeft(t, k) {
-  return badSpaces(t.slice(0, k) + t.slice(k + 1))
-}
-const badSpaces = (t) => t.startsWith(' ') || t.endsWith(' ') || t.includes('  ')
 
 const frame = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())))
 
@@ -635,6 +644,503 @@ async function report(label, ops, fail, { always = false } = {}) {
   if (again) for (const d of again.diffs.slice(0, 2)) console.log(`          ${d}`)
 }
 
+// ───────────────────────────────────────────────── paste shapes (A3, A7)
+//
+// What a paste puts in the document, and what a copy carries out. A paste is
+// a model edit (type/src/editor.ts #insertTransfer) reading the clipboard
+// through an allowlist (type/src/paste.ts); the fuzz above holds 'pastesp'
+// and 'pasteN' (plain text at a caret), these rows hold the shapes:
+//   - clipboards shaped like Word (Windows and Mac), Google Docs and a web
+//     page land as the right blocks (kinds, list levels, tables) with the
+//     right marks and links. Each fixture is delivered as a paste event
+//     carrying the flavours that application writes, raw, so nothing between
+//     here and the parser rewrites it;
+//   - the sanitizer: scripts, event handlers, styles, javascript:/data: links,
+//     frames, SVG, templates and form controls contribute nothing (no script
+//     runs, no request leaves, none of their text or attributes lands in the
+//     document); type's own fragment is re-validated, not trusted;
+//   - plain text: lines become paragraphs, a single line goes in inline with
+//     the spaces around the caret kept, a list continues as a list, a heading,
+//     a cell or a tracked document takes text inline (tracked: recorded as an
+//     insertion);
+//   - one ⌘Z undoes a whole paste; the caret lands after what was pasted;
+//     comment threads and footnotes after the caret travel with their words;
+//   - the REAL clipboard: multi-paragraph HTML written to the system clipboard
+//     and pasted with the shortcut lands as blocks with marks; ⌘C from the
+//     paper writes text/plain and text/html, ⌘X cuts through the model, and
+//     copy → paste inside type is lossless (kinds, levels, marks, table cells).
+// PASTE_ONLY=1 runs just these rows.
+
+const CLIP = 'application/x-bento-type'
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+// ─────────────────────────────────────────────────────────── fixtures
+
+/** Word for Windows, as Chrome hands it over: the full CF_HTML document. */
+const WORD_WIN = `<html xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns:m="http://schemas.microsoft.com/office/2004/12/omml" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta http-equiv=Content-Type content="text/html; charset=utf-8"><meta name=ProgId content=Word.Document>
+<meta name=Generator content="Microsoft Word 15"><meta name=Originator content="Microsoft Word 15">
+<link rel=File-List href="file:///C:/Users/x/AppData/Local/Temp/msohtmlclip1/01/clip_filelist.xml">
+<!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:AllowPNG/></o:OfficeDocumentSettings></xml><![endif]-->
+<style>
+<!--
+ /* Style Definitions */
+ p.MsoNormal, li.MsoNormal, div.MsoNormal {margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif;}
+@list l0:level1 {mso-level-number-format:bullet; mso-level-text:\\F0B7;}
+-->
+</style>
+</head>
+<body lang=EN-US style='tab-interval:.5in;word-wrap:break-word'>
+<!--StartFragment-->
+<h1>Terms of supply<o:p></o:p></h1>
+
+<p class=MsoNormal>The supplier will <b>deliver</b> the <i>work</i> by the
+<u>end</u> of the month.<o:p></o:p></p>
+
+<p class=MsoNormal><o:p>&nbsp;</o:p></p>
+
+<p class=MsoListParagraphCxSpFirst style='text-indent:-.25in;mso-list:l0 level1 lfo1'><![if !supportLists]><span
+style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+</span></span></span><![endif]>First point<o:p></o:p></p>
+
+<p class=MsoListParagraphCxSpMiddle style='margin-left:1.0in;mso-add-space:auto;text-indent:-.25in;mso-list:l0 level2 lfo1'><![if !supportLists]><span
+style='font-family:"Courier New"'><span style='mso-list:Ignore'>o<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;
+</span></span></span><![endif]>Nested point<o:p></o:p></p>
+
+<p class=MsoListParagraphCxSpLast style='text-indent:-.25in;mso-list:l1 level1 lfo2'><![if !supportLists]><span><span
+style='mso-list:Ignore'>1.<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+</span></span></span><![endif]>Numbered point<o:p></o:p></p>
+
+<p class=MsoNormal>See <a href="https://example.com/terms">the terms</a> and <a href="javascript:alert(1)">this</a>.<o:p></o:p></p>
+<!--EndFragment-->
+</body>
+</html>`
+const WORD_WIN_WANT = [
+  ['h1', 'Terms of supply'],
+  ['para', 'The supplier will deliver the work by the end of the month.', 'b:deliver | i:work | u:end'],
+  ['ul', 'First point'],
+  ['ul', 'Nested point', '', 1],
+  ['ol', 'Numbered point'],
+  ['para', 'See the terms and this.', 'link:the terms=https://example.com/terms'],
+]
+
+/** Word for Mac: comment-form conditionals, a title, a lettered list, a table, hidden text. */
+const WORD_MAC = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta name=Generator content="Microsoft Word 16"><style>@list l0:level1 {mso-level-number-format:alpha-lower;}</style></head>
+<body lang=EN-GB style='tab-interval:36.0pt;word-wrap:break-word'>
+<!--StartFragment-->
+<p class=MsoTitle>Quarterly report<o:p></o:p></p>
+<h2>Summary<o:p></o:p></h2>
+<p class=MsoNormal><span style='font-weight:normal'>Revenue</span> <b><span lang=EN-US>rose</span></b> <s>sharply</s> by 4%.<o:p></o:p></p>
+<p class=MsoListParagraphCxSpFirst style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><!--[if !supportLists]--><span
+style='mso-fareast-font-family:Calibri'><span style='mso-list:Ignore'>a)<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+</span></span></span><!--[endif]-->Alpha<o:p></o:p></p>
+<p class=MsoListParagraphCxSpLast style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><!--[if !supportLists]--><span><span
+style='mso-list:Ignore'>b)<span style='font:7.0pt "Times New Roman"'>&nbsp; </span></span></span><!--[endif]-->Beta<o:p></o:p></p>
+<table class=MsoTableGrid border=1 cellspacing=0 cellpadding=0 style='border-collapse:collapse;border:none;mso-yfti-tbllook:1184'>
+ <tr style='mso-yfti-irow:0;mso-yfti-firstrow:yes'>
+  <td width=301 valign=top style='width:150.5pt;border:solid windowtext 1.0pt;padding:0cm 5.4pt 0cm 5.4pt'><p class=MsoNormal><b>Region<o:p></o:p></b></p></td>
+  <td width=301 valign=top style='width:150.5pt;border:solid windowtext 1.0pt'><p class=MsoNormal><b>Total<o:p></o:p></b></p></td>
+ </tr>
+ <tr style='mso-yfti-irow:1;mso-yfti-lastrow:yes'>
+  <td width=301 valign=top><p class=MsoNormal>North<o:p></o:p></p></td>
+  <td width=301 valign=top><p class=MsoNormal>12<o:p></o:p></p></td>
+ </tr>
+</table>
+<p class=MsoNormal><span style='display:none;mso-hide:all'>hidden text </span>End.<o:p></o:p></p>
+<!--EndFragment-->
+</body></html>`
+const WORD_MAC_WANT = [
+  ['h1', 'Quarterly report'],
+  ['h2', 'Summary'],
+  ['para', 'Revenue rose sharply by 4%.', 'b:rose | s:sharply'],
+  ['ol', 'Alpha'],
+  ['ol', 'Beta'],
+  ['cell', 'Region', 'b:Region', 0, 'T1/2'],
+  ['cell', 'Total', 'b:Total', 0, 'T1/2'],
+  ['cell', 'North', '', 0, 'T1/2'],
+  ['cell', '12', '', 0, 'T1/2'],
+  ['para', 'End.'],
+]
+
+/** Google Docs: the docs-internal-guid <b> wrapper (NOT bold), styled spans, aria-level lists. */
+const S = 'font-size:11pt;font-family:Arial,sans-serif;color:#000000;background-color:transparent;font-variant:normal;vertical-align:baseline;white-space:pre;white-space:pre-wrap;'
+const GDOCS = `<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1a2b3c4d-7fff-1234-abcd-0123456789ab"><h1 dir="ltr" style="line-height:1.38;margin-top:20pt;margin-bottom:6pt;"><span style="font-size:20pt;font-family:Arial,sans-serif;color:#000000;font-weight:400;font-style:normal;text-decoration:none;">Project plan</span></h1><p dir="ltr" style="line-height:1.38;margin-top:0pt;margin-bottom:0pt;"><span style="${S}font-weight:400;font-style:normal;text-decoration:none;">Plain then </span><span style="${S}font-weight:700;font-style:normal;text-decoration:none;">bold</span><span style="${S}font-weight:400;font-style:italic;text-decoration:none;">, italic</span><span style="${S}font-weight:400;font-style:normal;text-decoration:underline;-webkit-text-decoration-skip:none;text-decoration-skip-ink:none;"> and underlined</span><span style="${S}font-weight:400;font-style:normal;text-decoration:line-through;"> struck</span><span style="${S}font-weight:400;"> with </span><a href="https://www.example.org/x" style="text-decoration:none;"><span style="${S}font-weight:400;color:#1155cc;text-decoration:underline;-webkit-text-decoration-skip:none;">a link</span></a><span style="${S}font-weight:400;">.</span></p><br><ul style="margin-top:0;margin-bottom:0;padding-inline-start:48px;"><li dir="ltr" style="list-style-type:disc;font-size:11pt;" aria-level="1"><p dir="ltr" style="line-height:1.38;" role="presentation"><span style="${S}font-weight:400;">Top item</span></p></li><ul style="margin-top:0;margin-bottom:0;"><li dir="ltr" style="list-style-type:circle;" aria-level="2"><p dir="ltr" role="presentation"><span style="${S}font-weight:400;">Inner item</span></p></li></ul></ul><ol style="margin-top:0;margin-bottom:0;"><li dir="ltr" style="list-style-type:decimal;" aria-level="1"><p dir="ltr" role="presentation"><span style="${S}font-weight:400;">Step one</span></p></li></ol><div dir="ltr" style="margin-left:0pt;" align="left"><table style="border:none;border-collapse:collapse;"><colgroup><col width="100"><col width="100"></colgroup><tbody><tr style="height:0pt"><td style="border-left:solid #000000 1pt;"><p dir="ltr"><span style="${S}font-weight:400;">A1</span></p></td><td><p dir="ltr"><span style="${S}font-weight:700;">B1</span></p></td></tr><tr><td><p dir="ltr"><span style="${S}font-weight:400;">A2</span></p></td><td><br></td></tr></tbody></table></div></b><br class="Apple-interchange-newline">`
+const GDOCS_WANT = [
+  ['h1', 'Project plan'],
+  ['para', 'Plain then bold, italic and underlined struck with a link.', 'b:bold | i:, italic | link:a link=https://www.example.org/x | s: struck | u: and underlined'],
+  ['ul', 'Top item'],
+  ['ul', 'Inner item', '', 1],
+  ['ol', 'Step one'],
+  ['cell', 'A1', '', 0, 'T1/2'],
+  ['cell', 'B1', 'b:B1', 0, 'T1/2'],
+  ['cell', 'A2', '', 0, 'T1/2'],
+  ['cell', '', '', 0, 'T1/2'],
+  ['para', ''],                 // a table at the end leaves somewhere to type after it
+]
+
+/** A web page: the sanitizer's rows. Every attack here must contribute nothing but its text. */
+const WEB = `<html><head><style>body{color:red}</style><script>window.__pwned='script'</script><base href="https://evil.example/"></head>
+<body onload="window.__pwned='onload'"><div class="article" style="background:url(https://evil.example/bg.png)">
+<h4>Small heading</h4>
+<p onclick="window.__pwned='onclick'" style="color:red">Text with <strong>strong</strong>, <em>em</em> and <a href="javascript:window.__pwned='href'">bad</a> <a href="  JaVa&#x09;script:alert(1)">tab</a> <a href="data:text/html,x">data</a> <a href="/relative">rel</a> <a href="mailto:a@b.example">mail</a> links.<img src="https://evil.example/i.png" onerror="window.__pwned='img'">After image.</p>
+<blockquote><p>Quoted words</p></blockquote>
+<pre>line one
+line two</pre>
+<table><tr><td>Layout only</td></tr></table>
+<iframe src="https://evil.example/frame"></iframe><svg><text>svgtext</text><script>window.__pwned='svg'</script></svg><template><p>templtext</p></template><noscript>nostext</noscript><select><option>opttext</option></select><textarea>areatext</textarea><style>p{x:1}</style>
+<p>Line<br>break</p>
+<math><mi>mathtext</mi></math><object data="https://evil.example/o"></object>
+</div></body></html>`
+const WEB_WANT = [
+  ['h3', 'Small heading'],
+  ['para', 'Text with strong, em and bad tab data rel mail links.After image.', 'b:strong | i:em | link:mail=mailto:a@b.example'],
+  ['quote', 'Quoted words'],
+  ['para', 'line one'],
+  ['para', 'line two'],
+  ['para', 'Layout only'],
+  ['para', 'Line'],
+  ['para', 'break'],
+]
+const WEB_BANNED = ['javascript', 'evil.example', 'onclick', 'onerror', 'onload', 'color:red', '__pwned', 'svgtext', 'templtext',
+  'nostext', 'opttext', 'areatext', 'mathtext', 'data:text', '<', 'relative']
+
+/** type's own fragment, hostile: every field it carries is re-checked. */
+const HOSTILE_CLIP = JSON.stringify({ format: 'bento/type-clip', v: 1, body: [
+  { id: 'stolen-id', kind: 'para', text: 'clip text', notes: [{ id: 'n1', at: 2 }], refs: [{ to: 'x', at: 1 }], fields: [{ at: 0, name: 'page' }],
+    marks: [{ t: 'link', from: 0, to: 4, href: 'javascript:alert(1)' }, { t: 'del', from: 5, to: 9, by: 'X' },
+            { t: 'font', from: 0, to: 4, family: 'x;background:url(https://evil.example/f)' }, { t: 'b', from: 5, to: 9 },
+            { t: 'constructor', from: 0, to: 2 }, { t: 'link', from: 5, to: 9, href: 'https://ok.example/' }],
+    onclick: 'x', styleId: 'bad"id' },
+  { kind: 'image', image: { src: 'javascript:alert(1)', alt: 'alt words' } },
+  { kind: 'embed', text: 'embedded', embed: { doc: { collab: { ownerPriv: 'secret' } } } },
+  { kind: 'h2', text: 'clip heading', level: 3 },
+  { kind: 'ul', text: 'deep', level: 40 },
+] })
+const HOSTILE_WANT = [
+  ['para', 'clip text', 'b:text | link:text=https://ok.example/'],
+  ['para', 'alt words'],
+  ['h2', 'clip heading'],
+  ['ul', 'deep', '', 5],
+]
+
+
+const pasteRequests = []
+
+async function pasteBoot() {
+  const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })
+  await c.route(/^https?:/, (r) => { pasteRequests.push(r.request().url()); return r.abort() })
+  await c.routeWebSocket(/.*/, (ws) => { pasteRequests.push(ws.url()); ws.close() })
+  const p = await c.newPage()
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(SHELL)
+  await p.waitForFunction(() => window.bento?.editor && window.bento?.doc)
+  await p.evaluate(() => {
+    const paper = document.getElementById('paper')
+    const atom = (n) => n.nodeType === 1 && n.getAttribute('contenteditable') === 'false'
+    const point = (id, at) => {
+      const el = paper.querySelector(`[data-id="${CSS.escape(id)}"]`)
+      if (!el) return null
+      let count = 0, last = null
+      const walk = (n) => {
+        if (n.nodeType === 3) {
+          const len = n.nodeValue.length
+          if (count + len >= at) return { node: n, offset: at - count }
+          count += len; last = { node: n, offset: len }; return null
+        }
+        if (atom(n)) return null
+        for (const c of n.childNodes) { const q = walk(c); if (q) return q }
+        return null
+      }
+      for (const c of el.childNodes) { const q = walk(c); if (q) return q }
+      return last ?? { node: el, offset: 0 }
+    }
+    window.__pt = {
+      load(body, extra = {}) {
+        const doc = JSON.parse(JSON.stringify(window.bento.doc))
+        delete doc.collab
+        Object.assign(doc, { comments: undefined, footnotes: {}, track: undefined }, extra, { body })
+        window.bento.loadDoc(JSON.stringify(doc))
+      },
+      select(a, b) {
+        const p = point(a[0], a[1]), q = b ? point(b[0], b[1]) : p
+        paper.focus()
+        const r = document.createRange()
+        r.setStart(p.node, p.offset); r.setEnd(q.node, q.offset)
+        const s = getSelection(); s.removeAllRanges(); s.addRange(r)
+      },
+      /** a paste event carrying exactly these flavours, as an application wrote them */
+      paste(flavours) {
+        const dt = new DataTransfer()
+        for (const [k, v] of Object.entries(flavours)) dt.setData(k, v)
+        const target = getSelection().anchorNode?.parentElement ?? paper
+        const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
+        target.dispatchEvent(e)
+        return e.defaultPrevented
+      },
+      /** a drop: the input event a browser sends, aimed at (id, at), whatever the selection */
+      drop(flavours, id, at) {
+        const dt = new DataTransfer()
+        for (const [k, v] of Object.entries(flavours)) dt.setData(k, v)
+        const q = point(id, at)
+        const range = new StaticRange({ startContainer: q.node, startOffset: q.offset, endContainer: q.node, endOffset: q.offset })
+        const e = new InputEvent('beforeinput', { inputType: 'insertFromDrop', dataTransfer: dt, targetRanges: [range], bubbles: true, cancelable: true })
+        paper.dispatchEvent(e)
+        return e.defaultPrevented
+      },
+      /** blocks as [kind, text, marks, level, table] — table as T<n>/<cols>(h), numbered in order */
+      shape(from = 0, to) {
+        const tables = new Map()
+        return window.bento.doc.body.slice(from, to).map((b) => {
+          // a mark as the words it covers: b:bold, link:words=https://…
+          const marks = (b.marks ?? []).map((m) => `${m.t}:${b.text.slice(m.from, m.to)}${m.href ? '=' + m.href : ''}`).sort().join(' | ')
+          if (b.cell && !tables.has(b.cell.table)) tables.set(b.cell.table, tables.size + 1)
+          const t = b.cell ? `T${tables.get(b.cell.table)}/${b.cell.cols}${b.cell.head ? 'h' : ''}` : ''
+          const row = [b.kind, b.text, marks, b.level ?? 0, t]
+          while (row.length > 2 && (row[row.length - 1] === '' || row[row.length - 1] === 0)) row.pop()
+          return row
+        })
+      },
+      ids: () => window.bento.doc.body.map((b) => b.id),
+      caret: () => window.bento.editor.caret(),
+      screen: () => [...paper.querySelectorAll('[data-id]')].map((e) => e.dataset.id),
+    }
+  })
+  return { p, errors, close: () => c.close() }
+}
+
+const EMPTY = [{ id: 'e', kind: 'para', text: '' }]
+/** Paste flavours into an empty document; the blocks it ends up with. */
+async function pasteInto(p, flavours, body = EMPTY, at = ['e', 0]) {
+  await p.evaluate(([b]) => window.__pt.load(b), [body])
+  await p.evaluate(([a]) => window.__pt.select(a), [at])
+  const prevented = await p.evaluate((f) => window.__pt.paste(f), flavours)
+  return { prevented, shape: await p.evaluate(() => window.__pt.shape()) }
+}
+
+
+async function pasteShapes() {
+  const { p, errors, close } = await pasteBoot()
+
+  // ── fixtures shaped like the applications people paste from
+  console.log('HTML clipboards')
+  for (const [name, html, plain, want] of [
+    ['Word for Windows', WORD_WIN, 'Terms of supply\nThe supplier…', WORD_WIN_WANT],
+    ['Word for Mac', WORD_MAC, 'Quarterly report\nSummary…', WORD_MAC_WANT],
+    ['Google Docs', GDOCS, 'Project plan\nPlain then…', GDOCS_WANT],
+    ['a web page', WEB, 'Small heading…', WEB_WANT],
+  ]) {
+    const { prevented, shape } = await pasteInto(p, { 'text/html': html, 'text/plain': plain })
+    ok(prevented && same(shape, want), `${name}: ${same(shape, want) ? `${want.length} blocks, kinds, levels, marks and links` : `got ${JSON.stringify(shape)}\n          want ${JSON.stringify(want)}`}`)
+  }
+  {
+    // the Google Docs wrapper is <b style="font-weight:normal">: plain text in it is NOT bold
+    const shape = (await pasteInto(p, { 'text/html': GDOCS })).shape
+    const bolds = shape.flatMap((r) => String(r[2] ?? '').split(' | ').filter((m) => m.startsWith('b:')))
+    ok(same(bolds, ['b:bold', 'b:B1']), `Google Docs: the docs-internal-guid <b> wrapper makes nothing bold; only the 700-weight runs are (${JSON.stringify(bolds)})`)
+  }
+
+  // ── the sanitizer
+  console.log('sanitizer')
+  {
+    await pasteInto(p, { 'text/html': WEB })
+    await p.waitForTimeout(300)
+    const state = await p.evaluate(() => ({ pwned: window.__pwned ?? null, json: JSON.stringify(window.bento.doc.body), html: document.getElementById('paper').innerHTML }))
+    // positive control: the page's own words did land, so the rows below looked at a real paste
+    ok(state.json.includes('Quoted words') && state.json.includes('Small heading'), `positive control: the web page's text reached the document`)
+    ok(state.pwned === null, `no script, handler or javascript: link from the pasted page ran (${state.pwned})`)
+    const hits = WEB_BANNED.filter((w) => state.json.includes(w))
+    ok(!hits.length, `nothing but text and allowed marks reached the document${hits.length ? `: ${hits.join(', ')}` : ''}`)
+    const live = /\son\w+=|javascript:|<script|<iframe|<img|<svg|<object|<style/i.exec(state.html)
+    ok(!live, `the paper carries no handler, script, frame, image, SVG, object or style from the paste${live ? `: ${live[0]}` : ''}`)
+    ok(!pasteRequests.length, `no request left the page while pasting (${pasteRequests.length}${pasteRequests.length ? ': ' + pasteRequests.slice(0, 3).join(', ') : ''})`)
+  }
+  {
+    const { shape } = await pasteInto(p, { [CLIP]: HOSTILE_CLIP, 'text/html': '<p>html fallback</p>' })
+    ok(same(shape, HOSTILE_WANT), `type's own fragment is re-validated: bad links, tracked marks, unsafe fonts, unknown marks, atoms, embeds and bad levels dropped${same(shape, HOSTILE_WANT) ? '' : `: ${JSON.stringify(shape)}`}`)
+    const json = await p.evaluate(() => JSON.stringify(window.bento.doc))
+    ok(json.includes('clip heading'), 'positive control: the fragment\'s text reached the document')
+    const leaked = ['stolen-id', 'javascript', 'evil.example', 'secret', 'onclick', 'bad"id', '"notes"', '"refs"', '"fields"'].filter((w) => json.includes(w))
+    ok(!leaked.length, `nothing from the hostile fragment beyond its text, kinds and safe marks is in the document${leaked.length ? `: ${leaked.join(', ')}` : ''}`)
+    const bad = await pasteInto(p, { [CLIP]: '{"format":"not-type","body":[{"kind":"h1","text":"no"}]}', 'text/html': '<p>html <b>fallback</b></p>' })
+    ok(same(bad.shape, [['para', 'html fallback', 'b:fallback']]), `a fragment that is not type's falls back to the HTML (${JSON.stringify(bad.shape)})`)
+  }
+
+  // ── plain text
+  console.log('plain text')
+  const P1 = [{ id: 'a', kind: 'para', text: 'Alpha beta gamma', marks: [{ t: 'b', from: 0, to: 5 }] }]
+  {
+    const { shape } = await pasteInto(p, { 'text/plain': 'one\r\n\r\ntwo\nthree' }, P1, ['a', 6])
+    const want = [['para', 'Alpha one', 'b:Alpha'], ['para', 'two'], ['para', 'threebeta gamma']]
+    ok(same(shape, want), `lines become paragraphs, blank lines collapse, the caret's block splits around them (${JSON.stringify(shape)})`)
+    const ids = await p.evaluate(() => window.__pt.ids())
+    ok(ids[0] === 'a' && new Set(ids).size === 3, `the first block keeps its id, the new ones are fresh and unique (${ids.join(', ')})`)
+    const c = await p.evaluate(() => window.__pt.caret())
+    ok(c?.id === ids[2] && c.at === 5, `the caret lands after the pasted text (${JSON.stringify(c)})`)
+    await p.keyboard.type('Z')
+    const t = await p.evaluate(() => window.bento.doc.body[2]?.text)
+    ok(t === 'threeZbeta gamma', `typing goes on right after the paste (${JSON.stringify(t)})`)
+    await p.keyboard.press(`${MOD}+z`); await p.keyboard.press(`${MOD}+z`)
+    const back = await p.evaluate(() => window.__pt.shape())
+    ok(same(back, [['para', 'Alpha beta gamma', 'b:Alpha']]), `⌘Z undoes the typing, then the whole paste in ONE step (${JSON.stringify(back)})`)
+  }
+  {
+    const { shape } = await pasteInto(p, { 'text/plain': 'pasted' }, P1, ['a', 5])
+    ok(same(shape, [['para', 'Alphapasted beta gamma', 'b:Alpha']]), `one line right before a space keeps the space, and the bold that ends at the caret does not spread (${JSON.stringify(shape)})`)
+    const scr = await p.evaluate(() => document.querySelector('#paper [data-id="a"]').textContent)
+    ok(scr === 'Alphapasted beta gamma', `the screen shows the same (${JSON.stringify(scr)})`)
+  }
+  {
+    const L = [{ id: 'l1', kind: 'ul', text: 'first', level: 1 }, { id: 'l2', kind: 'ul', text: 'last', level: 1 }]
+    const { shape } = await pasteInto(p, { 'text/plain': 'x\ny\nz' }, L, ['l1', 5])
+    ok(same(shape, [['ul', 'firstx', '', 1], ['ul', 'y', '', 1], ['ul', 'z', '', 1], ['ul', 'last', '', 1]]), `plain lines in a list item stay items at its level (${JSON.stringify(shape)})`)
+  }
+  {
+    const H = [{ id: 'h', kind: 'h2', text: 'Head' }]
+    const { shape } = await pasteInto(p, { 'text/html': '<p>one <b>two</b></p><ul><li>three</li></ul>' }, H, ['h', 4])
+    ok(same(shape, [['h2', 'Headone two three', 'b:two']]), `into a heading: text only, inline, marks kept (${JSON.stringify(shape)})`)
+  }
+  {
+    const T = [{ id: 'c1', kind: 'cell', text: 'cell', cell: { table: 't', cols: 2 } }, { id: 'c2', kind: 'cell', text: '', cell: { table: 't', cols: 2 } }]
+    const { shape } = await pasteInto(p, { 'text/plain': 'a\nb' }, T, ['c1', 4])
+    ok(same(shape, [['cell', 'cella b', '', 0, 'T1/2'], ['cell', '', '', 0, 'T1/2']]), `into a table cell: text only, inline, no new blocks (${JSON.stringify(shape)})`)
+  }
+  {
+    // tracked: the pasted words are an insertion by the author, never untracked text
+    await p.evaluate(() => window.__pt.load([{ id: 'a', kind: 'para', text: 'Alpha beta' }], { track: true }))
+    await p.evaluate(() => window.__pt.select(['a', 6]))
+    await p.evaluate(() => window.__pt.paste({ 'text/html': '<p>new <i>words</i></p><p>more</p>' }))
+    const b = await p.evaluate(() => window.bento.doc.body)
+    const ins = (b[0].marks ?? []).filter((m) => m.t === 'ins')
+    ok(b.length === 1 && b[0].text === 'Alpha new words morebeta' && ins.length === 1 && ins[0].from === 6 && ins[0].to === 20 && !!ins[0].by,
+      `a tracked document records the paste as one insertion, inline (${JSON.stringify(b.map((x) => [x.text, x.marks]))})`)
+  }
+  {
+    // over a range across blocks: the range goes, the paste takes its place, one undo step
+    const B = [{ id: 'a', kind: 'para', text: 'Alpha beta' }, { id: 'm', kind: 'para', text: 'Middle' }, { id: 'c', kind: 'para', text: 'Gamma delta' }]
+    await p.evaluate(([b]) => window.__pt.load(b), [B])
+    await p.evaluate(() => window.__pt.select(['a', 6], ['c', 6]))
+    await p.evaluate(() => window.__pt.paste({ 'text/plain': 'X\nY' }))
+    const shape = await p.evaluate(() => window.__pt.shape())
+    ok(same(shape, [['para', 'Alpha X'], ['para', 'Ydelta']]), `paste over a cross-block range replaces it (${JSON.stringify(shape)})`)
+    await p.keyboard.press(`${MOD}+z`)
+    const back = await p.evaluate(() => window.__pt.shape())
+    ok(same(back, B.map((x) => [x.kind, x.text])), `one ⌘Z puts the range back (${JSON.stringify(back)})`)
+  }
+  {
+    // a footnote and a comment thread after the caret travel with their words
+    const th = { id: 't1', block: 'a', from: 11, to: 16, quote: 'gamma', messages: [{ id: 'm', author: 'A', at: '2026-12-10T00:00:00Z', text: 'x' }] }
+    await p.evaluate(([b, x]) => window.__pt.load(b, x), [[{ id: 'a', kind: 'para', text: 'Alpha beta gamma', notes: [{ id: 'n1', at: 16 }] }], { footnotes: { n1: 'note' } }])
+    // loadDoc keeps the running document's threads (the Replace from JSON rule), so the thread goes in as an edit
+    await p.evaluate((t) => { window.bento.store.commit((d) => { d.comments = { t1: t } }); window.bento.editor.render() }, th)
+    await p.evaluate(() => window.__pt.select(['a', 6]))
+    await p.evaluate(() => window.__pt.paste({ 'text/plain': 'one\ntwo' }))
+    const st = await p.evaluate(() => ({ body: window.bento.doc.body.map((b) => [b.id, b.text, b.notes]), th: window.bento.doc.comments?.t1 }))
+    const tail = st.body[1]
+    ok(st.body.length === 2 && tail[1] === 'twobeta gamma' && tail[2]?.[0]?.at === 13 && st.th?.block === tail[0] && st.th.from === 8 && st.th.to === 13 && !st.th.orphan,
+      `the footnote and the thread after the caret move to the new block with their words (${JSON.stringify(st)})`)
+  }
+  {
+    // a pasted table into an empty paragraph takes its place; there is a paragraph after it to type in
+    const { shape } = await pasteInto(p, { 'text/html': '<table><tr><th>H1</th><th>H2</th></tr><tr><td>a</td><td>b</td></tr></table>' })
+    ok(same(shape, [['cell', 'H1', '', 0, 'T1/2h'], ['cell', 'H2', '', 0, 'T1/2h'], ['cell', 'a', '', 0, 'T1/2'], ['cell', 'b', '', 0, 'T1/2'], ['para', '']]),
+      `a pasted table is a real table, header row kept, with a paragraph after it (${JSON.stringify(shape)})`)
+  }
+  {
+    // what a review of this found (2026-12-25)
+    const row = async (what, data, want) => { const { shape } = await pasteInto(p, data); ok(same(shape.map((x) => x.slice(0, 2).concat(x[4] ?? [])), want), `${what} (${JSON.stringify(shape).slice(0, 300)})`) }
+    await row('a cell over two rows leaves the place under it empty', { 'text/html': '<table><tr><th>Region</th><th>City</th></tr><tr><td rowspan="2">North</td><td>Oslo</td></tr><tr><td>Bergen</td></tr></table>' },
+      [['cell', 'Region', 'T1/2h'], ['cell', 'City', 'T1/2h'], ['cell', 'North', 'T1/2'], ['cell', 'Oslo', 'T1/2'], ['cell', '', 'T1/2'], ['cell', 'Bergen', 'T1/2'], ['para', '']])
+    await row('code keeps its indentation', { 'text/html': '<pre>if x:\n    return 1</pre>' }, [['para', 'if x:'], ['para', '    return 1']])
+    await row('and from an editor that styles its lines', { 'text/html': '<div style="white-space: pre;"><div><span>if x:</span></div><div><span>    </span><span>return 1</span></div></div>' }, [['para', 'if x:'], ['para', '    return 1']])
+    await row('part of a line keeps the space at its end', { 'text/html': '<meta charset="utf-8"><span>big </span>' }, [['para', 'big ']])
+    await row('a no-break space inside a number stays one', { 'text/html': '<p>10&nbsp;000 is&nbsp; much</p>' }, [['para', '10\u00a0000 is much']])
+    const clip = (body) => ({ 'application/x-bento-type': JSON.stringify({ format: 'bento/type-clip', v: 1, body }), 'text/plain': 'plain words' })
+    const c = (text, table, cols) => ({ kind: 'cell', text, cell: { table, cols } })
+    await row('a damaged fragment still makes whole tables', clip([c('1', 't', 3), c('2', 't', 2), c('3', 't', 3), c('4', 't', 3), { kind: 'para', text: 'x' }, c('5', 't', 2)]),
+      [['cell', '1', 'T1/3'], ['cell', '2', 'T1/3'], ['cell', '3', 'T1/3'], ['cell', '4', 'T1/3'], ['cell', '', 'T1/3'], ['cell', '', 'T1/3'], ['para', 'x'], ['cell', '5', 'T2/2'], ['cell', '', 'T2/2'], ['para', '']])
+    await row('one that cannot be read leaves the plain text', clip([{ kind: 'para', text: 'bad', marks: [{ t: 'link', from: 0, to: 3, href: {} }] }]), [['para', 'plain words']])
+    const many = Array.from({ length: 12000 }, (_, i) => ({ kind: 'para', text: `n${i}` }))
+    const { shape } = await pasteInto(p, clip(many))
+    ok(shape.length === 12000 && shape[11999][1] === 'n11999', `12,000 paragraphs all arrive (${shape.length}, ending ${JSON.stringify(shape.at(-1))})`)
+  }
+  {
+    // a drop lands where it was dropped, not where the selection was
+    await p.evaluate(([b]) => window.__pt.load(b), [[{ id: 'a', kind: 'para', text: 'Alpha beta' }, { id: 'b', kind: 'para', text: 'Gamma' }]])
+    await p.evaluate(() => window.__pt.select(['b', 2]))
+    const prevented = await p.evaluate(() => window.__pt.drop({ 'text/html': '<p>one <i>two</i></p><p>three</p>' }, 'a', 6))
+    const shape = await p.evaluate(() => window.__pt.shape())
+    ok(prevented && same(shape, [['para', 'Alpha one two', 'i:two'], ['para', 'threebeta'], ['para', 'Gamma']]), `a drop goes into the model at the drop point (${JSON.stringify(shape)})`)
+  }
+  {
+    const scr = await p.evaluate(() => window.__pt.screen())
+    const ids = await p.evaluate(() => window.__pt.ids())
+    ok(same(scr, ids), `the paper shows exactly the model's blocks after a paste (${scr.length} on screen, ${ids.length} in the model)`)
+  }
+
+  // ── the real clipboard
+  console.log('the system clipboard')
+  {
+    await p.evaluate(([b]) => window.__pt.load(b), [[{ id: 'a', kind: 'para', text: 'Start end' }]])
+    await p.evaluate(() => window.__pt.select(['a', 6]))
+    const wrote = await p.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob(['<h2>Pasted title</h2><p>Some <b>bold</b> and <a href="https://example.net/">linked</a> words</p><ol><li>one</li><li>two</li></ol>'], { type: 'text/html' }),
+      'text/plain': new Blob(['Pasted title\nSome bold and linked words\none\ntwo'], { type: 'text/plain' }),
+    })]).then(() => true, (e) => String(e)))
+    await p.keyboard.press(`${MOD}+v`)
+    await p.waitForTimeout(100)
+    const shape = await p.evaluate(() => window.__pt.shape())
+    const want = [['para', 'Start Pasted title'], ['para', 'Some bold and linked words', 'b:bold | link:linked=https://example.net/'], ['ol', 'one'], ['ol', 'twoend']]
+    ok(wrote === true && same(shape, want), `a real ⌘V of multi-paragraph HTML lands as blocks with marks (${wrote === true ? JSON.stringify(shape) : wrote})`)
+  }
+  {
+    const SRC = [
+      { id: 's1', kind: 'h2', text: 'Heading two' },
+      { id: 's2', kind: 'para', text: 'Bold italic link', marks: [{ t: 'b', from: 0, to: 4 }, { t: 'i', from: 5, to: 11 }, { t: 'link', from: 12, to: 16, href: 'https://example.com/' }] },
+      { id: 's3', kind: 'ul', text: 'Item', level: 0 },
+      { id: 's4', kind: 'ul', text: 'Sub item', level: 1 },
+      { id: 's5', kind: 'cell', text: 'c1', cell: { table: 'tt', cols: 2, head: true } },
+      { id: 's6', kind: 'cell', text: 'c2', cell: { table: 'tt', cols: 2, head: true } },
+      { id: 's7', kind: 'quote', text: 'Said so', marks: [{ t: 'u', from: 0, to: 4 }] },
+      { id: 'dst', kind: 'para', text: '' },
+    ]
+    await p.evaluate(([b]) => window.__pt.load(b), [SRC])
+    await p.evaluate(() => window.__pt.select(['s1', 0], ['s7', 7]))
+    await p.keyboard.press(`${MOD}+c`)
+    const flavours = await p.evaluate(async () => {
+      const items = await navigator.clipboard.read()
+      const out = {}
+      for (const t of items[0].types) out[t] = await (await items[0].getType(t)).text()
+      return out
+    }).catch((e) => ({ error: String(e) }))
+    ok(flavours['text/plain'] === 'Heading two\nBold italic link\nItem\nSub item\nc1\tc2\nSaid so', `⌘C writes text/plain: one line per block, a table row tab-separated (${JSON.stringify(flavours['text/plain'] ?? flavours)})`)
+    const html = flavours['text/html'] ?? ''
+    ok(/<h2>Heading two<\/h2>/.test(html) && /<strong>Bold<\/strong>/.test(html) && /<a href="https:\/\/example.com\/">link<\/a>/.test(html)
+      && /<ul><li>Item<ul><li>Sub item<\/li><\/ul><\/li><\/ul>/.test(html) && /<th>c1<\/th>/.test(html) && /<blockquote>/.test(html),
+      `⌘C writes semantic text/html: heading, marks, link, nested list, table, quote (${html.slice(0, 160)}…)`)
+    const before = await p.evaluate(() => window.__pt.shape(0, 7))
+    await p.evaluate(() => window.__pt.select(['dst', 0]))
+    await p.keyboard.press(`${MOD}+v`)
+    await p.waitForTimeout(100)
+    const after = await p.evaluate(() => window.__pt.shape())
+    const pasted = after.slice(7)
+    const want = before.map((r) => r.map((x) => (x === 'T1/2h' ? 'T2/2h' : x)))
+    ok(same(pasted.slice(0, 7), want), `copy → paste inside type is lossless: kinds, levels, marks, links, table cells (${same(pasted.slice(0, 7), want) ? '7 blocks' : JSON.stringify(pasted)})`)
+    const ids = await p.evaluate(() => window.__pt.ids())
+    ok(new Set(ids).size === ids.length, `every pasted block has a fresh id (${ids.length} blocks, ${new Set(ids).size} ids)`)
+    // cut takes the selection out through the model, and the clipboard holds it
+    await p.evaluate(() => window.__pt.select(['s2', 5], ['s3', 2]))
+    await p.keyboard.press(`${MOD}+x`)
+    const cut = await p.evaluate(() => window.__pt.shape(0, 3))
+    const plain = await p.evaluate(() => navigator.clipboard.readText())
+    ok(same(cut, [['h2', 'Heading two'], ['para', 'Bold em', 'b:Bold'], ['ul', 'Sub item', '', 1]]) && plain === 'italic link\nIt',
+      `⌘X removes the selection as one model edit and puts it on the clipboard (${JSON.stringify(cut)} / ${JSON.stringify(plain)})`)
+  }
+  ok(!errors.length, `no page error (${errors.length ? errors.join(' | ') : 'none'})`)
+  await close()
+}
+
 // ─────────────────────────────────────────────────────────── the runs
 
 try {
@@ -675,7 +1181,9 @@ try {
     ok(sockets.includes('ws://127.0.0.1:9/bento-fuzz-probe'), 'positive control: a socket a page opens is recorded and refused')
   }
 
-  if (process.env.FUZZ_REPLAY) {
+  if (process.env.PASTE_ONLY) {
+    await pasteShapes()
+  } else if (process.env.FUZZ_REPLAY) {
     const ops = JSON.parse(process.env.FUZZ_REPLAY)
     console.log(`replay of ${ops.length} op(s):`)
     const fail = await run(ops, { log: true })
@@ -753,6 +1261,153 @@ try {
       await p.close()
     }
 
+    // Autoformat, with real keys. Each marker typed into an empty paragraph
+    // restyles it and leaves it empty; typing goes on in the restyled block;
+    // ⌘Z takes back the typing, the next ⌘Z gives back the marker as plain
+    // text in a paragraph with the caret after it, and the next removes the
+    // typed marker. The screen matches the model at every step.
+    {
+      const { p, errors } = await boot()
+      const state = (id) => p.evaluate((x) => { const b = window.bento.store.block(x); return b ? `${b.kind}:${b.text}` : 'gone' }, id)
+      const step = async (what, id, want) => {
+        await frame(p)
+        const diffs = await compare(p)
+        const got = await state(id)
+        ok(got === want && !diffs && !errors.length,
+          `${what}: ${JSON.stringify(got)}${got === want ? '' : `, expected ${JSON.stringify(want)}`}${diffs ? ` (${diffs.join('; ')})` : ''}${errors.length ? ` (${errors.join(' | ')})` : ''}`)
+      }
+      // an empty paragraph at the end to type into
+      await p.evaluate(() => window.__fz.select(['p3', window.bento.store.block('p3').text.length]))
+      await p.keyboard.press('Enter'); await frame(p)
+      const n = await p.evaluate(() => window.bento.doc.body.at(-1).id)
+      for (const [mark, kind] of MARKERS) {
+        await p.evaluate((x) => window.__fz.select([x, 0]), n)
+        await p.keyboard.type(mark); await frame(p)
+        const restyled = await state(n)
+        ok(restyled === `${kind}:`, `"${mark}" restyles the paragraph as ${kind} and takes the marker out: ${JSON.stringify(restyled)}`)
+        // no caret placed by the rig: the typing lands where the autoformat left it
+        await p.keyboard.type('Word')
+        await step(`  typing goes on at the start of the ${kind}`, n, `${kind}:Word`)
+        await p.keyboard.press(`${MOD}+z`)
+        await step('  ⌘Z takes the typing back', n, `${kind}:`)
+        // (each step's screen check re-renders, which drops the selection: the
+        // caret after this ⌘Z is the one the undo itself puts back)
+        await p.keyboard.press(`${MOD}+z`); await frame(p)
+        await p.keyboard.type('Q')
+        await step('  ⌘Z gives the marker back as text, the caret after it', n, `para:${mark}Q`)
+        await p.keyboard.press(`${MOD}+z`)
+        await step('  ⌘Z takes that typing back', n, `para:${mark}`)
+        await p.keyboard.press(`${MOD}+z`)
+        await step('  ⌘Z removes the typed marker', n, 'para:')
+      }
+      // Where a marker is only text: not at the start, inside a heading, a
+      // list item or a quote (they have a kind already), after a word.
+      for (const [what, id, at, mark, want] of [
+        ['inside a heading', 'h', 0, '# ', 'h1:# Terms of the agreement'],
+        ['inside a list item', 'l1', 0, '- ', 'ul:- First point'],
+        ['inside a quote', 'q', 0, '> ', 'quote:> Notices are given in writing.'],
+        ['after the start of a paragraph', 'p3', 6, '# ', 'para:Signed#  on behalf of both parties.'],
+      ]) {
+        await p.evaluate(([x, k]) => window.__fz.select([x, k]), [id, at])
+        await p.keyboard.type(mark)
+        await step(`"${mark}" ${what} stays text`, id, want)
+      }
+      await p.close()
+    }
+    // ...and not in a table cell, a caption, or a tracked document.
+    {
+      const cell = (id, head) => ({ id, kind: 'cell', text: '', cell: { table: 't1', cols: 2, ...(head ? { head: true } : {}) } })
+      for (const [what, extra, id] of [
+        ['a table cell', { body: [{ id: 'a', kind: 'para', text: 'Before' }, cell('c1', 1), cell('c2', 1)] }, 'c1'],
+        ['a caption', { body: [{ id: 'a', kind: 'para', text: 'Before' }, { id: 'cap', kind: 'caption', text: '', caption: { kind: 'table' } }] }, 'cap'],
+        ['a tracked document', { track: true, body: [{ id: 'a', kind: 'para', text: 'Before' }, { id: 'e', kind: 'para', text: '' }] }, 'e'],
+      ]) {
+        const { p, errors } = await boot(await seedFile({ title: 'Fuzz', ...extra }, `af-${id}`))
+        await p.evaluate((x) => window.__fz.select([x, 0]), id)
+        await p.keyboard.type('# ')
+        await frame(p)
+        const b = await p.evaluate((x) => { const b = window.bento.store.block(x); return [b.kind, b.text] }, id)
+        const kind = extra.body.find((x) => x.id === id).kind
+        ok(b[0] === kind && b[1] === '# ' && !errors.length, `"# " in ${what} stays text: ${JSON.stringify(b)}`)
+        await p.close()
+      }
+    }
+
+    // Style shortcuts, with real keys: each restyles and is one ⌘Z.
+    {
+      const { p, errors } = await boot()
+      const kinds = (ids) => p.evaluate((xs) => xs.map((x) => window.bento.store.block(x)?.kind).join(','), ids)
+      const press = async (keys, ids, want, what) => {
+        await p.keyboard.press(keys); await frame(p)
+        const diffs = await compare(p)
+        const got = await kinds(ids)
+        ok(got === want && !diffs && !errors.length,
+          `${what} (${keys.replace('ControlOrMeta', 'mod')}): ${got}${got === want ? '' : `, expected ${want}`}${diffs ? ` (${diffs.join('; ')})` : ''}`)
+      }
+      const at = (id) => p.evaluate((x) => window.__fz.select([x, 3]), id)
+      await at('p1')
+      await press(`${MOD}+Alt+Digit1`, ['p1'], 'h1', 'Heading 1')
+      await at('p1'); await press(`${MOD}+Alt+Digit2`, ['p1'], 'h2', 'Heading 2')
+      await at('p1'); await press(`${MOD}+Alt+Digit3`, ['p1'], 'h3', 'Heading 3')
+      await at('p1'); await press(`${MOD}+z`, ['p1'], 'h2', 'one ⌘Z undoes one restyle')
+      await at('p1'); await press(`${MOD}+Alt+Digit0`, ['p1'], 'para', 'Body')
+      await at('p1'); await press(`${MOD}+Shift+Digit8`, ['p1'], 'ul', 'Bulleted list')
+      await at('p1'); await press(`${MOD}+Shift+Digit8`, ['p1'], 'para', 'Bulleted list again: back to body')
+      await at('p1'); await press(`${MOD}+Shift+Digit7`, ['p1'], 'ol', 'Numbered list')
+      await at('l1'); await press(`${MOD}+Shift+Digit7`, ['l1'], 'ol', 'Numbered list on a bulleted item')
+      // a selection across blocks: every paragraph in it, one undo step
+      await p.evaluate(() => window.__fz.select(['p2', 2], ['p3', 4]))
+      await press(`${MOD}+Shift+Digit8`, ['p2', 'l1', 'l2', 'h2', 'q', 'p3'], 'ul,ul,ul,ul,ul,ul', 'Bulleted list over a selection across six blocks')
+      await press(`${MOD}+z`, ['p2', 'l1', 'l2', 'h2', 'q', 'p3'], 'para,ol,ul,h2,quote,para', 'one ⌘Z puts all six back')
+      // strikethrough over a selection, and its undo
+      const struck = () => p.evaluate(() => JSON.stringify((window.bento.store.block('p3').marks ?? []).filter((m) => m.t === 's').map((m) => [m.from, m.to])))
+      await p.evaluate(() => window.__fz.select(['p3', 0], ['p3', 6]))
+      await p.keyboard.press(`${MOD}+Shift+x`); await frame(p)
+      const s1 = await struck()
+      await p.keyboard.press(`${MOD}+z`); await frame(p)
+      const s2 = await struck()
+      ok(s1 === '[[0,6]]' && s2 === '[]' && !(await compare(p)), `⌘⇧X strikes the selection through (${s1}), one ⌘Z clears it (${s2})`)
+      // the keyboard sheet lists them
+      await p.keyboard.press(`${MOD}+/`); await frame(p)
+      const sheet = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.t-keys-row')].map((r) => [r.firstChild.textContent, r.lastChild.textContent])))
+      await p.keyboard.press('Escape')
+      const missing = ['Body', 'Title', 'Heading', 'Subheading', 'Numbered list', 'Bulleted list', 'Strikethrough'].filter((x) => !sheet[x])
+      ok(!missing.length, `the keyboard sheet lists the shortcuts, under the bar's own names (${missing.length ? `missing ${missing}` : JSON.stringify(sheet.Title)})`)
+      // A typing run is per block: type in one paragraph, then in another,
+      // and ⌘Z takes back the second paragraph's words, not the first's.
+      const texts = () => p.evaluate(() => ['p1', 'p2'].map((x) => window.bento.store.block(x).text.slice(0, 6)).join('|'))
+      await p.evaluate(() => window.__fz.select(['p1', 0])); await p.keyboard.type('AA'); await frame(p)
+      await p.evaluate(() => window.__fz.select(['p2', 0])); await p.keyboard.type('BB'); await frame(p)
+      const typed = await texts()
+      await p.keyboard.press(`${MOD}+z`); await frame(p)
+      const undone = await texts()
+      ok(typed === 'AAThe |BBPaym' && undone === 'AAThe |Paymen' && !(await compare(p)),
+        `typing in two paragraphs is two undo steps: ⌘Z after "AA" in one and "BB" in the next gives ${JSON.stringify(undone)} (typed ${JSON.stringify(typed)})`)
+      await p.close()
+    }
+    // How a key is matched, by platform. Synthetic events, as the operating
+    // system would deliver them: a Mac's ⌘⌥1 reports "¡" and must still
+    // restyle; off the Mac, Ctrl+Alt+2 that a layout turns into "²" (AltGr)
+    // is typing and must not.
+    for (const [platform, ev, want, what] of [
+      ['MacIntel', { key: '¡', code: 'Digit1', metaKey: true, altKey: true }, 'h1', 'Mac: ⌘⌥1 arrives as "¡" and still makes a heading'],
+      ['MacIntel', { key: '*', code: 'Digit8', metaKey: true, shiftKey: true }, 'ul', 'Mac: ⌘⇧8 by its physical key'],
+      ['Win32', { key: '²', code: 'Digit2', ctrlKey: true, altKey: true }, 'para', 'Windows: AltGr+2 types "²" and does not restyle'],
+      ['Win32', { key: '2', code: 'Digit2', ctrlKey: true, altKey: true }, 'h2', 'Windows: Ctrl+Alt+2 makes a heading'],
+    ]) {
+      const { p, errors } = await boot()
+      await p.evaluate((pl) => {
+        Object.defineProperty(Navigator.prototype, 'platform', { get: () => pl, configurable: true })
+        Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ platform: pl === 'MacIntel' ? 'macOS' : 'Windows' }), configurable: true })
+      }, platform)
+      await p.evaluate(() => window.__fz.select(['p1', 3]))
+      await p.evaluate((e) => document.getElementById('paper').dispatchEvent(new KeyboardEvent('keydown', { ...e, bubbles: true, cancelable: true })), ev)
+      await frame(p)
+      const got = await p.evaluate(() => window.bento.store.block('p1').kind)
+      ok(got === want && !errors.length, `${what}: ${got}`)
+      await p.close()
+    }
+
     // 2. BROKEN: each known divergence is still caught. Mixed with typing so a
     //    found case is a realistic one; a few short seeds are plenty.
     console.log('BROKEN (positive control: each must still be caught, minimal case shown)')
@@ -767,6 +1422,9 @@ try {
         ? `${cls} still diverges — ${why}`
         : `${cls} no longer diverges — ${why}. Fixed? Move '${cls}' from BROKEN to HOLDS in this rig, in the same PR`)
     }
+
+    // 3. Paste shapes: what a paste puts in, what a copy carries out.
+    await pasteShapes()
   }
   ok(banners === 0, `no run ended with a recovery banner on screen (${banners} of ${boots} boots)`)
   const stray = sockets.filter((u) => !u.includes('bento-fuzz-probe'))

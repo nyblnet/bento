@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — Answer Reply later: the stack of conversations set aside, each
+   with a reply box. Colours are the suite's tokens (styles.css). */
+
+.ma {
+  position: absolute; inset: 0; z-index: 20;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--chrome);
+}
+.ma[hidden] { display: none; }
+.ma-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.ma-title { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.ma-progress { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ma-meter { width: 120px; height: 4px; border-radius: 2px; background: var(--chrome-2); overflow: hidden; }
+.ma-meter-fill { height: 100%; width: 0; background: var(--good); transition: width .2s ease; }
+.ma-hint { margin-inline-start: auto; font-size: 12px; color: var(--muted); }
+.ma-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 40px; }
+.ma-stack { display: flex; flex-direction: column; gap: 18px; max-width: 920px; margin: 0 auto; }
+.ma-item {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; outline: 0;
+}
+.ma-item:focus-visible, .ma-item:focus-within { border-color: color-mix(in srgb, var(--blue) 55%, var(--line)); }
+.ma-item[data-answered="true"] { opacity: .72; }
+.ma-item-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.ma-n { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ma-subject { margin: 0; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.ma-from { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.ma-count { font-size: 12px; color: var(--muted); }
+.ma-body[data-pending] { min-height: 120px; border-radius: 12px; background: var(--chrome-2); }
+.ma-body .mv-thread { max-width: none; }
+.ma-reply { display: flex; flex-direction: column; gap: 8px; }
+.ma-reply[hidden], .ma-done[hidden] { display: none; }
+.ma-text { min-height: 96px; resize: vertical; line-height: 1.5; font-size: 13.5px; }
+.ma-text:focus { border-color: var(--blue); }
+.ma-reply-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ma-to { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.ma-space { flex: 1; }
+.ma-all[aria-pressed="true"] { background: color-mix(in srgb, var(--blue) 13%, transparent); color: var(--ink); }
+.ma-done { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--good); }
+.ma-done-text { color: var(--ink-2); }
+.ma-end { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 0 0; color: var(--ink-2); }
+.ma-end:empty { display: none; }
+.ma-end-lead { margin: 0; font-weight: 600; }
+.mv-list-head .ma-open { margin-inline-start: auto; align-self: center; }
+@media (max-width: 720px) {
+  .ma-hint { display: none; }
+  .ma-head, .ma-scroll { padding-inline: 16px; }
+  .ma-meter { width: 72px; }
+  .ma-leave { margin-inline-start: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .ma-meter-fill { transition: none; } }

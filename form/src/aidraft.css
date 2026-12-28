@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   "Draft with AI…" (aidraft.ts). Tokens are form's own (styles.css). */
+
+.fm-ai-card { width: min(560px, 100%); }
+.fm-ai { min-width: 0; }
+.fm-ai-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.fm-ai-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+.fm-ai-mode {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 12px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--field); cursor: pointer; font-size: 13px;
+}
+.fm-ai-mode:has(input:checked) { border-color: var(--blue); font-weight: 600; }
+.fm-ai-mode:has(input:disabled) { opacity: 0.55; cursor: default; }
+.fm-ai-mode:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-ai-mode input { margin: 0; accent-color: var(--blue); }
+.fm-ai-field { display: flex; flex-direction: column; gap: 4px; }
+.fm-ai-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.fm-ai-desc { font-family: inherit; font-size: 14px; }
+.fm-ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fm-ai-row .fm-bar-btn, .fm-ai-card .bkd-actions .fm-bar-btn { min-height: 44px; }
+.fm-ai-note { font-size: 13px; color: var(--ink-2); }
+.fm-ai .fm-json:focus-visible, .fm-ai-card .fm-bar-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-ai-preview {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
+  border: 1px solid var(--line); border-inline-start: 3px solid var(--blue); border-radius: 9px; background: var(--chrome);
+}
+.fm-ai-preview[hidden], .fm-ai-warn[hidden] { display: none; }
+.fm-ai .fm-ai-title { color: var(--ink); font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
+.fm-ai-notes { margin: 4px 0 0; padding-inline-start: 18px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fm-ai .fm-ai-key { margin: 0; font-weight: 600; }
+.fm-ai-key[hidden] { display: none; }
+.fm-ai .fm-ai-key::before { content: '⚠ '; }
+.fm-ai .fm-ai-warn { color: var(--bad); font-weight: 600; }
+.fm-ai .fm-ai-warn::before { content: '⚠ '; }
+@media (max-width: 520px) {
+  .fm-ai-card .bkd-actions { flex-wrap: wrap; }
+  .fm-ai-card .bkd-actions .fm-bar-btn { flex: 1 1 auto; }
+}

@@ -260,11 +260,40 @@ registerPanel({
   host: 'reviewPanel',
   order: 20,
   mount(host, ctx) {
-    repaintSurface = () => paintSurface(host, ctx);
+    repaintSurface = lazily(host, () => paintSurface(host, ctx));
     repaintSurface();
   },
-  update(host, ctx) { paintSurface(host, ctx); },
+  update() { repaintSurface?.(); },
 });
+
+/**
+ * Paint now if the panel can be seen, otherwise when it next can.
+ *
+ * The list is rebuilt from a scan of every block, on every edit AND every caret
+ * move — and the Review tab is usually shut. On a 150-page contract that was a
+ * whole rebuild per keystroke for a panel nobody was looking at
+ * (scripts/test-type-perf-browser.mjs). Whether it is visible is tracked by a
+ * ResizeObserver (a hidden panel has no box) rather than asked on each call,
+ * because asking — getClientRects, offsetParent — forces the layout typing has
+ * just dirtied, which is the cost being avoided.
+ *
+ * Nothing else changes: open the tab and the panel is painted from the current
+ * document before it is first drawn on screen, exactly as if it had kept up.
+ */
+function lazily(host: HTMLElement, paint: () => void): () => void {
+  if (typeof ResizeObserver === 'undefined') return paint;
+  let shown = true;        // until the observer has said otherwise: never skip the first paint
+  let stale = false;
+  new ResizeObserver(entries => {
+    const r = entries[entries.length - 1].contentRect;
+    shown = r.width > 0 || r.height > 0;
+    if (shown && stale) { stale = false; paint(); }
+  }).observe(host);
+  return () => {
+    if (shown) { stale = false; paint(); }
+    else stale = true;
+  };
+}
 
 registerSelection(() => repaintSurface?.());
 

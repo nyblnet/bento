@@ -16,10 +16,12 @@
 //
 // There is no undo stack. A chat's undo is the explicit one each message has —
 // edit and delete — and a ⌘Z that silently unsent a message other people have
-// already read would be worse than none.
+// already read would be worse than none. The one ⌘Z there is belongs to the
+// "Message deleted · Undo" toast (undotoast.ts), and only while it is up: it
+// puts back a message its author has just deleted, as a new change.
 
 import type { TalkDoc } from './model.ts'
-import { GENERAL } from './model.ts'
+import { isArchived, GENERAL } from './model.ts'
 
 type Fn = () => void
 
@@ -85,10 +87,17 @@ export class Store {
     this.emit('view')
   }
 
+  /** The view's: somebody is writing in the open channel (view.ts, "gone"). It
+   *  then stays the open one though it is gone, until they choose to leave it. */
+  hold?: () => boolean
+  /** the channel clampChannel last left, until the view has said so */
+  movedFrom = ''
+
   /** Keep `channelId` on a channel that exists. True if it had to move. */
   clampChannel(): boolean {
-    if (this.doc.channels.some((c) => c.id === this.channelId)) return false
-    this.channelId = this.doc.channels[0]?.id ?? GENERAL
+    if (this.doc.channels.some((c) => c.id === this.channelId) || this.hold?.()) return false
+    this.movedFrom = this.channelId
+    this.channelId = (this.doc.channels.find((c) => !isArchived(c)) ?? this.doc.channels[0])?.id ?? GENERAL
     return true
   }
 

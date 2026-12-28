@@ -1,0 +1,54 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the Translate view (translate.ts): a dialog wide enough for a
+   side-by-side grid, base text on the start side and its translation beside
+   it. Logical properties throughout; one column on a phone. Colour only from
+   styles.css's palette. */
+
+.bkd-card.fm-tr-card { width: min(980px, 100%); max-width: min(980px, 100%); overflow: hidden; }
+/* the body scrolls, so the actions row stays at the foot of the card and a
+   long form never runs underneath it */
+.fm-tr { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; padding: 2px; margin: -2px; }
+.fm-tr-card .bkd-actions { margin-top: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.fm-tr-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.fm-tr-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px; min-width: 0; }
+.fm-tr-cap { font-size: 12px; font-weight: 600; color: var(--muted); }
+.fm-tr-select { min-height: 44px; font-size: 15px; }
+.fm-tr-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; }
+.fm-tr-tools .fm-bar-btn { min-height: 44px; }
+.fm-tr-progress { margin-inline-end: auto; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.fm-tr-remove { color: var(--bad); }
+.fm-tr-live { margin: 0; font-size: 13px; color: var(--ink-2); }
+.fm-tr-live:empty { display: none; }
+.fm-tr-paste { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--chrome); }
+.fm-tr-paste[hidden] { display: none; }
+.fm-tr-paste .fm-bar-btn { align-self: flex-start; min-height: 44px; }
+.fm-tr-hint { margin: 0; font-size: 13px; color: var(--ink-2); }
+.fm-tr-empty { margin: 8px 0; color: var(--ink-2); line-height: 1.5; }
+
+.fm-tr-grid { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.fm-tr-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 16px;
+  align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.fm-tr-cols { padding: 8px 0 6px; position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.fm-tr-colhead { font-size: 12px; font-weight: 650; letter-spacing: 0.02em; color: var(--muted); text-transform: uppercase; }
+.fm-tr-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fm-tr-where { font-size: 12px; color: var(--muted); }
+.fm-tr-src { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; text-align: start; }
+.fm-tr-input { min-height: 44px; font: inherit; font-size: 15px; }
+textarea.fm-tr-input { line-height: 1.45; }
+/* still to translate: a mark at the start edge, as well as the empty field */
+.fm-tr-todo .fm-tr-left { border-inline-start: 3px solid var(--accent); padding-inline-start: 8px; }
+.fm-tr-row:not(.fm-tr-todo) .fm-tr-left { padding-inline-start: 11px; }
+.fm-tr-select:focus-visible, .fm-tr-input:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+@media (max-width: 700px) {
+  .fm-tr-row { grid-template-columns: minmax(0, 1fr); }
+  .fm-tr-cols { display: none; }
+}
+/* a translation that dropped a {{token}}: said in words, beside the field's own mark */
+.fm-tr-lost { margin: 2px 0 0; font-size: 12px; color: var(--bad); }
+.fm-tr-lost[hidden] { display: none; }
+.fm-tr-input[aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }

@@ -30,8 +30,9 @@
 //   3. LOGIC IS DATA. Conditions are plain objects (logic.ts evaluates them);
 //      nothing in a document is ever code.
 //   4. THE REVISION (`formRev`) names the question set a response answered.
-//      It is computed over what EVERY copy holds (no answer key, no keys, no
-//      responses, no sealed envelopes), so all three agree on it.
+//      It is computed over what EVERY copy holds (no answer key or feedback,
+//      KEY_FIELDS; no keys, no responses, no sealed envelopes), so all three
+//      agree on it.
 //   5. Unknown fields are preserved: a newer build's document survives a
 //      round trip through this one.
 //   6. `sealed` IS CIPHERTEXT, ON A COLLECTOR ONLY. Exact-shape envelopes for
@@ -43,6 +44,16 @@
 //      snapshot and remembered save handle, so a collector opened in the
 //      owner's browser could overwrite either. Answers are sealed to
 //      sealingId(), never straight to `docId`.
+//   8. TRANSLATIONS ARE CONTENT BESIDE THE TEXT, NEVER IN PLACE OF IT.
+//      `languages` names the content languages (the first is the one the
+//      base fields are written in); `tr` on the document, a page or an item
+//      holds the other languages' words, keyed by language and, for options
+//      and rows, by id. They are left out of the revision: answers are keyed
+//      by id, so a translation never changes what a response means.
+//   9. A THEME IS LOOKS, NOT QUESTIONS. `theme` travels in every copy and is
+//      outside the revision, so restyling a form never orphans a response.
+//      What reaches CSS is only what readTheme() passes: a colour that is
+//      exactly #rrggbb, and words from this build's own lists.
 
 import type { Envelope } from './contract.ts'
 
@@ -51,11 +62,14 @@ export const VERSION = 1
 
 // ───────────────────────────────────────────────────────────────── shape
 
-/** `note` is text shown between questions; it takes no answer. */
+/** `note` is text shown between questions; it takes no answer. `hidden` is
+ *  a field the respondent never sees: its value comes from the link the form
+ *  was opened with (recall.ts), under the name in `param`. */
 export const ITEM_TYPES = [
   'text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date',
   'yesno', 'rating', 'ranking', 'matrix', 'time', 'email', 'url', 'phone', 'consent',
-  'note',
+  'signature', 'file',
+  'note', 'hidden',
 ] as const
 export type ItemType = typeof ITEM_TYPES[number]
 
@@ -82,16 +96,29 @@ export const RATING_MIN_MAX = 3
 export const RATING_MAX_MAX = 10
 export const RATING_DEFAULT_MAX = 5
 
+/** What choosing something adds to the form's calculations (`FormDoc.vars`):
+ *  variable id -> the number added. Plain numbers, never an expression. */
+export type Adds = Record<string, number>
+
 export interface Option {
   id: string
   label: string
+  /** choice / multi / dropdown: what choosing this option adds. */
+  add?: Adds
+  [extra: string]: unknown
 }
 
 export const COND_OPS = ['is', 'isNot', 'has', 'lt', 'gt', 'answered', 'empty'] as const
 export type CondOp = typeof COND_OPS[number]
 
 /** One test on an earlier answer. `v` is an option id for choices, text or a
- *  number otherwise; `answered` and `empty` take none. */
+ *  number otherwise; `answered` and `empty` take none.
+ *
+ *  `q` may instead name a calculation: VAR_PREFIX + the variable's id
+ *  (`var:score`). `:` is outside the safe-id alphabet, so such a `q` can never
+ *  be a question's id. Only `is`, `lt` and `gt` are meant for a variable; an
+ *  older build reads the reference as an unanswered question, for which all
+ *  three are false. */
 export interface Cond {
   q: string
   op: CondOp
@@ -108,7 +135,10 @@ export interface ShowIf {
 export interface Item {
   id: string
   type: ItemType
-  /** The question (or, for a note, its text). Plain text. */
+  /** The question (or, for a note, its text). Plain text. May hold recall
+   *  tokens `{{<item id>}}` (RECALL_RE), resolved when it is shown. Empty on a
+   *  `hidden` field: a build that does not know the type shows its label as
+   *  a text block, so the field's name lives in `param` instead. */
   label: string
   help?: string
   required?: boolean
@@ -131,13 +161,79 @@ export interface Item {
   maxLabel?: string
   /** text / paragraph */
   maxLength?: number
+  /** text / paragraph: the fewest characters (trimmed) an answer may have. */
+  minLength?: number
+  /** text / paragraph: a regular expression SOURCE (at most PATTERN_MAX
+   *  characters) the whole trimmed answer must match, and the author's words
+   *  shown when it does not. Data, never trusted: see rules.ts. */
+  pattern?: string
+  patternHint?: string
+  /** multi: the fewest and most options that may be ticked (equal = exactly). */
+  minPick?: number
+  maxPick?: number
+  /** number: whole numbers only. */
+  integer?: boolean
+  /** date: the earliest and latest date allowed, YYYY-MM-DD, inclusive. */
+  minDate?: string
+  maxDate?: string
+  /** file: the types accepted, extensions (".pdf") or MIME types
+   *  ("image/png", "image/*"). Absent or empty: any file. attach.ts reads it. */
+  accept?: string[]
+  /** file: the largest file taken, in bytes, 1..MAX_FILE_BYTES (attach.ts).
+   *  Absent: MAX_FILE_BYTES. */
+  maxSize?: number
+  /** hidden: the field's name in a prefill link (`#<param>=<value>`), a safe
+   *  id. Shown to the owner as the field's name; never to a respondent. */
+  param?: string
   showIf?: ShowIf
   /** Quiz, OWNER-ONLY unless the quiz gives instant feedback: the points this
    *  item is worth and what counts as right (option ids; or accepted text,
    *  compared trimmed and case-insensitively; or the number as text). */
   points?: number
   correct?: string[]
+  /** Calculations. yesno: what answering Yes / No adds. number, scale,
+   *  rating: the answer times each factor is added (`addAnswer`). */
+  addYes?: Adds
+  addNo?: Adds
+  addAnswer?: Adds
+  /** Rule 8: this item's words in other content languages. */
+  tr?: Record<string, ItemTr>
+  /** Quiz, travels exactly as `correct` does: what the person answering is
+   *  told when this item is right / wrong. Plain text, at most MAX_FEEDBACK. */
+  feedbackRight?: string
+  feedbackWrong?: string
   [extra: string]: unknown
+}
+
+/** A calculated variable: a running total the answers add to (Tally's
+ *  calculations, Typeform's outcome score). It starts at `start` (default 0). */
+export interface Var {
+  id: string
+  name: string
+  start?: number
+  [extra: string]: unknown
+}
+
+/** The prefix a condition's `q` carries when it tests a variable, and the
+ *  token `{{var:<id>}}` an ending or the confirmation shows its value with. */
+export const VAR_PREFIX = 'var:'
+export const varRef = (id: string): string => `${VAR_PREFIX}${id}`
+/** The variable id a condition's `q` names, or undefined for a question. */
+export const varOfRef = (q: unknown): string | undefined =>
+  typeof q === 'string' && q.startsWith(VAR_PREFIX) ? q.slice(VAR_PREFIX.length) : undefined
+/** `{{var:<id>}}`. Recall's `{{<item id>}}` cannot match it (a colon is not
+ *  in an item id), so the two never read each other's tokens. */
+export const VAR_TOKEN_RE = /\{\{var:([A-Za-z0-9_-]{1,64})\}\}/g
+
+/** The item-level maps of what an answer adds, by the types that use them. */
+export const ADD_KEYS = ['addYes', 'addNo', 'addAnswer'] as const
+export const ADD_ANSWER_TYPES: readonly ItemType[] = ['number', 'scale', 'rating']
+
+/** A logic jump: when `if` holds after the respondent finishes the page,
+ *  go to `to` (a LATER page's id, or 'submit'). Anything else is ignored. */
+export interface Jump {
+  if: ShowIf
+  to: string
 }
 
 export interface Page {
@@ -145,6 +241,71 @@ export interface Page {
   title?: string
   items: Item[]
   showIf?: ShowIf
+  /** Rule 8: the page title in other content languages. */
+  tr?: Record<string, PageTr>
+  /** Branching: evaluated in order once the page is done; the first whose
+   *  `if` holds wins. A target that is not a later page is ignored. */
+  jumps?: Jump[]
+  /** Where to go when no jump matches: a later page id or 'submit'. Absent
+   *  (or not a later page) = the next page in order. */
+  next?: string
+  [extra: string]: unknown
+}
+
+/** The `to` / `next` value that ends the form. It always means Submit: a
+ *  page that happens to carry this id (none made here does) cannot be the
+ *  target of a jump, and is not renamed, so no existing file changes. */
+export const SUBMIT = 'submit'
+
+/** An item in one other language. Absent or empty = the base text shows. */
+export interface ItemTr {
+  label?: string
+  help?: string
+  /** option id -> label */
+  options?: Record<string, string>
+  /** matrix row id -> label */
+  rows?: Record<string, string>
+  minLabel?: string
+  maxLabel?: string
+  /** text / paragraph: the words shown when an answer does not match its pattern */
+  patternHint?: string
+  /** quiz: what the person answering is told when right / wrong */
+  feedbackRight?: string
+  feedbackWrong?: string
+  [extra: string]: unknown
+}
+
+/** An ending in one other language. */
+export interface EndingTr {
+  title?: string
+  text?: string
+  [extra: string]: unknown
+}
+
+export interface PageTr {
+  title?: string
+  [extra: string]: unknown
+}
+
+export interface DocTr {
+  title?: string
+  description?: string
+  /** settings.confirm */
+  confirm?: string
+  /** settings.closedMessage */
+  closed?: string
+  [extra: string]: unknown
+}
+
+/** An ending: after Submit the first whose `showIf` holds replaces the
+ *  confirmation message. Absent `showIf` = always matches. */
+export interface Ending {
+  id: string
+  title?: string
+  text: string
+  showIf?: ShowIf
+  /** Rule 8: this ending's words in other content languages. */
+  tr?: Record<string, EndingTr>
   [extra: string]: unknown
 }
 
@@ -156,6 +317,9 @@ export type MatrixAnswer = Record<string, string | string[]>
  *  and dropdown (an option id), yesno ('yes' | 'no'), consent ('yes'): string.
  *  number, scale and rating: number. multi: option ids. ranking: EVERY option
  *  id once, best first. matrix: MatrixAnswer.
+ *  signature: a string, drawn path data or a typed name (attach.ts rule 1).
+ *  file: a MatrixAnswer-shaped object, so an older build keeps it
+ *  (attach.ts rule 3).
  *
  *  An item with `other: true` may also hold OTHER_ID as (one of) its option
  *  ids, and then the answers carry the typed text under otherKey(item.id). */
@@ -172,6 +336,9 @@ export interface Response {
   answers: Answers
   /** Marked by the owner as a test; left out of the summary and the export. */
   test?: boolean
+  /** The content language the form was answered in (rule 8), when it had
+   *  several. Says nothing about the answers, which are ids. */
+  lang?: string
   [extra: string]: unknown
 }
 
@@ -185,11 +352,65 @@ export interface Collect {
 }
 
 export interface Settings {
-  /** Shown after a response is sealed. */
+  /** Shown after a response is sealed. May hold recall tokens. */
   confirm?: string
   /** Show "Page 2 of 4". Default on. */
   progress?: boolean
+  /** The form takes no more responses (rules.ts rule 4: advisory, per copy). */
+  closed?: boolean
+  /** An ISO date-time after which it takes none, by the respondent's clock. */
+  closesAt?: string
+  /** What a closed form says instead of its questions. */
+  closedMessage?: string
+  /** An email address the owner chose. A form copy's done screen then offers
+   *  "Email my response to …": a mailto: link carrying only the sealed code.
+   *  Travels in every copy; checked again at render (returnmail.ts), and an
+   *  address outside its conservative grammar is simply not offered. */
+  returnTo?: string
+  /** COLLECTOR: minutes with no input before an unfinished form asks "Are you
+   *  still there?" and then clears itself. Whole minutes, 0 = never; absent =
+   *  KIOSK_IDLE_DEFAULT. */
+  kioskIdle?: number
+  /** COLLECTOR: seconds the confirmation stays once a response is kept, before
+   *  the start screen comes back. Whole seconds, 0 = never; absent =
+   *  KIOSK_RETURN_DEFAULT. */
+  kioskReturn?: number
+  /** Open showing one question at a time. The respondent can switch either
+   *  way; this is only where the form starts. Default off. */
+  oneAtATime?: boolean
   [extra: string]: unknown
+}
+
+export const THEME_FONTS = ['system', 'serif', 'rounded', 'mono'] as const
+export const THEME_CORNERS = ['square', 'soft', 'round'] as const
+export const THEME_HEADERS = ['tint', 'solid', 'plain'] as const
+export type ThemeFont = typeof THEME_FONTS[number]
+export type ThemeCorners = typeof THEME_CORNERS[number]
+export type ThemeHeader = typeof THEME_HEADERS[number]
+
+/** How fill mode looks (rule 8). Every field optional, each with a default.
+ *  A word this build does not know (a newer build's font, say) is kept as
+ *  data and shown as the default, as an unknown item type is. */
+export interface Theme {
+  /** #rrggbb: buttons, the progress bar, the chosen option, the header's edge */
+  accent?: string
+  /** #rrggbb: the page behind the cards */
+  background?: string
+  font?: ThemeFont | string
+  corners?: ThemeCorners | string
+  /** tint: the header card takes a trace of the accent. solid: the header is
+   *  the accent. plain: neither. */
+  header?: ThemeHeader | string
+  [extra: string]: unknown
+}
+
+/** What fill mode may use of a theme: known fields with valid values only. */
+export interface CleanTheme {
+  accent?: string
+  background?: string
+  font?: ThemeFont
+  corners?: ThemeCorners
+  header?: ThemeHeader
 }
 
 export interface Quiz {
@@ -212,6 +433,8 @@ export interface FormDoc {
   modified?: string
   pages: Page[]
   settings?: Settings
+  /** Looks only, never questions (rule 8). */
+  theme?: Theme
   quiz?: Quiz
   collect?: Collect
   /** OWNER-ONLY. Keyed by `rid`. */
@@ -225,6 +448,14 @@ export interface FormDoc {
   readonly?: boolean
   template?: boolean
   policy?: string
+  /** Endings (respondent-visible; NOT in revisionText). */
+  endings?: Ending[]
+  /** Calculated variables (respondent-visible: fill mode computes them). */
+  vars?: Var[]
+  /** Rule 8: the content languages, base first (BCP 47 codes). */
+  languages?: string[]
+  /** Rule 8: the title, description and confirmation in other languages. */
+  tr?: Record<string, DocTr>
   [extra: string]: unknown
 }
 
@@ -238,11 +469,34 @@ export const MAX_ITEMS = 500
 export const MAX_OPTIONS = 200
 export const MAX_LABEL = 2000
 export const MAX_TEXT_ANSWER = 20_000
+/** The longest regular expression source an item's `pattern` may hold. */
+export const PATTERN_MAX = 200
+/** Jump rules one page may hold, and endings one form may hold. */
+export const MAX_JUMPS = 50
+export const MAX_ENDINGS = 20
+/** Calculated variables one form may hold, and the size of a number one
+ *  option or factor adds (either way). */
+export const MAX_VARS = 20
+export const MAX_ADD = 1e9
+/** A quiz item's feedback text (feedbackRight / feedbackWrong). */
+export const MAX_FEEDBACK = 2000
 /** A sealed envelope's plaintext, before padding. An import refuses more. */
 export const MAX_RESPONSE_BYTES = 256 * 1024
 /** What one collector file holds: this many envelopes and this much JSON. */
 export const MAX_SEALED = 5000
 export const MAX_SEALED_BYTES = 32 * 1024 * 1024
+/** Content languages a form may name, and translations one object may hold. */
+export const MAX_LANGUAGES = 24
+
+/** A content language code: a BCP 47 shape, short, and never a prototype key. */
+export const isLangCode = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 35 && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$/.test(v)
+
+/** A collector's kiosk timings (Settings.kioskIdle / kioskReturn). */
+export const KIOSK_IDLE_DEFAULT = 3
+export const KIOSK_IDLE_MAX = 120
+export const KIOSK_RETURN_DEFAULT = 10
+export const KIOSK_RETURN_MAX = 600
 
 // ───────────────────────────────────────────────────────────────── ids
 
@@ -264,6 +518,22 @@ export function newDocId(): string {
 export const isSafeId = (v: unknown): v is string =>
   typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v) && v !== '__proto__'
 
+// ───────────────────────────────────────────────────────────────── recall tokens
+
+/** One recall token, `{{<item id>}}`, in a label, a help text, a text block
+ *  or the confirmation message. The document keeps the token; fill mode
+ *  shows the earlier answer it names (recall.ts). */
+export const RECALL_RE = /\{\{([A-Za-z0-9_-]{1,64})\}\}/g
+
+export const hasRecall = (text: unknown): text is string =>
+  typeof text === 'string' && text.includes('{{') && new RegExp(RECALL_RE.source).test(text)
+
+/** The ids a text names, in order, repeats kept. */
+export function recallRefs(text: unknown): string[] {
+  if (typeof text !== 'string') return []
+  return [...text.matchAll(new RegExp(RECALL_RE.source, 'g'))].map((m) => m[1])
+}
+
 // ───────────────────────────────────────────────────────────────── making
 
 export function newItem(type: ItemType): Item {
@@ -273,6 +543,7 @@ export function newItem(type: ItemType): Item {
   }
   if (type === 'scale') { item.min = 1; item.max = 5 }
   if (type === 'rating') item.max = RATING_DEFAULT_MAX
+  if (type === 'hidden') item.param = 'field1'
   if (type === 'ranking') {
     item.options = [{ id: uid('o'), label: 'Option 1' }, { id: uid('o'), label: 'Option 2' }, { id: uid('o'), label: 'Option 3' }]
   }
@@ -294,6 +565,22 @@ export function emptyDoc(title = 'Untitled form'): FormDoc {
 
 // ───────────────────────────────────────────────────────────────── reading
 
+const KIOSK = { kioskIdle: [KIOSK_IDLE_DEFAULT, KIOSK_IDLE_MAX], kioskReturn: [KIOSK_RETURN_DEFAULT, KIOSK_RETURN_MAX] } as const
+
+/** A kiosk timing as a whole number within its bounds, or null when `v` is
+ *  not a number at all. */
+export function kioskValue(key: keyof typeof KIOSK, v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null
+  return Math.min(KIOSK[key][1], Math.max(0, Math.round(v)))
+}
+
+/** The collector's idle limit in minutes (0 = never), whatever the file says. */
+export const kioskIdle = (doc: FormDoc): number =>
+  (isObj(doc.settings) ? kioskValue('kioskIdle', doc.settings.kioskIdle) : null) ?? KIOSK_IDLE_DEFAULT
+/** Seconds before a kept response's screen goes back to the start (0 = never). */
+export const kioskReturn = (doc: FormDoc): number =>
+  (isObj(doc.settings) ? kioskValue('kioskReturn', doc.settings.kioskReturn) : null) ?? KIOSK_RETURN_DEFAULT
+
 /** The form answers are sealed for: the owner file's docId, whichever copy this is. */
 export const sealingId = (doc: FormDoc): string => (doc.copy === 'collector' && doc.collects ? doc.collects : doc.docId)
 
@@ -312,7 +599,90 @@ export const optionLabel = (item: Item, optionId: string): string =>
 export const responseList = (doc: FormDoc): Response[] =>
   Object.values(doc.responses ?? {}).sort((a, b) => a.at - b.at || (a.rid < b.rid ? -1 : 1))
 
+// ───────────────────────────────────────────────────────────────── themes
+
+/** The only colour form a theme holds, and the only one that reaches CSS. */
+export const isHexColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+
+/** A word a newer build might use: short, lower case, nothing CSS could read
+ *  as anything else. Never put into CSS itself; it only picks from a list. */
+const isThemeWord = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(v)
+
+const THEME_WORDS = { font: THEME_FONTS, corners: THEME_CORNERS, header: THEME_HEADERS } as const
+
+/** The part of `v` fill mode may use: exact shape, known values only. Never
+ *  throws, whatever `v` is. */
+export function readTheme(v: unknown): CleanTheme {
+  const out: CleanTheme = {}
+  if (!isObj(v)) return out
+  if (Object.hasOwn(v, 'accent') && isHexColour(v.accent)) out.accent = v.accent.toLowerCase()
+  if (Object.hasOwn(v, 'background') && isHexColour(v.background)) out.background = v.background.toLowerCase()
+  for (const k of ['font', 'corners', 'header'] as const) {
+    const x = Object.hasOwn(v, k) ? v[k] : undefined
+    if ((THEME_WORDS[k] as readonly unknown[]).includes(x)) (out as Record<string, unknown>)[k] = x
+  }
+  return out
+}
+
+/** On load: a theme that is not an object goes; a colour that is not #rrggbb
+ *  goes; a word that is not a short lower-case word goes. Each is reported.
+ *  A word this build does not know, and any key it does not know, stay. */
+function repairTheme(doc: FormDoc, repaired: string[]): void {
+  if (doc.theme === undefined) return
+  if (!isObj(doc.theme)) { delete doc.theme; repaired.push('theme'); return }
+  const th = doc.theme
+  for (const k of ['accent', 'background'] as const) {
+    if (th[k] !== undefined && !isHexColour(th[k])) { delete th[k]; repaired.push(`theme.${k}`) }
+  }
+  for (const k of ['font', 'corners', 'header'] as const) {
+    if (th[k] !== undefined && !isThemeWord(th[k])) { delete th[k]; repaired.push(`theme.${k}`) }
+  }
+}
+
 // ───────────────────────────────────────────────────────────────── loading
+
+const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** A real calendar date written YYYY-MM-DD (the value of a date input). */
+export function isRealDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  if (!m) return false
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
+  if (y < 1 || mo < 1 || mo > 12 || d < 1) return false
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)
+  return d <= (mo === 2 && leap ? 29 : DAYS[mo - 1])
+}
+
+const posInt = (v: unknown, max: number): boolean =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max
+
+/** The validation rules of one item (rules.ts): a value of the wrong type or
+ *  out of range is dropped; a minimum above its maximum drops both. Checked
+ *  on every type, so a rule left on a retyped item is still well formed. A
+ *  pattern that does not compile is KEPT (it may be a newer engine's syntax);
+ *  fill mode ignores it and the builder warns. */
+function repairRules(item: Item, where: string, repaired: string[]): void {
+  const drop = (k: string): void => { delete item[k]; repaired.push(`${where}: ${k}`) }
+  for (const k of ['minPick', 'maxPick']) if (item[k] !== undefined && !posInt(item[k], MAX_OPTIONS + 1)) drop(k)
+  if (typeof item.minPick === 'number' && typeof item.maxPick === 'number' && item.minPick > item.maxPick) { drop('minPick'); drop('maxPick') }
+  if (item.minLength !== undefined && !posInt(item.minLength, MAX_TEXT_ANSWER)) drop('minLength')
+  if (typeof item.minLength === 'number' && posInt(item.maxLength, MAX_TEXT_ANSWER) && item.minLength > (item.maxLength as number)) drop('minLength')
+  if (item.pattern !== undefined && (typeof item.pattern !== 'string' || item.pattern.length > PATTERN_MAX)) drop('pattern')
+  if (item.patternHint !== undefined && (typeof item.patternHint !== 'string' || item.patternHint.length > MAX_LABEL)) drop('patternHint')
+  if (item.integer !== undefined && typeof item.integer !== 'boolean') drop('integer')
+  for (const k of ['minDate', 'maxDate']) if (item[k] !== undefined && !(typeof item[k] === 'string' && isRealDate(item[k] as string))) drop(k)
+  if (typeof item.minDate === 'string' && typeof item.maxDate === 'string' && item.minDate > item.maxDate) { drop('minDate'); drop('maxDate') }
+}
+
+/** The closing fields of `settings`: the wrong type or an unreadable time is dropped. */
+function repairClosing(doc: FormDoc, repaired: string[]): void {
+  const s = doc.settings
+  if (!isObj(s)) return
+  const drop = (k: string): void => { delete s[k]; repaired.push(`settings.${k}`) }
+  if (s.closed !== undefined && typeof s.closed !== 'boolean') drop('closed')
+  if (s.closesAt !== undefined && (typeof s.closesAt !== 'string' || s.closesAt.length > 64 || !Number.isFinite(Date.parse(s.closesAt)))) drop('closesAt')
+  if (s.closedMessage !== undefined && (typeof s.closedMessage !== 'string' || s.closedMessage.length > MAX_LABEL)) drop('closedMessage')
+}
 
 export type ParseResult =
   | { ok: true; doc: FormDoc; repaired: string[]; frozen?: 'version' }
@@ -380,6 +750,12 @@ export function parseDoc(text: string): ParseResult {
         if (typeof item.type !== 'string') { item.type = 'note'; repaired.push(`${where}: type`) }
       }
       if (typeof item.label !== 'string') { item.label = ''; repaired.push(`${where}: label`) }
+      for (const k of ['feedbackRight', 'feedbackWrong'] as const) {
+        const v: unknown = item[k]
+        if (v === undefined) continue
+        if (typeof v !== 'string') { delete item[k]; repaired.push(`${where}: ${k}`) }
+        else if (v.length > MAX_FEEDBACK) { item[k] = v.slice(0, MAX_FEEDBACK); repaired.push(`${where}: ${k}`) }
+      }
       // the lists a type cannot work without: unique safe ids, text labels
       const list = (key: 'options' | 'rows', word: string, stem: string): void => {
         if (!Array.isArray(item[key])) { item[key] = []; repaired.push(`${where}: ${key}`) }
@@ -396,11 +772,36 @@ export function parseDoc(text: string): ParseResult {
       }
       if (HAS_OPTIONS.includes(item.type)) list('options', 'option', 'o')
       if (item.type === 'matrix') list('rows', 'row', 'r')
+      repairRules(item, where, repaired)
     })
   })
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
+  readFlow(doc, repaired, claim)
+  readVars(doc, repaired, claim)
+  repairLanguages(doc, repaired)
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
+  // settings that are not an object go (reported): nothing below reads them
+  if (doc.settings !== undefined && !isObj(doc.settings)) { delete doc.settings; repaired.push('settings') }
+  if (doc.settings?.oneAtATime !== undefined && typeof doc.settings.oneAtATime !== 'boolean') {
+    delete doc.settings.oneAtATime
+    repaired.push('settings.oneAtATime')
+  }
+  repairTheme(doc, repaired)
+  repairClosing(doc, repaired)
+  // The kiosk timings: not a number goes (the default applies), a number is
+  // brought to a whole one within bounds. Anything else in settings is kept.
+  if (isObj(doc.settings)) {
+    for (const key of ['kioskIdle', 'kioskReturn'] as const) {
+      const was = doc.settings[key]
+      if (was === undefined) continue
+      const now = kioskValue(key, was)
+      if (now !== null && now === was) continue
+      if (now === null) delete doc.settings[key]
+      else doc.settings[key] = now
+      repaired.push(`settings.${key}`)
+    }
+  }
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
     // a form copy with no usable key cannot seal: say so rather than guess
     if (doc.copy === 'form' || doc.copy === 'collector') return { ok: false, err: 'shape', detail: 'This form has lost the key its answers are sealed with. Ask its owner for a fresh copy.' }
@@ -431,9 +832,160 @@ export function parseDoc(text: string): ParseResult {
   return frozen ? { ok: true, doc, repaired, frozen } : { ok: true, doc, repaired }
 }
 
+/** A jump's or `next`'s destination as a value: 'submit' or a safe id.
+ *  Whether it names a LATER page is logic.ts's question, not the shape's. */
+const isTarget = (v: unknown): v is string => v === SUBMIT || isSafeId(v)
+
+/**
+ * Branching and endings, read like the rest: a destination that is not a
+ * destination, a jump that is not a jump, an ending that is not an ending is
+ * dropped (or, where the rest of it is usable, repaired) and reported. A
+ * target naming a page that is not there or not later is KEPT: it is a
+ * dangling reference the builder warns about (lint), and logic ignores it.
+ */
+function readFlow(doc: FormDoc, repaired: string[], claim: (want: unknown, fallback: string) => string): void {
+  doc.pages.forEach((page, pi) => {
+    const where = `page ${pi + 1}`
+    if (page.next !== undefined && !isTarget(page.next)) { delete page.next; repaired.push(`${where}: next`) }
+    if (page.jumps === undefined) return
+    if (!Array.isArray(page.jumps)) { delete page.jumps; repaired.push(`${where}: jumps`); return }
+    const was = page.jumps.length
+    page.jumps = (page.jumps as unknown[]).filter((j): j is Jump => isObj(j) && isObj(j.if) && isTarget(j.to)).slice(0, MAX_JUMPS)
+    if (page.jumps.length !== was) repaired.push(`${where}: jumps: ${was - page.jumps.length} dropped`)
+  })
+  if (doc.endings === undefined) return
+  if (!Array.isArray(doc.endings)) { delete doc.endings; repaired.push('endings'); return }
+  const was = doc.endings.length
+  const kept = (doc.endings as unknown[]).filter(isObj).slice(0, MAX_ENDINGS) as unknown as Ending[]
+  if (kept.length !== was) repaired.push(`endings: ${was - kept.length} dropped`)
+  kept.forEach((e, ei) => {
+    const where = `ending ${ei + 1}`
+    const id = claim(e.id, `end${ei + 1}`)
+    if (id !== e.id) { e.id = id; repaired.push(`${where}: id`) }
+    if (typeof e.text !== 'string') { e.text = ''; repaired.push(`${where}: text`) }
+    if (e.title !== undefined && typeof e.title !== 'string') { delete e.title; repaired.push(`${where}: title`) }
+    if (e.showIf !== undefined && !isObj(e.showIf)) { delete e.showIf; repaired.push(`${where}: showIf`) }
+  })
+  doc.endings = kept
+}
+
+const isAddable = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_ADD
+
+/** An `add` map as it may be kept: safe variable ids, bounded finite numbers,
+ *  at most MAX_VARS of them. undefined when nothing is left. */
+function cleanAdds(v: unknown): Adds | undefined {
+  if (!isObj(v)) return undefined
+  const out: Adds = {}
+  let n = 0
+  for (const k of Object.keys(v)) {
+    if (n >= MAX_VARS) break
+    if (isSafeId(k) && isAddable(v[k])) { out[k] = v[k] as number; n++ }
+  }
+  return n ? out : undefined
+}
+
+/**
+ * Calculations, read like the rest: a variable that is not an object, or
+ * beyond MAX_VARS, is dropped; a missing or repeated id is renumbered by
+ * position (`v<n>`), and so is one a page, question or ending already holds
+ * (one namespace: the builder and lint address all four by id); a non-string
+ * name becomes ''; a start that is not a
+ * bounded number is dropped. An `add` map keeps only safe ids with bounded
+ * finite numbers. A map naming a variable that is not there is KEPT (lint
+ * warns; it adds to nothing). All reported.
+ */
+function readVars(doc: FormDoc, repaired: string[], claim: (want: unknown, fallback: string) => string): void {
+  const fixAdds = (o: Record<string, unknown>, key: string, where: string): void => {
+    if (o[key] === undefined) return
+    const kept = cleanAdds(o[key])
+    const was = isObj(o[key]) ? Object.keys(o[key] as object).length : -1
+    if (!kept) { delete o[key]; repaired.push(`${where}: ${key}`); return }
+    if (Object.keys(kept).length !== was) repaired.push(`${where}: ${key}`)
+    o[key] = kept
+  }
+  doc.pages.forEach((page, pi) => page.items.forEach((item, ii) => {
+    const where = `page ${pi + 1} item ${ii + 1}`
+    for (const key of ADD_KEYS) fixAdds(item, key, where)
+    if (Array.isArray(item.options)) item.options.forEach((o, oi) => fixAdds(o, 'add', `${where} option ${oi + 1}`))
+  }))
+  if (doc.vars === undefined) return
+  if (!Array.isArray(doc.vars)) { delete doc.vars; repaired.push('vars'); return }
+  const was = doc.vars.length
+  const kept = (doc.vars as unknown[]).filter(isObj).slice(0, MAX_VARS) as unknown as Var[]
+  if (kept.length !== was) repaired.push(`vars: ${was - kept.length} dropped`)
+  kept.forEach((v, vi) => {
+    const where = `variable ${vi + 1}`
+    const id = claim(v.id, `v${vi + 1}`)
+    if (id !== v.id) { v.id = id; repaired.push(`${where}: id`) }
+    if (typeof v.name !== 'string') { v.name = ''; repaired.push(`${where}: name`) }
+    if (v.start !== undefined && !isAddable(v.start)) { delete v.start; repaired.push(`${where}: start`) }
+  })
+  doc.vars = kept
+}
+
+// ───────────────────────────────────────────────────────────────── languages
+
+const okText = (v: unknown): boolean => typeof v === 'string' && v.length <= MAX_LABEL
+
+/**
+ * Rule 8, on load: `languages` is a list of distinct codes, and every `tr` is
+ * a map of language code to an object whose known fields are bounded text
+ * (options and rows: safe id -> text). Anything else is dropped, entry by
+ * entry, in file order, and reported; unknown fields inside an entry stay.
+ */
+function repairLanguages(doc: FormDoc, repaired: string[]): void {
+  if (doc.languages !== undefined) {
+    const raw = doc.languages
+    const seen = new Set<string>()
+    const kept = Array.isArray(raw)
+      ? raw.filter((c): c is string => {
+        if (!isLangCode(c) || seen.has(c.toLowerCase())) return false
+        seen.add(c.toLowerCase())
+        return true
+      }).slice(0, MAX_LANGUAGES)
+      : []
+    if (!Array.isArray(raw) || kept.length !== raw.length) repaired.push('languages')
+    if (kept.length) doc.languages = kept
+    else delete doc.languages
+  }
+  const map = (holder: Record<string, unknown>, where: string, fields: readonly string[], lists: readonly string[]): void => {
+    if (holder.tr === undefined) return
+    if (!isObj(holder.tr)) { delete holder.tr; repaired.push(`${where}tr`); return }
+    const tr = holder.tr
+    let n = 0
+    for (const code of Object.keys(tr)) {
+      const entry = tr[code]
+      if (!isLangCode(code) || !isObj(entry) || ++n > MAX_LANGUAGES) { delete tr[code]; repaired.push(`${where}tr ${code.slice(0, 40)}`); continue }
+      for (const f of fields) {
+        if (entry[f] !== undefined && !okText(entry[f])) { delete entry[f]; repaired.push(`${where}tr ${code} ${f}`) }
+      }
+      for (const f of lists) {
+        const list = entry[f]
+        if (list === undefined) continue
+        if (!isObj(list)) { delete entry[f]; repaired.push(`${where}tr ${code} ${f}`); continue }
+        let m = 0
+        for (const id of Object.keys(list)) {
+          if (!isSafeId(id) || !okText(list[id]) || ++m > MAX_OPTIONS) { delete list[id]; repaired.push(`${where}tr ${code} ${f} ${id.slice(0, 64)}`) }
+        }
+      }
+    }
+  }
+  map(doc as Record<string, unknown>, '', ['title', 'description', 'confirm', 'closed'], [])
+  doc.pages.forEach((page, pi) => {
+    map(page, `page ${pi + 1}: `, ['title'], [])
+    page.items.forEach((item, ii) => map(item, `page ${pi + 1} item ${ii + 1}: `, ['label', 'help', 'minLabel', 'maxLabel', 'patternHint', 'feedbackRight', 'feedbackWrong'], ['options', 'rows']))
+  })
+  if (Array.isArray(doc.endings)) doc.endings.forEach((e, ei) => { if (isObj(e)) map(e, `ending ${ei + 1}: `, ['title', 'text'], []) })
+}
+
 // ───────────────────────────────────────────────────────────────── copies
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+
+/** The answer key: the item fields a graded quiz keeps in the owner file, and
+ *  a practice quiz (keyTravels) lets travel. respondentCopy removes them and
+ *  revisionText leaves them out, both from this one list. */
+export const KEY_FIELDS = ['correct', 'points', 'feedbackRight', 'feedbackWrong'] as const
 
 /** Whether the answer key may travel in the form copy. */
 export const keyTravels = (doc: FormDoc): boolean => !!doc.quiz?.on && !!doc.quiz.feedback
@@ -454,7 +1006,20 @@ export function respondentCopy(doc: FormDoc): FormDoc | null {
   copy.collect = { v: 1, pub: doc.collect.pub }
   copy.copy = 'form'
   if (!keyTravels(doc)) {
-    for (const page of copy.pages) for (const item of page.items) { delete item.correct; delete item.points }
+    for (const page of copy.pages) for (const item of page.items) {
+      for (const k of KEY_FIELDS) delete item[k]
+      // the feedback's translations are the key's too: they may say the answer
+      if (isObj(item.tr)) {
+        for (const code of Object.keys(item.tr)) {
+          const e = item.tr[code]
+          if (!isObj(e)) continue
+          delete e.feedbackRight
+          delete e.feedbackWrong
+          if (!Object.keys(e).length) delete item.tr[code]
+        }
+        if (!Object.keys(item.tr).length) delete item.tr
+      }
+    }
   }
   delete copy.readonly
   delete copy.template
@@ -506,13 +1071,30 @@ const canonical = (v: unknown): string => {
 }
 
 /** What the revision covers: the questions as BOTH copies hold them. The
- *  answer key is left out even when it travels, so turning feedback on or off
- *  does not orphan responses. */
+ *  answer key and what answers add to the calculations (`add`, `addYes`,
+ *  `addNo`, `addAnswer`) are left out: re-weighting a score must not mark
+ *  every response as from an earlier version. The answer key is left out even when it travels, so turning feedback on or off
+ *  does not orphan responses. Branching (`jumps`, `next`) lives on the pages
+ *  and so is covered: it decides which questions a response could answer.
+ *  `endings` are not: they are what the respondent reads after Submit, and
+ *  rewording one must not mark every response as from an earlier version.
+ *  Translations are left out too (rule 8): a response given in any language
+ *  answers the same ids. Nothing outside `pages` is in it: the title, the
+ *  settings and the theme can change under collected responses (rule 9). */
 export function revisionText(doc: FormDoc): string {
-  const pages = doc.pages.map((p) => ({
-    ...p,
-    items: p.items.map((i) => { const { correct: _c, points: _p, ...rest } = i; return rest }),
-  }))
+  const pages = doc.pages.map((p) => {
+    const { tr: _t, ...page } = p
+    return {
+      ...page,
+      items: p.items.map((i) => {
+        const { addYes: _y, addNo: _n, addAnswer: _a, tr: _tr, ...rest } = i
+        const kept: Record<string, unknown> = rest
+        for (const k of KEY_FIELDS) delete kept[k]
+        if (Array.isArray(rest.options)) rest.options = rest.options.map((o) => { if (!isObj(o)) return o; const { add: _d, ...r } = o; return r as Option })
+        return rest
+      }),
+    }
+  })
   return canonical({ format: FORMAT, pages })
 }
 
@@ -660,18 +1242,27 @@ export function readAnswer(v: unknown): Answer | undefined {
 
 /**
  * Judge an opened envelope's payload as a response: an exact, bounded shape,
- * or null. What a respondent sent is DATA from a stranger: answers to ids this
- * form does not have are dropped, and nothing here trusts a type or a size.
+ * or null. What a respondent sent is DATA from a stranger: nothing here trusts
+ * a type or a size.
+ *
+ * An answer to a question this form does not have NOW is kept, bounded: the
+ * question may have been deleted a moment ago, and Undo, a restored version or
+ * a recovery snapshot can bring it back. Dropping the answer would lose it for
+ * good, since the same response again is a duplicate. Results and the exports
+ * read by question, so nothing shows or leaves until the question is back.
  */
 export function readResponse(doc: FormDoc, payload: unknown): Response | null {
   if (!isObj(payload)) return null
-  const { rid, at, rev, answers } = payload
+  const { rid, at, rev, answers, lang } = payload
   if (!isSafeId(rid) || typeof at !== 'number' || !Number.isFinite(at) || typeof rev !== 'string' || rev.length > 64) return null
   if (!isObj(answers)) return null
   const known = new Set<string>()
   // the ONE derived key a response may carry: the text beside "Other", and
   // only for a question that offers it
   const others = new Set<string>()
+  // on the form, and never answered: a text block
+  const mute = new Set(allItems(doc).filter((i) => i.type === 'note').map((i) => i.id))
+  let extra = 0
   for (const i of questions(doc)) {
     known.add(i.id)
     if (i.other === true && OTHER_TYPES.includes(i.type)) others.add(otherKey(i.id))
@@ -684,19 +1275,46 @@ export function readResponse(doc: FormDoc, payload: unknown): Response | null {
       if (typeof v === 'string' && v.length <= MAX_TEXT_ANSWER) clean[k] = v
       continue
     }
-    if (!known.has(k)) continue
+    if (!known.has(k)) {
+      const gone = k.endsWith(OTHER_ID) ? k.slice(0, -OTHER_ID.length) : k
+      if (!isSafeId(gone) || gone in Object.prototype || known.has(gone) || mute.has(gone) || ++extra > MAX_ITEMS) continue
+      if (gone !== k) {
+        // the text beside "Other" only where "Other" was chosen
+        const chosen = Object.hasOwn(answers, gone) ? answers[gone] : undefined
+        if ((chosen === OTHER_ID || (Array.isArray(chosen) && chosen.includes(OTHER_ID))) && typeof v === 'string' && v.length <= MAX_TEXT_ANSWER) clean[k] = v
+        continue
+      }
+    }
     const a = readAnswer(v)
     if (a !== undefined) clean[k] = a
   }
-  return { rid, at, rev, answers: clean }
+  // the language it was answered in: kept only as a well-formed code
+  return isLangCode(lang) ? { rid, at, rev, answers: clean, lang } : { rid, at, rev, answers: clean }
+}
+
+/** How many of a response's answers are to questions this form does not have. */
+export function strayAnswers(doc: FormDoc, r: Response): number {
+  const known = new Set(questions(doc).flatMap((i) => [i.id, otherKey(i.id)]))
+  return Object.keys(r.answers).filter((k) => !known.has(k) && !k.endsWith(OTHER_ID)).length
 }
 
 /** Put a response into the owner file. The same `rid` again replaces the
- *  earlier one only when it is newer; an identical one is a duplicate. */
+ *  earlier one only when it is newer; the same one again is a duplicate,
+ *  unless it brings answers the earlier copy lacks (an older build dropped
+ *  those to a deleted question): then only those are added. */
 export function acceptResponse(doc: FormDoc, r: Response): Accepted {
   const map = (doc.responses ??= {})
   const had = Object.hasOwn(map, r.rid) ? map[r.rid] : undefined
   if (!had) { map[r.rid] = r; return 'added' }
+  if (r.at === had.at && r.rev === had.rev) {
+    const more = Object.keys(r.answers).filter((k) => !Object.hasOwn(had.answers ?? {}, k))
+    if (!more.length) return 'duplicate'
+    const next = { ...had, answers: { ...had.answers, ...Object.fromEntries(more.map((k) => [k, r.answers[k]])) } }
+    // what one response may bring, it may not exceed in pieces
+    if (strayAnswers(doc, next) > MAX_ITEMS || JSON.stringify(next.answers).length > MAX_RESPONSE_BYTES) return 'duplicate'
+    map[r.rid] = next
+    return 'updated'
+  }
   if (r.at <= had.at) return 'duplicate'
   map[r.rid] = { ...r, ...(had.test ? { test: true } : {}) }
   return 'updated'

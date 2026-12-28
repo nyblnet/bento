@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Sharing (collab.ts): the Share button, the faces of who is here, and the
+   Share dialog. Suite tokens only (styles.css). */
+
+.d-share { display: flex; align-items: center; gap: 4px; }
+.d-share-btn { position: relative; gap: 6px; }
+.d-share-n:empty { display: none; }
+.d-share-n {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--chrome-2); color: var(--ink); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+/* the button's look IS the state */
+.d-share-btn::after {
+  content: ''; position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; border-radius: 50%;
+  background: transparent;
+}
+.d-share[data-state="live"] .d-share-btn::after, .d-share[data-state="viewer"] .d-share-btn::after { background: #2e9e5b; }
+.d-share[data-state="connecting"] .d-share-btn::after { background: var(--accent); animation: d-share-pulse 1.2s ease-in-out infinite; }
+.d-share[data-state="offline"] .d-share-btn::after { background: var(--muted); }
+.d-share[data-state="live"] .d-share-n { background: #2e9e5b; color: #fff; }
+@keyframes d-share-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .d-share[data-state="connecting"] .d-share-btn::after { animation: none; } }
+
+.d-faces { display: flex; align-items: center; }
+.d-faces:empty { display: none; }
+.d-face {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 26px; height: 26px; border-radius: 50%; margin-inline-start: -6px;
+  border: 2px solid var(--chrome); background: var(--muted); color: #fff;
+  font: 700 11px/1 inherit; padding: 0; cursor: pointer;
+}
+.d-faces .d-face:first-child { margin-inline-start: 0; }
+.d-face.more { background: var(--chrome-2); color: var(--ink); cursor: default; }
+.d-face.away { opacity: 0.45; }
+.d-face.on { box-shadow: 0 0 0 2px var(--ink); }
+.d-face:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+.d-share-dlg { max-width: 460px; }
+.d-share-name { display: flex; align-items: center; gap: 10px; }
+.d-share-name > span { flex: none; font-weight: 600; }
+.d-share-name > input {
+  flex: 1 1 auto; min-width: 0; font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+}
+.d-share-status { margin: 0; font-weight: 600; }
+.d-share-status::before { content: '○ '; color: var(--muted); }
+.d-share-status[data-state="live"]::before, .d-share-status[data-state="viewer"]::before { content: '● '; color: #2e9e5b; }
+.d-share-status[data-state="connecting"]::before { content: '◐ '; color: var(--accent); }
+.d-people { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+.d-person {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; border-radius: 8px;
+  border: 0; background: none; color: var(--ink); font: inherit; text-align: start;
+}
+button.d-person { cursor: pointer; }
+button.d-person:hover { background: var(--chrome-2); }
+.d-person .d-face { margin: 0; cursor: inherit; }
+.d-person.me .d-face { background: var(--ink-2); }
+.d-person-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-person-where { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.d-share-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.d-share-acts.end { border-top: 1px solid var(--line); padding-top: 10px; }
+.d-share-act { border: 1px solid var(--line); padding: 5px 12px; }
+@media (max-width: 700px) {
+  .d-faces { display: none; }
+  .d-face, .d-person { min-height: 44px; }
+}

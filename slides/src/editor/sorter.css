@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   The slide sorter (sorter.ts) and the section headers (sectionsui.ts), in
+   the sidebar and the sorter. Editor tokens only, so both themes follow. */
+
+/* ————— the sorter: over the canvas and the notes, inside .ed-centre ————— */
+.ed-centre.ed-sorting > :not(.ed-sorter) { visibility: hidden; } /* Moveable on the canvas takes no clicks */
+.ed-sorter {
+  position: absolute; inset: 0; z-index: 6;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--chrome);
+}
+.ed-sorter-bar {
+  flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.ed-sorter-title { margin: 0 8px 0 0; font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.ed-sorter-tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.ed-sorter-btn svg { width: 15px; height: 15px; }
+.ed-sorter-btn:disabled { opacity: .45; cursor: default; background: transparent; }
+.ed-sorter-btn.ed-sorter-danger:not(:disabled):hover { color: var(--danger); background: var(--danger-tint); }
+.ed-sorter-spacer { flex: 1; }
+.ed-sorter-zoom { width: 120px; accent-color: var(--accent); }
+.ed-sorter-done { background: var(--ink); color: var(--surface); padding: 6px 14px; }
+.ed-sorter-done:hover { background: var(--ink-2); }
+.ed-sorter-btn:focus-visible, .ed-sorter-done:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+
+.ed-sorter-grid {
+  flex: 1; min-height: 0; overflow-y: auto; outline: none;
+  display: grid; grid-template-columns: repeat(auto-fill, calc(var(--tile, 220px) + 4px));
+  justify-content: start; align-content: start; gap: 22px 18px;
+  padding: 18px 20px 48px;
+}
+.ed-sorter-grid:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.ed-sorter-tile {
+  position: relative; width: calc(var(--tile, 220px) + 4px); cursor: pointer;
+  content-visibility: auto; contain-intrinsic-size: var(--tile, 220px) calc(var(--tile-h, 124px) + 26px);
+}
+.ed-sorter-frame {
+  position: relative; overflow: hidden; border-radius: 8px;
+  background: var(--surface); border: 2px solid var(--line);
+  box-sizing: content-box; width: var(--tile, 220px);
+}
+.ed-sorter-tile:hover .ed-sorter-frame { border-color: var(--field-line-hot); }
+/* a parent with interactive states: a stacked card, so it reads as more than one */
+.ed-sorter-stack { box-shadow: 4px 4px 0 -1px var(--surface), 4px 4px 0 1px var(--line), 8px 8px 0 -1px var(--surface), 8px 8px 0 1px var(--line); overflow: visible; }
+.ed-sorter-stack > .bento-thumb-surface { border-radius: 6px; }
+.ed-sorter-tile.active .ed-sorter-frame { border-color: var(--accent); }
+.ed-sorter-tile.selected .ed-sorter-frame { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.ed-sorter-tile.selected .ed-sorter-frame::after { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
+.ed-sorter-tile.dragging { opacity: .45; }
+.ed-sorter-hidden .bento-thumb-surface { opacity: .42; }
+.ed-sorter-cap { display: flex; align-items: center; gap: 6px; height: 20px; margin-top: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
+.ed-sorter-num { font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ed-sorter-tile.active .ed-sorter-num { color: var(--accent-ink); }
+.ed-sorter-mark svg { width: 13px; height: 13px; display: block; }
+.ed-sorter-states { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--chrome-2); }
+.ed-sorter-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* where a drag lands: a bar on the tile's inline-start or inline-end side */
+.ed-sorter-tile.drop-before::before, .ed-sorter-tile.drop-after::before {
+  content: ''; position: absolute; top: -4px; height: calc(var(--tile-h, 124px) + 12px); width: 4px; border-radius: 2px;
+  background: var(--accent); box-shadow: 0 0 0 1px var(--surface), 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
+  z-index: 2; pointer-events: none;
+}
+.ed-sorter-tile.drop-before::before { inset-inline-start: -11px; }
+.ed-sorter-tile.drop-after::before { inset-inline-end: -11px; }
+
+/* ————— section headers (sidebar and sorter) ————— */
+.ed-sec-head {
+  display: flex; align-items: center; gap: 4px; min-width: 0;
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  border-bottom: 1px solid var(--line); border-radius: 4px 4px 0 0;
+}
+.ed-sec-head.drop-above { box-shadow: 0 -3px 0 var(--accent); }
+.ed-sec-head.drop-into { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 -3px 0 var(--accent); }
+.ed-sec-caret, .ed-sec-more {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer;
+}
+.ed-sec-caret:hover, .ed-sec-more:hover { background: var(--chrome-2); color: var(--ink); }
+.ed-sec-caret:focus-visible, .ed-sec-more:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.ed-sec-caret svg { width: 13px; height: 13px; transform: rotate(90deg); transition: transform .12s ease; }
+.ed-sec-folded .ed-sec-caret svg { transform: none; }
+[dir='rtl'] .ed-sec-folded .ed-sec-caret svg { transform: scaleX(-1); }
+.ed-sec-more svg { width: 14px; height: 14px; }
+.ed-sec-more { opacity: 0; }
+.ed-sec-head:hover .ed-sec-more, .ed-sec-more:focus-visible, .ed-sec-more[aria-expanded='true'] { opacity: 1; }
+.ed-sec-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; padding: 3px 2px; }
+.ed-sec-name:hover { color: var(--ink); }
+.ed-sec-untitled { font-style: italic; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.ed-sec-count {
+  flex: none; font-size: 10px; font-weight: 700; letter-spacing: 0; padding: 0 5px; border-radius: 8px;
+  background: var(--chrome-2); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.ed-sec-rename { flex: 1; min-width: 0; height: 22px; padding: 0 6px; font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.ed-sec-new { border-bottom-color: var(--accent); }
+
+/* in the sidebar: a full-width row above the section's first thumbnail */
+.ed-side-sec { align-self: stretch; margin: 4px 0 -2px; padding-bottom: 2px; }
+.ed-thumbs > .ed-side-sec:first-child { margin-top: 0; }
+.ed-thumb.ed-sec-collapsed, .ed-insertgap.ed-sec-collapsed { display: none; }
+
+/* in the sorter: a row across the grid */
+.ed-sorter-sec { grid-column: 1 / -1; font-size: 12px; padding-bottom: 4px; margin-top: 6px; }
+.ed-sorter-grid > .ed-sorter-sec:first-child { margin-top: 0; }
+.ed-sorter-sec[draggable='true'] .ed-sec-name { cursor: grab; }
+.ed-sorter-tile.ed-sec-collapsed { display: none; }
+
+/* the sidebar band: the tabs, and the sorter's button beside them */
+.ed-side-band.ed-side-band-sorter { display: flex; align-items: center; gap: 4px; }
+.ed-side-band.ed-side-band-sorter > .ed-side-tabs { flex: 1; width: auto; min-width: 0; }
+.ed-side-sorter { flex: none; padding: 6px; position: relative; }
+.ed-side-sorter[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
+.ed-side-sorter .ed-tool-key { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .ed-sec-caret svg { transition: none; } }
+@media (max-width: 700px) {
+  .ed-sorter-bar { padding: 6px 10px; }
+  .ed-sorter-btn > span { display: none; }
+  .ed-sorter-grid { padding: 12px; gap: 16px 12px; }
+}

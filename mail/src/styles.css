@@ -183,3 +183,30 @@ html, body {
 }
 .m-alert[hidden] { display: none; }
 .m-alert-x { flex: none; color: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+
+/* ⌘K (palette.ts): slides' look, in this app's dialog */
+.mv-overlay:has(> .m-cmdk) { place-items: start center; padding-top: 14vh; }
+.mv-dialog.m-cmdk { width: min(100%, 560px); max-height: 72vh; overflow: hidden; }
+.m-cmdk .mv-dialog-head, .m-cmdk .mv-dialog-foot { display: none; }
+.m-cmdk .mv-dialog-body { padding: 0; gap: 0; overflow: hidden; }
+.m-cmdk-input {
+  flex: none; font: inherit; font-size: 15px; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line);
+  background: transparent; color: var(--ink); outline: 0;
+}
+.m-cmdk-list { list-style: none; margin: 0; padding: 6px; min-height: 0; overflow-y: auto; }
+.m-cmdk-list li {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; border-radius: 7px;
+  font-size: 13px; cursor: pointer;
+}
+.m-cmdk-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-cmdk-list li[aria-selected="true"] { background: var(--chrome-2); }
+.m-cmdk-list .m-cmdk-search { color: var(--ink-2); }
+.m-cmdk-keys { display: inline-flex; gap: 4px; flex: none; }
+@media (pointer: coarse) { .m-cmdk-list li { min-height: 44px; } .m-cmdk-input { font-size: 16px; } }
+.m-toast { display: flex; align-items: center; gap: 14px; }
+.m-toast[hidden] { display: none; }
+.m-toast-undo {
+  min-height: 24px; padding: 2px 8px; color: inherit; font-weight: 600;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px;
+}
+.m-toast-undo:hover { background: color-mix(in srgb, currentColor 14%, transparent); }

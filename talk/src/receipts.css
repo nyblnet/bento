@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/talk — read receipts (seenui.ts). The suite's tokens only (styles.css). */
+
+.tk-receipts {
+  display: flex; align-items: center; gap: 6px; margin-top: auto;
+  padding: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+  background: none; text-align: start; cursor: pointer; color: var(--muted); font-size: 12px;
+}
+.tk-receipts:hover { color: var(--ink); }
+.tk-receipts.on { color: var(--ink-2); }
+.tk-receipts.on .tk-receipts-icon { color: var(--blue); }
+.tk-receipts-icon { display: inline-flex; flex: none; }
+.tk-receipts:focus-visible, .tk-seen-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* the reader's name follows directly: one block, one rule above it */
+.tk-receipts + .tk-me { margin-top: 0; border-top: 0; }
+
+.tk-seen { display: flex; justify-content: flex-end; padding: 0 20px 4px; }
+.tk-seen-btn {
+  max-width: 100%; padding: 1px 6px; border: 0; border-radius: 6px; background: none; cursor: pointer;
+  color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tk-seen-btn:hover { background: var(--hover); color: var(--ink-2); }
+
+.tk-seenlist { display: flex; flex-direction: column; gap: 6px; min-width: min(360px, 78vw); max-height: 60vh; overflow-y: auto; }
+.tk-seen-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tk-seen-row .tk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-seen-note { margin-top: 6px; }
+
+.tk-form label.tk-check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; cursor: pointer; }
+.tk-form .tk-check input { width: auto; margin: 0; padding: 0; }

@@ -1,0 +1,31 @@
+/* Line numbers — see linenums.ts. They sit on the WHITE SHEET, so their ink is
+   a paper colour, not a chrome token: the sheet stays white in dark mode while
+   every chrome token inverts (the same rule the block grip follows). */
+.t-deco .t-ln-layer { position: absolute; inset: 0; pointer-events: none; }
+.t-deco .t-ln {
+  position: absolute; text-align: right; white-space: nowrap;
+  font: 10px -apple-system, system-ui, sans-serif; letter-spacing: .02em;
+  font-variant-numeric: tabular-nums;
+  /* the printed numbers' grey (print.ts), so screen and paper match */
+  color: #8b8f97;
+  user-select: none;
+}
+/* The block grip shares this margin and only shows on hover. With numbers on,
+   it covers the number beside it cleanly instead of overprinting it. */
+.t-deco.t-ln-on .t-grip { background: var(--paper); }
+
+.t-lndlg { width: min(440px, 100%); }
+.t-ln-modes { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 4px; }
+.t-ln-mode {
+  display: flex; align-items: center; gap: 10px; min-height: 30px;
+  padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px;
+  font-size: 13.5px; cursor: pointer;
+}
+.t-ln-mode:has(input:checked) { border-color: var(--accent-text); background: var(--chrome-2); }
+.t-ln-mode input { margin: 0; accent-color: var(--accent-text); }
+.t-ln-mode input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.t-lndlg .t-row .t-select { width: auto; min-width: 150px; }
+@media (forced-colors: active) {
+  .t-ln-mode:has(input:checked) { border-color: Highlight; }
+}
+.t-lndlg .t-dlg-h { margin-top: 2px; }

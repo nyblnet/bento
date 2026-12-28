@@ -62,6 +62,40 @@ try {
   await q.waitForTimeout(400)
   ok(network === 0 && errors.length === 0, `and a never-live saved talk stays off the network when reopened (${network} attempts; errors ${JSON.stringify(errors)})`)
   await q.close()
+
+  // A link to a message: it is on screen, and stays there when something finishes
+  // loading before the browser has reported the scroll. That is a matter of a
+  // frame, so the load is fired here, in the same task as the jump.
+  const r = await ctx.newPage()
+  r.on('pageerror', (e) => errors.push(e.message))
+  await r.goto(SAVED)
+  await r.waitForFunction(() => window.bento?.doc)
+  for (const [what, tag] of [['an icon', 'svg'], ['a picture', 'img']]) {
+    const s = await r.evaluate(async (tag) => {
+      const scroll = document.getElementById('tkScroll')
+      const frame = () => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)))
+      const ids = Array.from({ length: 60 }, (_, i) => window.bento.post('message ' + i))
+      scroll.scrollTop = scroll.scrollHeight
+      await frame()
+      const left = () => Math.round(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight)
+      const before = left()
+      await new Promise((done) => {
+        window.addEventListener('hashchange', () => {
+          const n = tag === 'svg' ? document.createElementNS('http://www.w3.org/2000/svg', 'svg') : document.createElement('img')
+          document.getElementById('tkList').append(n)
+          n.dispatchEvent(new Event('load'))
+          n.remove()
+          done()
+        }, { once: true })
+        location.hash = '#m=' + ids[5]
+      })
+      await frame()
+      const row = document.querySelector(`#tkList .tk-msg[data-id="${ids[5]}"]`).getBoundingClientRect(), box = scroll.getBoundingClientRect()
+      return { before, on: row.top >= box.top && row.bottom <= box.bottom, left: left() }
+    }, tag)
+    ok(s.before < 48 && s.on, `a link to a message brings it on screen, and ${what} loading at that moment does not take it away (${JSON.stringify(s)})`)
+  }
+  await r.close()
 } finally {
   await browser.close()
 }

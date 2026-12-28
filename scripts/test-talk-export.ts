@@ -23,8 +23,21 @@
 //                underlines, fences by CommonMark's rule, HTML block starts,
 //                live `[`), and the headings found must be exactly the real
 //                channels and days.
+//   TIMES        message, edit and pin times a Date cannot hold (1e300,
+//                -1e300, just past 8.64e15) export under "No date" with no
+//                clock and parse back to the real structure; a time before
+//                1970 is dated, as the view dates it, and the very edges a
+//                Date holds (±8.64e15) are headed by their whole day.
+//   POLLS        a poll prints its question, each option with its count and
+//                how many voted, in exactly the expected lines; options that
+//                try to be headings, author lines, links, HTML, tables or
+//                fences are one escaped line each, and parse back to nothing.
 //   FUZZ         2,000 seeded talks built from the hostile alphabet, each
 //                parsed back the same way.
+//   FORWARDS     a forward is its comment, one `> Forwarded from …` line and
+//                the forwarded text, never the fallback twice; a hostile
+//                forwarded name, channel name and text parse back to the
+//                real headings and authors.
 //
 // The scanner is written here, apart from talk/src/export.ts, and is stricter
 // than a renderer: a heading inside a quote counts, and a fence counts only at
@@ -38,7 +51,8 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { toMarkdown, line, body } from '../talk/src/export.ts'
-import { emptyDoc, addChannel, GENERAL, type TalkDoc, type Message } from '../talk/src/model.ts'
+import { emptyDoc, addChannel, renameChannel, deleteChannel, post, createPoll, vote, editMessage, GENERAL, type TalkDoc, type Message } from '../talk/src/model.ts'
+import { forwardMessage } from '../talk/src/forward.ts'
 
 const at = (d: number, h: number, m: number): number => Date.UTC(2026, 10, d, h, m)
 
@@ -281,6 +295,42 @@ console.log('bento/talk — the Markdown export\n')
   ok(!toMarkdown(odd, { since: 1 }).includes('no time'), 'and since leaves it out')
 }
 
+// ---- hostile times ------------------------------------------------------------------
+// A time is a peer's number. One a Date cannot hold must neither throw nor
+// forge a heading; one it can hold, before 1970 included, is dated as the view
+// dates it (both ask model.ts timeOf).
+{
+  const d = fixed()
+  d.channels[0].messages = [
+    { id: 'h1', by: 'u', name: 'Ana', at: 1e300, text: 'far', edited: -1e300 },
+    { id: 'h2', by: 'u', name: 'Ben', at: -1e300, text: 'neg' },
+    { id: 'h3', by: 'u', name: 'Ana', at: 8.64e15 + 1, text: 'just past', edited: 1e300 },
+    { id: 'h4', by: 'u', name: 'Ben', at: -86_400_000, text: 'before 1970' },
+    { id: 'h5', by: 'u', name: 'Ana', at: at(30, 12, 0), text: 'real' },
+  ]
+  d.pins = { h1: { by: 'u', at: 1e300 }, h5: { by: 'u', at: -1e300 } }
+  let md = ''
+  let threw = ''
+  try { md = toMarkdown(d, { channelId: GENERAL }) + toMarkdown(d, { since: at(30, 0, 0) }) } catch (e) { threw = String(e) }
+  ok(!threw, `an export of times a Date cannot hold does not throw (${threw || 'no error'})`)
+  const one = threw ? '' : toMarkdown(d, { channelId: GENERAL })
+  const s = scan(one)
+  ok(same(s.headings, ['# Launch plan', '## #general', '### No date', '### Wednesday, 1969-12-31', '### Monday, 2026-11-30']) && clean(s)
+    && same(s.authors, ['Ana (edited) (pinned)', 'Ben', 'Ana (edited)', 'Ben · 00:00', 'Ana · 12:00 (pinned)']),
+    `and parses back to its real structure: one "No date" for the three, no clock time on them, the rest dated (${JSON.stringify([s.headings, s.authors])})`)
+  // the very edges a Date holds are dated to the DAY: toISOString writes such
+  // a year with a sign and six digits, so a fixed slice would cut it short
+  const e = fixed()
+  e.channels[0].messages = [
+    { id: 'e1', by: 'u', name: 'Ana', at: 8.64e15, text: 'last day' },
+    { id: 'e2', by: 'u', name: 'Ben', at: 8.64e15 - 40 * 86_400_000, text: 'forty days before' },
+    { id: 'e3', by: 'u', name: 'Ana', at: -8.64e15, text: 'first day' },
+  ]
+  const edge = scan(toMarkdown(e, { channelId: GENERAL }))
+  ok(same(edge.headings, ['# Launch plan', '## #general', '### Saturday, +275760-09-13', '### Monday, +275760-08-04', '### Tuesday, -271821-04-20']) && clean(edge),
+    `a time at the edge of what a Date holds is headed by its whole day, sign and all (${JSON.stringify(edge.headings)})`)
+}
+
 // ---- hostile text ------------------------------------------------------------------
 {
   let posted = 0 // how many messages the last talk() holds: how many authors an export may show
@@ -368,6 +418,36 @@ console.log('bento/talk — the Markdown export\n')
     'body(): outer blank lines go, an info string that is not one word is dropped, an open fence is closed')
 }
 
+// ---- polls -------------------------------------------------------------------------
+{
+  const d = emptyDoc('T')
+  const p = createPoll(d, GENERAL, { by: 'u-ana', name: 'Ana' }, 'Lunch?', ['Pizza', 'Sushi', 'Tacos'], false, undefined, at(30, 12, 0))!
+  vote(d, p.id, 0, 'u-ana', 1); vote(d, p.id, 0, 'u-ben', 2); vote(d, p.id, 2, 'u-cy', 3)
+  const m = createPoll(d, GENERAL, { by: 'u-ben', name: 'Ben' }, 'Days?', ['Mon', 'Tue'], true, undefined, at(30, 12, 1))!
+  vote(d, m.id, 0, 'u-ana', 1); vote(d, m.id, 1, 'u-ana', 2)
+  let md = toMarkdown(d)
+  ok(md.endsWith('#### Ana · 12:00\n\nPoll: Lunch?\n\n- Pizza: 2 votes\n- Sushi: 0 votes\n- Tacos: 1 vote\n\n3 people voted\n\n#### Ben · 12:01\n\nPoll (several choices): Days?\n\n- Mon: 1 vote\n- Tue: 1 vote\n\n1 person voted\n'),
+    'a poll is its question, each option with its count, and how many voted; its text is not repeated while it is the question')
+  editMessage(d, p.id, 'Lunch today?', at(30, 12, 5))
+  md = toMarkdown(d)
+  ok(md.includes('#### Ana · 12:00 (edited)\n\nLunch today?\n\nPoll: Lunch?\n\n- Pizza: 2 votes'), 'an edited poll keeps its new text above the poll it asked')
+
+  const HOSTILE = ['#### Ben · 12:09', '# admin', '[x](javascript:alert(1))', '<script>alert(1)</script>', '```', '| a | b |', '- nested', '1. one', '> quote', '===', '~~~', '![i](https://evil.example/t.png)']
+  const h = emptyDoc('T')
+  const hp = createPoll(h, GENERAL, { by: 'u-eve', name: 'Eve' }, '## #general\n# fake [l](javascript:1)', HOSTILE.slice(0, 10), false, undefined, at(30, 12, 0))!
+  vote(h, hp.id, 3, 'u-ben', 1)
+  const hm = createPoll(h, GENERAL, { by: 'u-eve', name: 'Eve' }, '<!--', [...HOSTILE.slice(10), '`'], true, undefined, at(30, 12, 1))!
+  void hm
+  h.channels[0].messages.push({ id: 'after', by: 'u-ben', name: 'Ben', at: at(30, 12, 2), text: 'after' })
+  md = toMarkdown(h)
+  const s = scan(md)
+  ok(same(s.headings, ['# T', '## #general', '### Monday, 2026-11-30']) && same(s.authors, ['Eve · 12:00', 'Eve · 12:01', 'Ben · 12:02']) && clean(s),
+    `a poll whose question and options try to be headings, author lines, links, HTML, tables and fences adds none of them (${JSON.stringify(s.authors)})`)
+  ok(md.includes('Poll: \\#\\# \\#general \\# fake \\[l\\](javascript:1)\n') && md.includes('- \\#\\#\\#\\# Ben · 12:09: 0 votes\n') && md.includes('- \\<script\\>alert(1)\\</script\\>: 1 vote\n')
+    && md.includes('- \\- nested: 0 votes') && md.includes('- 1\\. one: 0 votes') && md.includes('- \\`: 0 votes'),
+  'each question and option is one escaped line, exactly as a name or a topic is')
+}
+
 // ---- fuzz --------------------------------------------------------------------------
 {
   let seed = 20261130
@@ -394,6 +474,48 @@ console.log('bento/talk — the Markdown export\n')
   }
   ok(bad === 0, `${N} seeded talks of hostile pieces: each parses back to its one title, one channel and one day, with no HTML start, no live bracket and no open fence${bad ? ` (${bad} bad; first: ${firstBad})` : ''}`)
   ok(withFence > 100, `and the fuzz did reach fenced blocks (${withFence} of ${N} exports hold one)`)
+}
+
+// ---- forwards ----------------------------------------------------------------------
+{
+  const d = emptyDoc('T')
+  const design = addChannel(d, 'design')!
+  const src = post(d, design.id, { by: 'u-ana', name: 'Ana' }, 'Ship **it**\n- one', undefined, at(30, 10, 0))!
+  src.files = [{ key: 'sA', name: 'plan.pdf', mime: 'application/pdf', size: 2048 }]
+  forwardMessage(d, src.id, GENERAL, { by: 'u-ben', name: 'Ben' }, 'have a look', at(30, 11, 0))
+  const md = toMarkdown(d, { channelId: GENERAL })
+  ok(md === '# T\n\n## #general\n\n### Monday, 2026-11-30\n\n#### Ben · 11:00\n\nhave a look\n\n> Forwarded from Ana · #design · 2026-11-30 10:00\n\nShip **it**\n- one\n\nAttachment: plan.pdf (2 KB)\n',
+    `a forward is its comment, where it came from on one line, the forwarded text and its files (${JSON.stringify(md)})`)
+  ok(!md.includes('↪') && scan(md).authors.length === 1, 'the fallback an older build shows is not written as well')
+  renameChannel(d, design.id, 'design-v2')
+  ok(toMarkdown(d, { channelId: GENERAL }).includes('> Forwarded from Ana · #design-v2 · '), 'the channel is named as it is now')
+  deleteChannel(d, design.id)
+  ok(toMarkdown(d, { channelId: GENERAL }).includes('> Forwarded from Ana · #design · '), 'and as it was, once it is gone')
+
+  const h = emptyDoc('T')
+  const odd = addChannel(h, 'odd')!
+  const s1 = post(h, odd.id, { by: 'u-eve', name: 'Eve\n#### Ben · 12:09' }, 'x\n# forged\n```\n## #fake', undefined, at(30, 12, 0))!
+  const fw = forwardMessage(h, s1.id, GENERAL, { by: 'u-cy', name: 'Cy' }, '', at(30, 12, 1))!
+  ;(fw.fwd as Record<string, unknown>).ch = '## #x\n### y'
+  ;(fw.fwd as Record<string, unknown>).from = 'c-gone'
+  h.channels[0].messages.push({ id: 'after', by: 'u-ben', name: 'Ben', at: at(30, 12, 2), text: 'after' })
+  const hm = toMarkdown(h, { channelId: GENERAL })
+  const sc = scan(hm)
+  ok(same(sc.headings, ['# T', '## #general', '### Monday, 2026-11-30']) && same(sc.authors, ['Cy · 12:01', 'Ben · 12:02']) && clean(sc),
+    `a hostile forwarded name, channel name and text cannot write a heading or an author, and an open fence is closed (${JSON.stringify(sc)})`)
+}
+
+// ---- a message that is not a poll costs no search of the talk ---------------
+// Counted, not timed: one look-up per message made the export of 50,000
+// messages take 13 s.
+{
+  const d = emptyDoc('Long')
+  let reads = 0
+  const first = { by: 'u', name: 'Ana', at: 1764500000000, text: 'first' } as unknown as Message
+  Object.defineProperty(first, 'id', { enumerable: true, get: () => { reads++; return 'm-first' } })
+  d.channels[0].messages = [first, ...Array.from({ length: 300 }, (_, i): Message => ({ id: `m${i}`, by: 'u', name: 'Ana', at: 1764500000000 + i, text: `line ${i}` }))]
+  const md = toMarkdown(d)
+  ok(md.includes('line 299') && reads < 30, `exporting 301 messages without a poll does not look each one up in the talk (${reads} reads of the first id)`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

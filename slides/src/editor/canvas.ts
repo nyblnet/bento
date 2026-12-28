@@ -8,13 +8,15 @@ import Moveable from 'moveable'
 import Selecto from 'selecto'
 import type { Store } from '../store'
 import { t } from '../i18n'
-import { defaultShape, internAsset, ratioLocked, readableInk, uid, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
+import { defaultShape, internAsset, ratioLocked, readableInk, uid, type BentoDoc, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
-import { cssColor, renderSlide, sanitizeHtml } from '../render'
+import { cssColor, renderSlide, sanitizeHtml, slideBackground, type FieldContext } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
 import { enterInEmptyNested } from './typedlist'
 import { inList, shiftList, shiftListHtml, undoIndent } from './listindent'
 import { bulletsToLists } from './bullets'
+import { autofitActive } from '../autofit'
+import { previewAutofit } from './autofit'
 import { clipboardToHtml } from './paste'
 import { freshGroups } from './clipboard'
 import { adoptComponents } from '../components'
@@ -38,6 +40,7 @@ import { canAccept, flagged, frameChildren, isFrame, layoutSlide, moveInFrame, m
 import { drawGradientOverlay } from './gradientoverlay'
 import { TransformHud, hudNum, mountModHint } from './hud'
 import { applyMorphPreview, morphGhost } from './morph'
+import { modalOpen } from './keyowner'
 
 /** How far a finger may travel and still count as a tap rather than a drag.
  *  10px matches what a thumb does on glass while trying to hold still. */
@@ -538,6 +541,8 @@ export class SlideCanvas {
    */
   private canGrabSpace(): boolean {
     if (this.editing || this.editingCell || this.isPathEditing) return false
+    // a dialog or menu over the canvas: Space presses its focused button
+    if (modalOpen()) return false
     const el = document.activeElement as HTMLElement | null
     if (!el) return true
     if (el.isContentEditable) return false
@@ -1373,7 +1378,7 @@ export class SlideCanvas {
     if (this.cropEditor?.active) this.cropEditor.cancel()
     const slide = this.store.slide
     // the canvas alone marks a formula that did not render (#540)
-    const next = renderSlide(slide, this.store.doc, { mathHint: mathHintTitle })
+    const next = renderSlide(slide, this.store.doc, { mathHint: mathHintTitle, missingPicture: t('This picture is not in this copy. It appears when somebody who has it opens the document too.') })
     // hover-reveal slides: preview one set at a time; hidden sets are
     // display:none so they don't block selection
     const sets = [...new Set(slide.elements.map((e) => e.showOnHover).filter(Boolean))] as string[]
@@ -1395,6 +1400,44 @@ export class SlideCanvas {
     this.relayout()
     this.syncTargets()
     this.drawRemote()
+  }
+
+  // --- theme preview (the theme gallery's hover) --------------------------------
+
+  private themePreview: HTMLElement | null = null
+
+  /**
+   * Draw `doc`'s one slide (themes.ts previewDoc: the current slide as a
+   * theme would restyle it) over the canvas slide, at the same scale, or take
+   * it away (null). DOM only: inert, hidden from assistive tech, opaque so
+   * nothing of the live slide shows through, and never a store change. A
+   * render keeps it (the surface is replaced in place, the overlay follows it).
+   */
+  showThemePreview(doc: BentoDoc | null, fields?: FieldContext) {
+    this.themePreview?.remove()
+    this.themePreview = null
+    this.stage.classList.toggle('ed-theme-previewing', !!doc)
+    const slide = doc?.slides[0]
+    if (!doc || !slide || !this.surface) return
+    const wrap = document.createElement('div')
+    wrap.className = 'ed-theme-preview'
+    wrap.setAttribute('aria-hidden', 'true')
+    wrap.inert = true
+    wrap.style.width = `${doc.size.width}px`
+    wrap.style.height = `${doc.size.height}px`
+    wrap.style.background = slideBackground(slide.background) || slideBackground(doc.theme.background) || '#FFFFFF'
+    const drawn = renderSlide(slide, doc, { fields })
+    // a hover-reveal slide shows one set at a time, as the canvas does
+    const sets = [...new Set(slide.elements.map((e) => e.showOnHover).filter(Boolean))] as string[]
+    if (sets.length) {
+      const active = this.store.hoverPreview ?? slide.hover?.default ?? sets[0]
+      for (const node of drawn.querySelectorAll<HTMLElement>('[data-show-on-hover]')) {
+        if (node.dataset.showOnHover !== active) node.style.display = 'none'
+      }
+    }
+    wrap.appendChild(drawn)
+    this.surface.after(wrap)
+    this.themePreview = wrap
   }
 
   // --- collaborator presence (colored outlines + name tags) -----------------
@@ -1812,6 +1855,11 @@ export class SlideCanvas {
     ) => {
       target.style.width = `${w}px`
       target.style.height = `${h}px`
+      // Shrink text on overflow: the text follows the box live (DOM only; the
+      // release commits the frame and the refit happens in that step)
+      const fitEl = target.dataset.elId ? this.store.element(target.dataset.elId) : undefined
+      const fitInner = target.querySelector<HTMLElement>(':scope > .bento-text-inner')
+      if (fitEl?.type === 'text' && fitInner && autofitActive(fitEl)) previewAutofit(target, fitInner, fitEl, this.store.doc)
       const c = resizeCenters.get(target)
       if (inputEvent?.altKey && c) {
         target.style.left = `${c.cx - w / 2}px`
@@ -2196,9 +2244,17 @@ export class SlideCanvas {
     // Remember that we swapped: on commit the resolved view has to be put back
     // even when the text did NOT change, and only a re-render can do that.
     this.editingShowedRaw = false
-    // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
-    // editor's hint span, which must never be what the author edits)
-    if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+    if (inner.dataset.placeholder === '1') {
+      // Clear the dimmed placeholder prompt before editing so the author types
+      // immediately in the box's real colour, and leaving without typing puts
+      // the placeholder back instead of committing its prompt text (#921).
+      delete inner.dataset.placeholder
+      inner.style.opacity = ''
+      inner.innerHTML = ''
+      this.editingShowedRaw = true
+    } else if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+      // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
+      // editor's hint span, which must never be what the author edits)
       // SANITIZED, even though the point of the swap is to show what the model
       // holds. This is the only place raw model html reaches the live canvas —
       // the render path has always cleaned it — so without this, double-
@@ -2295,6 +2351,10 @@ export class SlideCanvas {
     }, { signal })
     inner.addEventListener('input', () => {
       if (!autoformatAtCaret()) clearAutoformat()
+      // Shrink text on overflow: the text fits while it is typed (DOM only;
+      // the commit refits in the model)
+      const live = this.store.element(node.dataset.elId ?? '')
+      if (live?.type === 'text' && autofitActive(live)) previewAutofit(node, inner, live, this.store.doc)
     }, { signal })
     inner.addEventListener('paste', (ev) => {
       // formatting travels: the clipboard's html flavour, through the one
@@ -2338,7 +2398,10 @@ export class SlideCanvas {
     // once the edit ends they become real list items, so a long bullet wraps
     // under its text rather than under the glyph (#502, editor/bullets.ts)
     const html = bulletsToLists(sanitizeHtml(stripMarkerEscapes(inner.innerHTML.replace(/\u200B/g, ''))))
-    const grownH = Math.max(parseFloat(node.style.height) || 0, inner.scrollHeight)
+    const cs = getComputedStyle(node)
+    const chromeY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+      + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0)
+    const grownH = Math.max(parseFloat(node.style.height) || 0, inner.scrollHeight + chromeY)
     const el = this.store.doc.slides
       .find((slide) => slide.id === slideId)
       ?.elements.find((element) => element.id === id)
@@ -2351,17 +2414,19 @@ export class SlideCanvas {
         return
       }
     }
-    if (el && el.type === 'text' && (el.html !== html || grownH > el.h)) {
+    // a box that shrinks its text to fit never grows to fit it (autofit.ts)
+    const fitted = el?.type === 'text' && autofitActive(el)
+    if (el && el.type === 'text' && (el.html !== html || (!fitted && grownH > el.h))) {
       this.store.commit(() => {
         el.html = html
-        if (grownH > el.h) el.h = Math.ceil(grownH)
+        if (!fitted && grownH > el.h) el.h = Math.ceil(grownH)
       })
     } else if (el && el.type === 'code' && (el.content !== text || grownH > el.h)) {
       this.store.commit(() => {
         el.content = text
         if (grownH > el.h) el.h = Math.ceil(grownH)
       })
-    } else if (this.editingShowedRaw) {
+    } else if (this.editingShowedRaw || inner.dataset.autofitPreview) {
       // Nothing changed, so there is no commit to re-render off the back of —
       // but startTextEdit replaced the rendered formula (or {{page}} field)
       // with its raw source, and that raw source is still on screen. Editing a

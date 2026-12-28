@@ -48,6 +48,16 @@ const notMac = () => process.platform !== 'darwin'
  */
 export const ALLOWED_SKIPS = [
   {
+    rig: 'scripts/test-spaces-export.ts',
+    line: /SKIP\s+python-docx is not installed/,
+    why: 'python-docx opening the exported .docx is an extra interop check; the runner does not ship it. The package checks above it (every XML part parsed by python3, every reference resolving, the ZIP read back two ways) still gate',
+  },
+  {
+    rig: 'scripts/test-spaces-export.ts',
+    line: /SKIP\s+LibreOffice is not installed/,
+    why: 'LibreOffice reading the exported .docx back is an extra interop check, as for test-dash-xlsx; the runner does not ship it, and the package checks above it still gate',
+  },
+  {
     rig: 'scripts/test-dash-xlsx.ts',
     line: /SKIP\s+LibreOffice is not installed/,
     why: 'the "does Excel\'s own reader open it" interop check needs LibreOffice, which the ubuntu runner does not ship; the format checks above it still gate',

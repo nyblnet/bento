@@ -48,6 +48,19 @@ export function createSaveQueue(store: Store): SaveQueue<BentoDoc> {
 }
 
 /**
+ * Run `swap` (another document and, with it, another file handle) once every
+ * write ahead of it is done, and before any later one starts. A write reads the
+ * held handle only after serializing, so a handle changed under it would send
+ * the old deck into the new deck's file. An EMPTY task, then the swap in its
+ * continuation: the queue skips a task whose deck was replaced while it waited,
+ * and a swap must never be skipped (dash/src/saving.ts does the same).
+ */
+export async function afterPendingWrites(queue: SaveQueue<BentoDoc>, swap: () => void): Promise<void> {
+  await queue.run(() => {}, async () => undefined)
+  swap()
+}
+
+/**
  * Write the deck through the queue and acknowledge only its own revision.
  *
  * `prepare` runs when THIS write actually begins (after any write ahead of

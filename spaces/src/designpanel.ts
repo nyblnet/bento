@@ -340,11 +340,14 @@ export function fillPageDesignMenu(m: Menu, h: PageDesignHooks): void {
     // Two LITERAL calls for inherit, so the extractor sees both keys
     const label = name === null ? (topLevel ? t('Same as space') : t('Same as parent'))
       : r ? designLabel(doc, name) : name
-    const hint = name === null ? designLabel(doc, inherited?.name ?? null)
+    // inherit's row reports WHICH design it inherits — a value, drawn at the
+    // row's end; a design's own row describes it, as its tooltip
+    const value = name === null ? designLabel(doc, inherited?.name ?? null) : undefined
+    const hint = name === null ? undefined
       : r ? designHint(r.custom ? 'custom' : name)
       : t('Not a design this build knows — shown in the default look')
     const b = row(m, {
-      icon: '', label, hint, selected: on, off: store.readOnly,
+      icon: '', label, hint, value, selected: on, off: store.readOnly,
       run: () => {
         h.preview(undefined)
         const p = store.index.page.get(pageId)

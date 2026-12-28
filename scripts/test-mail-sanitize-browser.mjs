@@ -19,7 +19,8 @@
 //      custom properties) request nothing, with remote images off AND on,
 //      while ordinary rules survive;
 //   4. with remote images on, exactly the ordinary image is requested and the
-//      tracking pixel is not; a cid: image shows only a data: image, whatever
+//      tracking pixel is not, nor an image from a known tracking host at an
+//      ordinary size, nor a hidden one, each reported by name and host; a cid: image shows only a data: image, whatever
 //      the callback returns;
 //   5. links: which schemes survive, and what inspectLink warns about.
 //
@@ -193,6 +194,22 @@ try {
   ok(off.blocked === 1 && off.trackers === 1 && offShown.requests.length === 0, `remote off: one image blocked, one tracker removed, no request (${off.blocked}, ${off.trackers}, ${offShown.requests})`)
   const on = await show((await clean(IMAGES, true)).html)
   ok(JSON.stringify(on.requests) === JSON.stringify([`${E}/photo.png`]), `remote on: only the ordinary image is requested (${JSON.stringify(on.requests)})`)
+  // Known tracking hosts at an ordinary size, and a hidden image. The control
+  // shows each would load if the sanitizer kept it.
+  const MC = 'https://us1.list-manage.com/track/open.php?u=1&id=2'
+  const HS = 'https://t.hubspotemail.net/e2t/to/abc'
+  const KNOWN = `<img src="${E}/photo.png" width="300" height="80"><img src="${MC}" width="600" height="20"><img src="${HS}" alt="x"><img src="${E}/hidden.png" width="300" height="80" style="display:none">`
+  const knownControl = await show(KNOWN)
+  ok([MC, HS, `${E}/hidden.png`].every((u) => knownControl.requests.includes(u)), `control: unsanitized, the tracker images are requested (${JSON.stringify(knownControl.requests)})`)
+  for (const remote of [false, true]) {
+    const k = await clean(KNOWN, remote)
+    const kShown = await show(k.html)
+    ok(JSON.stringify(kShown.requests) === JSON.stringify(remote ? [`${E}/photo.png`] : []),
+      `known trackers, remote ${remote ? 'on' : 'off'}: neither the Mailchimp nor the HubSpot image nor the hidden one is requested (${JSON.stringify(kShown.requests)})`)
+    ok(k.trackers === 3 && k.blocked === (remote ? 0 : 1) && JSON.stringify(k.found.map((h) => [h.name, h.host, h.why])) ===
+      JSON.stringify([['Mailchimp', 'us1.list-manage.com', 'host'], ['HubSpot', 't.hubspotemail.net', 'host'], ['', 'evil.example', 'hidden']]),
+      `known trackers, remote ${remote ? 'on' : 'off'}: each is reported with its name, host and reason (${JSON.stringify(k.found)})`)
+  }
 
   console.log('\n=== cid images: the callback is not trusted ===')
   const PNG = await lab.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 8; return c.toDataURL('image/png') })

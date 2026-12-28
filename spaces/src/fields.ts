@@ -31,11 +31,28 @@ import type { SpacesDoc, Page, Block } from './model'
 // already carries for i18n/packed.
 import { t } from './i18n.ts'
 import { buildTagIndex, pageHasTag } from './tags.ts'
+import { livePages } from './trash.ts'
 import { passesClauses, clauseCount, type Clause } from './query.ts'
+import { isChecked, checkWord, columnIdOf, relationText } from './fieldkinds.ts'
+// A CYCLE, on purpose and harmless: relations.ts reads fields through this
+// file, and sortRows here asks relations.ts what a rollup adds up to. Nothing
+// either module runs at load time touches the other — the same arrangement
+// this file already has with query.ts.
+import { relCtx, rollupSortValue, relationSortText, type RelCtx, type RollupSpec } from './relations.ts'
+import { valueField } from './formula.ts'
 
 /** What a field holds. Deliberately few: every one costs an editor and a
- *  permanent commitment, and a tracker needs exactly these. */
+ *  permanent commitment, and a tracker needs exactly these.
+ *
+ *  The last four are 2026-12-21's (docs/DECISIONS.md): a box, and three kinds
+ *  of address. Their value shapes, and what a build that predates them does
+ *  with each, are written down in fieldkinds.ts. */
 export type FieldType = 'select' | 'person' | 'number' | 'date' | 'text' | 'labels'
+  | 'checkbox' | 'url' | 'email' | 'phone'
+  // a page → pages link, and a figure worked out over one (relations.ts)
+  | 'relation' | 'rollup'
+  // COMPUTED, never stored on a page: formula.ts, docs/DECISIONS.md 2026-12-21
+  | 'formula'
 
 /**
  * What each type is called to somebody choosing one. Keys are the model's
@@ -59,12 +76,22 @@ export function fieldTypeLabel(vt: FieldType): string {
     case 'date': return t('Date')
     case 'person': return t('Person')
     case 'labels': return t('Labels')
+    case 'checkbox': return t('Checkbox')
+    case 'url': return t('URL')
+    case 'email': return t('Email')
+    case 'phone': return t('Phone')
+    case 'relation': return t('Relation')
+    case 'rollup': return t('Rollup')
+    case 'formula': return t('Formula')
     default: return t('Text')
   }
 }
 
 /** The types a new field can be, in the order the picker offers them. */
-export const FIELD_TYPES: FieldType[] = ['text', 'select', 'number', 'date', 'person', 'labels']
+export const FIELD_TYPES: FieldType[] = [
+  'text', 'select', 'number', 'date', 'person', 'labels', 'checkbox', 'url', 'email', 'phone',
+  'relation', 'rollup', 'formula',
+]
 
 export interface FieldOption {
   id: string
@@ -89,6 +116,21 @@ export interface FieldSpec {
   options?: FieldOption[]
   /** shown on a new issue when nothing is chosen */
   def?: string
+  /**
+   * RELATION ONLY: which pages it may point at — the same selectors a
+   * view's `source` has (`has`, `under`, `tag`, `type`). Absent means any page.
+   */
+  to?: ViewSource
+  /**
+   * RELATION ONLY: what the pages it points at call the way back — "Blocked
+   * by" for a "Blocks". Absent shows "Linked from <label>". The way back is
+   * WORKED OUT at render from this field's values, never stored a second time.
+   */
+  back?: string
+  /** ROLLUP ONLY: what it adds up, over which relation (relations.ts). */
+  rollup?: RollupSpec
+  /** a `formula` field's expression, as typed (formula.ts) */
+  formula?: string
 }
 
 /**
@@ -184,7 +226,7 @@ export const optionOf = (f: FieldSpec | undefined, id: unknown): FieldOption | u
  * or a markdown export can see, so it has to say what the field is as well as
  * what it holds.
  */
-export function propHtml(f: FieldSpec, value: unknown): string {
+export function propHtml(f: FieldSpec, value: unknown, titleOf?: (id: string) => string | undefined): string {
   // COERCE, never assume. The schema comes out of a file someone sent you, so
   // `label` can be absent or a number — and this used to throw a TypeError
   // straight out of the public API (setField and newIssue), on exactly the
@@ -195,10 +237,20 @@ export function propHtml(f: FieldSpec, value: unknown): string {
   const esc = (v: unknown) =>
     String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const label = typeof f?.label === 'string' && f.label ? f.label : String(f?.key ?? 'field')
+  // A BOX SAYS true OR false, never a dash: unticked is an answer, not an
+  // absence — and the words are frontmatter's, which is also exactly what a
+  // build that predates the type writes (String(value)), so the readable form
+  // agrees across builds. The addresses are their own readable form.
   const shown =
     f.vt === 'select' ? (optionOf(f, value)?.label ?? String(value ?? ''))
       : f.vt === 'labels' ? (Array.isArray(value) ? value.join(', ') : String(value ?? ''))
-        : String(value ?? '')
+        : f.vt === 'checkbox' ? checkWord(value)
+          // A RELATION READS AS ITS PAGES' TITLES, as wikilinks, never as ids
+          // — `titleOf` is how the writer (who holds the document) says what
+          // each page is called. A rollup stores nothing, so it reads as unset.
+          : f.vt === 'relation' ? relationText(value, titleOf)
+            : f.vt === 'rollup' ? ''
+              : String(value ?? '')
   return `${esc(label)}: ${esc(shown) || '—'}`
 }
 
@@ -267,10 +319,13 @@ export interface ViewFilter {
   where?: Clause[]
   /** the `where` list is ORed rather than ANDed. Reaches no other key. */
   any?: boolean
+  /** conditions on FORMULA fields, read as part of `where` (query.ts
+   *  storeClauses says why they are kept apart) */
+  computed?: Clause[]
 }
 
 /** Filter keys this build can evaluate. */
-const FILTER_KEYS = new Set(['is', 'open', 'where', 'any'])
+const FILTER_KEYS = new Set(['is', 'open', 'where', 'any', 'computed'])
 
 /**
  * Filter keys from a NEWER build.
@@ -332,7 +387,9 @@ export function passesFilter(
       // would empty the board for a reason nobody could see
       if (!Array.isArray(want) || !want.length) continue
       const v = values.get(key)
-      const mine = Array.isArray(v) ? v.map(String) : [String(v ?? '')]
+      // a box is `true` or `false` even when absent — its column ids
+      // (fieldkinds.ts columnsOf) are the words its value already spells
+      const mine = Array.isArray(v) ? v.map(String) : [columnIdOf(fieldByKey(doc, key), v)]
       if (!want.some((w) => mine.includes(String(w)))) return false
     }
   }
@@ -391,6 +448,9 @@ export const unknownSortKeys = (doc: SpacesDoc, sort: unknown): string[] =>
 interface Rank { empty?: boolean; n?: number; s?: string }
 
 function rank(f: FieldSpec | undefined, v: unknown): Rank {
+  // A BOX IS NEVER BLANK: absent means unticked, so it sorts with the unticked
+  // ones — unticked first, ascending, the way every checklist reads.
+  if (f?.vt === 'checkbox') return { n: isChecked(v) ? 1 : 0 }
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return { empty: true }
   if (f?.vt === 'select') {
     const at = f.options?.findIndex((o) => o.id === String(v)) ?? -1
@@ -419,17 +479,28 @@ function rank(f: FieldSpec | undefined, v: unknown): Rank {
 export function sortRows(doc: SpacesDoc, rows: IssueRow[], sort: unknown): IssueRow[] {
   const keys: Array<{ f: FieldSpec; dir?: 'asc' | 'desc' }> = []
   for (const s of Array.isArray(sort) ? sort : []) {
-    const f = fieldByKey(doc, String((s as ViewSort)?.key ?? ''))
+    // a formula sorts as what it RETURNS — numbers numerically, dates in order
+    const f = valueField(fieldsOf(doc), fieldByKey(doc, String((s as ViewSort)?.key ?? '')))
     // a key this build does not know is skipped, never guessed at — the view
     // then shows the order it had, which is the honest fallback
     if (f) keys.push({ f, dir: (s as ViewSort)?.dir })
   }
   if (!keys.length) return rows
 
+  // A ROLLUP HAS NO STORED VALUE and a relation's stored value is ids, so both
+  // sort by what the reader SEES — the figure, the titles — worked out here.
+  // The context is built once, and only when one of them is a key.
+  let ctx: RelCtx | undefined
+  const at = (f: FieldSpec, r: IssueRow): Rank => {
+    if (f.vt !== 'rollup' && f.vt !== 'relation') return rank(f, r.values.get(f.key))
+    ctx ??= relCtx(doc)
+    const v = f.vt === 'rollup' ? rollupSortValue(ctx, r.page, f) : relationSortText(ctx, r.values.get(f.key))
+    return v === undefined || v === '' ? { empty: true } : typeof v === 'number' ? { n: v } : { s: v }
+  }
   // decorate-sort-undecorate: `rank` is called once per row per key rather than
   // once per comparison, which on a 500-issue board is the difference between
   // 500 lookups and ~4,500
-  const decorated = rows.map((r, i) => ({ r, i, ranks: keys.map((k) => rank(k.f, r.values.get(k.f.key))) }))
+  const decorated = rows.map((r, i) => ({ r, i, ranks: keys.map((k) => at(k.f, r)) }))
   decorated.sort((a, bq) => {
     for (let j = 0; j < keys.length; j++) {
       const x = a.ranks[j], y = bq.ranks[j]
@@ -457,7 +528,8 @@ export interface IssueRow {
 /** Every issue in the space, in page order, archived pages excluded. */
 export function issuesOf(doc: SpacesDoc): IssueRow[] {
   const out: IssueRow[] = []
-  for (const page of doc.pages) {
+  // …and pages in the Trash: a deleted issue is not on anybody's board
+  for (const page of livePages(doc)) {
     if (page.archived || !isIssue(page)) continue
     out.push({ page, values: valuesOf(page) })
   }
@@ -505,11 +577,26 @@ export interface ViewSource {
    * children: `tag: 'project'` selects `#project/bento` too.
    */
   tag?: string
+  /**
+   * pages OF THIS TYPE — `page.type`, a key of `doc.types` (collections.ts).
+   *
+   * The fourth selector, and the first that asks what a page IS rather than
+   * what it carries: `has: 'status'` cannot tell a Task from a Bug when both
+   * have a status, and that is the question a collection exists to answer.
+   * ANDed with the others like they are with each other.
+   *
+   * A build that predates it reports the view through `unknownSourceKeys` —
+   * "chooses its pages in a way this build does not understand" — and shows
+   * the backlog, never an empty board; the key round-trips untouched.
+   */
+  type?: string
 }
+
+const SOURCE_KEYS = new Set(['has', 'under', 'tag', 'type'])
 
 export const unknownSourceKeys = (src: unknown): string[] =>
   !src || typeof src !== 'object' ? []
-    : Object.keys(src as Record<string, unknown>).filter((k) => k !== 'has' && k !== 'under' && k !== 'tag')
+    : Object.keys(src as Record<string, unknown>).filter((k) => !SOURCE_KEYS.has(k))
 
 /** Is this page anywhere below `root`? Cycle-safe, like the tree walk. */
 function isUnder(doc: SpacesDoc, page: Page, root: string): boolean {
@@ -535,7 +622,8 @@ export function viewRows(doc: SpacesDoc, source?: unknown): IssueRow[] {
   const has = typeof src.has === 'string' ? src.has : ''
   const under = typeof src.under === 'string' ? src.under : ''
   const tag = typeof src.tag === 'string' ? src.tag : ''
-  if (!has && !under && !tag) return issuesOf(doc)
+  const type = typeof src.type === 'string' ? src.type : ''
+  if (!has && !under && !tag && !type) return issuesOf(doc)
 
   // Derived here rather than passed in, so `viewRows` keeps the one-argument
   // shape every caller already has — including the node rigs, which have no
@@ -543,8 +631,12 @@ export function viewRows(doc: SpacesDoc, source?: unknown): IssueRow[] {
   const tix = tag ? buildTagIndex(doc) : null
 
   const out: IssueRow[] = []
-  for (const page of doc.pages) {
+  // a page in the Trash is in no view, whatever the view asks for
+  for (const page of livePages(doc)) {
     if (page.archived) continue
+    // the page's own `type` register (collections.ts), compared as stored: a
+    // type that has since been removed selects nothing rather than everything
+    if (type && (page as { type?: unknown }).type !== type) continue
     if (under && !isUnder(doc, page, under)) continue
     if (tix && !pageHasTag(tix, page.id, tag)) continue
     const values = valuesOf(page)
@@ -618,6 +710,75 @@ export function withField(doc: SpacesDoc, spec: FieldSpec): FieldSpec[] {
 }
 
 /**
+ * The schema after a COLLABORATOR's version of it replaced this one, with what
+ * that version should not have taken away put back — or undefined when there is
+ * nothing to put back.
+ *
+ * `doc.fields` syncs as ONE value (docclass.ts), so the last person to touch it
+ * wins whole. Two ordinary things then lose a property:
+ *   · two people each add one at the same moment, and one of them vanishes;
+ *   · somebody whose copy never had the schema — an invite made by a build that
+ *     did not carry `fields` falls back to the defaults — adds a property, and
+ *     every custom field in the space is replaced by the defaults plus theirs.
+ *
+ * So: a list that ADDS a field was written by somebody adding one, not by
+ * somebody removing the others, and every field it lacks is kept. A list that
+ * only removes is a removal (an undo, usually), and is taken — except for a
+ * field some page still carries a value for or some type still lists, because a
+ * value must keep its meaning. For a field both have, the incoming one wins,
+ * plus any option a page still uses.
+ *
+ * `prev` is the list as it was before the change; `doc` is the document after
+ * it. It only ever adds, so peers that each repair converge and stop.
+ */
+export function keepFields(prev: unknown, doc: SpacesDoc): FieldSpec[] | undefined {
+  if (!Array.isArray(prev) || !prev.length || prev === (doc as { fields?: unknown }).fields) return undefined
+  const usable = (f: unknown): f is FieldSpec => !!f && typeof f === 'object' && typeof (f as FieldSpec).key === 'string'
+  const before = prev.filter(usable)
+  const after = fieldsOf(doc).filter(usable)
+  const had = new Set(before.map((f) => f.key))
+  const now = new Map(after.map((f) => [f.key, f]))
+  const adds = after.some((f) => !had.has(f.key))
+
+  const used = new Map<string, Set<string>>()
+  for (const p of doc.pages) {
+    for (const b of p.blocks) {
+      if (b.type !== 'prop') continue
+      const { key, value } = b as { key?: unknown; value?: unknown }
+      if (typeof key !== 'string') continue
+      const vals = used.get(key) ?? new Set<string>()
+      for (const v of Array.isArray(value) ? value : [value]) if (typeof v === 'string') vals.add(v)
+      used.set(key, vals)
+    }
+  }
+  const listed = new Set<unknown>()
+  const types = (doc as { types?: unknown }).types
+  if (types && typeof types === 'object') {
+    for (const ty of Object.values(types)) {
+      const keys = (ty as { fields?: unknown } | null)?.fields
+      if (Array.isArray(keys)) for (const k of keys) listed.add(k)
+    }
+  }
+
+  let changed = false
+  const merged = after.map((f) => {
+    const old = before.find((x) => x.key === f.key)
+    if (!old || !Array.isArray(old.options)) return f
+    const opts = Array.isArray(f.options) ? f.options : []
+    const back = old.options.filter((o) => o && used.get(f.key)?.has(o.id) && !opts.some((x) => x?.id === o.id))
+    if (!back.length) return f
+    changed = true
+    return { ...f, options: [...opts, ...back] }
+  })
+  for (const f of before) {
+    if (now.has(f.key) || !(adds || used.has(f.key) || listed.has(f.key))) continue
+    merged.push(f)
+    changed = true
+  }
+  return changed ? merged : undefined
+}
+
+/**
  * A key for a field somebody just named.
  *
  * Keys are what `prop` blocks store and what views group by, so they outlive
@@ -631,8 +792,8 @@ export function freeFieldKey(doc: SpacesDoc, label: string): string {
   for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`
 }
 
-export function propBlock(f: FieldSpec, value: unknown, id: string): Block {
-  return { id, type: 'prop', key: f.key, value, html: propHtml(f, value) } as Block
+export function propBlock(f: FieldSpec, value: unknown, id: string, titleOf?: (id: string) => string | undefined): Block {
+  return { id, type: 'prop', key: f.key, value, html: propHtml(f, value, titleOf) } as Block
 }
 
 /**

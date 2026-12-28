@@ -1007,9 +1007,11 @@ export const hostCan = (op: string): boolean => {
     && typeof (window as any).showSaveFilePicker === 'function'
 }
 
+const PICKER_BLOCKED = Symbol('picker-blocked')
+
 async function pickHandle(
   doc: KernelDoc, suffix = '', suggestedName?: string, purpose: SavePurpose = 'in-place',
-): Promise<FsFileHandle | null> {
+): Promise<FsFileHandle | null | typeof PICKER_BLOCKED> {
   try {
     // The name to offer is the file the user is ALREADY looking at, when we know
     // it. suggestedFileName() derives from doc.title, and the two drift apart
@@ -1046,6 +1048,12 @@ async function pickHandle(
     })
   } catch (err: any) {
     if (err?.name === 'AbortError') return null
+    // Chrome exposes showSaveFilePicker inside sandboxed and cross-origin
+    // iframes (e.g. OneDrive/SharePoint HTML preview) and rejects every call
+    // with SecurityError ("Sandboxed documents aren't allowed to show a file
+    // picker"). Signal the caller to fall back to a plain download rather than
+    // failing the save (#899).
+    if (err?.name === 'SecurityError') return PICKER_BLOCKED
     throw err
   }
 }
@@ -1219,6 +1227,10 @@ export async function saveFile(doc: KernelDoc, forcePicker = false): Promise<Sav
       // document is in-place by intent even though it must also pick.
       const isCopy = forcePicker
       const handle = await pickHandle(doc, '', undefined, isCopy ? 'copy' : 'in-place')
+      if (handle === PICKER_BLOCKED) {
+        downloadFile(html, suggestedFileName(doc))
+        return 'downloaded'
+      }
       if (!handle) return 'cancelled'
       await writeHandle(handle, html)
       // "Save a copy…" keeps the open deck on the ORIGINAL (maintainer ruling,
@@ -1383,6 +1395,10 @@ export async function writeUpdatedFileAs(
   // "a new file the author will choose", so it correctly declines and the
   // author gets a dialog for the one save that should never need one.
   const handle = await pickHandle(doc, opts.suffix, opts.suggestedName, opts.purpose ?? 'share')
+  if (handle === PICKER_BLOCKED) {
+    downloadFile(html, opts.suggestedName ?? suggestedFileName(doc, opts.suffix))
+    return true
+  }
   if (!handle) return false
   // Share/export artifacts must NOT become the ⌘S target — otherwise the next
   // save would overwrite e.g. a view-only copy with the FULL document (owner

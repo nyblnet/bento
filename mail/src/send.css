@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the Undo send toast. The suite's tokens only (styles.css). */
+
+.m-sendbar {
+  position: fixed; inset-inline: 0; bottom: 20px; margin-inline: auto; width: max-content; max-width: min(92vw, 560px);
+  display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; border-radius: 10px;
+  background: var(--ink); color: var(--chrome); box-shadow: 0 6px 24px rgb(0 0 0 / .25); z-index: 61;
+}
+.m-sendbar[hidden] { display: none; }
+.m-sendbar-count { font-variant-numeric: tabular-nums; opacity: .7; }
+.m-sendbar .m-sendbar-undo {
+  min-height: 32px; padding: 4px 12px; color: inherit; background: transparent; font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--chrome) 35%, transparent); border-radius: 8px;
+}
+.m-sendbar .m-sendbar-undo:hover { background: color-mix(in srgb, var(--chrome) 14%, transparent); }
+.m-sendbar .m-sendbar-undo:focus-visible { outline: 2px solid var(--chrome); outline-offset: 2px; }
+/* a toast while one is held sits above it rather than under it */
+body.m-sending .m-toast { bottom: 72px; }
+@media (pointer: coarse) { .m-sendbar .m-sendbar-undo { min-height: 44px; } }

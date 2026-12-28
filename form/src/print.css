@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form on paper (print.ts): the blank form and the respondent's receipt.
+
+   The sheet exists only between Print and `afterprint`, and is never on
+   screen. While it exists, @media print shows it and nothing else. Paper is
+   always black on white whatever the reader's theme: the palette variables are
+   not used here on purpose. Logical properties throughout, for RTL forms. */
+
+.fm-print { display: none; }
+
+@media print {
+  html.fm-printing, html.fm-printing body { background: #fff !important; color: #000 !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  html.fm-printing body > :not(.fm-print) { display: none !important; }
+  html.fm-printing .fm-print { display: block; }
+  @page { margin: 16mm 14mm; }
+}
+
+.fm-print {
+  font: 11pt/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color: #000;
+  background: #fff;
+}
+.fm-pr-title { font-size: 20pt; line-height: 1.2; margin: 0 0 6pt; }
+.fm-pr-desc { margin: 0 0 10pt; white-space: pre-wrap; }
+.fm-pr-hint { margin: 2pt 0 6pt; font-size: 9pt; color: #444; }
+.fm-pr-pagetitle { font-size: 14pt; margin: 16pt 0 4pt; padding-block-end: 3pt; border-block-end: 1px solid #000; }
+.fm-pr-page + .fm-pr-page { margin-block-start: 6pt; }
+.fm-pr-q { break-inside: avoid; page-break-inside: avoid; margin: 12pt 0 0; }
+.fm-pr-label { font-size: 11.5pt; font-weight: 600; margin: 0 0 4pt; white-space: pre-wrap; }
+.fm-pr-num { font-variant-numeric: tabular-nums; }
+.fm-pr-help { margin: 0 0 4pt; font-size: 9.5pt; color: #444; white-space: pre-wrap; }
+.fm-pr-note { margin: 0; white-space: pre-wrap; font-style: italic; }
+.fm-pr-opts { list-style: none; margin: 0; padding: 0; }
+.fm-pr-opt { display: flex; align-items: center; gap: 8pt; margin: 3pt 0; }
+.fm-pr-mark {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 12pt; height: 12pt; border: 1px solid #000; font-size: 7.5pt; line-height: 1;
+}
+.fm-pr-circle { border-radius: 50%; }
+.fm-pr-box { border-radius: 1.5pt; }
+.fm-pr-scale .fm-pr-mark { width: 18pt; height: 18pt; font-size: 9pt; }
+.fm-pr-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 8pt; }
+.fm-pr-end { font-size: 9pt; color: #444; }
+.fm-pr-fill { flex: 1; max-width: 60%; border-block-end: 1px solid #000; height: 12pt; }
+.fm-pr-lines { display: grid; gap: 0; }
+.fm-pr-line { height: 20pt; border-block-end: 1px solid #000; }
+.fm-pr-row { display: flex; align-items: center; gap: 8pt; }
+.fm-pr-write { display: inline-block; width: 9em; height: 18pt; border: 1px solid #000; border-radius: 2pt; }
+.fm-pr-write-wide { width: 18em; }
+.fm-pr-grid { border-collapse: collapse; margin-block-start: 2pt; }
+.fm-pr-grid th, .fm-pr-grid td { border: 1px solid #999; padding: 4pt 8pt; text-align: center; font-size: 9.5pt; font-weight: 400; }
+.fm-pr-grid tbody th { text-align: start; }
+.fm-pr-answers { margin: 10pt 0 0; }
+.fm-pr-answers dt { font-weight: 600; margin-block-start: 9pt; break-after: avoid; white-space: pre-wrap; }
+.fm-pr-answers dd { margin: 2pt 0 0; padding-inline-start: 10pt; border-inline-start: 2px solid #000; white-space: pre-wrap; break-inside: avoid; }
+.fm-pr-foot { margin-block-start: 18pt; }
+
+/* the form copy's header button that prints the blank form: icon only on a
+   narrow screen (styles.css hides bar labels there), a full touch target on
+   a touch screen */
+.fm-fillbar .fm-print-btn { margin-inline-start: 6px; min-height: 32px; }
+@media (pointer: coarse) {
+  .fm-fillbar .fm-print-btn { min-width: 44px; min-height: 44px; justify-content: center; }
+}

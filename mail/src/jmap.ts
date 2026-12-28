@@ -111,6 +111,19 @@ export interface RemoteMessage {
   flags: MessageFlags; sum: Summary; size: number; receivedAt: number
 }
 
+/** A message the server holds for later (an EmailSubmission whose undoStatus
+ *  is 'pending', RFC 8621 §7), with what the list shows of its Email. */
+export interface ScheduledSend {
+  /** the EmailSubmission's id */
+  id: string;
+  emailId: string;
+  /** when the server releases it (ms); the submission's `sendAt` */
+  sendAt: number;
+  subject: string;
+  to: string[];
+  preview: string;
+}
+
 export interface Changes<T> { state: string; created: T[]; updated: T[]; destroyed: string[]; more: boolean }
 
 // ───────────────────────────────────────────────────────────── constants
@@ -961,6 +974,83 @@ export class JmapClient {
         try { await this.set([emailId], null); } catch { /* the first error is the one to report */ }
         throw e;
       }
+    });
+  }
+
+  /**
+   * The messages the server holds for later: EmailSubmission/query for
+   * undoStatus 'pending', then EmailSubmission/get and the Emails' subject,
+   * recipients and preview, all in ONE request (RFC 8621 §7.3; back
+   * references). Soonest first. At most `limit` (default 100).
+   */
+  scheduled(limit = 100): Promise<ScheduledSend[]> {
+    return guarded(async () => {
+      if (!this.session.canSubmit) return [];
+      const accountId = this.session.accountId;
+      const n = Math.max(1, Math.min(MAX_BATCH, count(limit) || 1, this.session.maxObjectsInGet));
+      const [q, g, e] = await this.call([
+        ['EmailSubmission/query', { accountId, filter: { undoStatus: 'pending' }, position: 0, limit: n }, 'q'],
+        ['EmailSubmission/get', {
+          accountId, '#ids': { resultOf: 'q', name: 'EmailSubmission/query', path: '/ids' },
+          properties: ['id', 'emailId', 'sendAt', 'undoStatus'],
+        }, 'g'],
+        ['Email/get', {
+          accountId, '#ids': { resultOf: 'g', name: 'EmailSubmission/get', path: '/list/*/emailId' },
+          properties: ['id', 'subject', 'to', 'preview'],
+        }, 'e'],
+      ], [CORE, MAIL, SUBMISSION]);
+      const asked = new Set(serverIds(own(q, 'ids')));
+      const mail = new Map<string, Obj>();
+      for (const m of readList(e, (v) => { if (!isObj(v)) throw bad('badEmail'); return v; })) mail.set(serverId(own(m, 'id')), m);
+      const out: ScheduledSend[] = [];
+      for (const s of readList(g, (v) => { if (!isObj(v)) throw bad('badSubmission'); return v; })) {
+        const id = serverId(own(s, 'id'));
+        // a server that ignores the filter must not make a sent message look held
+        if (!asked.has(id) || own(s, 'undoStatus') !== 'pending') continue;
+        const emailId = serverId(own(s, 'emailId'));
+        const m = mail.get(emailId);
+        out.push({
+          id, emailId, sendAt: when(own(s, 'sendAt')),
+          subject: m ? tidy(text(own(m, 'subject'), 2000)) : '',
+          to: m ? readAddresses(own(m, 'to')).map((a) => a.name || a.email) : [],
+          preview: m ? clip(text(own(m, 'preview'), 1024), SNIPPET) : '',
+        });
+      }
+      return out.sort((a, b) => a.sendAt - b.sendAt || (a.id < b.id ? -1 : 1));
+    });
+  }
+
+  /**
+   * Cancel a held message (EmailSubmission/set update undoStatus 'canceled',
+   * RFC 8621 §7.5) and, in the same call, put its Email back in Drafts as a
+   * draft (onSuccessUpdateEmail, applied only if the cancel succeeded).
+   * Throws kind 'method' with the server's SetError type (e.g. 'cannotUnsend'
+   * when it has already gone).
+   */
+  cancelScheduled(o: { submissionId: string; draftsId: string; sentId?: string }): Promise<void> {
+    return guarded(async () => {
+      if (!isObj(o as unknown)) throw refuse('invalidArguments');
+      const id = callerId(o.submissionId);
+      const draftsId = callerId(o.draftsId);
+      if (!this.session.canSubmit) throw refuse('submissionUnsupported');
+      const back: Obj = { 'keywords/$draft': true, [`mailboxIds/${pointerToken(draftsId)}`]: true };
+      if (o.sentId !== undefined) {
+        const sentId = callerId(o.sentId);
+        if (sentId !== draftsId) back[`mailboxIds/${pointerToken(sentId)}`] = null;
+      }
+      const [r] = await this.call([['EmailSubmission/set', {
+        accountId: this.session.accountId,
+        update: { [id]: { undoStatus: 'canceled' } },
+        onSuccessUpdateEmail: { [id]: back },
+      }, 's']], [CORE, MAIL, SUBMISSION]);
+      const done = own(r, 'updated');
+      if (isObj(done) && Object.prototype.hasOwnProperty.call(done, id)) return;
+      const not = own(r, 'notUpdated');
+      const err = isObj(not) ? own(not, id) : undefined;
+      if (!isObj(err)) throw bad('badResponse');
+      const detail = scrub(this.ctx, own(err, 'description'));
+      const type = word(own(err, 'type'));
+      throw new JmapError('method', detail === undefined ? { type } : { type, detail });
     });
   }
 

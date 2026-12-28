@@ -92,6 +92,9 @@ export class Store {
   private local = 0
   /** set while undo/redo announce: their change is already in the other stack */
   private restoring = false
+  /** A LOCAL change is being announced (commit, touch, replaceDoc) — not a
+   *  remote op, not undo/redo. autofit.ts writes only then. */
+  get announcingLocal(): boolean { return this.local > 0 && !this.restoring }
   /** how many added things the last undo or redo left in place ('kept') */
   keptCount = 0
 
@@ -155,6 +158,17 @@ export class Store {
   replaceDoc(next: BentoDoc) {
     this.local++
     try { this.replaceDocLocal(next) } finally { this.local-- }
+  }
+
+  /**
+   * Another FILE's document takes this window. Not undoable, unlike replaceDoc:
+   * a step back would put the old deck's slides into the new deck, and the next
+   * auto-save would write them into the new deck's file.
+   */
+  openDoc(next: BentoDoc) {
+    this.replaceDoc(next)
+    this.undoStack.length = 0
+    this.redoStack.length = 0
   }
 
   private replaceDocLocal(next: BentoDoc) {

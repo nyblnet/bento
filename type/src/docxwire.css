@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* docxwire.ts — what came across from a Word document, and what did not.
+   Reuses the house chrome (.t-overlay + .t-dlg + .t-btn). CHROME tokens only:
+   the dialog follows the reader's theme (scripts/test-type-theme.mjs). */
+
+.t-docx { width: min(480px, 100%); }
+.t-docx h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.t-docx-sub { margin: 12px 0 4px; font-size: 12.5px; color: var(--ink-2); }
+.t-docx-list {
+  margin: 0; padding: 8px 12px 8px 28px;
+  max-height: 40vh; overflow: auto;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--chrome-2);
+  font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
+}
+.t-docx-list li + li { margin-top: 3px; }

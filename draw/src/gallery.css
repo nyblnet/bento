@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/draw — the templates gallery and the empty page's card (gallery.ts).
+   The suite's tokens only (styles.css); the thumbnails are paper, which does
+   not change with the theme, like the canvas. */
+
+/* ————— the card on an empty page ————— */
+.d-start {
+  position: absolute; z-index: 6; left: 50%; top: 44%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  width: max-content; max-width: calc(100% - 32px);
+  padding: 18px 22px; text-align: center;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--pop-shadow);
+  /* the paper behind it still takes a double-click: only the button is pressed */
+  pointer-events: none;
+}
+.d-start[hidden] { display: none; }
+.d-start .d-btn { pointer-events: auto; padding: 8px 16px; }
+.d-start-head { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
+.d-start .d-hint { font-size: 12px; }
+
+/* ————— the gallery ————— */
+.bkd-card.d-tpl-card { max-width: min(860px, 100%); width: 860px; }
+.d-tpl-body { display: flex; flex-direction: column; gap: 12px; }
+.d-tpls {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.d-tpl {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0;
+  font: inherit; color: var(--ink); text-align: start; cursor: pointer;
+  background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 10px;
+}
+.d-tpl:hover { border-color: var(--muted); }
+.d-tpl:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.d-tpl-pic {
+  display: block; height: 116px; margin-bottom: 5px; overflow: hidden;
+  border-radius: 8px; background: #F7F8FA; border: 1px solid var(--line);
+}
+.d-tpl-pic svg { display: block; }
+.d-tpl-name { font-weight: 650; font-size: 13.5px; }
+.d-tpl-blurb { color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+@media (max-width: 700px) {
+  .d-tpls { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .d-tpl-pic { height: 88px; }
+  .d-start .d-btn { min-height: 44px; }
+}

@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   Answer recall and prefilled links in the builder (recallui.ts). Logical
+   properties only, so a right-to-left reader gets the mirror image. */
+
+.fm-recall-row { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.fm-recall-row > .fm-build-field { flex: 1 1 240px; }
+.fm-recall-row > .fm-recall-menu { flex: 0 0 auto; }
+.fm-recall-menu.bkm { position: relative; }
+.fm-recall-menu .bkm-menu { inset-inline-start: auto; inset-inline-end: 0; max-block-size: min(320px, 60vh); overflow-y: auto; z-index: 30; }
+.fm-btn.fm-recall-btn { min-height: 36px; white-space: nowrap; }
+.fm-btn.fm-recall-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-recall-hint { overflow-wrap: anywhere; }
+
+.fm-prefill { max-inline-size: 560px; }
+.fm-prefill-list { display: flex; flex-direction: column; gap: 10px; max-block-size: 45vh; overflow-y: auto; padding-inline-end: 4px; }
+.fm-prefill-row { display: flex; flex-direction: column; gap: 4px; }
+.fm-prefill-multi { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.fm-prefill-outrow { display: flex; gap: 8px; }
+.fm-prefill-out { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.fm-prefill-status:empty { display: none; }
+
+@media (pointer: coarse) {
+  .fm-btn.fm-recall-btn { min-height: 44px; }
+  .fm-prefill .fm-input { min-height: 44px; }
+}
+@media (max-width: 559.98px) {
+  .fm-recall-row > .fm-recall-menu { flex-basis: 100%; }
+}

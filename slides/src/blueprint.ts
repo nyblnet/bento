@@ -184,8 +184,9 @@ export interface Blueprint {
 export interface MorphLoop {
   /** Duration of one morph pass in seconds (the resting hold is added automatically). */
   duration: number
-  /** Start one pass, registering its tweens and overlays on `scope`. */
-  play(scope: DisposableScope): void
+  /** Start one pass, registering its tweens and overlays on `scope`. Returns the
+   *  seconds it needs where that is longer than `duration` (a typed text). */
+  play(scope: DisposableScope): number | void
   /** Restore the element to its resting frame between passes and on stop. */
   reset(): void
   /** Guard returning true once the presentation has stopped or paused motion. */
@@ -614,9 +615,9 @@ export function runMorphLoop(loop: MorphLoop, parent: DisposableScope) {
 
   const startLoop = () => {
     if (!alive || loop.isStopped()) return
-    loop.play(scope)
+    const needs = loop.play(scope) || 0
     timer = anim.to({}, {
-      duration: loop.duration + MORPH_LOOP_HOLD,
+      duration: Math.max(loop.duration, needs) + MORPH_LOOP_HOLD,
       onComplete() {
         if (!alive || loop.isStopped()) return
         resetLoop()

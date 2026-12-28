@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// Boundary rig: convert/ is a LIBRARY BESIDE the apps, never inside a shell.
+// Boundary rig: convert/ is a LIBRARY BESIDE the apps, not inside their shells,
+// with one listed exception.
 //
 // The maintainer's rule for #88 was "no app UI, nothing added to any shell".
-// Two things keep that true after today:
+// Two things keep that true:
 //   1. No app or kernel source imports top-level convert/. Only the CLI, the
 //      /import page and the rigs may. (kernel/src/convert/zip.ts is kernel
-//      machinery the engine borrows — that direction is allowed.)
+//      machinery the engine borrows — that direction is allowed.) The exception
+//      is bento/type, which reads and writes Word files itself (#1388): exactly
+//      the imports in ALLOWED below, each with its reason. Any other one fails,
+//      and so does a listed one that is gone.
 //   2. The engine is DOM-free, so the CLI can run it in node and the page in a
 //      browser from the same code. Checked on the minified bundle — comments
 //      and strings like "window" (a DrawingML colour name) cannot false-alarm
@@ -43,17 +47,25 @@ function* walk(d: string): Generator<string> {
   }
 }
 const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g
+const ALLOWED: Record<string, string> = {
+  'type/src/docxexport.ts → convert/src/docx-write/index.ts': 'one Word writer, not two: the one the convert CLI uses',
+  'type/src/docxexport.ts → convert/src/report.ts': "the writer's report of what a Word file could not hold (a type)",
+  'type/src/docximport.ts → convert/src/xml.ts': 'the XML reader that refuses a DOCTYPE, so a hostile .docx cannot expand entities',
+}
 for (const zone of ['slides/src', 'dash/src', 'spaces/src', 'type/src', 'kernel/src']) {
-  const bad: string[] = []
+  const found: string[] = []
   let files = 0
   for (const f of walk(path.join(root, zone))) {
     files++
     for (const m of fs.readFileSync(f, 'utf8').matchAll(SPEC)) {
       if (!m[1].startsWith('.')) continue
-      if (path.resolve(path.dirname(f), m[1]).startsWith(convertDir)) bad.push(`${path.relative(root, f)} → ${m[1]}`)
+      const to = path.resolve(path.dirname(f), m[1])
+      if (to.startsWith(convertDir)) found.push(`${path.relative(root, f)} → ${path.relative(root, to)}`)
     }
   }
-  ok(files > 0 ? bad.length === 0 : true, `${zone}: ${files} files, none import convert/ ${bad.length ? '(' + bad.join('; ') + ')' : ''}`)
+  const listed = Object.keys(ALLOWED).filter((k) => k.startsWith(`${zone}/`))
+  const bad = [...found.filter((x) => !listed.includes(x)), ...listed.filter((x) => !found.includes(x)).map((x) => `listed but gone: ${x}`)]
+  ok(files > 0 ? bad.length === 0 : true, `${zone}: ${files} files, ${listed.length ? `only the ${listed.length} listed imports of` : 'none import'} convert/ ${bad.length ? '(' + bad.join('; ') + ')' : ''}`)
 }
 
 console.log('the engine is DOM-free')
@@ -72,7 +84,8 @@ console.log('no app shell carries the converter')
   // The rule is about what SHIPS in a document. Source imports are checked
   // above; this checks the built shells themselves, for any app that has
   // been built. These strings exist only in the PowerPoint and Word writers
-  // and the importer (package part names), never in an app.
+  // and the importer (package part names), never in an app, except the Word
+  // writer's in type (ALLOWED above), which must then really be there.
   const shells: Record<string, string> = {
     slides: 'slides/dist-single/Bento_Slides.bento.html', dash: 'dash/dist-single/Bento_Dash.bento.html',
     spaces: 'spaces/dist-single/Bento_Spaces.bento.html', type: 'type/dist-single/Bento_Type.bento.html',
@@ -91,8 +104,9 @@ console.log('no app shell carries the converter')
     // non-vacuous: the runtime really was found and inflated (an unreadable
     // payload once made this check pass by looking at nothing)
     ok(blocks.length > 0 && payloads.length > 100_000, `${app}: ${blocks.length} runtime payload(s) inflated, ${Math.round(payloads.length / 1024)} KB of code read`)
-    const hits = ['presProps.xml', 'notesMaster', 'ppt/slides/', 'slideLayout', 'word/document.xml', 'webSettings.xml'].filter((w) => html.includes(w) || payloads.includes(w))
-    ok(hits.length === 0, `${app}: the built shell carries no converter (${hits.join(', ') || 'none found'})`)
+    const carried = (names: string[]) => names.filter((w) => html.includes(w) || payloads.includes(w))
+    const ppt = carried(['presProps.xml', 'notesMaster', 'ppt/slides/', 'slideLayout']), word = carried(['word/document.xml', 'webSettings.xml'])
+    ok(ppt.length === 0 && (app === 'type' ? word.length > 0 : word.length === 0), `${app}: the built shell carries no converter${app === 'type' ? ' but the Word writer' : ''} (${[...ppt, ...word].join(', ') || 'none found'})`)
   }
   ok(seen > 0 || !inCI, `checked ${seen} built shell(s)${seen ? '' : ' (none built locally; CI builds slides first)'}`)
 }

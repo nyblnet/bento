@@ -52,6 +52,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-mail-mime.ts
 
+    - name: Mail import limits rig
+      # An import never leaves a mailbox that fails at Save: the saved-size
+      # estimate is exact against the kernel's own docText (and bounds the
+      # password envelope), an import past the limit keeps the newest that
+      # fit, and none fitting adds nothing. A hostile mbox (deep nesting,
+      # 10,000 headers, a megabyte header line, a 53 MB message, no final
+      # boundary, From lines in bodies) skips and counts what is over a cap.
+      shell: bento-step {0}
+      run: node scripts/test-mail-import-limits.ts
+
     - name: Mail iCalendar rig
       # Wall time plus zone: a weekly 10:00 stays at 10:00 across a clock
       # change. Recurrence, exceptions, overrides, invitation replies, and
@@ -86,6 +96,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-mail-thread.ts
 
+    - name: Mail formatted writing rig
+      # What of a paste or a stored draft the composer keeps: only b, i, u,
+      # links (https: and mailto:), lists, paragraphs, breaks and quotes; no
+      # attribute but a checked href; svg, scripts, styles and images gone
+      # with what they hold. The HTML written escapes every character of
+      # text; the plain part marks *bold*, links and list items; a formatted
+      # message is multipart/alternative and parses back the same.
+      shell: bento-step {0}
+      run: node scripts/test-mail-richtext.ts
+
     - name: Mail sign-in custody rig
       # The exact check on everything the app writes: a held token stops it, a
       # token-like string in ordinary mail does not, and every way out of the
@@ -103,3 +123,100 @@ runs:
       # listed. Reading one changes nothing. Also the day shown beside it.
       shell: bento-step {0}
       run: node scripts/test-mail-invite.ts
+
+    - name: Mail trackers and unsubscribe rig
+      # Which remote images only report the open (tiny, hidden, a known
+      # tracking host at any size, a pixel path) and who runs them; an
+      # ordinary newsletter picture is not one. List-Unsubscribe and its
+      # one-click Post header: https only for one-click, never http; a mailto:
+      # with one plain address; hostile values refused, in linear time.
+      shell: bento-step {0}
+      run: node scripts/test-mail-trackers.ts
+
+    - name: Mail snooze rig
+      # What time a person meant ("tomorrow 9am", "mon", "in 3 days", "2h",
+      # "dec 24") in the viewer's zone, through clock changes, and null for
+      # anything half understood. When a snoozed conversation comes back (at
+      # its time, or early on a reply), when a reminder does (no reply) or
+      # ends quietly (a reply came), and that time passing is not an undo step.
+      shell: bento-step {0}
+      run: node scripts/test-mail-snooze.ts
+
+    - name: Mail people rig
+      # Everyone the stored mail names, from the file alone: the viewer never
+      # a person, Trash, Spam and drafts left out; whose name wins, hostile
+      # names made plain text and written back as one address; autocomplete
+      # order (word start, then frecency toward people the viewer wrote to);
+      # the person pane's conversations, files and next event; 20,000
+      # messages built once and rebuilt from cache.
+      shell: bento-step {0}
+      run: node scripts/test-mail-people.ts
+
+    - name: Mail snippets and signatures rig
+      # What `;` finds in the composer, what a snippet's variables expand to
+      # (the first To recipient's name, the From, the date in a stated zone,
+      # {cursor}; an unknown one stays as typed, a value is never expanded
+      # again), which signature a From address gets, where it goes in a new
+      # message and a reply, and that switching never leaves two. The file's
+      # templates[] and signatures[] are repaired deterministically.
+      shell: bento-step {0}
+      run: node scripts/test-mail-snippets.ts
+
+    - name: Mail Answer Reply later rig
+      # What the Answer Reply later screen stacks (the Reply later list, each
+      # answering its newest real message), that answered is read from the
+      # file, that Answer and clear keeps the draft and clears the flag in one
+      # mutation touching nothing else, and where a draft is kept.
+      shell: bento-step {0}
+      run: node scripts/test-mail-answer.ts
+
+    - name: Mail sender trust rig
+      # Which Authentication-Results header is believed (the topmost from the
+      # viewer's own server, or by position above hops inside it; a sender's
+      # own lower down never), DMARC fail, display names that say another
+      # address, domain or brand, xn-- and lookalike domains, links whose text
+      # is another site. Clean controls get no banner.
+      shell: bento-step {0}
+      run: node scripts/test-mail-trust.ts
+
+    - name: Mail trimmed content rig
+      # Which end of a plain-text message folds behind "•••": quoted history
+      # under an attribution in nine languages, Outlook's header blocks,
+      # signatures and phone footers. Never an inline answer, a forward's
+      # content, the only content, or fewer than three lines. Whether a quote
+      # repeats the conversation, and which HTML elements are quote blocks.
+      shell: bento-step {0}
+      run: node scripts/test-mail-quotes.ts
+
+    - name: Mail working hours and find-a-time rig
+      # Working hours are wall time in a zone (23- and 25-hour days, a range
+      # in the skipped hour, Kolkata and Kathmandu); busy time is what the file
+      # knows (declined, transparent, cancelled, all-day, a series across a
+      # clock change); slots fit, align and never start before now; and
+      # workHours in the file is additive, repaired and reported.
+      shell: bento-step {0}
+      run: node scripts/test-mail-findtime.ts
+
+    - name: Mail meetings rig
+      # Which link joins a meeting (https only, parsed; a service named only
+      # for its own host, never a lookalike or a user-name trick), which
+      # meeting is next (a series' occurrence included), and when a reminder
+      # is due (the event's own alarms, else the default; once; never late).
+      shell: bento-step {0}
+      run: node scripts/test-mail-meetings.ts
+
+    - name: Mail go-to sequences rig
+      # "g then i": a first key waits only when no plain key uses it, the
+      # wait runs out, Esc cancels and is used up, a second key that
+      # completes nothing runs nothing, a modifier alone changes nothing, a
+      # command that cannot run is not offered. Also the picker's filter.
+      shell: bento-step {0}
+      run: node scripts/test-mail-keyseq.ts
+
+    - name: Mail features that meet in the document
+      # A mute covers a conversation merged by hand; a handover leaves the
+      # owner's snooze and reminders behind and holds a server's mail under
+      # ids of its own; a recovery copy equal to the file is not offered
+      # because a server's mail is in view.
+      shell: bento-step {0}
+      run: node scripts/test-mail-together.ts

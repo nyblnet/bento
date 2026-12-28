@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* The Activity inbox and All unreads (activity-view.ts). Tokens and the row,
+   badge and list classes are styles.css's; only what is new is here. */
+
+.tk-act-nav { display: flex; flex-direction: column; gap: 1px; padding-bottom: 4px; }
+.tk-act-icon { display: inline-flex; flex: none; width: 14px; color: var(--muted); }
+.tk-act-entry.on .tk-act-icon, .tk-act-entry.unread .tk-act-icon { color: var(--ink); }
+
+/* over the channel, which keeps its place and its scroll underneath */
+.tk-activity {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; background: var(--surface);
+}
+.tk-activity[hidden] { display: none; }
+.tk-activity .tk-chan-head { flex-wrap: wrap; row-gap: 6px; }
+.tk-activity .tk-chan-name { flex: 1; min-width: 0; }
+.tk-act-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--chrome-2); }
+.tk-act-tabs[hidden] { display: none; }
+.tk-act-tab {
+  padding: 3px 10px; border: 0; border-radius: 6px; background: none; cursor: pointer;
+  color: var(--muted); font-size: 13px; white-space: nowrap;
+}
+.tk-act-tab:hover { color: var(--ink); }
+.tk-act-tab.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+.tk-act-tab:focus-visible, .tk-act-item:focus-visible, .tk-act-more:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+
+.tk-act-list { padding-top: 0; }
+.tk-act-item .tk-meta { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.tk-act-item .tk-text { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tk-act-item.unread .tk-text { color: var(--ink); }
+.tk-act-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; align-self: center; }
+.tk-act-item.unread .tk-act-dot { background: var(--accent); }
+.tk-act-kind { color: var(--muted); font-size: 12px; font-weight: 600; }
+.tk-act-item .tk-time { color: var(--muted); font-size: 12px; }
+
+.tk-act-group { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.tk-act-group-head { display: flex; align-items: center; gap: 8px; padding: 12px 20px 4px; }
+.tk-act-group-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-act-group-head .tk-badge { margin-inline-end: auto; }
+.tk-act-read { min-height: 26px; padding: 2px 10px; font-size: 12px; }
+.tk-act-group .tk-hit { border-bottom: 0; }
+.tk-act-more {
+  display: block; margin: 2px 20px 6px; padding: 2px 6px; border: 0; border-radius: 6px;
+  background: none; cursor: pointer; color: var(--blue); font-size: 12px; font-weight: 600;
+}
+.tk-act-more:hover { background: var(--hover); }
+
+@media (max-width: 700px) {
+  .tk-act-group-head { padding-inline: 12px; }
+  .tk-activity .tk-hit { padding-inline: 12px; }
+}

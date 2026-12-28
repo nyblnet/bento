@@ -104,6 +104,52 @@ export function inertBody(html: string): HTMLElement {
  */
 export function sanitizeInline(html: string): string {
   if (typeof document === 'undefined') return stripAllTags(html)
+  // Plain text is its own sanitized form (PARSER_STABLE), and most blocks are
+  // plain text — this was a DOMParser document per block per paint.
+  if (PARSER_STABLE.test(html)) return html
+  const hit = memo.get(html)
+  if (hit !== undefined) {
+    // refreshed, so the cache keeps what is being drawn now
+    memo.delete(html)
+    memo.set(html, hit)
+    return hit
+  }
+  const out = sanitizeParsed(html)
+  if (html.length <= MEMO_MAX_LEN) {
+    memo.set(html, out)
+    if (memo.size > MEMO_SIZE) memo.delete(memo.keys().next().value as string)
+  }
+  return out
+}
+
+/**
+ * TEXT THE PARSER HANDS BACK BYTE FOR BYTE.
+ *
+ * Sanitizing parses the html in an inert document and serializes what is
+ * left. For a string with no markup and nothing the parser rewrites, what is
+ * left is the string itself — so it is returned without building a document,
+ * which on a 2,000-block page was 2,000 DOMParser documents per paint.
+ *
+ * Each exclusion is something the parser does NOT hand back unchanged,
+ * measured in Chromium: `<` `>` `&` (markup, entities, and `>` serialized as
+ * `&gt;`), CR (normalized to LF), NUL (dropped), U+00A0 (serialized as
+ * `&nbsp;`), and leading whitespace — space, tab, LF, FF, CR — which the
+ * parser drops before <body> opens. Anything else goes the long way, as
+ * before. scripts/test-spaces-perf-browser.mjs re-proves the identity on a
+ * random corpus against the browser's own parser.
+ */
+export const PARSER_STABLE = /^(?![\t\n\f\r ])[^<>&\r\0\u00a0]*$/
+
+/**
+ * Sanitized html by input, most recently drawn first. The sanitizer is a pure
+ * function of its input, so a page switched back to is not parsed again.
+ * Bounded by entries and by the length of what it will hold.
+ */
+const memo = new Map<string, string>()
+const MEMO_SIZE = 6000
+const MEMO_MAX_LEN = 16 * 1024
+
+function sanitizeParsed(html: string): string {
   const host = inertBody(html)
 
   const walk = (node: Node) => {
@@ -202,6 +248,8 @@ export function canonicalize(html: string): string {
 export function textOf(html: string | undefined): string {
   if (!html) return ''
   if (typeof document === 'undefined') return stripAllTags(html)
+  // plain text IS its text — see PARSER_STABLE
+  if (PARSER_STABLE.test(html)) return html
   return inertBody(html).textContent ?? ''
 }
 

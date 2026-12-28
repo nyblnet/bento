@@ -335,16 +335,18 @@ H('a request is answered again after any change to the log, even one that leaves
   edit('1'); edit('2');
   ok(asked()?.length === 2, 'the first request is answered');
   again('no change');
-  // refusal then a new edit: the length is the same, the log is not
+  // a refused op is replaced, not removed: the length is the same, the log is not
   const length = inner.log.length;
-  s.refused('too-large', [inner.log[0]] as never);
+  const first = inner.log[0];
+  s.refused('too-large', [first] as never);
+  ok(inner.log.length === length && inner.log[0].s === first.s && inner.log[0].v === undefined, 'a refused op leaves its number behind, without its value');
   edit('3');
   const after = asked();
-  ok(inner.log.length === length && after?.some((o) => o.v === '3') === true, 'a refusal and a new edit (same length): answered at once, with the new edit');
+  ok(after?.length === length + 1 && after.some((o) => o.v === '3'), 'a refusal and a new edit: answered at once, with the new edit');
   again('after the refusal and edit');
   // a refusal alone
-  s.refused('too-large', [inner.log[0]] as never);
-  ok(asked()?.length === length - 1, 'a refusal alone: answered at once');
+  s.refused('too-large', [inner.log[1]] as never);
+  ok(inner.log.length === length + 1 && asked()?.length === length + 1, 'a refusal alone (same length): answered at once');
   again('after a refusal');
   edit('4');
   ok(asked()?.some((o) => o.v === '4') === true, 'a local edit: answered at once');

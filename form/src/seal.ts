@@ -202,6 +202,61 @@ export function encodeFileMany(envs: Envelope[]): string {
 
 const B64U_CHAR = /[A-Za-z0-9_-]/
 
+/** The envelope a code's characters (after the prefix) decode to, or null. */
+function decodeCode(chars: string): Envelope | null {
+  const bytes = fromB64u(chars)
+  if (!bytes) return null
+  try {
+    const v: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    return isEnvelope(v) ? v : null
+  } catch { return null }
+}
+
+// A code inside a whole email (pasted with its headers, or forwarded, or
+// quoted in a reply) may be broken across lines:
+//   - quoted-printable soft line breaks, `=` CRLF, every 76 characters;
+//   - a quote prefix (`> `, `>> `) at the start of each continued line;
+//   - a format=flowed trailing space before the break, or a plain hard wrap.
+// A soft break always continues the line. A plain break (quoted or not) MAY
+// continue the code, or may instead start the next line of prose, so
+// codeCandidates offers the longest reading first and then
+// shorter ones; the first that decodes to an envelope wins. Bounded: at most
+// MAX_CODE_TRIES decodes per code, every one shape-checked as before.
+const SOFT_BREAK = /^=\r?\n[ \t]*(?:>[ \t]?)*/
+const LINE_BREAK = /^[ \t]?\r?\n[ \t]*(?:>[ \t]?)*/
+const MAX_CODE_TRIES = 6
+
+function codeCandidates(text: string, start: number, stop: number, maxCode: number): string[] {
+  // runs of code characters, and whether the break before each was a soft one
+  const runs: { s: string; soft: boolean }[] = []
+  let total = 0, i = start, soft = true
+  for (;;) {
+    let end = i
+    while (end < stop && B64U_CHAR.test(text[end])) end++
+    if (end === i && runs.length) break
+    runs.push({ s: text.slice(i, end), soft })
+    total += end - i
+    if (total > maxCode || end >= stop) break
+    // a break is only looked at within a short window: never a scan of the rest
+    const ahead = text.slice(end, Math.min(stop, end + 32))
+    const m = SOFT_BREAK.exec(ahead) ?? LINE_BREAK.exec(ahead)
+    if (!m) break
+    soft = m[0][0] === '='
+    i = end + m[0].length
+  }
+  const join = (rs: typeof runs): string => rs.map((r) => r.s).join('')
+  const out: string[] = []
+  const add = (s: string): void => { if (s.length <= maxCode && !out.includes(s) && out.length < MAX_CODE_TRIES) out.push(s) }
+  // longest first, then without the last few runs (prose glued on by a quote)
+  for (let n = runs.length; n >= Math.max(1, runs.length - 3); n--) add(join(runs.slice(0, n)))
+  // only the soft breaks, which always continue the line
+  const softOnly: typeof runs = []
+  for (const r of runs) { if (softOnly.length && !r.soft) break; softOnly.push(r) }
+  add(join(softOnly))
+  add(runs[0].s)
+  return out
+}
+
 /**
  * Every envelope in a file's text or a pasted text: a file's JSON (one
  * envelope, an array of them, or `{ envelopes: [...] }`), or any text holding
@@ -234,14 +289,11 @@ export function readEnvelopes(text: string): Envelope[] {
   while (at !== -1 && out.length < MAX_ENVELOPES) {
     const start = at + CODE_PREFIX.length
     const next = text.indexOf(CODE_PREFIX, start)
-    const stop = Math.min(next === -1 ? text.length : next, start + maxCode + 1)
-    let end = start
-    while (end < stop && B64U_CHAR.test(text[end])) end++
-    if (end - start <= maxCode) {
-      const bytes = fromB64u(text.slice(start, end))
-      if (bytes) {
-        try { take(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))) } catch { /* junk */ }
-      }
+    // twice the code's length: room for the line breaks an email adds (codeCandidates)
+    const stop = Math.min(next === -1 ? text.length : next, start + 2 * maxCode + 2)
+    for (const cand of codeCandidates(text, start, stop, maxCode)) {
+      const env = decodeCode(cand)
+      if (env) { take(env); break }
     }
     at = next
   }

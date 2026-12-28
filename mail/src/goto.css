@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: MIT */
+/* Go-to sequences (goto.ts): the hint while one is half typed, and the
+   type-to-filter pickers (picker.ts). Slides' tokens only. */
+
+.m-seqhint {
+  position: fixed; inset-inline: 0; bottom: 20px; margin-inline: auto; width: max-content; max-width: min(92vw, 960px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-radius: 10px;
+  font-size: 12.5px; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 6px 24px rgb(0 0 0 / .18); z-index: 61; pointer-events: none;
+}
+.m-seqhint[hidden] { display: none; }
+/* the toast sits at the same place (styles.css): stand above it, never over it */
+body:has(> .m-toast:not([hidden])) .m-seqhint { bottom: 84px; }
+.m-seqhint-dash, .m-seqhint-sep { color: var(--muted); }
+.m-seqhint-item { display: inline-flex; align-items: center; gap: 5px; }
+.m-seqhint .m-kbd { min-width: 20px; height: 20px; }
+
+.mv-dialog.m-pick { width: min(100%, 380px); }
+.m-pick .mv-dialog-foot { display: none; }
+.m-pick .mv-dialog-body { padding-bottom: 14px; }
+.m-pick-list { display: flex; flex-direction: column; max-height: min(320px, 50vh); overflow-y: auto; }
+.m-pick-row {
+  display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 4px 9px;
+  color: var(--ink-2); border-radius: 6px; cursor: pointer;
+}
+.m-pick-row[aria-selected="true"] { background: var(--chrome-2); color: var(--ink); }
+.m-pick-row .mv-ico { color: var(--muted); flex: none; }
+.m-pick-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-pick-none { padding: 6px 9px; color: var(--muted); }
+.m-pick-none[hidden] { display: none; }
+
+/* the sheet: "g then i" */
+.m-keys-seq { display: inline-flex; align-items: center; gap: 4px; }
+
+@media (pointer: coarse) {
+  .m-pick-row { min-height: 44px; }
+}

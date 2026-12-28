@@ -210,7 +210,8 @@ function accessibility(p: PropsPanel, el: SlideElement, slide: Slide) {
   alt.type = 'text'
   alt.className = 'ed-a11y-alt'
   alt.value = el.alt ?? ''
-  alt.placeholder = t('Describe it for screen readers')
+  // alt "" is a reviewed decision (Check accessibility ▸ Mark decorative): say so
+  alt.placeholder = el.alt === '' ? t('Decorative') : t('Describe it for screen readers')
   alt.setAttribute('aria-label', t('Alternative text'))
   alt.addEventListener('change', () => p.mutate(el.id, (e) => {
     const v = alt.value.trim()

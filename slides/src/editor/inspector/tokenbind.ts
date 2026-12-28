@@ -19,13 +19,13 @@ const STEM: Record<TokenType, string> = { color: 'color.brand', number: 'number'
  *  words (radius.*, space.*, border.*): every number field is a 'number',
  *  so the type alone named a corner radius `space`. */
 const PATH_STEM: Array<[RegExp, string]> = [
-  [/^radi(us|i)\b/, 'radius.corner'],
+  [/^(?:boxR|r)adi(?:us|i)\b/, 'radius.corner'],
   [/^layout\.gap$/, 'space.gap'],
-  [/^layout\.pad\b/, 'space.pad'],
+  [/^(?:layout\.pad\b|boxPadding$)/, 'space.pad'],
   [/^layout\.cols$/, 'grid.columns'],
   [/^w$/, 'size.width'],
   [/^h$/, 'size.height'],
-  [/^strokeWidth$/, 'border.width'],
+  [/^(?:boxS|s)trokeWidth$/, 'border.width'],
   [/^opacity$/, 'opacity.layer'],
   [/^blur$/, 'blur.layer'],
 ]

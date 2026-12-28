@@ -139,6 +139,35 @@ function engineOf(label: string, M: CrdtModule): Engine {
   }
 }
 
+// THE ONE CHANGE MADE ON PURPOSE since the copy was frozen, 2026-12-24: a saved state
+// holds nothing that was deleted (crdt.ts withoutDeleted). Written out here a second time,
+// on the baseline's side only, so that an engine which forgets more, or less, is still
+// different bytes. Everything else must match as before.
+{
+  const proto = BASELINE_MODULE.SyncState.prototype as unknown as { toJSON(): StateJSON }, shipped = proto.toJSON
+  proto.toJSON = function (this: EngineState) {
+    const j = JSON.parse(JSON.stringify(shipped.call(this))) as StateJSON
+    for (const el of Object.keys(j.txt)) j.txt[el].toks = j.txt[el].toks.map((t: { d?: 1 }) => (t.d ? { ...t, t: '' } : t))
+    for (const id of Object.keys(j.stash)) {
+      const [tl, ta] = j.tombs[id] ?? [-1, '']
+      const kept = Object.entries(j.stash[id] as Record<string, { r: [number, string] }>).filter(([, e]) => e.r[0] > tl || (e.r[0] === tl && e.r[1] > ta))
+      if (kept.length) j.stash[id] = Object.fromEntries(kept)
+      else if (tl >= 0) delete j.stash[id]
+    }
+    return j
+  }
+}
+// AND ONE ADDITION, 2026-12-25: a state also names the edits that are counted and not in it
+// (SyncStateJSON.lack). It is taken off here, after a look at it, so that everything else
+// must match as before; scripts/test-early-edits.ts is about the field itself.
+{
+  const proto = CANDIDATE_MODULE.SyncState.prototype as unknown as { toJSON(): StateJSON }, now = proto.toJSON
+  proto.toJSON = function (this: EngineState) {
+    const { lack, ...j } = now.call(this)
+    if (lack !== undefined && !(Object.keys(lack).length && Object.entries(lack).every(([a, ns]) => Array.isArray(ns) && ns.length && ns.every((n) => Number.isSafeInteger(n) && n > 0 && n <= j.vv[a])))) throw new Error('`lack` is there, and is not a list of counted edits')
+    return j
+  }
+}
 const BASELINE = engineOf('baseline', BASELINE_MODULE)
 const CANDIDATE = engineOf('candidate', CANDIDATE_MODULE)
 /**

@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/draw — the workshop tools: the dot-vote bar, the timer pill, their
+   dialogs. The suite's tokens only (styles.css). */
+
+.d-ws {
+  /* bottom right, over the zoom: the selection's bar has the top */
+  position: absolute; z-index: 11; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 48px); inset-inline-end: 10px;
+  display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 6px;
+  max-width: calc(100% - 20px); pointer-events: none;
+}
+.d-ws-bar {
+  pointer-events: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 5px 6px 5px 12px; border-radius: 12px;
+  background: var(--chrome); border: 1px solid var(--line); box-shadow: var(--pop-shadow);
+}
+.d-ws-bar[hidden] { display: none; }
+.d-ws-title { font-size: 13px; color: var(--ink); }
+.d-ws-left { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.d-ws-hint { flex: 1 0 100%; font-size: 11.5px; color: var(--muted); padding-bottom: 2px; }
+.d-ws-pips { display: inline-flex; gap: 3px; }
+.d-ws-pip { width: 10px; height: 10px; border-radius: 50%; background: #2F6FED; }
+.d-ws-pip.used { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.d-ws-vote { max-width: 340px; }
+.d-canvas.d-voting { cursor: copy; }
+
+.d-ws-timer { padding: 4px 4px 4px 12px; }
+.d-ws-clock {
+  font-size: 15px; font-weight: 600; color: var(--ink); min-width: 3.2em; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.d-ws-up { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); }
+.d-ws-up:empty { display: none; }
+.d-ws-timer.paused .d-ws-clock { color: var(--muted); }
+.d-ws-mini { min-width: 28px; min-height: 28px; padding: 3px 7px; font-size: 12px; }
+.d-ws-timer.done { background: var(--accent); border-color: var(--accent); animation: d-ws-pulse 1.1s ease-in-out 4; }
+.d-ws-timer.done .d-ws-clock, .d-ws-timer.done .d-btn { color: var(--accent-ink); }
+@keyframes d-ws-pulse {
+  0%, 100% { box-shadow: var(--pop-shadow), 0 0 0 0 rgb(247 166 0 / 0.55); }
+  50% { box-shadow: var(--pop-shadow), 0 0 0 10px rgb(247 166 0 / 0); }
+}
+@media (prefers-reduced-motion: reduce) { .d-ws-timer.done { animation: none; } }
+
+.d-ws-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.d-ws-preset { border-color: var(--line); background: var(--field); font-variant-numeric: tabular-nums; }
+.d-ws-field { display: flex; flex-direction: column; gap: 4px; color: var(--ink-2); }
+.d-ws-field input {
+  font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+}
+.d-ws-field input:focus { border-color: var(--blue); outline: none; }
+.d-ws-check { display: flex; align-items: center; gap: 8px; color: var(--ink-2); cursor: pointer; }
+
+.d-ws-rank { list-style: none; margin: 0; padding: 0; max-height: min(50vh, 420px); overflow: auto; }
+.d-ws-row { display: grid; grid-template-columns: 2em 1fr auto; align-items: baseline; gap: 8px; }
+.d-ws-row small { grid-column: 2 / 4; }
+.d-ws-rankno { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.d-ws-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-ws-count { font-weight: 600; color: #2F6FED; font-variant-numeric: tabular-nums; }
+:root[data-theme="dark"] .d-ws-count { color: var(--blue); }
+
+@media (max-width: 700px) {
+  /* clear of the bottom bar and of a toast */
+  .d-ws { bottom: 116px; inset-inline: 10px; align-items: center; }
+  .d-ws-timer { flex-wrap: nowrap; }
+  .d-ws-hint { display: none; }
+  .d-ws-mini { min-width: 44px; min-height: 44px; }
+}

@@ -139,6 +139,18 @@ export function showComparison(ctx: FeatureContext, o: {
   repaint?.();
 }
 
+/** Drop the redline on screen if it compares with a version that is gone from the file. */
+export function forgetReview(gone: (base: Block[]) => boolean): void {
+  if (!baseBody || !gone(baseBody)) return;
+  currentSet = null;
+  baseBody = null;
+  baseLabel = '';
+  decided.clear();
+  heading = note = null;
+  resolvable = true;
+  repaint?.();
+}
+
 /**
  * Rebuild the live document from BASE plus the accepted changes.
  *

@@ -221,13 +221,20 @@ function dropAt(ctx: FeatureContext, paper: HTMLElement, clientY: number):
   const body = ctx.store.doc.body;
   const top0 = paper.getBoundingClientRect().top;
   const points: Array<{ target: number; y: number }> = [];
+  // one walk, not a selector per boundary — see paintGrips; this runs on every
+  // pointer move of a drag
+  const nodes = new Map<string, HTMLElement>();
+  for (const el of paper.querySelectorAll<HTMLElement>('[data-id]')) {
+    const id = el.dataset.id;
+    if (id && !nodes.has(id)) nodes.set(id, el);
+  }
   for (const b of boundaries(body)) {
     if (b < body.length) {
-      const el = paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(body[b].id)}"]`);
+      const el = nodes.get(body[b].id);
       if (el) points.push({ target: b, y: el.getBoundingClientRect().top });
     } else {
       const last = body[body.length - 1];
-      const el = paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(last.id)}"]`);
+      const el = nodes.get(last.id);
       if (el) points.push({ target: b, y: el.getBoundingClientRect().bottom });
     }
   }
@@ -342,20 +349,40 @@ function paintGrips(ctx: FeatureContext, _metrics: unknown, paper: HTMLElement):
   const x = Math.max(4, ctx.store.doc.page.marginX - 34);
   const frag = document.createDocumentFragment();
 
+  // ONE walk of the flow, not a selector per unit: `querySelector('[data-id=…]')`
+  // scans the flow from the top, so asking it once per block made this pass
+  // quadratic — on a 150-page contract it ran on every repagination, which
+  // follows every pause in typing (scripts/test-type-perf-browser.mjs).
+  const nodes = new Map<string, HTMLElement>();
+  for (const el of paper.querySelectorAll<HTMLElement>('[data-id]')) {
+    const id = el.dataset.id;
+    if (id && !nodes.has(id)) nodes.set(id, el);
+  }
+  // The two buttons are the same for every unit but for what they point at, so
+  // they are parsed once and cloned; the labels resolve once per pass (at
+  // render time, never at import — the locale may have changed since).
+  const gripProto = document.createElement('button');
+  gripProto.type = 'button';
+  gripProto.className = 't-grip';
+  gripProto.innerHTML = GRIP_ICON;
+  gripProto.title = t('Drag to move, click for options') + ' · '
+    + (isMac() ? t('⌃⇧↑ / ⌃⇧↓') : t('Alt+Shift+↑ / ↓'));
+  gripProto.setAttribute('aria-label', t('Move this block'));
+  const plusProto = document.createElement('button');
+  plusProto.type = 'button';
+  plusProto.className = 't-grip t-plus';
+  plusProto.innerHTML = PLUS_ICON;
+  plusProto.title = t('Insert below');
+  plusProto.setAttribute('aria-label', t('Insert a block below this one'));
+
   for (const u of units(body)) {
     const first = body[u.start];
-    const node = paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(first.id)}"]`);
+    const node = nodes.get(first.id);
     if (!node) continue;
     const r = node.getBoundingClientRect();
     if (!r.height) continue;
 
-    const g = document.createElement('button');
-    g.type = 'button';
-    g.className = 't-grip';
-    g.innerHTML = GRIP_ICON;
-    g.title = t('Drag to move, click for options') + ' · '
-      + (isMac() ? t('⌃⇧↑ / ⌃⇧↓') : t('Alt+Shift+↑ / ↓'));
-    g.setAttribute('aria-label', t('Move this block'));
+    const g = gripProto.cloneNode(true) as HTMLButtonElement;
     g.dataset.for = first.id;
     g.dataset.unit = String(u.start);
     g.style.top = `${r.top - paperRect.top + 1}px`;
@@ -365,12 +392,7 @@ function paintGrips(ctx: FeatureContext, _metrics: unknown, paper: HTMLElement):
     g.addEventListener('mousedown', e => e.preventDefault());
     g.addEventListener('pointerdown', e => startDrag(e, ctx, g, first.id, paper));
 
-    const plus = document.createElement('button');
-    plus.type = 'button';
-    plus.className = 't-grip t-plus';
-    plus.innerHTML = PLUS_ICON;
-    plus.title = t('Insert below');
-    plus.setAttribute('aria-label', t('Insert a block below this one'));
+    const plus = plusProto.cloneNode(true) as HTMLButtonElement;
     plus.dataset.for = first.id;
     plus.style.top = `${r.top - paperRect.top + 1}px`;
     plus.style.insetInlineStart = `${x - 24}px`;

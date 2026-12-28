@@ -42,8 +42,10 @@
 
 import { newDocId, questions } from './model.ts'
 import type { FormDoc, Item, Option, Response } from './model.ts'
-import { isRealDate } from './logic.ts'
-import { LEAD_HEADS, answerOf, counted, headOf, isoUTC, optionHead, uniqueHeads } from './results.ts'
+import { isRealDate, varsList } from './logic.ts'
+import { readFile } from './attach.ts'
+import type { ResultsFilter } from './contract.ts'
+import { LEAD_HEADS, answerOf, counted, hasLanguageColumn, headOf, isoUTC, languageOf, optionHead, uniqueHeads, varHead, varMemo } from './results.ts'
 
 const DASH_FORMAT = 'bento/dash'
 const DASH_VERSION = 1
@@ -92,6 +94,7 @@ function draftsOf(item: Item): Draft[] {
     case 'email':
     case 'url':
     case 'phone':
+    case 'hidden':
       return [{ head, type: 'text', cell: (r) => { const a = answerOf(item, r); return typeof a === 'string' ? a : null } }]
     case 'number':
     case 'scale':
@@ -126,6 +129,10 @@ function draftsOf(item: Item): Draft[] {
         },
       }]
     }
+    case 'signature':
+      return [{ head, type: 'text', cell: (r) => (answerOf(item, r) !== undefined ? 'signed' : null) }]
+    case 'file':
+      return [{ head, type: 'text', cell: (r) => readFile(answerOf(item, r))?.name ?? null }]
     case 'multi':
       return optionsOf(item).map((o): Draft => ({
         head: optionHead(item, o),
@@ -145,18 +152,23 @@ function dateUTC(at: number): string | null {
 }
 
 /**
- * The counted responses as a `bento/dash` document: a fresh docId, the title
+ * The responses the filter keeps (by default every one not a test) as a
+ * `bento/dash` document: a fresh docId, the title
  * `${form title} responses`, one dataset sheet with a row per response
  * (oldest first) and a typed column per question.
  */
-export function toDashDoc(doc: FormDoc): object {
-  const rows = counted(doc)
+export function toDashDoc(doc: FormDoc, filter?: ResultsFilter): object {
+  const rows = counted(doc, filter)
+  const varsFor = varMemo(doc)
   const drafts: Draft[] = [
     { head: LEAD_HEADS.response, type: 'text', cell: (r) => String(r.rid) },
     { head: LEAD_HEADS.submitted, type: 'date', cell: (r) => dateUTC(r.at) },
     { head: `${LEAD_HEADS.submitted} (UTC)`, type: 'text', cell: (r) => isoUTC(r.at) || null },
     { head: LEAD_HEADS.revision, type: 'text', cell: (r) => String(r.rev) },
+    ...(hasLanguageColumn(doc) ? [{ head: LEAD_HEADS.language, type: 'text' as const, cell: (r: Response) => languageOf(r) || null }] : []),
     ...questions(doc).flatMap(draftsOf),
+    // calculated variables: a number column each, as in the CSV
+    ...varsList(doc).map((v): Draft => ({ head: varHead(v), type: 'number', cell: (r) => varsFor(r)[v.id] ?? null })),
   ]
   const names = uniqueHeads(drafts.map((d) => d.head))
 

@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* The sender-trust banner (trust-ui.ts): calm, one tone, the reason in words. */
+
+.mv-trust {
+  margin: 0 14px 10px; padding: 10px 12px; border-radius: 10px;
+  color: var(--ink); background: color-mix(in srgb, var(--warnc) 12%, var(--field));
+  border: 1px solid color-mix(in srgb, var(--warnc) 40%, transparent);
+  font-size: 13px;
+}
+.mv-trust-head { display: flex; align-items: center; gap: 8px; }
+.mv-trust-head .mv-ico { color: var(--warnc); flex: none; }
+.mv-trust-title { font-weight: 600; }
+.mv-trust-reasons { margin: 6px 0 0; padding-inline-start: 24px; overflow-wrap: anywhere; }
+.mv-trust-reason { margin: 2px 0; }
+.mv-trust-more { margin-top: 6px; padding-inline-start: 24px; color: var(--ink-2); font-size: 12.5px; }
+/* ink, not --blue or --bad: those fall under 4.5:1 on this background */
+.mv-trust-summary { cursor: pointer; color: var(--ink); font-weight: 600; padding: 2px 0; width: max-content; }
+.mv-trust-summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+
+.mv-trust-details { color: var(--ink-2); font-size: 12.5px; }
+.mv-trust-by { margin: 6px 0 4px; overflow-wrap: anywhere; }
+.mv-trust-auth { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; }
+.mv-trust-auth dt { color: var(--muted); }
+.mv-trust-auth dd { margin: 0; overflow-wrap: anywhere; }
+.mv-trust-r-fail { color: var(--ink); font-weight: 600; }
+.mv-trust-notes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mv-trust-note { display: flex; gap: 6px; align-items: flex-start; overflow-wrap: anywhere; }
+.mv-trust-note .mv-ico { flex: none; margin-top: 2px; color: var(--muted); }
+.mv-trust-note-strong .mv-ico { color: var(--warnc); }
+
+.mv-link-item-flag {
+  min-width: 0; padding: 0 6px; border-radius: 9px; font-size: 11.5px; overflow-wrap: anywhere;
+  color: var(--ink); background: color-mix(in srgb, var(--warnc) 18%, var(--field));
+}
+.mv-link-item-bad, .mv-link-item-odd { flex-wrap: wrap; }
+.mv-link-item-bad .mv-link-item-flag { font-weight: 600; border: 1px solid var(--bad); }

@@ -5,7 +5,7 @@ import { blendPairs } from './shape'
 import { tokenBind } from './tokenbind'
 import type { PropsPanel } from '../panels'
 import { BOOL_OPS, boolOperands, boolUi, combine } from '../booleans'
-import { ratioLocked, type ImageElement, type SlideElement, type ShapeElement } from '../../model'
+import { backdropFirst, ratioLocked, type ImageElement, type SlideElement, type ShapeElement } from '../../model'
 import { section, row, labeledSelect, mini, withIcon } from './fields'
 import { t } from '../../i18n'
 import { optLabel, relOf } from './controls'
@@ -399,6 +399,7 @@ export function step(p: PropsPanel, els: SlideElement[], dir: 1 | -1) {
       if (j < 0 || j >= arr.length || ids.has(arr[j].id)) continue
       ;[arr[i], arr[j]] = [arr[j], arr[i]]
     }
+    p.store.slide.elements = backdropFirst(arr)
   })
 }
 

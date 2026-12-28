@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: MIT */
+/* The Defined terms section of the Review tab (termspanel.ts). Chrome tokens
+   only; the two highlights paint on the document, which is never themed, so
+   they use the brand accent at a fixed alpha that reads on white paper. */
+
+.t-side .t-sub[data-sub="terms"] { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.t-terms .t-term-sum { font-size: 11.5px; color: var(--muted); margin: 0 0 7px; }
+.t-terms .t-term-sub { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); margin: 14px 0 4px; }
+.t-terms .t-hint { margin: 0 0 7px; }
+.t-term-list { display: flex; flex-direction: column; gap: 1px; }
+.t-term-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; width: 100%;
+  text-align: start; border: 0; border-radius: 5px; background: transparent; color: var(--ink-2);
+  padding: 4px 6px; font: inherit; font-size: 12px; line-height: 1.35; cursor: pointer; }
+.t-term-row:hover { background: var(--chrome-2); }
+.t-term-row.on { background: var(--chrome-2); color: var(--ink); }
+.t-term-row:focus-visible, .t-term-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.t-term-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.t-term-count { color: var(--muted); font: 10px/1.5 ui-monospace, SFMono-Regular, monospace; }
+.t-term-badges { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+.t-term-badge { font-size: 10px; line-height: 1.5; padding: 0 6px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--accent-text); background: var(--chrome); }
+.t-term-badge.t-term-unused { color: var(--muted); }
+.t-term-nav { display: flex; align-items: center; gap: 6px; padding: 3px 6px 7px 6px; }
+.t-term-nav button { border: 1px solid var(--line); background: var(--chrome); color: var(--ink-2);
+  border-radius: 6px; font: inherit; font-size: 11px; padding: 2px 8px; cursor: pointer; min-height: 24px; }
+.t-term-nav button:hover:not(:disabled) { background: var(--chrome-2); }
+.t-term-nav button:disabled { opacity: .45; cursor: default; }
+.t-term-where { font-size: 11px; color: var(--muted); }
+.t-term-def-btn { margin-inline-start: auto; }
+
+::highlight(t-term-use) { background-color: rgba(247, 166, 0, .22); }
+::highlight(t-term-def) { background-color: rgba(247, 166, 0, .45); text-decoration: underline;
+  text-decoration-color: rgba(122, 82, 0, .8); }
+
+@media (forced-colors: active) {
+  ::highlight(t-term-use), ::highlight(t-term-def) { background-color: Highlight; color: HighlightText; }
+}

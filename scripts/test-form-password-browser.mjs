@@ -20,6 +20,7 @@
 //      holds no private key and no answers, and opens straight into fill mode;
 //      the duplicate saved at the same moment IS an envelope (the control: the
 //      password was held when the form copy was written plain);
+//      The Send sheet says so and its Save writes the same plain copy.
 //   6. the saved file reopens at a gate: window.bento is { format, version,
 //      locked }, no builder exists, nothing of the form is on screen; a wrong
 //      password stays locked and says so; the right one opens the builder with
@@ -197,6 +198,8 @@ try {
   const leaks = (html) => CLEAR.filter((s) => html.includes(s))
   ok(leaks(sealed.html).length === 0 && !sealed.name.includes('Quince'),
     `no answer, no private key, no title and no password is anywhere in the saved bytes or the file name (${JSON.stringify(leaks(sealed.html).map((s) => s.slice(0, 12)))}, ${sealed.name})`)
+  ok(!sealed.html.includes('data-bento-preview'),
+    'the protected owner file carries no thumbnail preview at all (the kernel veto, repeated in form/src/preview.ts)')
 
   // ---- 5. the form copy is never encrypted; the duplicate is
   const copy = await downloadOf(owner, () => menuItem(owner, 'Save form for respondents…'))
@@ -210,9 +213,44 @@ try {
   ok(colDoc?.format === 'bento/form' && colDoc.copy === 'collector' && colDoc.collects === docId && JSON.stringify(colDoc.sealed) === '[]'
     && !collector.html.includes(priv) && !collector.html.includes(PASS) && !collector.html.includes(NAME),
   `the collector saved beside it is plain too, with no private key, password or answer (${colDoc?.format}, ${colDoc?.copy})`)
+  // the "Send this form" sheet says so, and its Save writes the same plain copy
+  const offered = (await menuLabels(owner)).includes('Send this form…')
+  let pwNote = '', sent = { html: '', name: '' }
+  if (offered) {
+    await menuItem(owner, 'Send this form…')
+    await owner.waitForSelector('[data-share]', { timeout: 5000 })
+    pwNote = await owner.locator('[data-share-password]').textContent({ timeout: 2000 }).catch(() => '')
+    await owner.waitForFunction(() => !document.querySelector('[data-share-save]')?.disabled, null, { timeout: 5000 }).catch(() => {})
+    sent = await downloadOf(owner, () => owner.locator('[data-share-save]').click({ timeout: 5000 }))
+    await owner.keyboard.press('Escape')
+  }
+  const sentDoc = parsed(sent.html)
+  ok(offered && /form copy never does/.test(pwNote) && sentDoc?.format === 'bento/form' && sentDoc.copy === 'form' && sent.name === copy.name
+    && !sent.html.includes(priv) && !sent.html.includes(PASS) && !sent.html.includes(NAME),
+  `the Send sheet of a protected owner file says the copy is never encrypted, and its Save writes that plain copy (${JSON.stringify({ pwNote, format: sentDoc?.format, name: sent.name })})`)
   const dup = await downloadOf(owner, () => menuItem(owner, 'Duplicate as new form…'))
   ok(parsed(dup.html)?.format === 'bento/enc' && leaks(dup.html).length === 0,
     'the duplicate saved at the same moment IS an envelope: the password was held when the form copy was written plain')
+  // a form from a template copies nothing from this file, so it is written plain
+  // (docs/DECISIONS.md 2026-12-21), says so, and leaves this file's password held
+  // (on a build without the gallery nothing downloads: the rows below go red at once)
+  await owner.click('.fm-right .bkm-trigger')
+  const hasRow = await owner.locator('.bkm-item', { hasText: 'New form from template…' }).count() > 0
+  await owner.keyboard.press('Escape')
+  const tpl = hasRow
+    ? await downloadOf(owner, async () => {
+      await menuItem(owner, 'New form from template…')
+      await owner.locator('.fm-tpl[data-template="intake"]').click()
+    })
+    : { html: '', name: '' }
+  const tplDoc = parsed(tpl.html)
+  await owner.waitForFunction(() => /without this file's password/.test(document.querySelector('.fm-status')?.textContent ?? ''), null, { timeout: 3000 }).catch(() => {})
+  const tplSaid = await owner.evaluate(() => document.querySelector('.fm-status')?.textContent ?? '')
+  ok(tplDoc?.format === 'bento/form' && tplDoc.title === 'Health intake and consent' && tplDoc.docId !== docId && !!tplDoc.collect?.priv
+    && tplDoc.collect.priv !== priv && [NAME, NAME2, TITLE, priv, PASS, '"responses"'].every((x) => !tpl.html.includes(x)) && !tpl.name.includes('Quince') && /without this file's password/.test(tplSaid),
+  `a form from a template, made in a protected file, is a plain owner file with a key of its own and nothing of this file's, and the status line says it has no password (${tplDoc?.format}, ${tpl.name}, "${tplSaid}")`)
+  const after = await saveOf(owner)
+  ok(parsed(after.html)?.format === 'bento/enc' && leaks(after.html).length === 0, 'and this file still saves under its password afterwards')
   const copyFile = join(tmp, 'sent-form.bento.html')
   writeFileSync(copyFile, copy.html)
   const three = await answer(copyFile, 'Third Person')
@@ -287,6 +325,12 @@ try {
   ok(openDoc?.format === 'bento/form' && openDoc.title === TITLE + ' Three' && Object.keys(openDoc.responses ?? {}).length === 2
     && open.html.includes(NAME) && openDoc.collect?.priv === priv,
   'the next save is a plain bento/form document again, answers and key included')
+  const still = await g.evaluate((html) => {
+    const p = new DOMParser().parseFromString(html, 'text/html').querySelector('div[data-bento-preview]')
+    return p ? p.textContent : null
+  }, open.html)
+  ok(typeof still === 'string' && still.includes(TITLE + ' Three') && /\d+ questions?/.test(still) && !still.includes(NAME) && !still.includes(NAME2) && !still.includes(priv),
+    `once plain again the owner file has a preview again: its title and question count, and no answer or key (${JSON.stringify(still)})`)
 
   // ---- 8. and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

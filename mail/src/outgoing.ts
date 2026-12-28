@@ -8,6 +8,8 @@
 //
 //   1. a document goes through model.ts forFile, which keeps only the listed
 //      fields of an account. It removes; it never stops a save;
+//      Mail a sync projected into the open document (remote.ts) is left out
+//      first: the provider is the record, and the file holds descriptors;
 //   2. every string, field names included, is compared with each token this
 //      page actually holds. This is EXACT, never a guess, so mail that merely
 //      talks about tokens is unaffected. If one is there, nothing is written.
@@ -26,6 +28,7 @@
 
 import { forFile, type MailDoc } from './model.ts'
 import { holdsToken } from './grants.ts'
+import { withoutRemote } from './remote.ts'
 
 export class HeldTokenError extends Error {
   /** Where it was found, like `folders[0].title`. Never the token. */
@@ -62,5 +65,5 @@ function checked(v: unknown, place: string): unknown {
 export function outgoing(kind: 'doc', value: MailDoc): MailDoc
 export function outgoing<T>(kind: 'part', value: T, place: string): T
 export function outgoing(kind: 'doc' | 'part', value: unknown, place = ''): unknown {
-  return checked(kind === 'doc' ? forFile(value as MailDoc) : value, place)
+  return checked(kind === 'doc' ? forFile(withoutRemote(value as MailDoc)) : value, place)
 }

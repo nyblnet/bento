@@ -57,6 +57,18 @@ jobs:
         # Web Locks, IndexedDB and timers are the engine's own; the file is the
         # rig's fake, because WebKit has no save picker. Full tier.
         run: BENTO_BROWSER=webkit node scripts/test-form-browser.mjs --collector
+      - name: Every form view passes an accessibility audit in Chromium
+        # The builder, preview, a form copy on both pages, its confirmation,
+        # the results of real sealed responses, the collector and the "?"
+        # shortcuts sheet: an accessible name on every control (Chromium's
+        # own accessibility tree), no duplicate id, nothing clickable that is
+        # not a control, Tab reaching every control with no trap and a focus
+        # outline on every stop (also under forced colours), 44 px targets on
+        # a phone, no sideways scroll at 320 px, a mirrored bar with authored
+        # text on dir=auto in a right-to-left language, and 4.5:1 text in
+        # light and dark. Each audit is shown a page that breaks its rule.
+        # Full tier (test-tiers.mjs).
+        run: node scripts/test-form-a11y-browser.mjs
 
   form-box:
     runs-on: ubuntu-latest

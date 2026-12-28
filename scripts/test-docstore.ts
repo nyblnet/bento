@@ -58,7 +58,7 @@ const later = <T>(r: { result?: T; onsuccess?: () => void }, v: T) => { setTimeo
             delete: (k: string) => { idb.delete(`${s}:${k}`); return later({}, undefined) },
           }),
         }
-        setTimeout(() => t.oncomplete?.(), 0)
+        setTimeout(() => setTimeout(() => t.oncomplete?.(), 0), 0) // after its requests, as in a browser
         return t
       },
     }

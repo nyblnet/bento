@@ -19,7 +19,7 @@ feature tour. Or grab a designed template from the
 **Download the app:** grab the single `Bento_Slides.bento.html` from the
 [GitHub Releases](https://github.com/nyblnet/bento/releases) page or straight
 from [bento.page](https://bento.page/releases/slides/Bento_Slides.bento.html)
-(~560 KB, no account, no installer). Open it in any modern browser and it *is*
+(~830 KB, no account, no installer). Open it in any modern browser and it *is*
 the editor. Save, and it rewrites itself with your deck inside.
 
 ## Why this exists
@@ -42,12 +42,12 @@ company keeps its servers on. Bento takes the other path:
 | Feature | Description |
 |---|---|
 | **Morph presenting** | Elements that share an id animate between slides — position, size, color, even gradients. Duplicate a slide, rearrange, and the motion designs itself. |
-| **Live collaboration** | E2EE (AES-GCM) with keys that live in your file, never on a server. The file itself is the invitation: anyone who opens a copy joins. Offline edits merge back precisely — our own CRDT, character-level text merging included. |
+| **Live collaboration** | E2EE (AES-GCM) with keys that live in your file, never on a server. Once you share a deck, the file itself is the invitation: anyone who opens a copy saved after that joins. A file nobody shared connects to nobody ([when a file connects](docs/security.md#when-a-file-connects-to-the-relay)). Offline edits merge back precisely — our own CRDT, character-level text merging included. |
 | **A blind relay** | The optional sync relay ([`server/sync-worker/`](server/sync-worker/)) stores ciphertext and learns nothing. Read the source; it's about one file. |
 | **Charts, built in** | Bar / line / pie / scatter drawn by our own dependency-free engine, live during presentations: tooltips, zoom, and data that morphs when a bar chart becomes a pie. |
 | **Designed for AI** | The document is plain JSON in the file, so agents edit `.bento.html` files in place and chatbots round-trip the JSON (`window.bento.loadDoc`). See [docs/agents.md](docs/agents.md). |
 | **Signed self-updates** | Releases are ECDSA-signed and offered in-app. Updating writes a *new* file — the old one stays as your rollback. No server ever touches your documents. |
-| **Everything else** | Speaker view, comments, layouts, hidden interactive states, hover reveals, motion paths, PDF export, page sizes, 8 UI languages — in a ~560 KB shell. |
+| **Everything else** | Speaker view, comments, layouts, hidden interactive states, hover reveals, motion paths, PDF export, page sizes, 9 UI languages — in a ~830 KB shell. |
 
 ## Use it with AI
 
@@ -77,28 +77,30 @@ this repo at [docs/agents.md](docs/agents.md)).
 DOM). Animation is an in-house engine (`anim.ts`), charts are in-house
 (`charts.ts`), collaboration is an in-house CRDT (`sync/crdt.ts` — pure
 data, fuzz-tested by `scripts/test-sync.ts` across hundreds of thousands of
-convergence checks). The shell compresses to ~560 KB with the document block
+convergence checks). The shell compresses to ~830 KB with the document block
 left as plaintext so old files and outside tools can always splice it. The
 deep dive: [docs/architecture.md](docs/architecture.md).
 
 ## Security model, honestly
 
-- Collab keys are minted client-side at document creation and live only in
-  the file. Possession of the file = membership; "Rotate keys" = revocation.
-- The relay sees: ciphertext, connection timing, and a hash of the room key.
+- Collab keys are minted client-side when a document is first shared and live in
+  the file. Possession of the file = membership; *Share → Reset access…* = revocation.
+- A new deck connects to the relay only after someone shares it. Decks saved by
+  1.3.2 or earlier connect whenever a copy is opened, shared or not; *Stop
+  sharing* or Offline mode prevents it ([docs/security.md](docs/security.md#when-a-file-connects-to-the-relay)).
+- The relay sees: ciphertext, its size and timing, your IP address, and a hash of the room key.
   It cannot read content, names, or structure.
 - Presence names are claims, not proofs — fine within a shared-key room;
   enterprise identity would need signed frames (designed, not built).
 - Update checks fetch a static manifest and send nothing about you or your
   document. Signature + hash + version monotonicity are verified in-app.
-- Known trade-offs: undo during live collab is snapshot-based and can revert
-  a collaborator's concurrent edit to the same property; editing is
-  desktop-first (phones view and present well).
+- Known trade-offs: editing is desktop-first (phones view and present
+  well).
 
 ## Build from source
 
-Node 20+ and npm are all you need — the app is a single-page build with no
-backend to stand up.
+Use the Node.js version pinned in [`.nvmrc`](.nvmrc) and npm. The app is a
+single-page build with no backend to stand up.
 
 ```bash
 cd slides
@@ -107,8 +109,10 @@ npm run dev            # dev server (http://localhost:5173)
 npm run build:single   # → dist-single/Bento_Slides.bento.html (the product)
 ```
 
-`node scripts/test-sync.ts` runs the CRDT convergence rig. Releases are cut
-locally so the signing key never leaves the maintainer's machine — see
+From the repository root, `node scripts/test-sync.ts` runs the CRDT convergence
+rig. If you are still in `slides/`, use `node ../scripts/test-sync.ts` instead.
+Releases are cut locally so the signing key never leaves the maintainer's
+machine — see
 [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Where to read more

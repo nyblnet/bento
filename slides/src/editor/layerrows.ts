@@ -40,7 +40,7 @@
  * scripts/test-slides-layers.ts; layers.ts is the DOM.
  */
 
-import type { Slide, SlideElement } from '../model.ts'
+import { backdropFirst, isBackdrop, type Slide, type SlideElement } from '../model.ts'
 import { flagged } from '../layout.ts'
 
 export type LayerRow = {
@@ -93,6 +93,7 @@ export function excerpt(html: string, max = LABEL_MAX): string {
  *  time (never at module level). */
 export function labelFor(el: SlideElement, tr: (s: string) => string = (s) => s, slide?: Pick<Slide, 'elements'>): string {
   if (el.name) return el.name
+  if (isBackdrop(el)) return tr('Theme backdrop')
   switch (el.type) {
     case 'text': return excerpt(el.html) || tr('Text')
     case 'shape': return el.layout ? frameLabel(el, tr, slide) : tr({ rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', arrow: 'Arrow', line: 'Line', path: 'Curve' }[el.shape] ?? 'Shape')
@@ -177,9 +178,10 @@ export function layerRows(slide: Pick<Slide, 'elements'>, tr?: (s: string) => st
  * back, ±1 from where it is is one step. A grouped element moves with its
  * whole group (the canvas moves groups as one; a layer list that could split
  * one would be the only place in the editor that can). `to` is clamped;
- * moving to where it already is returns the SAME array (no undo step).
+ * moving to where it already is returns the SAME array (no undo step). A
+ * theme's backdrop stays at the bottom: "back" is just above it.
  */
-export function moveInPaintOrder<E extends { id: string; groupId?: string }>(elements: readonly E[], id: string, to: number): E[] {
+export function moveInPaintOrder<E extends { id: string; groupId?: string; role?: string }>(elements: readonly E[], id: string, to: number): E[] {
   const el = elements.find((e) => e.id === id)
   if (!el) return elements as E[]
   const unit = el.groupId ? elements.filter((e) => e.groupId === el.groupId) : [el]
@@ -187,7 +189,7 @@ export function moveInPaintOrder<E extends { id: string; groupId?: string }>(ele
   const rest = elements.filter((e) => !unitIds.has(e.id))
   const first = elements.findIndex((e) => unitIds.has(e.id))
   const target = Math.max(0, Math.min(rest.length, to - (to > first ? unit.length - 1 : 0)))
-  const next = [...rest.slice(0, target), ...unit, ...rest.slice(target)]
+  const next = backdropFirst([...rest.slice(0, target), ...unit, ...rest.slice(target)])
   return next.every((e, i) => e === elements[i]) ? (elements as E[]) : next
 }
 

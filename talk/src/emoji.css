@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/talk — the emoji picker, the :shortcode: list and "who reacted".
+   The suite's tokens from styles.css; the popover is drawn as .tk-picker and
+   .tk-mentions are. */
+
+.tk-emoji-pop {
+  position: fixed; z-index: 60; width: 340px; height: 380px; max-height: calc(100vh - 16px);
+  display: flex; flex-direction: column; padding: 8px 8px 0;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+}
+.tk-emoji-search {
+  flex: none; width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--field);
+}
+.tk-emoji-search:focus { outline: none; border-color: var(--blue); }
+.tk-emoji-tabs { flex: none; display: flex; justify-content: space-between; gap: 2px; padding: 6px 0 4px; border-bottom: 1px solid var(--line); }
+.tk-emoji-tab {
+  border: 0; background: none; border-radius: 6px; padding: 2px 4px; font-size: 16px; line-height: 1.3;
+  cursor: pointer; filter: grayscale(0.6); opacity: 0.8;
+}
+.tk-emoji-tab:hover, .tk-emoji-tab:focus-visible { background: var(--chrome-2); filter: none; opacity: 1; }
+.tk-emoji-grid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0 6px; }
+.tk-emoji-h {
+  position: sticky; top: 0; margin: 0; padding: 6px 2px 3px; background: var(--surface);
+  font-size: 11px; font-weight: 650; color: var(--muted); letter-spacing: 0.02em;
+}
+.tk-emoji-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); }
+.tk-emoji {
+  border: 0; background: none; border-radius: 7px; padding: 0; height: 36px;
+  font-size: 22px; line-height: 36px; cursor: pointer;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+}
+.tk-emoji:hover, .tk-emoji:focus-visible { background: var(--chrome-2); outline: none; }
+.tk-emoji:focus-visible { box-shadow: inset 0 0 0 2px var(--blue); }
+.tk-emoji-none { margin: 24px 0; text-align: center; color: var(--muted); }
+.tk-emoji-foot {
+  flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px;
+  border-top: 1px solid var(--line); color: var(--muted); font-size: 12px;
+}
+.tk-emoji-foot-e { font-size: 22px; }
+.tk-emoji-foot-c { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tk-emoji-btn { color: var(--ink-2); }
+.tk-shortcode-e { font-size: 18px; width: 22px; text-align: center; }
+
+/* the quick row's way to every other emoji */
+.tk-picker .tk-picker-more { font-size: 13px; color: var(--ink-2); display: inline-flex; align-items: center; }
+
+.tk-who {
+  position: fixed; z-index: 70; max-width: 280px; padding: 5px 9px; border-radius: 8px;
+  background: var(--ink); color: var(--surface); font-size: 12px; line-height: 1.35;
+  pointer-events: none; overflow-wrap: anywhere; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+}
+
+@media (max-width: 700px) {
+  /* a sheet over the bottom of the screen, thumbs' reach */
+  .tk-emoji-pop {
+    left: 0; right: 0; bottom: 0; top: auto; width: 100%; height: min(60vh, 420px);
+    border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tk-emoji { height: 42px; line-height: 42px; font-size: 26px; }
+  .tk-emoji-cells { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
+}

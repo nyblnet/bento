@@ -28,6 +28,7 @@
 
 import { sanitizeEmbedSvg, sanitizeEmbedSvgHtml } from './svgsafe.ts';
 import { uid, embedSafe, type Block } from './model.ts';
+import { forEmbedding } from './embedcopy.ts';
 import { t } from './i18n.ts';
 import { registerTool, type FeatureContext } from './features.ts';
 
@@ -188,10 +189,11 @@ export async function insertEmbed(ctx: FeatureContext): Promise<void> {
     ctx.toast(t('That file does not look like a Bento document.'));
     return;
   }
+  const { doc, less } = forEmbedding(parsed.doc);
   const caret = ctx.editor.caret();
   const block: Block = {
     id: uid(), kind: 'embed', text: '',
-    embed: parsed,
+    embed: { ...parsed, doc },
   } as Block;
   ctx.store.commit(d => {
     const i = caret ? d.body.findIndex(b => b.id === caret.id) : -1;
@@ -199,7 +201,8 @@ export async function insertEmbed(ctx: FeatureContext): Promise<void> {
   });
   ctx.editor.render();
   ctx.refresh();
-  ctx.toast(t('Embedded from {app}').replace('{app}', APPS[parsed.app] ?? parsed.app));
+  ctx.toast((less ? t('Embedded from {app}, without its comments and saved versions') : t('Embedded from {app}'))
+    .replace('{app}', APPS[parsed.app] ?? parsed.app));
 }
 
 /**

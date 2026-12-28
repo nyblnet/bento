@@ -21,9 +21,19 @@
 //      week rows are pure arithmetic here, so they can be wrong in exactly
 //      one case that no screenshot happens to show.
 //
+//   5. A SEARCH FINDS EVERY DATE OF A SERIES, AND NOTHING ELSE. The search
+//      field lists occurrences, so a weekly event that matches is every week
+//      in the window, an override is searched by its own words, an event
+//      repeating forever stops at the window and the hit limit, and a hidden
+//      calendar is still searched.
+//
 //   4. AN EDIT LANDS WHERE IT WAS AIMED. "This event" is an override or an
 //      exclusion, "all events" moves the series on its wall clock, and an
 //      event with attendees bumps its sequence when its time changes.
+//
+//   5. THE KEYBOARD'S DAY CURSOR (cal-a11y.ts). Where each key takes it, when
+//      a step leaves the drawn period, and what a day cell is called; the
+//      browser half is in test-mail-a11y-browser.mjs.
 
 import assert from 'node:assert';
 import {
@@ -36,6 +46,8 @@ import {
 } from '../mail/src/cal-edit.ts';
 import { expand, instantToWall, zonedToInstant, type CalEvent } from '../mail/src/ical.ts';
 import { starterEvents } from '../mail/src/calstarter.ts';
+import { countByDay, cursorStep, dayInView, dayLabel } from '../mail/src/cal-a11y.ts';
+import { eventMatches, firstUpcoming, fold, searchEvents, terms } from '../mail/src/calsearch.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -374,6 +386,82 @@ H('the starter calendar');
   const nz = starterEvents(U('2026-12-03T10:30'), 'Pacific/Auckland');
   eq(nz.find((e) => e.title === 'Lunch with Sam')?.start, '2026-12-03T12:30', '"today" is the viewer\'s today (23:30 on the 3rd in Auckland)');
   eq(starterEvents(U('2026-12-03T11:30'), 'Pacific/Auckland').find((e) => e.title === 'Lunch with Sam')?.start, '2026-12-04T12:30', 'and an hour later it is their tomorrow');
+}
+
+H('the keyboard\'s day cursor (cal-a11y.ts)');
+{
+  const d = (s: string) => dayOfWall(s);
+  const mon = d('2026-12-21');
+  eq(cursorStep('ArrowRight', 'month', mon, mon, 7), d('2026-12-22'), '→ is the next day');
+  eq(cursorStep('ArrowDown', 'month', mon, mon, 7), d('2026-12-28'), '↓ in month is a week on');
+  eq(cursorStep('ArrowDown', 'week', mon, mon, 7), null, '↓ in week is not a day step: it walks the day\'s events');
+  eq(cursorStep('End', 'month', d('2026-12-23'), mon, 7), d('2026-12-27'), 'End is the last day of the week');
+  eq(cursorStep('End', 'week', d('2026-12-23'), d('2026-12-23'), 3), d('2026-12-25'), 'and of the drawn span when the week view shows fewer days');
+  eq(cursorStep('PageDown', 'month', d('2027-01-31'), d('2027-01-25'), 7), d('2027-02-28'), 'PageDown keeps the date, or the month\'s last day when it has no such date');
+  eq(cursorStep('PageUp', 'week', mon, mon, 7), d('2026-12-14'), 'PageUp in week is a week back');
+  eq(cursorStep('ArrowLeft', 'agenda', mon, mon, 7), null, 'the agenda has no day cursor');
+  ok(dayInView(d('2026-12-31'), 'month', mon, mon, 7) && !dayInView(d('2027-01-01'), 'month', mon, mon, 7), 'month draws its own month: the next month\'s first is a step off it');
+  ok(dayInView(d('2026-12-27'), 'week', mon, mon, 7) && !dayInView(d('2026-12-28'), 'week', mon, mon, 7), 'week draws its span');
+  eq(countByDay([{ startDay: mon - 2, endDay: mon }, { startDay: mon, endDay: mon }, { startDay: mon + 6, endDay: mon + 9 }], mon, 7), [2, 0, 0, 0, 0, 0, 1],
+    'an event is counted on every drawn day it covers, and only those');
+  eq(dayLabel('Monday 21 December', 2, true), 'Monday 21 December, today, 2 events', 'a cell\'s name: the date, today, the count');
+  eq(dayLabel('Tuesday 22 December', 1, false), 'Tuesday 22 December, 1 event', 'one event');
+  eq(dayLabel('Wednesday 23 December', 0, false), 'Wednesday 23 December, no events', 'none');
+}
+
+H('event search (calsearch.ts)');
+{
+  const ev = (o: Partial<CalEvent> & { id: string; title: string; start: string }): CalEvent =>
+    ({ uid: `${o.id}@x`, tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0, ...o });
+  const cals = [
+    { id: 'c-home', name: 'Home', color: '#3B82F6', tz: 'Europe/Berlin', events: [
+      ev({ id: 'e-dent', title: 'Check-up', start: '2026-12-10T09:00', location: 'Dentist, Bergmannstraße 4' }),
+      ev({ id: 'e-sync', title: 'Team sync', start: '2026-11-02T10:00', rrule: 'FREQ=WEEKLY;COUNT=10', notes: 'Dial-in on the wiki',
+        attendees: [{ addr: 'zoe@example.org', name: 'Zoë Ålund', status: 'accepted' }],
+        overrides: { '2026-11-23T10:00': { title: 'Dentist run (no sync)' } } }),
+      ev({ id: 'e-anniv', title: 'Anniversary', start: '2015-06-01', tz: '', dur: 'P1D', allDay: true, rrule: 'FREQ=YEARLY' }),
+    ] },
+    { id: 'c-work', name: 'Work', color: '#22A06B', tz: 'Europe/Berlin', events: [
+      ev({ id: 'e-daily', title: 'Daily stand-up', start: '2020-01-01T09:00', rrule: 'FREQ=DAILY' }),
+      ev({ id: 'e-old', title: 'Dentist in 2020', start: '2020-03-01T09:00' }),
+    ] },
+  ];
+  const now = U('2026-12-02T09:00');
+  const win = { from: now - 366 * DAY_MS, to: now + 367 * DAY_MS, tz: 'Europe/Berlin' };
+  const find = (q: string, extra = {}) => searchEvents(cals, q, { ...win, ...extra });
+  const ids = (q: string) => find(q).hits.map((h) => `${h.ev.id}@${h.occ.key}`);
+
+  eq([fold('Zoë ÅLUND'), terms('  Team   SYNC ')], ['zoe alund', ['team', 'sync']], 'folding drops case and accents; words split on any space');
+  eq(ids('dentist'), ['e-sync@2026-11-23T10:00', 'e-dent@2026-12-10T09:00'],
+    'a place matches ("Dentist" is only in the location), an override matches by its own title, and 2020 is outside the year either side');
+  eq(ids('team sync').length, 9, 'a weekly series of ten matches on nine dates: the tenth has its own title that does not say "team"');
+  eq(ids('sync').length, 10, 'and all ten when the override says the word too');
+  eq([ids('dial wiki').length, ids('dial nowhere').length], [10, 0], 'every word must match; notes are searched, and an override that changes only the title keeps the series\' notes');
+  eq(ids('zoe').length, 10, 'attendees are searched by name, accents ignored');
+  eq(ids('zoe@example').length, 10, 'and by address');
+  eq(ids('anniversary'), ['e-anniv@2026-06-01', 'e-anniv@2027-06-01'], 'a yearly event repeating forever: only the dates within a year either side of today');
+  const daily = find('stand-up', { limit: 50 });
+  eq([daily.hits.length, daily.truncated], [50, true], 'a daily event forever stops at the hit limit, and says it stopped');
+  eq(find('stand-up').hits.length, 300, 'the default limit is 300 dates');
+  const around = find('stand-up', { now, limit: 40 });
+  const firstDay = (hs: typeof around.hits) => instantToWall(hs[firstUpcoming(hs, now)].occ.start, 'Europe/Berlin');
+  eq([around.hits.length, around.truncated, firstDay(around.hits), instantToWall(around.hits[0].occ.start, 'Europe/Berlin')],
+    [40, true, '2026-12-02T09:00', '2026-11-22T09:00'],
+    'cut to the limit, the dates kept are around now (ten before it, today\'s next), not the oldest in the window');
+  const capped = find('stand-up', { now, limit: 5000, perEvent: 100 });
+  ok(capped.truncated && capped.hits.length === 200 && capped.hits.some((h) => h.occ.key === '2026-12-03T09:00'),
+    `a series cut per event says so, and the cut drops far dates, never the next one (${capped.hits.length} kept)`);
+  eq([find('').hits.length, find('   ').hits.length], [0, 0], 'an empty query finds nothing');
+  ok(find('dentist').hits.every((h, i, a) => i === 0 || a[i - 1].occ.start <= h.occ.start), 'hits are in time order across calendars');
+  eq(find('Dentist').hits.map((h) => [h.title, h.calId]), [['Dentist run (no sync)', 'c-home'], ['Check-up', 'c-home']], 'a hit carries the title it shows (the override\'s) and its calendar');
+  eq([eventMatches(cals[0].events[0], 'bergmannstrasse'), eventMatches(cals[0].events[0], 'Bergmannstraße 4')], [false, true], 'no transliteration beyond accents: ß is not ss');
+  const hits = find('team sync').hits;
+  eq([firstUpcoming(hits, now), firstUpcoming(hits, U('2027-06-01T00:00')), firstUpcoming([], now)], [4, 8, -1],
+    'the list opens on the first date not yet over (the 7 Dec meeting), else the last');
+  const many = [{ id: 'c-big', name: 'Big', color: '#000', tz: '', events: Array.from({ length: 20000 }, (_, i) => ev({ id: `b${i}`, title: `Thing ${i}`, start: '2026-12-05T08:00' })) }];
+  const t0 = Date.now();
+  const big = searchEvents(many, 'thing 12345', { ...win });
+  ok(big.hits.length === 1 && Date.now() - t0 < 1500, `20,000 events searched in ${Date.now() - t0}ms, one hit (${big.hits.length})`);
 }
 
 const elapsed = Date.now() - T0;

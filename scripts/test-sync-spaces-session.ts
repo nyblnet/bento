@@ -196,8 +196,8 @@ H("changeEvents: a remote change must not say 'Edited'")
 {
   const s = space('events')
   const h = host(new SyncSession(s))
-  ok(h.changeEvents.join(',') === 'page',
-    `changeEvents is 'page' — EVERY remote change repaints, not just structural ones (got [${h.changeEvents}])`)
+  ok(h.changeEvents.join(',') === 'remote',
+    `changeEvents is 'remote' — EVERY remote change repaints, not just structural ones (got [${h.changeEvents}])`)
   ok(!h.changeEvents.includes('doc') && !h.structureEvents.includes('doc'),
     "and neither list contains 'doc', which is this app's \"you edited something\" signal")
   ok(h.structureEvents.join(',') === 'tree', `structureEvents is tree (got [${h.structureEvents}])`)
@@ -280,11 +280,11 @@ H('end to end: two tabs of one space converge')
   // bug two browser tabs found and this rig had not: the model held the new
   // sentence while the screen kept the old one.
   let repaints = 0
-  a.on('page', () => { repaints++ })
+  a.on('remote', () => { if (a.arrival?.pages.some((p) => p.blocks.some((x) => /rewritten in B/.test(x.after ?? '')))) repaints++ })
   b.commit(() => { b.doc.pages[0].blocks[0].html = 'rewritten in B' })
   await settle()
   ok(a.doc.pages[0].blocks[0].html === 'rewritten in B', 'a remote text edit reaches the model')
-  ok(repaints > 0, `…and raises a repaint (page events ${repaints})`)
+  ok(repaints > 0, `…and raises a repaint that says which block it is about (${repaints})`)
   ok(saidEdited === 0, `and tab A never said 'doc' — no "Edited" for a colleague's typing (got ${saidEdited})`)
   ok(dot === 1 && a.dirty === true, `but the unsaved dot moved (dirty events ${dot}, flag ${a.dirty})`)
 
@@ -521,6 +521,70 @@ H('Duplicate as a new space never syncs with its ancestor')
   ok(!room || room !== (a.doc.collab as { room?: string }).room,
     `the duplicate is in no room of the ancestor's (room ${room ?? 'none yet'})`)
   closeTab(sa); closeTab(sb); closeTab(sd)
+}
+
+// ---------------------------------------------------------------------------
+H('the property schema: one person adding a property never removes another\'s')
+{
+  type F = { key: string; label: string; vt: string }
+  const f = (key: string): F => ({ key, label: key, vt: 'text' })
+  const setFields = (s: AnyStore, v: F[]) => { (s.doc as unknown as { fields: F[] }).fields = v }
+  const keys = (s: AnyStore) => ((s.doc as unknown as { fields?: F[] }).fields ?? []).map((x) => x.key).sort().join()
+
+  // an invite made by a build that did not carry `fields`: this copy has none
+  const own = space('schema'), inv = space('schema')
+  setFields(own, [f('stage'), f('budget')])
+  const so = new SyncSession(own), si = new SyncSession(inv)
+  await settle()
+  let said = 0
+  own.on('doc', () => { said++ })
+  // the same batch carries a new page and a text edit: the repair must not send
+  // them back as the owner's own
+  inv.commit(() => {
+    setFields(inv, [f('status'), f('room')])
+    inv.doc.pages.push({ id: 'from-inv', title: 'New', blocks: [{ id: 'fi-1', type: 'p', html: 'one' }] })
+    inv.doc.pages[0].blocks[0].html = 'hello there'
+  }, { structure: true })
+  await settle(600)
+  ok(keys(own) === 'budget,room,stage,status', `the owner keeps every property and gains the new ones (${keys(own)})`)
+  ok(keys(inv) === keys(own), `and the copy that had no schema learns it (${keys(inv)})`)
+  ok(own.doc.pages[0].blocks[0].html === 'hello there' && inv.doc.pages[0].blocks[0].html === 'hello there',
+    `the text in the same batch is not applied twice ("${own.doc.pages[0].blocks[0].html}")`)
+  ok(own.doc.pages.filter((p: { id: string }) => p.id === 'from-inv').length === 1, 'nor is the page')
+  ok(JSON.stringify(own.doc.pages) === JSON.stringify(inv.doc.pages), 'the pages converge')
+  ok(said === 0 && !own.canUndo, `the repair is nobody's edit: no "Edited", no undo step (${said})`)
+
+  // both add one at the same instant
+  const both = (own.doc as unknown as { fields: F[] }).fields
+  own.commit(() => setFields(own, [...both, f('mine')]))
+  inv.commit(() => setFields(inv, [...both, f('theirs')]))
+  await settle(900)
+  ok(keys(own).includes('mine') && keys(own).includes('theirs') && keys(own) === keys(inv), `two properties added at once: both stay, on both sides (${keys(own)} / ${keys(inv)})`)
+  const lam = priv(so).state.lamport
+  await settle(600)
+  ok(priv(so).state.lamport === lam, 'and the two copies stop: no repair answers a repair')
+
+  // a removal nothing uses — an undo — is a removal
+  inv.commit(() => setFields(inv, (inv.doc as unknown as { fields: F[] }).fields.filter((x) => x.key !== 'theirs')))
+  await settle(600)
+  ok(!keys(own).includes('theirs') && !keys(inv).includes('theirs'), 'undoing an added property removes it for everybody')
+
+  // a reading copy repairs nothing: it may not write
+  own.readOnly = true
+  inv.commit(() => setFields(inv, [f('only')]))
+  await settle(600)
+  ok(keys(own) === 'only', `a read-only copy takes what it is sent (${keys(own)})`)
+  closeTab(so); closeTab(si)
+}
+
+// ---------------------------------------------------------------------------
+H('an edit that has no place, while the page may not change')
+{
+  // what is held back for an open menu has numbers the next snapshot covers: the relay drops it then
+  const s = space('doc-held'), session = new SyncSession(s) as unknown as { mayApply: () => boolean; applyRemote(o: unknown[]): void; unplaced?(): unknown[] }
+  session.mayApply = () => false
+  session.applyRemote([{ a: 'far', s: 1, l: 50, op: 'set', sl: s.doc.pages[0].id, el: `${s.doc.pages[0].id}\u001fnever`, k: 'indent', v: 3 }])
+  ok(session.unplaced?.().length === 1, 'is among those that are sent to the room again')
 }
 
 // ---------------------------------------------------------------------------

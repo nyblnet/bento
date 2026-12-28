@@ -13,7 +13,10 @@
 //
 // WHAT THIS PROVES, in the packaged document, for files whose document block
 // is (1) a `format` holding markup with an onerror handler, (2) markup that is
-// not JSON at all, and (3) a real bento/enc envelope:
+// not JSON at all, and (3) another app's document (bento/slides). A bento/enc
+// envelope USED to be case 3; since type has a password gate it opens behind
+// that gate instead (scripts/test-type-password-browser.mjs), and the last row
+// here pins that it no longer lands on this refusal:
 //   - the message is shown, with the file's detail as literal text;
 //   - no element from the file reaches the page (no img, no b), and the
 //     handler's sentinel never fires;
@@ -52,7 +55,7 @@ const esc = (s) => s.replace(/</g, '\\u003c')   // as save.ts writes a block
 const CASES = [
   { name: 'a format holding markup', url: withBlock('fmt.html', esc(JSON.stringify({ format: MARKUP, body: [] }))), literal: '<img src=x onerror=' },
   { name: 'markup that is not JSON', url: withBlock('json.html', esc(MARKUP + ' {')), literal: null },
-  { name: 'an encrypted (bento/enc) document', url: withBlock('enc.html', JSON.stringify({ format: 'bento/enc', v: 1, it: 300000, salt: 'AAAA', iv: 'AAAA', data: 'AAAA' })), literal: 'this file is a bento/enc document' },
+  { name: "another app's document (bento/slides)", url: withBlock('slides.html', JSON.stringify({ format: 'bento/slides', version: 1, slides: [] })), literal: 'this file is a bento/slides document' },
 ]
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
@@ -86,6 +89,24 @@ try {
     ok(!/onerror|__fired|<img|<b>|bold/.test(r.outside),
       `${c.name}: no text from the file appears anywhere outside the message`)
     ok(r.fromFile === 0 && !r.fired, `${c.name}: nothing from the file became an element (${r.fromFile}) and its handler never ran (${r.fired})`)
+    await p.close()
+  }
+
+  // An encrypted document is NOT refused: it opens behind the password gate,
+  // with the loader's { locked } stub published (the gate's own rig checks
+  // the rest).
+  {
+    const p = await browser.newPage()
+    await p.route(/^https?:/, (r) => r.abort())
+    await p.goto(withBlock('enc.html', JSON.stringify({ format: 'bento/enc', v: 1, it: 300000, salt: 'AAAA', iv: 'AAAA', data: 'AAAA' })))
+    await p.waitForSelector('.t-pwgate', { timeout: 15000 }).catch(() => {})
+    const r = await p.evaluate(() => ({
+      gate: !!document.querySelector('.t-pwgate input[type=password]'),
+      refusal: [...document.querySelectorAll('h1')].some((h) => h.textContent === 'This file could not be opened'),
+      published: JSON.stringify({ format: window.bento?.format, locked: window.bento?.locked, refused: window.bento?.refused }),
+    }))
+    ok(r.gate && !r.refusal, `an encrypted (bento/enc) document opens behind the password gate, not the refusal (gate ${r.gate}, refusal ${r.refusal})`)
+    ok(r.published === '{"format":"bento/type","locked":true}', `…and publishes the loader's locked stub (${r.published})`)
     await p.close()
   }
   // window.bento.loadDoc, the scripted twin of Replace from JSON: a document it

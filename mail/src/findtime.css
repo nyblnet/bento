@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* Working hours (Preferences and the week grid) and Find a time (the event dialog). Tokens only. */
+
+/* ── the week grid: the hours outside working hours ───────────────────── */
+.cal-off {
+  position: absolute; inset-inline: 0; z-index: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--muted) 9%, transparent);
+}
+
+/* ── Preferences: the weekly grid ─────────────────────────────────────── */
+.wh-root { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; }
+.wh-root .cal-btn, .wh-root .cal-x { border: 1px solid var(--line); }
+.wh-hint { margin: 0; }
+.wh-grid { display: flex; flex-direction: column; gap: 4px; }
+.wh-day { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 34px; }
+.wh-name { margin-inline-start: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wh-ranges { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-width: 0; }
+.wh-range { display: inline-flex; align-items: center; gap: 4px; }
+.wh-time { width: 120px; padding: 4px 6px; }
+.wh-time[aria-invalid="true"] { border-color: var(--bad); }
+.wh-dash { color: var(--muted); }
+.wh-add { width: 28px; height: 28px; }
+
+/* ── the event dialog: Find a time ────────────────────────────────────── */
+.ft-root { display: flex; flex-direction: column; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.ft-toggle { align-self: flex-start; border-color: var(--line); }
+.ft-panel { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--chrome); min-width: 0; }
+.ft-panel[hidden], .ft-empty[hidden], .ft-opts[hidden], .ft-their[hidden] { display: none; }
+.ft-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ft-step { width: auto; }
+.ft-their { margin-inline-start: 0; }
+.ft-note, .ft-empty { margin: 0; }
+.ft-slots { display: flex; flex-direction: column; gap: 2px; max-height: 196px; overflow-y: auto; }
+.ft-slot {
+  font: inherit; color: var(--ink); text-align: start; cursor: pointer;
+  display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline;
+  background: var(--field); border: 1px solid transparent; border-radius: 7px; padding: 6px 10px;
+}
+.ft-slot:hover { background: var(--chrome-2); }
+.ft-slot:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
+.ft-slot[aria-selected="true"] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, var(--field)); }
+.ft-slot-day { min-width: 92px; color: var(--ink-2); }
+.ft-slot-time { font-variant-numeric: tabular-nums; font-weight: 500; }
+.ft-slot-zone { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.ft-timeline { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ft-tl-day { font-size: 12px; color: var(--ink-2); font-weight: 500; }
+.ft-row { display: grid; grid-template-columns: minmax(0, 132px) minmax(0, 1fr); gap: 8px; align-items: center; }
+.ft-name { display: flex; flex-direction: column; min-width: 0; font-size: 12px; line-height: 1.25; }
+.ft-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-sub, .ft-second { color: var(--muted); font-size: 11px; }
+.ft-track { position: relative; height: 22px; border-radius: 5px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
+.ft-ticks { height: 30px; background: none; border: 0; overflow: visible; }
+.ft-tick { position: absolute; top: 0; display: flex; flex-direction: column; font-size: 11px; line-height: 1.25; font-variant-numeric: tabular-nums; border-inline-start: 1px solid var(--line); padding-inline-start: 3px; white-space: nowrap; }
+.ft-off { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--muted) 22%, transparent) 4px 5px); }
+.ft-busy { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; background: color-mix(in srgb, var(--ink-2) 55%, transparent); }
+.ft-pick { position: absolute; top: 0; bottom: 0; border: 2px solid var(--blue); border-radius: 4px; background: color-mix(in srgb, var(--blue) 14%, transparent); pointer-events: none; }
+.ft-unknown .ft-track { border-style: dashed; }
+
+@media (max-width: 560px) {
+  .wh-day { grid-template-columns: 1fr auto; }
+  .wh-ranges { grid-column: 1 / -1; grid-row: 2; }
+  .ft-row { grid-template-columns: minmax(0, 84px) minmax(0, 1fr); }
+}

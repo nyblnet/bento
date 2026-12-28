@@ -68,6 +68,13 @@ export const SPACES_FIELDS = {
   // and would stop collaborators sharing the sprint. It holds totals at one
   // instant (base), never page ids and never a series; the series is `trail`.
   periods: 'content',
+  // the field vocabulary every `prop` block's key names (fields.ts). Content:
+  // a copy without it shows a tracker's custom fields as nothing, and a
+  // collaborator never learns a property somebody else added.
+  fields: 'content',
+  // page types (collections.ts) — content, and a per-key map in sync
+  // (docmaps.ts), like `periods`
+  types: 'content',
 } satisfies Record<DeclaredKeys<SpacesDoc>, FieldClass>
 
 /** tsc fails here if the fields classed 'mode' stop being exactly the kernel's

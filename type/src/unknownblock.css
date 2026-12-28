@@ -1,0 +1,34 @@
+/* A block of a kind a NEWER build wrote (render.ts renderUnknown).
+ *
+ * Nothing here may change the block's box: it is laid out as a plain <p>,
+ * print prints the same <p>, and pagination measures its lines like any
+ * paragraph's. So the tint is a background, the edge an OUTLINE (no layout),
+ * and the label a pseudo-element hung in the left margin, out of the flow.
+ * Paper ink, not chrome ink: the page is white in both themes. */
+.t-paper p.t-unknown {
+  position: relative;
+  background: var(--paper-field-bg);
+  outline: 1px dashed var(--paper-rule);
+  outline-offset: 3px;
+  border-radius: 2px;
+  cursor: default;
+  -webkit-user-modify: read-only;
+}
+.t-paper p.t-unknown::before {
+  content: attr(data-label);
+  position: absolute;
+  right: 100%;
+  top: 0.15em;
+  margin-right: 30px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--paper-field-bg);
+  color: var(--paper-field-ink);
+  font: 600 10px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+.t-paper p.t-unknown:focus-visible { outline: 2px solid var(--paper-field-ink); }

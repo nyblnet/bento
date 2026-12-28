@@ -25,6 +25,7 @@
 import { FORMAT, FORMAT_VERSION } from './model'
 import { MODEL_KEYS } from './modelkeys.generated'
 import { BRAND_LOGO_MAX } from './brand'
+import { TYPE_WRITER_DURATION_DEFAULT, TYPE_WRITER_DURATION_MAX, TYPE_WRITER_DURATION_MIN } from './texttypewriter'
 import { ELEMENT_CHECKS, SLIDE_CHECKS, REQUIRED_KEYS, LIMITS, objectSchema, type JsonSchema } from './untrusted'
 
 export const SCHEMA_URL = 'https://bento.page/schema/slides.json'
@@ -123,7 +124,9 @@ export function buildSchema(version: string): JsonSchema {
     present: obj(MODEL_KEYS.present, {
       numberHidden: { type: 'boolean' }, slideNumber: { type: 'boolean' }, controls: { type: 'boolean' }, progress: { type: 'boolean' },
       morphSeconds: { type: 'number', minimum: 0, maximum: 60 },
-      typeWriterSeconds: { type: 'number', minimum: 0.08, maximum: 1, description: 'typewriter: seconds per character (absent = 0.08)' },
+      typeWriterSeconds: { type: 'number', minimum: TYPE_WRITER_DURATION_MIN, maximum: TYPE_WRITER_DURATION_MAX, description: `typewriter: seconds per character (absent = ${TYPE_WRITER_DURATION_DEFAULT})` },
+      autoAdvance: { type: 'number', minimum: 0, maximum: 3600, description: 'auto-advance: default seconds per step or slide (absent or 0 = manual)' },
+      loop: { type: 'boolean', description: 'auto-advance: wrap from the last linear slide back to the first' },
     }),
     slides: { type: 'array', minItems: 1, maxItems: LIMITS.slides, items: { $ref: '#/$defs/slide' } },
     layouts: { type: 'array', maxItems: LIMITS.slides, items: { $ref: '#/$defs/slide' }, description: 'slide templates' },

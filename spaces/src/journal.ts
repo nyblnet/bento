@@ -38,6 +38,7 @@
 
 import type { SpacesDoc, Page } from './model.ts'
 import { newPage } from './model.ts'
+import { livePages } from './trash.ts'
 
 /** The page-tree parent every entry hangs from, so the sidebar stays a tree
  *  rather than a wall of dates. Mirrors the tracker's Tracker page. */
@@ -135,17 +136,20 @@ export function journalShort(iso: string, locale?: string): string {
 
 /** Every entry, NEWEST FIRST — the order a journal is read in. */
 export function journalsOf(doc: SpacesDoc): Page[] {
-  return doc.pages.filter((p) => isJournal(p) && !p.archived)
+  return livePages(doc).filter((p) => isJournal(p) && !p.archived)
     .sort((a, b) => String(b.journal).localeCompare(String(a.journal)))
 }
 
 /** The entry for a date, if the space already has one. */
+// A DELETED ENTRY IS NOT THAT DAY'S ENTRY, and a deleted Journal page is not
+// where new days go: "today's journal" opening a page in the Trash, or a new
+// entry filed under one, would put fresh writing straight into the Trash.
 export const journalFor = (doc: SpacesDoc, iso: string): Page | undefined =>
-  doc.pages.find((p) => isJournal(p) && p.journal === iso)
+  livePages(doc).find((p) => isJournal(p) && p.journal === iso)
 
-/** The page entries hang from, if it exists. */
+/** The page entries hang from, if it exists outside the Trash. */
 export const journalHome = (doc: SpacesDoc): Page | undefined =>
-  doc.pages.find((p) => p.journalHome === true)
+  livePages(doc).find((p) => p.journalHome === true)
 
 /**
  * The pages a space needs so that `iso` has an entry — as a PLAN, applied by
@@ -186,7 +190,7 @@ export function planJournal(doc: SpacesDoc, iso: string): JournalPlan {
   // like a sorted list until someone backfills yesterday and it silently is
   // not one. Entries stay contiguous under their parent either way, so the
   // pre-order invariant holds.
-  const newer = doc.pages.filter((p) => isJournal(p) && String(p.journal) > iso)
+  const newer = livePages(doc).filter((p) => isJournal(p) && String(p.journal) > iso)
   const anchor = newer.length ? newer[newer.length - 1].id : home.id
   add.push({ page, after: anchor })
   return { page, add }

@@ -1,0 +1,214 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Present a page (present.ts): the overlay, the stage, the presenter's tools.
+
+   THE LOOK IS SLIDES' (slides/src/styles.css, "present overlay"): a black
+   room around the slide, the laser's red dot on a white ring, the dark
+   translucent pill for anything said during the show. The SLIDE is the page's
+   own design — `.sp-pres-frame` carries it (designs.ts applyDesign), so a
+   designed page presents on its paper in its faces, and an undesigned one on
+   the app's page colours, light or dark as the reader chose. */
+
+/* ————— the way in: a pill beside Reading view —————
+   The same pill as `.sp-corner > .sp-readfab` (slides' Slideshow pill), on its
+   start side. present.ts publishes the Reading pill's width plus the 8px gap
+   as --sp-readfab-w, so the two never touch at any locale's label width; a
+   sealed copy hides Reading view and this one takes the corner. */
+.sp-corner > .sp-presentfab {
+  position: absolute; z-index: 11;
+  inset-inline-end: calc(max(14px, env(safe-area-inset-right)) + var(--sp-readfab-w, 0px));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  box-shadow: 0 4px 14px rgb(20 30 45 / 0.10);
+  padding-block: 6px; padding-inline: 14px; font-weight: 600; color: var(--ink-2);
+  white-space: nowrap;
+}
+.sp-corner > .sp-presentfab:hover { background: var(--chrome); }
+@media (pointer: coarse), (max-width: 700px) {
+  .sp-corner > .sp-presentfab { min-height: var(--tap); }
+}
+/* a phone keeps the icon and gives up the word — slides' corner rule */
+@media (max-width: 480px) {
+  .sp-corner > .sp-presentfab { padding-inline: 12px; }
+  .sp-corner > .sp-presentfab .sp-btnlabel { display: none; }
+}
+
+/* ————— the room ————— */
+.sp-pres {
+  position: fixed; inset: 0; z-index: 1000;
+  background: #000; overflow: hidden;
+  /* PLATFORM §8: placed by coordinates, so pinned; present.ts sets it too */
+  direction: ltr;
+  user-select: none; -webkit-user-select: none;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.sp-pres:not(.sp-pres-awake) { cursor: none; }
+.sp-pres.sp-pres-laser-on, .sp-pres.sp-pres-laser-on * { cursor: none !important; }
+
+/* ————— the stage: 864 × 486, scaled to the window by present.ts layout() ————— */
+.sp-pres-stage { position: absolute; transform-origin: 0 0; }
+.sp-pres-frame {
+  position: absolute; inset: 0; overflow: hidden;
+  /* inside a design surface --bg IS the design's paper (designs.css) */
+  background: var(--bg); color: var(--ink);
+  /* the editor's own body size; the stage scale does the rest (present.ts) */
+  --sp-read: 16px;
+  /* = PAD_X / PAD_Y in present.ts, which the fit measures against */
+  --sp-pad-x: 56px; --sp-pad-y: 40px;
+}
+.sp-pres .sp-pres-body {
+  display: block; position: relative; box-sizing: border-box; height: 100%;
+  /* the padding is INSIDE the clip, so a cover's negative margins (the
+     page's full-bleed rule, off --sp-pad-x/y) reach the slide's edge */
+  padding: var(--sp-pad-y) var(--sp-pad-x);
+  overflow: hidden;
+}
+/* past the fit floor the slide scrolls rather than cut anything off */
+.sp-pres .sp-pres-body.sp-pres-scroll { display: block; overflow-y: auto; scrollbar-width: thin; }
+.sp-pres-fit { transform-origin: 0 0; }
+
+/* the page, as a slide: no editor furniture, no reading-column limits */
+.sp-pres .sp-page { margin: 0; padding: 0; min-height: 0; }
+.sp-pres .sp-page-inner { max-width: none !important; margin: 0 !important; font-size: var(--sp-read); }
+.sp-pres .sp-page-inner > :first-child { margin-top: 0; }
+.sp-pres .sp-gutter, .sp-pres .sp-pageicon, .sp-pres .sp-fnback { display: none !important; }
+/* a slide is to look at: its controls (a view's chips, a chart's period) are
+   inert, except the toggle's own triangle and a clip's player */
+.sp-pres-fit button:not(.sp-twist), .sp-pres-fit input, .sp-pres-fit select, .sp-pres-fit textarea { pointer-events: none; }
+.sp-pres-fit .sp-twist { cursor: pointer; }
+
+/* the title slide: the page's name, centred, unless it has a cover band */
+/* …and so is a section header (a heading alone), and a section with no
+   heading: a line or two floating at the top of an empty slide reads as
+   something missing below it */
+.sp-pres-titleslide:not(:has(.sp-cover)) .sp-pres-body,
+.sp-pres-lone .sp-pres-body,
+.sp-pres-untitled .sp-pres-body { display: flex; flex-direction: column; justify-content: center; }
+.sp-pres-titleslide .sp-title { font-size: 2.9em; line-height: 1.08; margin: 0 0 .3em; }
+/* an untitled page: the app's word for it, muted as the editor's placeholder is */
+.sp-pres-titleslide .sp-title.sp-pres-notitle { color: var(--muted); }
+.sp-pres-titleslide .sp-cover { height: 196px; }
+.sp-pres-icon { font-size: 40px; line-height: 1; margin-bottom: 16px; color: var(--muted); }
+.sp-pres-icon svg { width: 40px; height: 40px; display: block; }
+.sp-pres-titleslide.sp-has-cover .sp-pres-icon { margin-top: 0; }
+/* the heading that opens a section is the slide's title */
+.sp-pres-section .sp-page-inner > .sp-b-h1:first-child,
+.sp-pres-section .sp-page-inner > .sp-b-h2:first-child { font-size: 1.9em; line-height: 1.15; margin: 0 0 .55em; }
+/* a section that is only its heading is a section header */
+.sp-pres-lone .sp-page-inner > .sp-b-h1:first-child,
+.sp-pres-lone .sp-page-inner > .sp-b-h2:first-child { font-size: 2.6em; line-height: 1.1; margin: 0; }
+
+/* A PICTURE FITS ITS SLIDE. On a page an image may be as tall as it likes —
+   the page scrolls; on a slide, a screenshot as wide as the column would push
+   the slide to its fit floor and on into a scroll. Capped at the room under a
+   title and a caption (the stage is 486 tall), aspect kept. */
+.sp-pres .sp-b-image img, .sp-pres .sp-b-media video {
+  max-height: 290px; max-width: 100%; height: auto; object-fit: contain;
+}
+.sp-pres .sp-b-image img:not([style*="width"]) { width: auto; }
+
+/* A board's columns share the slide's width instead of scrolling past its
+   edge: a 232px column is a phone's answer, and nobody swipes a projector. */
+.sp-pres .sp-col { flex: 1 1 0; min-width: 150px; }
+
+/* a new slide fades in, unless the reader asked for less motion */
+.sp-pres-in { animation: sp-pres-fade .18s ease-out; }
+@keyframes sp-pres-fade { from { opacity: 0; } to { opacity: 1; } }
+.sp-pres-still .sp-pres-in { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sp-pres-in { animation: none; } }
+
+/* ————— the presenter's tools: slides' dark pill ————— */
+.sp-pres-hud {
+  position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: 62;
+  display: flex; align-items: center; gap: 2px; padding: 4px;
+  border-radius: 999px; background: rgb(20 30 45 / 0.82); color: #fff;
+  font: 500 13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+  opacity: 0; pointer-events: none; transition: opacity .25s ease;
+}
+.sp-pres-awake .sp-pres-hud { opacity: 1; pointer-events: auto; }
+.sp-pres-hbtn, .sp-pres-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.sp-pres-hbtn { width: 30px; height: 30px; border-radius: 999px; }
+.sp-pres-hbtn:hover, .sp-pres-chip:not(:disabled):hover { background: rgb(255 255 255 / 0.14); }
+.sp-pres-hbtn:focus-visible, .sp-pres-chip:focus-visible, .sp-pres-timer:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sp-pres-count { min-width: 64px; padding: 0 6px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-pres-chip { height: 26px; padding: 0 10px; border-radius: 999px; background: rgb(255 255 255 / 0.12); white-space: nowrap; gap: 6px; }
+.sp-pres-chip.sp-on { cursor: default; }
+.sp-pres-chip.sp-on::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.sp-pres-chip[hidden] { display: none; }
+@media (pointer: coarse) {
+  .sp-pres-hbtn { width: var(--tap); height: var(--tap); }
+  .sp-pres-chip { height: 36px; }
+}
+
+.sp-pres-progress {
+  position: absolute; inset-inline: 0; bottom: 0; height: 3px; z-index: 62;
+  opacity: 0; transition: opacity .25s ease; pointer-events: none;
+}
+.sp-pres-progress > i { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
+.sp-pres-awake .sp-pres-progress { opacity: 1; }
+
+/* the elapsed time — the presenter asked for it (T), so it stays up */
+.sp-pres-timer {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); inset-inline-end: 16px; z-index: 62;
+  border: 0; border-radius: 999px; padding: 7px 12px;
+  background: rgb(20 30 45 / 0.82); color: #fff; cursor: pointer;
+  font: 600 15px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums;
+}
+.sp-pres-timer[hidden] { display: none; }
+
+.sp-pres-toast {
+  position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 63;
+  background: rgb(20 30 45 / 0.82); color: #fff; font: 500 14px/1.3 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  padding: 8px 16px; border-radius: 999px; pointer-events: none; white-space: nowrap;
+  opacity: 0; transition: opacity .25s ease;
+}
+.sp-pres-toast.sp-on { opacity: 1; }
+
+/* B / W: the room goes black or white, the talk goes on */
+.sp-pres-blank { position: absolute; inset: 0; z-index: 60; }
+.sp-pres-blank[hidden] { display: none; }
+.sp-pres-blank.sp-black { background: #000; }
+.sp-pres-blank.sp-white { background: #fff; }
+
+/* the laser: slides' dot (.bento-laser-dot), and a short fading trail */
+.sp-pres-laser {
+  position: absolute; z-index: 59; width: 12px; height: 12px; box-sizing: border-box;
+  border: 2px solid rgb(255 255 255 / 0.94); border-radius: 50%; background: #ef252f;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55), 0 0 10px rgb(239 37 47 / 0.9);
+  opacity: 0; pointer-events: none; transform: translate(-50%, -50%);
+  transition: opacity .08s linear;
+}
+.sp-pres-laser.sp-on { opacity: 1; }
+.sp-pres-trail { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 58; pointer-events: none; overflow: visible; }
+.sp-pres-trail line { stroke: #ef252f; stroke-linecap: round; }
+
+/* ————— follow-me: "{name} is presenting" ————— */
+.sp-pres-invite {
+  position: fixed; left: 50%; bottom: max(72px, calc(env(safe-area-inset-bottom) + 62px));
+  transform: translateX(-50%); z-index: var(--z-toast, 1100);
+  display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px);
+  padding: 5px 5px 5px 16px; border-radius: 999px;
+  /* the notice pill's colours (.sp-notice): --ink ground, --pop-bg ink */
+  background: var(--ink); color: var(--pop-bg); font-size: 13px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+}
+.sp-pres-invite-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-pres-invite-go {
+  border: 0; border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap;
+  background: var(--accent); color: #16273e; font: inherit; font-weight: 600;
+}
+.sp-pres-invite-no {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent; color: inherit;
+}
+.sp-pres-invite-no:hover { background: rgb(127 127 127 / 0.25); }
+@media (pointer: coarse) { .sp-pres-invite-go, .sp-pres-invite-no { min-height: var(--tap); } .sp-pres-invite-no { width: var(--tap); } }
+
+@media print { .sp-pres, .sp-pres-invite { display: none !important; } }

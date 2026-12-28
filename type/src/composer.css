@@ -1,0 +1,58 @@
+/* The inline comment composer (composer.ts). It reuses the margin card's look
+   (.t-cmt-card, .acts) and adds only what a card that is being WRITTEN needs. */
+
+/* Viewer chose "Hide comments"? The card you just asked for still shows. */
+.t-hide-comments .t-cmt-layer.t-cmt-compose-host,
+.t-hide-comments .t-cmt-card.t-cmt-composer { display: block; }
+
+.t-cmt-compose-host { z-index: 4; }
+.t-cmt-composer { cursor: default; z-index: 1; }
+.t-cmt-composer .quote {
+  font-size: 11px; color: var(--muted); margin: 3px 0 4px;
+  padding-inline-start: 6px; border-inline-start: 2px solid var(--accent);
+  word-break: break-word;
+}
+.t-cmt-composer .t-cmt-name,
+.t-cmt-composer textarea {
+  box-sizing: border-box; width: 100%;
+  font: inherit; font-size: 12px; color: var(--ink);
+  background: var(--field); border: 1px solid var(--line); border-radius: 6px;
+  padding: 5px 7px; resize: vertical;
+}
+.t-cmt-composer .t-cmt-name { margin-top: 4px; }
+.t-cmt-composer .t-cmt-name:focus-visible,
+.t-cmt-composer textarea:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.t-cmt-composer .btns button.primary {
+  background: var(--ink); color: var(--chrome); border-color: var(--ink);
+}
+.t-cmt-composer .btns button.primary:hover { background: var(--ink-2); }
+.t-cmt-composer .btns button:disabled { opacity: .45; cursor: not-allowed; }
+.t-cmt-composer .btns button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+
+/* the pending range, while the card is open */
+.t-cmt-hl.t-cmt-pending {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* phones: no margin to stand in, so a sheet along the bottom of the screen */
+.t-cmt-compose-host.sheet { position: fixed; inset: 0; z-index: 60; }
+.t-cmt-card.t-cmt-composer.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+  width: auto; margin: 0;
+  border-radius: 12px 12px 0 0; border-inline-start-width: 1px; border-top: 2px solid var(--accent);
+  padding: 12px max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  box-shadow: 0 -6px 24px rgb(20 30 45 / .18);
+  font-size: 14px;
+}
+.t-cmt-composer.sheet textarea, .t-cmt-composer.sheet .t-cmt-name { font-size: 16px; } /* no iOS zoom-on-focus */
+.t-cmt-composer.sheet .btns button { min-height: 44px; font-size: 14px; }
+
+/* the same name field in a reply box (comments.ts threadActions), when no
+   name is known yet — instead of window.prompt() */
+.acts .t-cmt-name {
+  box-sizing: border-box; width: 100%; margin-bottom: 5px;
+  font: inherit; font-size: 12px; color: var(--ink);
+  background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px;
+}
+.acts .t-cmt-name:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }

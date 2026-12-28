@@ -97,6 +97,8 @@ export class FormatBar {
    * and to nothing else.
    */
   private locked = false
+  /** …asked from outside: the bar works on letters by number, so they must stay put */
+  get busy(): boolean { return this.locked && !!this.bar }
 
   constructor(private readonly app: FormatBarHost) {
     document.addEventListener('selectionchange', this.schedule)
@@ -155,7 +157,9 @@ export class FormatBar {
     // A code block's host holds TEXT, not inline html — its `innerHTML` is
     // syntax colouring that must never reach the model (see wireCode). Marks
     // inside source code are meaningless anyway.
-    if (this.app.store.block(id)?.type === 'code') return null
+    // An equation's source is text for the same reason (maths.ts).
+    const type = this.app.store.block(id)?.type
+    if (type === 'code' || type === 'math') return null
     const at = offsetsOf(host, range)
     if (!at || at.end <= at.start) return null
     return { id, host, start: at.start, end: at.end }

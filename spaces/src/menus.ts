@@ -47,11 +47,19 @@ export interface Row {
   icon?: string
   label: string
   /**
-   * A visible second line — only where the row has a CONSEQUENCE worth saying
-   * before you press it ("Links to it become dead"). A command list is single
-   * line (D2): the name is the description.
+   * What the row does or what follows from it ("Links to it become dead").
+   * NOT a second line: since the 2026-12-10 chrome pass every row is one line,
+   * as slides', and this is the row's tooltip and hidden description — the
+   * same treatment as `desc`. Kept as its own name so the call sites still
+   * say which sentences were consequences.
    */
   hint?: string
+  /**
+   * A short VALUE the row reports — the design a page wears, a sort
+   * direction, a field's type — right-aligned in the shortcut slot, muted.
+   * State, not a description, so it is drawn.
+   */
+  value?: string
   /**
    * What the row does, NOT drawn: the hover tooltip (`title`, as slides' Save
    * rows) and the row's accessible description through a visually hidden
@@ -72,10 +80,11 @@ let descSeq = 0
 /** One row. Composition over the kernel's `item()`: the shortcut slot is ours. */
 export function row(m: Menu, r: Row): HTMLButtonElement {
   const b = m.item(r.label, r.run, {
-    icon: r.icon, hint: r.hint, off: r.off, selected: r.selected, keepOpen: r.keepOpen,
+    icon: r.icon, off: r.off, selected: r.selected, keepOpen: r.keepOpen,
   })
-  // D2's second line is the row's DESCRIPTION, not part of its name: the name
-  // is the accessible name, the hint is announced through aria-describedby
+  r = { ...r, desc: r.desc ?? r.hint }
+  // The sentence is the row's DESCRIPTION, not part of its name: the name
+  // is the accessible name, the sentence is announced through aria-describedby
   // (slides' menuLabel, #573). Without this a screen reader read name and
   // sentence as one run-on label.
   if (r.desc) {
@@ -91,11 +100,15 @@ export function row(m: Menu, r: Row): HTMLButtonElement {
     b.setAttribute('aria-label', r.label)
     b.setAttribute('aria-describedby', d.id)
   }
-  const hint = b.querySelector<HTMLElement>('.bkm-hint')
-  if (hint) {
-    hint.id = `sp-mdesc-${++descSeq}`
+  if (r.value) {
+    const v = document.createElement('span')
+    v.className = 'sp-mkbd sp-mval'
+    v.id = `sp-mval-${++descSeq}`
+    v.textContent = r.value
+    b.append(v)
+    // heard after the name, not as part of it: "Design", then "Inherited"
     b.setAttribute('aria-label', r.label)
-    b.setAttribute('aria-describedby', hint.id)
+    b.setAttribute('aria-describedby', [v.id, b.getAttribute('aria-describedby')].filter(Boolean).join(' '))
   }
   if (r.kbd) {
     const k = document.createElement('kbd')

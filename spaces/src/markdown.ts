@@ -17,11 +17,16 @@
 // `.ts` extensions ON PURPOSE: this module is imported directly by
 // `scripts/test-spaces-model.ts`, which node resolves without a bundler.
 import { type Block, type Page, uid, writeTable, linkCard, linkCardHtml } from './model.ts'
-import { esc, externalHref } from './sanitize.ts'
+import { esc, escText, externalHref } from './sanitize.ts'
+import { TOC_MARK_RE, TOC_LINE, TOC_FALLBACK } from './nav.ts'
 import { takeDefinitions, mergeNotes, renameRefs } from './footnotes.ts'
-import { parseEmbedLine, linkEmbeds } from './embed.ts'
+import { parseEmbedLine, linkEmbeds, headingsOf } from './embed.ts'
 import { keepClasses, PALETTE } from './marks.ts'
 import { readDesignFrontMatter } from './designs.ts'
+import { blockPreview, CARET_OK } from './blockrefs.ts'
+import { takeTypeLine } from './collections.ts'
+import { diagramHtml } from './diagram/source.ts'
+import { scanMath, escSource } from './mathtex.ts'
 
 /** A tab indents four columns. Nothing here depends on the exact number; it
  *  only has to be the same everywhere so nesting is consistent. */
@@ -91,6 +96,13 @@ export function inlineHtml(src: string): string {
   s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_m, _t, code: string) =>
     hold(`<code>${esc(code.replace(/^ (.*) $/, '$1'))}</code>`))
 
+  // FORMULAS NEXT, and for the same reason as code: `$a_1 * b_2$` is TeX, and
+  // left to the rules below its `_` and `*` became italics and `\{` lost its
+  // backslash. A formula is held as its own text — the `$…$` stays in the
+  // block's html, which is how spaces stores one (mathtex.ts). Only what the
+  // render rule calls a formula is held, so "$5 and $10" is prose here too.
+  s = holdMath(s, hold)
+
   // backslash escapes — held as text so the marker cannot re-trigger below
   s = s.replace(/\\([\\`*_{}[\]()#+\-.!~>|=])/g, (_m, ch: string) => hold(esc(ch)))
 
@@ -129,8 +141,14 @@ export function inlineHtml(src: string): string {
   // it stays what it can be here — a link to the note.
   s = s.replace(/!?\[\[([^\]]+)\]\]/g, (_m, inner: string) => {
     const [target, alias] = splitOnce(inner, '|')
+    // `[[Note#^abc123]]` with no alias SHOWS the note's name: the `^abc123` is
+    // an address, and an address is not words anybody wrote to be read.
+    // `[[#Heading]]` (same note) shows the heading; a same-note `[[#^id]]`
+    // is given its block's words once it resolves (planImport).
+    const caret = /^(.*?)#\^[A-Za-z0-9-]+$/.exec(target.trim())
+    const shown = alias ?? (caret ? caret[1] || target : /^#[^^]/.test(target.trim()) ? target.trim().slice(1) : target)
     return hold(`<a href="${WIKI_SCHEME}${encodeURIComponent(target.trim())}">`) +
-      (alias ?? target).trim() + hold('</a>')
+      shown.trim() + hold('</a>')
   })
 
   // an inline image cannot be a block, and the model has no inline <img>: keep
@@ -192,6 +210,35 @@ export function inlineHtml(src: string): string {
   return esc(s).replace(/\u0000(\d+)\u0000/g, (_m, n: string) => held[Number(n)])
 }
 
+/** Every `$…$`/`$$…$$` in `s` held as escaped text (inlineHtml's first pass
+ *  after code spans). A placeholder's NUL can never be inside one.
+ *
+ *  NOT INSIDE AN ADDRESS. A link's destination, an autolink, a raw tag and a
+ *  wikilink (and a raw tag's attributes) are read by the rules below as written, and a formula
+ *  held out of one left its placeholder in the href: `?$filter=a&$top=5` and
+ *  `[[Page $x$]]` came out pointing at NULs. A `$` there is part of the
+ *  address, so those spans are skipped. */
+const ADDRESSES = [
+  /\]\(\s*<?[^\s)>]*>?(?:\s+"[^"]*")?\s*\)/g,
+  // a raw tag only when it carries an attribute: `$a<b$ and c>d` is a formula
+  /<[a-zA-Z][^<>=]*=[^<>]*>/g,
+  /!?\[\[[^\]]+\]\]/g,
+]
+function holdMath(s: string, hold: (html: string) => string): string {
+  const hits = scanMath(s)
+  if (!hits.length) return s
+  const fenced: Array<[number, number]> = []
+  for (const re of ADDRESSES) for (const m of s.matchAll(re)) fenced.push([m.index!, m.index! + m[0].length])
+  let out = ''
+  let cut = 0
+  for (const h of hits) {
+    if (fenced.some(([a, b]) => h.at < b && h.end > a)) continue
+    out += s.slice(cut, h.at) + hold(esc(s.slice(h.at, h.end)))
+    cut = h.end
+  }
+  return out + s.slice(cut)
+}
+
 /** Inline markdown → plain text, for titles (a page title is text, not html). */
 export function plainText(src: string): string {
   return src
@@ -228,6 +275,16 @@ export interface ParsedNote {
   design?: string
   /** `designs:` from the front matter: a design the file carried with it */
   designs?: Record<string, unknown>
+  /**
+   * `type:` from the front matter — the page type it names (collections.ts),
+   * as written. Taken out of `frontmatter` only when that leaves nothing but
+   * this app's own keys; planImport sets it on the page when the space has a
+   * type by that name, and keeps it as a `type:` line otherwise, so it is
+   * never lost.
+   */
+  type?: string
+  /** the `type:` line exactly as written, quotes and comment included — what is kept */
+  typeLine?: string
   images: PendingImage[]
   /** images pointing at the web: kept, but not loaded until a reader asks */
   remoteImages: number
@@ -244,6 +301,14 @@ export interface ParsedNote {
    * markdown and in this model (src/footnotes.ts).
    */
   footnotes?: Record<string, string>
+  /**
+   * Obsidian block anchors — ` ^name` ending a line, or `^name` alone on the
+   * line after a table, fence or quote — by NAME, to the block each one marks.
+   * Absent when the note has none. The marker itself never reaches the block's
+   * text; planImport resolves `[[Note#^name]]` and `![[Note#^name]]` through
+   * this, after the import's id pass has settled every block id.
+   */
+  carets?: Map<string, Block>
 }
 
 const mk = (type: string, extra: Partial<Block> = {}): Block => ({ id: uid('b'), type, ...extra })
@@ -566,11 +631,24 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
   // Anything else keeps the old rule and is kept verbatim.
   let design: string | undefined
   let designs: Record<string, unknown> | undefined
+  // …AND A PAGE TYPE, as `type: Task` (Obsidian's and Capacities' spelling).
+  // Read out first, so front matter holding only a type and a design is
+  // consumed exactly as design-only front matter is.
+  let typeName: string | undefined
+  let typeLine: string | undefined
   if (frontmatter !== undefined) {
-    const fm = readDesignFrontMatter(frontmatter)
+    const ty = takeTypeLine(frontmatter)
+    const fm = readDesignFrontMatter(ty.rest)
     design = fm.design
     designs = fm.designs
-    if (fm.onlyOurs && (design !== undefined || designs !== undefined)) frontmatter = undefined
+    if (fm.onlyOurs && (design !== undefined || designs !== undefined || ty.name !== undefined)) {
+      frontmatter = undefined
+      typeName = ty.name
+      typeLine = ty.line
+    } else if (ty.name !== undefined) {
+      // kept verbatim, `type:` line and all — the page still takes the type
+      typeName = ty.name
+    }
   }
 
   let title = ''
@@ -578,7 +656,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     let j = i
     while (j < lines.length && !lines[j].trim()) j++
     const m = /^ {0,3}#\s+(.+?)\s*#*$/.exec(lines[j] ?? '')
-    if (m) { title = plainText(m[1]); i = j + 1 }
+    if (m) { title = plainText(m[1].replace(/\s+\^[A-Za-z0-9-]{1,64}$/, '')); i = j + 1 }
   }
 
   /** open list levels, innermost last */
@@ -597,6 +675,12 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
    * `</details>` rather than at the end of a blockquote.
    */
   const folds: Array<{ depth: number }> = []
+  /**
+   * Open `::: columns` / `::: column` fenced divs, innermost last: what each
+   * one is, its block, and how deep `stack` was before it opened. Like a fold,
+   * a div ends at an explicit closer — a bare `:::` — and nothing else.
+   */
+  const divs: Array<{ kind: 'columns' | 'column'; id: string; depth: number }> = []
   /** canvases read from a `bento-canvas` fence, and the card positions each
    *  one carries — the cards themselves are the blocks that follow it */
   const canvases: Array<{ block: Block; cards: Array<[number, number] | null> }> = []
@@ -615,9 +699,20 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
   let touched: Block | null = null
   /** the id a line carried, waiting for that line to finish */
   let pendingId: string | null = null
+  /** the Obsidian ` ^name` a line carried, likewise */
+  let pendingCaret: string | null = null
+  const carets = new Map<string, Block>()
+  /** blocks that took an id from `{#id}` — an explicit id outranks a ^name */
+  const ided = new WeakSet<Block>()
+  /** blocks already renamed from a ^name */
+  const named = new WeakSet<Block>()
+  /** every block of this note by its CURRENT id — kept in step by add and
+   *  rename, so an alone `^name` finds its outermost block without a rescan */
+  const byId = new Map<string, Block>()
   const add = (b: Block, parent?: string): Block => {
     if (parent) b.parent = parent
     blocks.push(b)
+    byId.set(b.id, b)
     touched = b
     return b
   }
@@ -630,15 +725,42 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
    * has already given out stays with its first holder: a paragraph another
    * editor duplicated keeps its words and gets a fresh id.
    */
+  const rename = (blk: Block, id: string) => {
+    taken.add(id)
+    const old = blk.id
+    blk.id = id
+    if (byId.get(old) === blk) byId.delete(old)
+    byId.set(id, blk)
+    for (const e of stack) if (e.id === old) e.id = id
+    for (const b of blocks) if (b.parent === old) b.parent = id
+  }
+  /**
+   * Record an Obsidian ` ^name` against the block it marks. The first block
+   * to use a name keeps it (Obsidian resolves the first too). The NAME also
+   * becomes the block's id when it can be one — this app's own export writes
+   * ` ^<id>`, so a space that goes out and comes back keeps its block ids, and
+   * the comment threads and links keyed on them — exactly as `{#id}` does, and
+   * under the same rules: a plain identifier, free in this note, never a name
+   * Object.prototype has, and never over an id `{#id}` gave explicitly.
+   */
+  const nameCaret = (name: string, blk: Block) => {
+    if (carets.has(name)) return
+    carets.set(name, blk)
+    // ONE id per block, from its FIRST name: a list item marked on its own
+    // line and again by an alone `^name` after its list keeps the first,
+    // which is the one this app's export writes; the second still resolves
+    if (/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) && !(name in Object.prototype) && !taken.has(name) && !ided.has(blk) && !named.has(blk)) {
+      rename(blk, name)
+      named.add(blk)
+    }
+  }
   const settleId = () => {
     const id = pendingId
     pendingId = null
-    if (!id || !touched || taken.has(id)) return
-    taken.add(id)
-    const old = touched.id
-    touched.id = id
-    for (const e of stack) if (e.id === old) e.id = id
-    for (const b of blocks) if (b.parent === old) b.parent = id
+    const caret = pendingCaret
+    pendingCaret = null
+    if (id && touched && !taken.has(id)) { rename(touched, id); ided.add(touched) }
+    if (caret && touched) nameCaret(caret, touched)
   }
   // NOT model.isRemote(): that answers "would loading this touch the network",
   // where a relative path counts as remote. The question here is different —
@@ -660,6 +782,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
       stack.length = alerts.pop()!.depth
       // a fold left open inside the box ends with it
       while (folds.length && folds[folds.length - 1].depth > stack.length) folds.pop()
+      while (divs.length && divs[divs.length - 1].depth > stack.length) divs.pop()
       para = null; quote = null; alertText = null
     }
     const ownText = alertText
@@ -680,7 +803,50 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
       touched = null
     }
 
-    if (!body) { para = null; quote = null; pendingId = null; continue }
+    // AN OBSIDIAN BLOCK ANCHOR — ` ^name` ending a line, or `^name` alone on
+    // the line after a block Obsidian cannot suffix (a table, a fence, a
+    // quote). Taken off before anything reads the line, so the marker never
+    // becomes visible text, and held like `{#id}` until the line's block
+    // exists. Not on a fence, a table row or a raw html line, where a caret
+    // is content.
+    if (!/^(`{3,}|~{3,}|\||<)/.test(body)) {
+      const found = /^(?:(.*\S)\s+)?\^([A-Za-z0-9-]{1,64})$/.exec(body)
+      // `E = mc ^2`, `x ^-1`: a short name with no letter in it is an
+      // EXPONENT someone typed, not an anchor — Obsidian mints six characters
+      // and a person names one in words — so it stays text, never dropped.
+      const cm = found && CARET_OK.test(found[2]) ? found : null
+      if (cm && cm[1] === undefined) {
+        // ALONE: it names the block just above, at its outermost level — the
+        // table, the fence, the quote or callout, not a line inside one
+        let root = blocks[blocks.length - 1]
+        for (let k = 0; root?.parent && byId.has(root.parent) && k < 64; k++) root = byId.get(root.parent)!
+        if (root) nameCaret(cm[2], root)
+        para = null; quote = null
+        continue
+      }
+      if (cm) {
+        body = cm[1]
+        pendingCaret = cm[2]
+        if (!idm) touched = null
+      }
+    }
+
+    if (!body) { para = null; quote = null; pendingId = null; pendingCaret = null; continue }
+
+    // A TABLE OF CONTENTS (nav.ts tocToMd): the marker, then the list of
+    // anchor links the export wrote under it. That list is DERIVED — it is the
+    // page's own headings — so it is read past rather than imported as a
+    // bullet list that would go stale the first time a heading changed.
+    const toc = TOC_MARK_RE.exec(body)
+    if (toc) {
+      para = null; quote = null
+      const owner = ownerFor(indent)
+      let j = i + 1
+      while (j < lines.length && TOC_LINE.test(lines[j])) j++
+      i = j - 1
+      add(mk('toc', { html: escText(toc[1]?.trim() || TOC_FALLBACK) }), owner)
+      continue
+    }
 
     // fenced code — taken whole, so nothing inside is interpreted
     const fence = /^(`{3,}|~{3,})\s*(\S*)/.exec(body)
@@ -703,8 +869,38 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
         if (structured.cards) canvases.push({ block: structured.block, cards: structured.cards })
         continue
       }
+      // ```mermaid is a DIAGRAM: GitHub and Obsidian draw that fence, and so
+      // does this app (diagram/). The source is kept verbatim, whatever kind of
+      // diagram it is; one this build cannot draw shows as its source.
+      if (lang === 'mermaid') { add(mk('diagram', { html: diagramHtml(buf.join('\n')) }), owner); continue }
       add(mk('code', { html: esc(buf.join('\n')), ...(fence[2] ? { lang } : {}) }), owner)
       continue
+    }
+
+    // DISPLAY MATHS: `$$` on its own line, the TeX, `$$` — or `$$…$$` as the
+    // whole line — is an equation block, what Obsidian and GitHub read as
+    // display maths. Taken whole like a fence, so nothing inside is read as
+    // markdown. `$$` that never closes is not maths: the line falls through.
+    if (body.startsWith('$$')) {
+      const one = /^\$\$(.*[^$\s].*?)\$\$$/.exec(body)
+      let src: string | null = null
+      let j = i
+      if (one && !one[1].includes('$$')) src = one[1].trim()
+      else if (!body.slice(2).includes('$$')) {
+        const buf = body.slice(2).trim() ? [body.slice(2).trim()] : []
+        for (j = i + 1; j < lines.length; j++) {
+          const t = lines[j].trim()
+          if (t.endsWith('$$')) { const last = t.slice(0, -2).trim(); if (last) buf.push(last); break }
+          buf.push(lines[j].startsWith(' '.repeat(indent)) ? lines[j].slice(indent) : lines[j])
+        }
+        if (j < lines.length) src = buf.join('\n')
+      }
+      if (src !== null) {
+        para = null; quote = null
+        add(mk('math', { html: escSource(src) }), ownerFor(indent))
+        i = j
+        continue
+      }
     }
 
     // A PIPE TABLE. This used to be kept verbatim inside a CODE BLOCK —
@@ -765,6 +961,54 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
       continue
     }
 
+    // COLUMNS — the Pandoc fenced divs this app's exporter writes (blocks.ts
+    // `columns`): `::: columns` opens a layout, `::: column` (or Pandoc's
+    // `::: {.column width="40%"}`) a column inside it, and a bare `:::` closes
+    // the innermost. ONLY these two classes are read: any other `:::` line —
+    // an admonition, a `:::hero` some other tool wrote — stays the text it
+    // was, and so does a closer with nothing open. No attribute is copied; the
+    // one value read is a width, as a number.
+    //
+    // The spec is cut out by hand, not by one pattern: `^:{3,}\s*(.*?)\s*:*$`
+    // backtracks quadratically on a long run of spaces inside an imported line
+    // (measured: 1.7 s for one 40 000-character line).
+    const div = /^:{3,}/.exec(body)
+    if (div) {
+      let spec = body.slice(div[0].length).trim()
+      let end = spec.length
+      while (end > 0 && spec[end - 1] === ':') end--
+      spec = spec.slice(0, end).trim()
+      const cls = /^\{\s*\.(columns?)\b[^}]*\}$/.exec(spec)?.[1] ?? /^(columns?)$/.exec(spec)?.[1]
+      const top = divs[divs.length - 1]
+      if (cls === 'columns') {
+        para = null; quote = null
+        const l = add(mk('columns', { html: '' }), ownerFor(indent))
+        divs.push({ kind: 'columns', id: l.id, depth: stack.length })
+        stack.push({ indent: indent - 0.5, id: l.id })
+        continue
+      }
+      if (cls === 'column' && top) {
+        para = null; quote = null
+        // a column opened while the last one is still open closes it first —
+        // the closer a hand-written file most often forgets
+        if (top.kind === 'column') { stack.length = Math.min(stack.length, top.depth); divs.pop() }
+        const layout = divs[divs.length - 1]
+        if (layout?.kind === 'columns') {
+          const w = /\bwidth\s*=\s*"?\s*(\d{1,3}(?:\.\d+)?)\s*%?/.exec(spec)
+          const pct = w ? Math.min(100, Math.max(1, Number(w[1]))) : undefined
+          const c = add(mk('column', { html: '', ...(pct !== undefined ? { weight: pct / 100 } : {}) }), layout.id)
+          divs.push({ kind: 'column', id: c.id, depth: stack.length })
+          stack.push({ indent: indent - 0.5, id: c.id })
+          continue
+        }
+      }
+      if (!spec && top) {
+        para = null; quote = null
+        stack.length = Math.min(stack.length, divs.pop()!.depth)
+        continue
+      }
+    }
+
     // A `<details>` FOLD is a toggle. GitHub renders it, Obsidian renders it,
     // and it is what this app's exporter writes (blocks.ts toggle toMd).
     //
@@ -788,7 +1032,14 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
         if (/^<summary(?:\s[^>]*)?>/i.test(lines[j]?.trim() ?? '')) { rest = lines[j].trim(); i = j }
       }
       const sum = /^<summary(?:\s[^>]*)?>(.*?)<\/summary>(.*)$/i.exec(rest)
-      const toggle = add(mk('toggle', { html: inlineHtml(sum ? sum[1].trim() : ''), open }), ownerFor(indent))
+      // A SUMMARY THAT IS A HEADING is a toggle heading (blocks.ts headingMd):
+      // the fold whose title is `<h2>…</h2>`, which is also how GitHub READMEs
+      // spell a collapsible section. h4–h6 land on h3, as `####` does. Only the
+      // level is read from the tag — never an attribute.
+      const head = /^<h([1-6])(?:\s[^>]*)?>(.*?)<\/h\1\s*>$/i.exec(sum ? sum[1].trim() : '')
+      const toggle = add(head
+        ? mk(`h${Math.min(Number(head[1]), 3)}`, { html: inlineHtml(head[2].trim()), toggle: true, open })
+        : mk('toggle', { html: inlineHtml(sum ? sum[1].trim() : ''), open }), ownerFor(indent))
       // anything after the summary on the same line is the fold's first line,
       // and a `</details>` there closes it at once
       let after = (sum ? sum[2] : rest).trim()
@@ -939,9 +1190,14 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     const emb = parseEmbedLine(body)
     if (emb) {
       para = null
+      // ONE BLOCK (`![[Note#^name]]`) carries the name in its placeholder, so
+      // the same wikilink sweep resolves it to `#p/<page>/<block>`; `block`
+      // marks it as wanted until linkEmbeds reads the answer back.
+      const ref = emb.block ? `${emb.target}#^${emb.block}` : emb.target
       add(mk('embed', {
-        html: `<a href="${WIKI_SCHEME}${encodeURIComponent(emb.target)}">${esc(emb.target)}</a>`,
+        html: `<a href="${WIKI_SCHEME}${encodeURIComponent(ref)}">${esc(emb.target)}</a>`,
         ...(emb.anchor ? { anchor: emb.anchor } : {}),
+        ...(emb.block ? { block: emb.block } : {}),
       }), ownerFor(indent))
       continue
     }
@@ -980,11 +1236,14 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     ...(frontmatter !== undefined ? { frontmatter } : {}),
     ...(design !== undefined ? { design } : {}),
     ...(designs !== undefined ? { designs } : {}),
+    ...(typeName !== undefined ? { type: typeName } : {}),
+    ...(typeLine !== undefined ? { typeLine } : {}),
     images,
     remoteImages,
     tables,
     // absent when the file had none — a default is never stored (PLATFORM §3)
     ...(Object.keys(footnotes).length ? { footnotes } : {}),
+    ...(carets.size ? { carets } : {}),
   }
 }
 
@@ -1050,6 +1309,9 @@ export interface ImportStats {
   duplicateNames: number
   tables: number
   remoteImages: number
+  /** the names the `dangling` links asked for, distinct, first 200 — so the
+   *  report can say WHICH notes were missing, not only how many */
+  danglingNames: string[]
 }
 
 export interface ImportPlan {
@@ -1075,6 +1337,9 @@ export interface ImportPlan {
    * file.
    */
   footnotes: Record<string, string>
+  /** each note's page, by its normalised path — how a caller that planned
+   *  something per FILE (a database's rows, notion.ts) finds the page */
+  paths: Map<string, Page>
 }
 
 const normalizePath = (p: string): string =>
@@ -1119,6 +1384,12 @@ export function planImport(
      * place an id arrives that this app did not mint.
      */
     idTaken?: (id: string) => boolean
+    /**
+     * The id of the space's page type a note's `type:` names, if any
+     * (collections.ts typeByName). Absent, or answering undefined, keeps the
+     * `type:` as front matter on the page — never dropped.
+     */
+    typeOf?: (name: string) => string | undefined
   },
 ): ImportPlan {
   const src = files
@@ -1139,7 +1410,7 @@ export function planImport(
   const usedLabels = new Set(Object.keys(footnotes))
   const stats: ImportStats = {
     files: src.length, pages: 0, blocks: 0, linked: 0, dangling: 0,
-    frontmatter: 0, tables: 0, remoteImages: 0, duplicateNames: 0,
+    frontmatter: 0, tables: 0, remoteImages: 0, duplicateNames: 0, danglingNames: [],
   }
 
   let rootId: string | undefined
@@ -1209,9 +1480,15 @@ export function planImport(
     const page = filePage.get(f.path)!
     const dir = dirOf(f.path)
 
+    const typeId = note.type !== undefined ? opts.typeOf?.(note.type) : undefined
+    if (typeId) page.type = typeId
     if (note.frontmatter !== undefined) {
       stats.frontmatter++
       page.blocks.push(...frontmatterBlocks(note.frontmatter))
+    } else if (note.type !== undefined && !typeId) {
+      // a type this space does not have: the line it came as, kept
+      stats.frontmatter++
+      page.blocks.push(...frontmatterBlocks(note.typeLine ?? `type: ${note.type}`))
     }
     page.blocks.push(...note.blocks)
     if (note.design !== undefined && design === undefined) design = note.design
@@ -1253,15 +1530,41 @@ export function planImport(
 
   // ---- wikilinks, once every page exists ----------------------------------
   const { index, collisions } = linkIndex(src, parsed, filePage, tops.size === 1 ? [...tops][0] : '')
+  const missing = new Set<string>()
+  const miss = (target: string): void => { if (missing.size < 200) missing.add(target.replace(/[#^].*$/, '').trim()) }
+  const look = (target: string): string | undefined => {
+    const id = index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target))
+    if (!id) miss(target)
+    return id
+  }
+  // Where a `#^name` or `#Heading` lands: the BLOCK, on a page of this import.
+  // Read after the id pass above, so a renamed block is found by its new id.
+  const caretsOf = new Map<string, Map<string, Block>>()
+  for (const f of src) {
+    const c = parsed.get(f.path)!.carets
+    if (c) caretsOf.set(filePage.get(f.path)!.id, c)
+  }
+  const byId = new Map(pages.map((p) => [p.id, p]))
+  const linkTo = (here: Page, target: string): string | undefined => {
+    const key = linkKey(target)
+    // `[[#^name]]` / `[[#Heading]]` — Obsidian's link within the same note
+    const pid = key ? index.get(key) ?? opts.resolveExisting?.(key) : target.trim().startsWith('#') ? here.id : undefined
+    if (!pid) miss(target)
+    return pid ? refInto(byId.get(pid), pid, target, caretsOf.get(pid)) : undefined
+  }
   for (const page of pages) {
-    const pl = resolvePageLinks(page.blocks, (target) =>
-      index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target)))
+    const pl = resolvePageLinks(page.blocks, look)
     stats.linked += pl.linked
     stats.dangling += pl.dangling
     for (const b of page.blocks) {
       if (!b.html) continue
-      const r = resolveWikilinks(b.html, (target) =>
-        index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target)))
+      const r = resolveWikilinks(b.html, (target) => linkTo(page, target))
+      // a same-note `[[#^id]]` had no words but its address: give it the
+      // block's own, the way a link made in the editor reads
+      r.html = r.html.replace(/<a href="#p\/([^"/]+)\/([^"]+)">#\^[A-Za-z0-9-]+<\/a>/g, (m, pid: string, bid: string) => {
+        const words = blockPreview(byId.get(pid)?.blocks.find((x) => x.id === bid), 60)
+        return words ? `<a href="#p/${pid}/${bid}">${esc(words)}</a>` : m
+      })
       b.html = r.html
       stats.linked += r.linked
       stats.dangling += r.dangling
@@ -1292,9 +1595,10 @@ export function planImport(
 
   for (const p of pages) stats.blocks += p.blocks.length
   stats.duplicateNames = collisions
+  stats.danglingNames = [...missing].filter(Boolean)
   stats.pages = pages.length
   return {
-    pages, images, stats, footnotes,
+    pages, images, stats, footnotes, paths: filePage,
     ...(design !== undefined ? { design } : {}),
     ...(Object.keys(designs).length ? { designs } : {}),
   }
@@ -1354,8 +1658,34 @@ function linkIndex(
   return { index, collisions: collisions.size }
 }
 
+/**
+ * A wikilink's `#…` fragment, resolved onto the page it named: `#^name` to the
+ * block that ` ^name` marked, `#Heading` (the LAST of `#A#B`, as Obsidian
+ * nests them) to that heading block, by the name-matching rule an embed's
+ * section uses. Either one that finds nothing lands on the page — a link
+ * that still goes somewhere, never a dead one. A page outside this import
+ * (`page` undefined) has no blocks to look in, so it is the page.
+ */
+function refInto(page: Page | undefined, pid: string, target: string, carets?: Map<string, Block>): string {
+  const hash = target.indexOf('#')
+  if (hash < 0 || !page) return pid
+  const frag = target.slice(hash + 1).trim()
+  if (frag.startsWith('^')) {
+    const name = frag.slice(1)
+    // the ` ^name` marker first; else a block that arrived carrying `{#name}`
+    // — the export's spelling for a target Obsidian cannot mark (a fence in a
+    // toggle, say) while its link is still written `[[Page#^name]]`
+    const blk = carets?.get(name)
+    if (blk && page.blocks.includes(blk)) return `${pid}/${blk.id}`
+    return page.blocks.some((b) => b.id === name) ? `${pid}/${name}` : pid
+  }
+  const want = (frag.split('#').pop() ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+  const h = want ? headingsOf(page).find((x) => x.text.toLowerCase() === want) : undefined
+  return h ? `${pid}/${h.id}` : pid
+}
+
 /** Wikilink targets ignore case, a `.md` suffix, and a `#heading`/`^block`
- *  anchor — the model has no in-page anchors, so those land on the page. */
+ *  fragment — which `refInto` reads separately, once the page is known. */
 const linkKey = (raw: string): string =>
   raw.replace(/^\.?\//, '').replace(/[#^].*$/, '').replace(/\.(md|markdown)$/i, '')
     .trim().toLowerCase()

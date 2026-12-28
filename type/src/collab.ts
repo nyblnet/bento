@@ -34,11 +34,12 @@ import './collab.css';
 import { inviteCopy, readerCopy } from './share.ts';
 import { serializeAuto, writeUpdatedFileAs } from '../../kernel/src/save.ts';
 import { lsGet, lsSet } from '../../kernel/src/storage.ts';
-import { offlineEnabled } from '../../kernel/src/net.ts';
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts';
 import {
-  joinFromDoc, onlineTransport, rotateKeys,
+  joinFromDoc, neverShared, onlineTransport, rotateKeys, settleShare, shareState,
   sharingOn, startSharing, stopSharing,
 } from './sync/online.ts';
+import { mountCarets } from './carets.ts';
 import { SyncSession, hostStore, type Peer, type SyncNotice } from './sync/session.ts';
 import type { Store } from './store.ts';
 import type { Editor } from './editor.ts';
@@ -91,14 +92,31 @@ function blockLabel(doc: TypeDoc, blockId: string): string {
 
 // ───────────────────────────────────────────────────────────────── the wire
 
+/** Bring the sync state in the document up to date, before the file is written: the timer
+ *  below may be half a second behind, and hold what was just deleted. */
+export let stampNow = (): void => {};
+
 export function initCollab(store: Store, editor: Editor): void {
   const paper = document.getElementById('paper');
 
+  let lastCaret: ReturnType<Editor['caret']> = null;
   const session = new SyncSession(
     store,
-    () => ({ block: editor.caret()?.id ?? '' }),
-    () => { editor.render(); repaint(); },
+    // The LAST caret in the document, not null, while focus is in the chrome:
+    // a peer reaching for the toolbar has not left the paragraph.
+    () => { const c = editor.caret() ?? lastCaret; lastCaret = c; return { block: c?.id ?? '', at: c?.at, to: c?.to }; },
+    (change) => { editor.applyRemote(change); repaint(); },
+    () => editor.near(),
   );
+  editor.clock = () => session.state?.lamport ?? 0;
+  editor.onCorrected = () => { setTimeout(() => session.flush(), 0); };
+  store.onRefused = () => toast(t('Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.'));
+  editor.onLeftOut = () => toast(t('The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.'));
+  editor.onKept = () => toast(t('Someone deleted this paragraph. What you typed is kept.'));
+  // Remote carets: where each peer is typing, drawn on the page (carets.ts),
+  // and our own caret pushed to them as it moves (throttled in the session).
+  if (paper) mountCarets(session, store, paper);
+  document.addEventListener('selectionchange', () => session.caretMoved());
 
   // Connect to the relay if the current doc is live AND share-eligible.
   // Same-machine tabs already sync unconditionally (BroadcastChannel, wired
@@ -123,9 +141,9 @@ export function initCollab(store: Store, editor: Editor): void {
   // a stamp that is at most a beat stale is exactly as good as one taken at
   // the instant of the click — the state itself is already flushed/diffed.
   let stampT: number | undefined;
+  stampNow = () => { clearTimeout(stampT); session.stampInto(store.doc); };
   store.on(() => {
-    if (!sharingOn(hostStore(store))) return;
-    clearTimeout(stampT);
+    clearTimeout(stampT); // stampInto itself leaves a file whose sharing was stopped alone
     stampT = setTimeout(() => session.stampInto(store.doc), 500) as unknown as number;
   });
 
@@ -139,7 +157,7 @@ export function initCollab(store: Store, editor: Editor): void {
   // ever appeared. A lookup that returns null behind a truthiness guard is the
   // recurring way chrome goes missing here without anything looking broken.
   const bar = document.querySelector('.t-bar');
-  const spacer = document.querySelector('#theme') ?? document.querySelector('#save');
+  const spacer = document.querySelector('#saveSplit') ?? document.querySelector('#save');
   const presenceBox = el('div', 'tc-presence');
   const wrap = el('div', 'tc-wrap');
   const shareB = el('button', 'tc-share-btn');
@@ -168,15 +186,19 @@ export function initCollab(store: Store, editor: Editor): void {
 
   function wireOnlineStatus() {
     const tr = onlineTransport();
+    const offline = offlineEnabled();
     if (!tr) {
       shareB.classList.remove('live', 'connecting');
-      shareB.title = t('Not sharing yet — click to start a live session');
+      shareB.title = offline ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session');
       return;
     }
-    tr.onStatus = () => wireOnlineStatus();
+    // Now, and once more when the caller is done: a transport closed because its
+    // document was replaced reports that while it still counts as the current one,
+    // and the button would stay on "Connecting…" over a document nobody shared.
+    tr.onStatus = () => { wireOnlineStatus(); queueMicrotask(wireOnlineStatus); };
     shareB.classList.toggle('live', tr.status === 'open');
-    shareB.classList.toggle('connecting', tr.status !== 'open');
-    shareB.title = tr.status === 'open'
+    shareB.classList.toggle('connecting', tr.status !== 'open' && !offline);
+    shareB.title = offline ? t('Offline mode is on — nothing leaves this computer.') : tr.status === 'open'
       ? t('Live — this document is being shared')
       : t('Connecting to the live session…');
     if (wrap.classList.contains('open')) renderPanel();
@@ -213,6 +235,16 @@ export function initCollab(store: Store, editor: Editor): void {
   }
 
   let known = new Map(session.peers().map(p => [p.actor, p.name]));
+  session.onSharing((on) => {
+    wireOnlineStatus();
+    renderPanel();
+    toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'));
+  });
+  session.onOldKeys((own) => {
+    wireOnlineStatus();
+    renderPanel();
+    toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'));
+  });
   session.onPeers(() => {
     repaint();
     const now = new Map(session.peers().map(p => [p.actor, p.name]));
@@ -241,8 +273,18 @@ export function initCollab(store: Store, editor: Editor): void {
     return n;
   }
 
+  /** this document went live for the first time, and its own file does not know yet */
+  let saveSoon = false;
+  function toastLive(text = '') {
+    if (session.staysOff(!!text)) { saveSoon = false; return; } // access was reset while the copy was written: it leads nowhere
+    const soon = saveSoon ? t('Save this file too, so it is live the next time you open it.') : '';
+    saveSoon = false;
+    if (text || soon) toast([text, soon].filter(Boolean).join(' '));
+  }
+
   async function goLive() {
-    if (offlineEnabled()) return;
+    if (session.staysOff(true) || offlineEnabled()) return;
+    if (neverShared(hostStore(store))) saveSoon = true;
     session.enableSharing();
     await startSharing(session, hostStore(store));
     wireOnlineStatus();
@@ -309,7 +351,6 @@ export function initCollab(store: Store, editor: Editor): void {
   }
 
   async function inviteToEdit() {
-    await goLive();
     const c = store.doc.collab;
     if (!(c?.room && c.key && c.v === 2 && c.ownerPriv)) {
       toast(t('Only the document owner can mint editor invites'));
@@ -327,29 +368,45 @@ export function initCollab(store: Store, editor: Editor): void {
       if (keep === null) return;
       withHistory = keep;
     }
+    const before = shareState(hostStore(store));
+    let written = false;
+    await goLive();
+    if (session.staysOff()) return; // access was reset: no copy, and it said why
     session.stampInto(store.doc);
+    // The keys are read again: the first share has just given the document its own.
     // Built in share.ts, the one place share copies are minted (and the place
     // test-export-secrets and test-type-share inspect).
-    const clone = await inviteCopy(store.doc, c.ownerPriv, { withHistory });
+    const clone = await inviteCopy(store.doc, store.doc.collab!.ownerPriv!, { withHistory });
     try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' });
-      if (ok) toast(t('Editor copy saved — recipients join live with edit access'));
+      written = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' });
+      if (written) toastLive(t('Editor copy saved — recipients join live with edit access'));
     } catch {
       toast(t('Saving failed'));
     }
+    // no copy was written: the document is as it was
+    if (!written) saveSoon = false;
+    settleShare(session, hostStore(store), before, written);
+    wireOnlineStatus();
   }
 
   async function saveViewOnlyCopy() {
-    await goLive();
     const c = store.doc.collab;
     if (!c?.room || !c.key) { toast(t('This document has no live session to follow')); return; }
+    const before = shareState(hostStore(store));
+    let written = false;
+    await goLive();
+    if (session.staysOff()) return;
     const clone = readerCopy(store.doc);
     try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' });
-      if (ok) toast(t('View-only copy saved — it follows the live session'));
+      written = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' });
+      if (written) toastLive(t('View-only copy saved — it follows the live session'));
     } catch {
       toast(t('Saving failed'));
     }
+    // no copy was written: the document is as it was
+    if (!written) saveSoon = false;
+    settleShare(session, hostStore(store), before, written);
+    wireOnlineStatus();
   }
 
   function renderPanel() {
@@ -433,6 +490,7 @@ export function initCollab(store: Store, editor: Editor): void {
       status.classList.toggle('ok', tr!.status === 'open');
     } else {
       status.textContent = t('○ Not live — turns on when you share');
+      if (neverShared(hostStore(store))) note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }));
     }
 
     const canWrite = copyCanWrite(cme);
@@ -457,13 +515,15 @@ export function initCollab(store: Store, editor: Editor): void {
           renderPanel();
         }, t('Disconnect this document from the live session. Copies keep their last state and can rejoin if you go live again.'));
       } else {
-        action(t('Go live'), false, () => void goLive().then(renderPanel),
-          t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'));
+        action(t('Go live'), false, () => void goLive().then(() => { session.tellTabs(); toastLive(); renderPanel(); }),
+          neverShared(hostStore(store))
+            ? t('Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.')
+            : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'));
       }
-      action(t('Reset access…'), false, async () => {
+      if (!neverShared(hostStore(store))) action(t('Reset access…'), false, async () => {
         if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return;
         await rotateKeys(session, hostStore(store));
-        toast(t('Access reset — only copies saved from now on can join'));
+        toast(sharingOn(hostStore(store)) ? t('Access reset — only copies saved from now on can join') : t('Access reset — copies you sent before can no longer join'));
         renderPanel();
       }, t('Mints brand-new keys. Every previously sent copy stops syncing for good; share fresh copies afterwards.'));
     }
@@ -473,6 +533,8 @@ export function initCollab(store: Store, editor: Editor): void {
   wireOnlineStatus();
   tryJoin();
   store.on(() => tryJoin());
+  // offline mode turned here or in another tab: join if shared, and say what holds now
+  onOfflineSwitch((offline) => { if (!offline) tryJoin(); wireOnlineStatus(); if (wrap.classList.contains('open')) renderPanel(); });
 
   // scripting surface, per PLATFORM §7 (mirrors bento/slides window.bento.sync)
   const w = window as unknown as { bento?: Record<string, unknown> };
@@ -482,7 +544,8 @@ export function initCollab(store: Store, editor: Editor): void {
       peers: () => session.peers(),
       flush: () => session.flush(),
       transports: () => session.transportKinds,
-      share: () => { void goLive(); return store.doc.collab; },
+      // resolves with the block once it is live: the first share gives it its keys
+      share: () => goLive().then(() => { session.tellTabs(); return store.doc.collab; }),
       unshare: () => stopSharing(session, hostStore(store)),
       online: () => onlineTransport()?.status ?? 'off',
     };

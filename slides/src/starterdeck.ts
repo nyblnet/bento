@@ -693,7 +693,9 @@ export function starterDoc(): BentoDoc {
   doc.theme.fontFamily = BODY
   // new charts (＋ Chart, table→chart) inherit the deck's midnight-&-peach family
   doc.theme.chartPalette = [PEACH, STEEL, PEACH_SOFT, STEEL_SOFT, MIST, PEACH_DEEP]
-  doc.theme.tokens = { set: TOKENS }
+  // a copy per deck: a restyle (themes.ts) edits token values in place, and
+  // must never reach the next starterDoc() through this module constant
+  doc.theme.tokens = { set: structuredClone(TOKENS) }
   // the theme: Background/Text are paper and ink, Background 2/Text 2 the ink
   // panel and its mist, accents peach, steel and the text-safe deep peach
   doc.theme.background = THEME.bg1

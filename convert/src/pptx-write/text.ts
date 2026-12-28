@@ -23,6 +23,7 @@
 import { EMU_PER_PX } from '../types.ts'
 import type { Report } from '../report.ts'
 import { typefaceOf } from './fonts.ts'
+import { parseColor, solidFill as paintFill } from './shapes.ts'
 import { scrubC0, x, type XChild, type XNode } from '../xmlout.ts'
 
 // --- input --------------------------------------------------------------------
@@ -52,6 +53,12 @@ export interface TextElIn {
   letterSpacing?: number
   textStroke?: { width: number; color: string; fill?: string }
   placeholder?: string
+  /** the box behind the text: fill, border (drawn inside the edge), corner radius, inner padding; px */
+  boxFill?: string
+  boxStroke?: string
+  boxStrokeWidth?: number
+  boxRadius?: number
+  boxPadding?: number
   colorGradient?: unknown
   shadow?: unknown
   blur?: number
@@ -462,6 +469,38 @@ const firstFont = (stack: string): string => typefaceOf(stack)
 
 const stripTags = (html: string): string => html.replace(/<[^>]*>/g, '')
 
+/** The side of the square a rounded corner takes from PowerPoint's text area:
+ *  a roundRect's own text rectangle is inset by radius × (1 − cos 45°), where
+ *  the CSS box has no such inset. */
+const ROUND_INSET = 1 - Math.SQRT1_2
+
+/** A text element's own box: geometry, fill, border and the text insets. */
+function boxOf(el: TextElIn, report?: Report, where = ''): { geom: XNode; paint: XNode[]; inset: number } {
+  const px = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+  const colour = (css: string | undefined): string | undefined => {
+    if (parseColor(css)) return css
+    report?.add('approximated', 'color-unparsed', where, `text box colour '${css}' not parseable; left out`)
+    return undefined
+  }
+  const fill = colour(el.boxFill)
+  const stroke = px(el.boxStrokeWidth) ? colour(el.boxStroke) : undefined
+  const bw = (parseColor(stroke)?.alpha ?? 0) > 0 ? px(el.boxStrokeWidth) : 0
+  const short = Math.max(Math.min(el.w, el.h), 1)
+  const opacity = clamp(el.opacity ?? 1, 0, 1) // a hand-written deck may leave it out
+  // corners of nothing painted would only move the words
+  const painted = bw > 0 || (parseColor(fill)?.alpha ?? 0) > 0
+  const radius = painted ? Math.min(px(el.boxRadius), short / 2) : 0
+  const geom = radius
+    ? x('a:prstGeom', { prst: 'roundRect' }, [
+        x('a:avLst', undefined, [x('a:gd', { name: 'adj', fmla: `val ${Math.round((radius / short) * 100000)}` })]),
+      ])
+    : x('a:prstGeom', { prst: 'rect' }, [x('a:avLst')])
+  const paint = [paintFill(fill, opacity)]
+  // CSS draws the border inside the box: algn="in"
+  if (bw) paint.push(x('a:ln', { w: pxEmu(bw), algn: 'in' }, [paintFill(stroke, opacity)]))
+  return { geom, paint, inset: Math.max(0, pxEmu(px(el.boxPadding) + bw - radius * ROUND_INSET)) }
+}
+
 /**
  * One bento text element as a finished p:sp. Returns null for an UNFILLED
  * placeholder (#88's skip: present mode hides those, so exporting the prompt
@@ -597,6 +636,7 @@ export function textSp(el: TextElIn, opts: TextSpOpts): XNode | null {
   if (padLost) report?.add('approximated', 'text-field-pad-lost', where, 'zero-padded {{page:N}} exported as a live slide-number field; the pad is lost when PowerPoint re-renders it')
 
   const rot = ((el.rotation % 360) + 360) % 360
+  const box = boxOf(el, report, where)
 
   return x('p:sp', undefined, [
     x('p:nvSpPr', undefined, [
@@ -611,14 +651,14 @@ export function textSp(el: TextElIn, opts: TextSpOpts): XNode | null {
         x('a:off', { x: pxEmu(el.x), y: pxEmu(el.y) }),
         x('a:ext', { cx: pxEmu(el.w), cy: pxEmu(el.h) }),
       ]),
-      x('a:prstGeom', { prst: 'rect' }, [x('a:avLst')]),
-      x('a:noFill'),
+      box.geom,
+      ...box.paint,
     ]),
     x('p:txBody', undefined, [
-      // zero insets + shrink-to-fit, both #88's: bento paints text flush to
-      // its box and the box is authored FIXED — normAutofit keeps overflow
+      // insets of the box's own padding (zero without one) + shrink-to-fit,
+      // both #88's: bento paints text flush to its box and the box is authored FIXED — normAutofit keeps overflow
       // inside it instead of spilling over neighbouring shapes
-      x('a:bodyPr', { wrap: 'square', lIns: 0, tIns: 0, rIns: 0, bIns: 0, anchor: ANCHOR[el.valign] }, [
+      x('a:bodyPr', { wrap: 'square', lIns: box.inset, tIns: box.inset, rIns: box.inset, bIns: box.inset, anchor: ANCHOR[el.valign] }, [
         x('a:normAutofit'),
       ]),
       x('a:lstStyle'),

@@ -319,17 +319,19 @@ export function canonicalAlphaRefs(doc: BentoDoc): boolean {
 export function resolveThemeRefs(doc: BentoDoc): boolean {
   const palette = paletteOf(doc)
   let changed = false
-  for (const slide of doc.slides) {
-    if (applyRefs(slide as unknown as RefHolder, palette)) changed = true
-    for (const el of slide.elements) {
-      if (applyRefs(el as unknown as RefHolder, palette)) changed = true
-    }
+  for (const slide of [...doc.slides, ...(doc.layouts ?? [])]) {
+    if (resolveSlideRefs(slide, palette)) changed = true
   }
-  for (const layout of doc.layouts ?? []) {
-    if (applyRefs(layout as unknown as RefHolder, palette)) changed = true
-    for (const el of layout.elements) {
-      if (applyRefs(el as unknown as RefHolder, palette)) changed = true
-    }
+  return changed
+}
+
+/** Rewrite one slide's referenced literals (its own and its elements') from
+ *  `palette` — what resolveThemeRefs does per slide, and what gives a
+ *  built-in layout the deck's colours (model.builtinLayouts). Mutates. */
+export function resolveSlideRefs(slide: Slide, palette: Palette): boolean {
+  let changed = applyRefs(slide as unknown as RefHolder, palette)
+  for (const el of slide.elements) {
+    if (applyRefs(el as unknown as RefHolder, palette)) changed = true
   }
   return changed
 }

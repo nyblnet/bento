@@ -70,6 +70,8 @@
 // `Object.hasOwn`, never a bare `in` or a truthiness test.
 
 import type { SpacesDoc, Page, SpaceIndex } from './model.ts'
+import { livePages } from './trash.ts'
+import { scanDates } from './atmention.ts'
 
 // ---------------------------------------------------------------------------
 // names
@@ -172,7 +174,8 @@ export interface NameIndex {
 export function nameIndex(doc: SpacesDoc): NameIndex {
   const byName = new Map<string, string>()
   const claims = new Map<string, string[]>()
-  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  // a page in the Trash answers to no name: `[[Name]]` must not resolve into it
+  const pages = livePages(doc)
 
   const claim = (name: string, id: string) => {
     const k = nameKey(name)
@@ -316,13 +319,21 @@ export function scanRuns(html: string): { text: string; runs: Run[] } {
    */
   const pushText = (chunk: string, at: number) => {
     if (!ADDRESSY.test(chunk)) { pushPlain(chunk, at); return }
-    let last = 0
+    // Masked like an address: an @-mention's date token (atmention.ts). It is
+    // the journal entry's title spelled inside a token, and "linking" it would
+    // split `@2026-12-24` into `@` + a link — and the date, and any reminder
+    // on it, would stop being one.
+    const masks: Array<[number, number]> = []
     BARE_URL_RE.lastIndex = 0
-    for (const m of chunk.matchAll(BARE_URL_RE)) {
-      const i = m.index ?? 0
-      pushPlain(chunk.slice(last, i), at + last)
+    for (const m of chunk.matchAll(BARE_URL_RE)) masks.push([m.index ?? 0, (m.index ?? 0) + m[0].length])
+    for (const h of scanDates(chunk)) masks.push([h.at, h.at + h.len])
+    masks.sort((a, b) => a[0] - b[0])
+    let last = 0
+    for (const [i, end] of masks) {
+      if (end <= last) continue
+      pushPlain(chunk.slice(last, Math.max(last, i)), at + last)
       text += SEP
-      last = i + m[0].length
+      last = Math.max(last, end)
     }
     pushPlain(chunk.slice(last), at + last)
   }
@@ -444,7 +455,17 @@ export interface Mention {
 }
 
 /** Block types whose content is literal and must never be scanned. */
-const CODE_TYPES = new Set(['code', 'katex', 'math', 'mermaid', 'embed'])
+const CODE_TYPES = new Set(['code', 'katex', 'math', 'mermaid', 'diagram', 'embed'])
+
+/**
+ * Block types whose html is DERIVED from a value and rewritten on every write,
+ * so it is not prose to link in. A property's readable form is
+ * `propHtml(field, value)`: a relation's names its pages as `[[Title]]` — every
+ * project would otherwise list each of its tasks as an "unlinked mention", and
+ * "Link" would splice an anchor into html the next write throws away (and that
+ * validate() then calls stale).
+ */
+const DERIVED_TYPES = new Set(['prop'])
 
 const SNIPPET_PAD = 60
 
@@ -476,7 +497,8 @@ function scanDoc(
   probes: string[] = [],
 ): Mention[] {
   const out: Mention[] = []
-  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  // text in a page in the Trash mentions nothing
+  const pages = livePages(doc)
   const probe = probes.length && probes.length <= MAX_PROBES ? probes : null
   for (const p of pages) {
     if (!p || typeof p.id !== 'string') continue
@@ -484,9 +506,25 @@ function scanDoc(
     const blocks = Array.isArray(p.blocks) ? p.blocks : []
     for (const b of blocks) {
       if (!b || typeof b.id !== 'string') continue
-      if (typeof b.type === 'string' && CODE_TYPES.has(b.type)) continue
+      if (typeof b.type === 'string' && (CODE_TYPES.has(b.type) || DERIVED_TYPES.has(b.type))) continue
       const html = typeof b.html === 'string' ? b.html : ''
       if (!html) continue
+      // THE SAME "DEFINITELY NOT HERE", ASKED BEFORE THE DECODE when nothing
+      // needs decoding. Without an `&` there is no entity, so every run of the
+      // decoded text below is a verbatim slice of this html and the runs are
+      // joined only by U+0000, which no name contains: a name in the text is
+      // a name in the html. (The case fold agrees too — the only
+      // context-sensitive one, final sigma, sees a non-letter after a run in
+      // both: the `<` here, U+0000 or the end there.) With an `&` it falls
+      // through to the decoded probe below, which is the reason that probe
+      // exists. On a 5,000-page space this skipped the decode for nearly
+      // every block, and the decode was most of opening a page.
+      if (probe && !html.includes('&')) {
+        const lc = html.toLowerCase()
+        let maybe = false
+        for (const q of probe) if (lc.includes(q)) { maybe = true; break }
+        if (!maybe) continue
+      }
       const { text, runs } = scanRuns(html)
       if (!text) continue
       // The pre-filter may only ever say "definitely not here", so it runs on
@@ -569,7 +607,7 @@ export function mentionsOf(doc: SpacesDoc, index: SpaceIndex, pageId: string): M
  * one call that answers "what is this space not linking".
  */
 export function mentionIndex(doc: SpacesDoc, limit = 5000): Map<string, Mention[]> {
-  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  const pages = livePages(doc)
   const owner = new Map<string, string>()
   const all: string[] = []
   for (const p of pages) {
