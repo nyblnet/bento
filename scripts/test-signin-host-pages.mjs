@@ -13,8 +13,8 @@
 // is the REAL directory worker and Roster object (server/directory/src) in this
 // process, against an in-memory store, for every route it has (challenge,
 // setup/start, setup, reset/start, reset, the roster read and reset/void), plus the contract stub
-// scripts/lib/id-signin-directory-stub.mjs for the routes it does not have yet
-// (/v1/web/signin*, /v1/web/signout*), which reads the real object's storage.
+// scripts/lib/id-signin-directory-stub.mjs for signing out everywhere
+// (/v1/web/signout*), which reads the real object's storage.
 // Mailed links are taken from the directory's own mail. https://home.bento.page
 // is an opener page. Every other request is refused and every WebSocket is
 // closed; the rig fails if one was opened.
@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
 import { offboxGuard } from './lib/offbox-guard.mjs'
 import { signinDirectory } from './lib/id-signin-directory-stub.mjs'
-import { parseRos } from '../kernel/src/roster.ts'
+import { buildRos, parseRos } from '../kernel/src/roster.ts'
 import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -189,17 +189,31 @@ for (const o of [HOME, ATTACKER]) {
 await ctx.route(`${DIR}/**`, async (route) => {
   const r = route.request(), u = new URL(r.url())
   const origin = r.headers()['origin'] || ''
-  dirReqs.push({ method: r.method(), path: u.pathname, origin })
+  dirReqs.push({ method: r.method(), path: u.pathname, origin, body: r.postData() })
   const cors = { 'access-control-allow-origin': S, vary: 'Origin', 'content-type': 'application/json' }
   if (u.pathname.startsWith('/v1/web/signin') || u.pathname.startsWith('/v1/web/signout')) {
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST' } })
     let body = null
     try { body = JSON.parse(r.postData() || 'null') } catch {}
-    let [status, out] = (await W.stub.handle(u.pathname, { origin, body })) || [404, { error: 'not-found' }]
+    // signing in is the real directory's; signing out everywhere is still the stub's, whose log the rows read
+    let status, out
+    if (u.pathname.startsWith('/v1/web/signin')) {
+      const res = await W.handler(new Request(r.url(), { method: r.method(), headers: { ...(origin ? { origin } : {}), 'content-type': 'text/plain' }, body: r.postData() || '' }))
+      status = res.status; out = await res.json()
+    } else [status, out] = (await W.stub.handle(u.pathname, { origin, body })) || [404, { error: 'not-found' }]
     if (twist === 'short-nonce' && u.pathname === '/v1/web/signin/challenge') out = { nonce: Buffer.alloc(32, 1).toString('base64url') }
     if (twist === 'other-address' && u.pathname === '/v1/web/signin' && status === 200) out = { address: 'mallory@example.com' }
     if (twist === 'not-yet' && u.pathname === '/v1/web/signout/challenge') { status = 501; out = { error: 'not-implemented' } }
     return route.fulfill({ status, headers: cors, body: JSON.stringify(out) })
+  }
+  const SIGNED = ['/v1/roster/request', '/v1/roster/delete', '/v1/roster/reset/void']
+  if (['lost', 'garbled', 'error'].includes(twist) && SIGNED.includes(u.pathname)) { // the directory acts, and its answer does not arrive
+    await W.handler(new Request(r.url(), { method: 'POST', headers: { origin, 'content-type': 'text/plain' }, body: r.postData() || '' }))
+    if (twist === 'error') return route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: '{"error":"internal"}' })
+    return twist === 'lost' ? route.abort() : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '<html>' })
+  }
+  if (twist === 'incident' && u.pathname === '/v1/roster/request') {
+    return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'incident' }) })
   }
   if (twist === 'del-not-yet' && u.pathname === '/v1/roster/delete/challenge' && r.method() === 'POST') {
     return route.fulfill({ status: 501, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'not-implemented' }) })
@@ -232,6 +246,15 @@ async function authenticator(p) {
   const a = {
     creds: async () => (await c.send('WebAuthn.getCredentials', { authenticatorId })).credentials,
     add: (credential) => c.send('WebAuthn.addCredential', { authenticatorId, credential }),
+    /** a second device beside this one: a security key. Only one of the two answers a prompt at a time (use). */
+    async other() {
+      const { authenticatorId: b } = await c.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'usb', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: false } })
+      this.use = async (which) => {
+        await c.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: which === 'this' })
+        await c.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: b, enabled: which === 'other' })
+      }
+      this.otherCreds = async () => (await c.send('WebAuthn.getCredentials', { authenticatorId: b })).credentials
+    },
   }
   auths.set(p, a)
   return a
@@ -665,6 +688,375 @@ try {
     }
     r = await delNotYet()
     ok(r.s[0] === 'failed' && r.s[1] === 'deletion-not-live' && r.gets === 0 && !r.pend, `"not available yet", no passkey prompt, nothing queued (${r.s}, ${r.gets} get)`)
+
+    // ---- 7. your passkeys: the list, one more, one less ---------------------------------
+    {
+    console.log('\n7   your passkeys: the list, through the real directory')
+    const HOUR = 3_600_000
+    const flat = async (p, sel) => (await p.locator(sel).innerText()).replace(/\s+/g, ' ')
+    const fpOf = async (pub) => hex(await crypto.subtle.digest('SHA-256', Buffer.from(pub, 'base64url'))).slice(0, 8)
+    const reqs = () => dirReqs.filter((d) => d.path === '/v1/roster/request')
+    const snap = async (e) => JSON.stringify([...(await W.store(e))].filter(([k]) => !/^(spent:|pk:)/.test(k)))
+    const mailsTo = (e) => W.mails.filter((m) => m.to === e)
+    const act = async (p, sel, not) => { try { return await click(p, sel, not) } catch { return state(p) } }
+    const shot = (p, name) => process.env.SHOTS ? p.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true }) : null
+    /** An account whose one passkey is on `p`'s own device, a second device beside it, and the passkey page open. */
+    const withList = async (tag, { open = true } = {}) => {
+      await reset(); const p = await fresh(), e = addr(tag)
+      await setUp(p, e); await auths.get(p).other(); await auths.get(p).use('this')
+      await p.goto(`${S}/account`); await settled(p)
+      if (open) await act(p, '#passkeys-ask', ['loading', 'signed-in'])
+      return { p, e, a: auths.get(p) }
+    }
+    const prove = async (p) => { await act(p, '#pk-add', ['passkeys']); return act(p, '#prove-go', ['prove', 'working']) }
+    /** Make the new passkey on the other device, up to the approval screen. */
+    const makeOther = async (x) => { await x.a.use('other'); const s = await act(x.p, '#add-make', ['add-make', 'working']); await x.a.use('this'); return s }
+    const addOther = async (x) => { await prove(x.p); await makeOther(x); return act(x.p, '#add-approve', ['add-approve', 'working']) }
+    /** The page opened afresh, at the directory's time. */
+    const reopen = async (x) => { await x.p.goto(`${S}/account`); await settled(x.p); return act(x.p, '#passkeys-ask', ['loading', 'signed-in']) }
+
+    let x = await withList('pia', { open: false })
+    let g0 = await calls(x.p), n0 = dirReqs.length
+    s = await act(x.p, '#passkeys-ask', ['loading', 'signed-in'])
+    const pia1 = (await W.store(x.e)).get('head').members[0].pub
+    let list = await flat(x.p, '#pk-list'), g1 = await calls(x.p)
+    ok(s[0] === 'passkeys' && list.includes(await fpOf(pia1)) && (await x.p.locator('#pk-list li').count()) === 1, `the list names the account's one passkey as the mails do (${list})`)
+    ok(g1.get === g0.get && dirReqs.length === n0 + 1 && dirReqs[n0].method === 'GET', `looking asks for no passkey and changes nothing (${dirReqs.length - n0} read)`)
+    ok(!/Added/.test(list) && await x.p.locator('#pk-dates').isVisible(), 'before a passkey is used here, when it was added is not shown, and the page says why')
+    ok((await x.p.locator('#pk-list button').count()) === 0 && await x.p.locator('#pk-last').isVisible() && /can’t be removed: nobody could sign in any more/.test(await flat(x.p, '#pk-last')), 'the only passkey has no Remove, and the page says why')
+    await act(x.p, '#pk-dates-go', ['passkeys'])
+    s = await act(x.p, '#prove-go', ['prove', 'working'])
+    list = await flat(x.p, '#pk-list')
+    const recOf = async (e, pub) => (await W.store(e)).get(`pk:${pub}`)
+    ok(s[0] === 'passkeys' && list.includes(`Added ${when((await recOf(x.e, pia1)).addedAt)} at setup.`) && list.includes('You used this one here.') && await x.p.locator('#pk-dates').isHidden(), `once one is used, the list says when and from where, in the mails' words (${list})`)
+    await shot(x.p, '1-one-passkey')
+    const kept = await x.p.evaluate(async () => [JSON.stringify(Object.entries(localStorage)), JSON.stringify(Object.entries(sessionStorage)), document.cookie, location.href, history.state === null, (await indexedDB.databases?.() ?? []).length, 'caches' in window ? (await caches.keys()).length : 0])
+    ok(kept[0] === JSON.stringify([['bento-id-account', x.e]]) && kept[1] === '[]' && kept[2] === '' && kept[3] === `${S}/account` && kept[4] && kept[5] === 0 && kept[6] === 0, `nothing of it is kept in the browser or in the URL (${kept[0]}, ${kept[3]})`)
+    await reopen(x)
+    ok(!/Added/.test(await flat(x.p, '#pk-list')), 'and it is gone when the page is opened again')
+    const bare = (await W.store(x.e)), old = bare.get(`pk:${pia1}`)
+    bare.set(`pk:${pia1}`, { credId: old.credId, signCount: old.signCount })
+    await act(x.p, '#pk-dates-go', ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
+    ok((await flat(x.p, '#pk-list')).includes('When it was added is not known.'), 'a passkey the directory has no date for says so')
+
+    console.log('\n7   the last passkey cannot be removed, whatever the page is made to ask')
+    const force = await x.p.evaluate(async (e) => {
+      const m = await import('/account-client.js')
+      await m.signInHere({ expect: e })
+      const v = await m.passkeysOf(e)
+      return m.removePasskey(v, v.members[0].pub).then(() => 'asked', (err) => err.reason)
+    }, x.e)
+    ok(force === 'last' && reqs().length === 0, `removePasskey itself refuses before any prompt or request (${force}, ${reqs().length} sent)`)
+
+    console.log('\n7   add a passkey: the new one first, then one that is on the account approves')
+    x = await withList('quinn')
+    const before = await snap(x.e), q1 = (await W.store(x.e)).get('head').members[0].pub
+    s = await act(x.p, '#pk-add', ['passkeys'])
+    ok(s[0] === 'prove' && (await calls(x.p)).create === 0, `first the page asks for a passkey of this account, and says what to do without one (${s})`)
+    s = await act(x.p, '#prove-go', ['prove', 'working'])
+    ok(s[0] === 'add-make', `then it explains the two steps (${s})`)
+    s = await makeOther(x)
+    ok(s[0] === 'add-approve' && (await x.a.otherCreds()).length === 1 && reqs().length === 0 && (await snap(x.e)) === before, `the new passkey is on the other device, nothing is sent, the account is as it was (${s})`)
+    await shot(x.p, '2-approve')
+    // the second prompt closed
+    await x.p.evaluate(() => { const c = navigator.credentials; window.__get = c.get; c.get = () => Promise.reject(new DOMException('closed', 'NotAllowedError')) })
+    s = await act(x.p, '#add-approve', ['working'])
+    ok(s[0] === 'add-approve' && await x.p.locator('#approve-again').isVisible() && reqs().length === 0 && (await snap(x.e)) === before && mailsTo(x.e).length === 2,
+      `the approval closed: nothing sent, no mail, the account as it was, and the same screen offers it again (${s}, ${mailsTo(x.e).length} mails, both from the setup)`)
+    await x.p.evaluate(() => { navigator.credentials.get = window.__get })
+    s = await act(x.p, '#add-approve', ['add-approve', 'working'])
+    let pend = (await W.store(x.e)).get('pend')
+    const doneText = await flat(x.p, '[data-for=add-waiting]')
+    ok(s[0] === 'add-waiting' && pend?.change?.op === 'add' && pend.mailed === true && pend.signer === q1, `approved by the passkey of the account: the change waits at the directory (${s})`)
+    ok(doneText.includes(when(pend.ripensAt)) && /waiting/.test(doneText) && /Until then it can’t sign in/.test(doneText) && !/\bis added now|was added|has been added/.test(doneText), 'the page says waiting, until when, and that it cannot sign in yet')
+    const note = mailsTo(x.e).pop()
+    ok(mailsTo(x.e).length === 3 && /is waiting/.test(note.subject) && /\/void#/.test(note.body) && note.body.includes(await fpOf(pend.change.pub)), 'the person is mailed, with the link that stops it')
+    ok(reqs().length === 1 && reqs()[0].origin === S && Object.keys(JSON.parse(reqs()[0].body)).sort().join() === 'assertion,credId,email,reg,ros', `the request holds the change and its proofs, and nothing that could speak about mail (${Object.keys(JSON.parse(reqs()[0].body))})`)
+
+    console.log('\n7   while it waits')
+    s = await act(x.p, '#add-done', ['add-waiting', 'working'])
+    list = await flat(x.p, '#pk-list')
+    const waitBox = await flat(x.p, '#pk-waiting')
+    ok(s[0] === 'passkeys' && list.includes(`Passkey ${await fpOf(pend.change.pub)}`) && list.includes(`Waiting: not added until ${when(pend.ripensAt)}. It can’t sign in yet.`) && waitBox.includes('The link in the email about it stops it.'), `the list shows it as waiting, until when, and how to stop it (${waitBox})`)
+    ok(await x.p.locator('#pk-add').isHidden() && (await x.p.locator('#pk-list button').count()) === 0 && await x.p.locator('#pk-one-at-a-time').isVisible() && await x.p.locator('#pk-last').isHidden(), 'one change at a time: neither Add nor Remove is offered, and the page says so')
+    await shot(x.p, '3-waiting')
+    const sneaky = await x.p.evaluate(async (e) => {
+      const m = await import('/account-client.js'), v = await m.passkeysOf(e)
+      return m.removePasskey({ ...v, waiting: null, live: 2 }, v.members[0].pub).then(() => 'asked', (err) => err.reason)
+    }, x.e)
+    ok(sneaky === 'members' && (await W.store(x.e)).get('head').members.length === 1 && (await W.store(x.e)).get('pend').ros === pend.ros, `the last passkey, forced past the page: the directory refuses an account with none (${sneaky})`)
+    await x.a.use('other')
+    await x.p.goto(`${S}/account`); await settled(x.p)
+    s = await act(x.p, '#switch', ['signed-in', 'working'])
+    ok(s[0] === 'failed' && s[1] === 'not-member', `the waiting passkey does not sign in (${s})`)
+    await x.a.use('this')
+    skew = 72 * HOUR + 60_000
+    s = await reopen(x)
+    list = await flat(x.p, '#pk-list')
+    ok((await W.store(x.e)).get('head').members.length === 2 && (await x.p.locator('#pk-list li').count()) === 2 && (await x.p.locator('#pk-list button').count()) === 2 && !/Waiting/.test(list) && await x.p.locator('#pk-waiting').isHidden(), `72 hours on it is on the account, and either can be removed (${list})`)
+    await x.a.use('other')
+    await plant(x.p, null); await x.p.goto(`${S}/account`); await settled(x.p)
+    s = await act(x.p, '#signin', ['signed-out', 'working'])
+    ok(s[0] === 'signed-in' && (await stored(x.p)) === x.e, `now it signs in (${s})`)
+    await x.a.use('this')
+
+    console.log('\n7   remove a passkey')
+    const twoOf = async (tag) => { const x = await withList(tag); await addOther(x); skew = 72 * HOUR + 60_000; await reopen(x); return x }
+    x = await twoOf('rosa')
+    let head = (await W.store(x.e)).get('head'), first = (await W.store(x.e)).get('link:00000000').ros
+    const r1 = (await parseRos(first)).value.members[0].pub, r2 = head.members.find((m) => m.pub !== r1).pub
+    const removeBtn = async (pub) => `#pk-list button[aria-label="Remove passkey ${await fpOf(pub)}…"]`
+    s = await act(x.p, await removeBtn(r2), ['passkeys'])
+    ok(s[0] === 'prove', `Remove, too, starts with a passkey of the account (${s})`)
+    s = await act(x.p, '#prove-go', ['prove', 'working'])
+    let ask = await flat(x.p, '[data-for=confirm-remove]')
+    let sent = reqs().length
+    ok(s[0] === 'confirm-remove' && ask.includes(await fpOf(r2)) && ask.includes(x.e) && ask.includes('72 hours after you confirm') && !ask.includes('at once'), `asked first: which passkey, which account, that it waits (${ask.slice(0, 120)})`)
+    await shot(x.p, '4-remove')
+    await act(x.p, '#remove-cancel', ['confirm-remove', 'working'])
+    ok(reqs().length === sent && !(await W.store(x.e)).get('pend'), 'Cancel sends nothing')
+    ok((await flat(x.p, '#pk-list')).includes(`${await fpOf(r1)} You used this one here. Added ${when((await recOf(x.e, r1)).addedAt)} at setup.`) && (await flat(x.p, '#pk-list')).includes(`${await fpOf(r2)} Added ${when((await recOf(x.e, r2)).addedAt)} from a browser.`), 'the list marks the passkey used on this visit, and says when and from where each was added')
+    await act(x.p, await removeBtn(r2), ['passkeys'])
+    const mails0 = mailsTo(x.e).length
+    s = await act(x.p, '#remove', ['confirm-remove', 'working'])
+    pend = (await W.store(x.e)).get('pend')
+    ok(s[0] === 'remove-waiting' && pend?.change?.op === 'remove' && pend.change.pub === r2 && pend.signer === r1 && (await flat(x.p, '[data-for=remove-waiting]')).includes(`${when(pend.ripensAt)}. Until then it still works.`), `the removal waits, and the page says until when (${s})`)
+    ok(mailsTo(x.e).length === mails0 + 1 && /\/void#/.test(mailsTo(x.e).pop().body), 'the person is mailed, with the link that stops it')
+    await act(x.p, '#remove-done', ['remove-waiting', 'working'])
+    ok((await flat(x.p, '#pk-list')).includes(`Waiting to be removed at ${when(pend.ripensAt)}. It still works.`) && (await x.p.locator('#pk-list button').count()) === 0, 'the list shows the one that is waiting to go, and offers no second removal')
+    const second = await x.p.evaluate(async ([e, pub]) => {
+      const m = await import('/account-client.js'), v = await m.passkeysOf(e)
+      return m.removePasskey({ ...v, waiting: null }, pub).then(() => 'asked', (err) => err.reason)
+    }, [x.e, r1])
+    ok(second === 'pending' && (await W.store(x.e)).get('head').members.length === 2 && (await W.store(x.e)).get('pend').ros === pend.ros, `removing the other one meanwhile, forced past the page: the directory refuses it, so two changes together cannot leave none (${second})`)
+    skew = 145 * HOUR
+    await reopen(x)
+    ok((await W.store(x.e)).get('head').members.map((m) => m.pub).join() === r1 && (await x.p.locator('#pk-list button').count()) === 0 && await x.p.locator('#pk-last').isVisible(), '72 hours on it is gone, and the one left cannot be removed')
+
+    console.log('\n7   removing the passkey used here takes effect at once, and the page says so before')
+    x = await twoOf('sam')
+    const sam1 = (await parseRos((await W.store(x.e)).get('link:00000000').ros)).value.members[0].pub
+    await act(x.p, await removeBtn(sam1), ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
+    ask = await flat(x.p, '[data-for=confirm-remove]')
+    ok(ask.includes('at once') && ask.includes('can’t be undone') && !ask.includes('72 hours'), 'the confirmation says at once, not 72 hours')
+    const mails1 = mailsTo(x.e).length
+    s = await act(x.p, '#remove', ['confirm-remove', 'working'])
+    head = (await W.store(x.e)).get('head')
+    ok(s[0] === 'removed' && head.members.length === 1 && head.members[0].pub !== sam1 && !(await W.store(x.e)).get('pend') && mailsTo(x.e).length === mails1 + 1, `removed at once, one passkey left, the person mailed (${s})`)
+
+    console.log('\n7   the device that already has the passkey is not offered a second one')
+    x = await withList('tess')
+    const t0 = await snap(x.e)
+    await prove(x.p)
+    const had = (await x.a.creds()).length
+    s = await act(x.p, '#add-make', ['add-make', 'working'])
+    ok(s[0] === 'failed' && s[1] === 'already-here' && (await x.a.creds()).length === had && reqs().length === 0 && (await snap(x.e)) === t0 && await x.p.locator('#failed-unused').isHidden(), `refused on the device, in words; no second passkey made, nothing sent (${s})`)
+
+    x = await twoOf('tia')
+    await prove(x.p) // proved by the passkey on this device; the other one is on the other
+    const o0 = (await x.a.otherCreds()).length
+    s = await makeOther(x)
+    ok(s[1] === 'already-here' && (await x.a.otherCreds()).length === o0, `nor a second one to a device whose passkey was not the one used here (${s})`)
+
+    console.log('\n7   given up, or refused, after the new passkey was made')
+    x = await withList('uma')
+    const u0 = await snap(x.e)
+    await prove(x.p); await makeOther(x)
+    s = await act(x.p, '#approve-cancel', ['add-approve'])
+    ok(s[0] === 'failed' && s[1] === 'add-cancelled' && await x.p.locator('#failed-unused').isVisible() && reqs().length === 0 && (await snap(x.e)) === u0, `cancelled: nothing sent, the account as it was, and the page says the new passkey is unused (${s})`)
+    await act(x.p, '#failed-back', ['failed']); await act(x.p, '#passkeys-ask', ['signed-in'])
+    await act(x.p, '#pk-add', ['passkeys'])
+    ok((await state(x.p))[0] === 'add-make', 'a passkey used on this visit is not asked for again')
+    await makeOther(x)
+    twist = 'incident'
+    s = await act(x.p, '#add-approve', ['add-approve', 'working'])
+    ok(s[0] === 'failed' && s[1] === 'incident' && /security problem, so no passkey can be added right now/.test(await flat(x.p, '#failed-text')) && await x.p.locator('#failed-unused').isVisible() && (await snap(x.e)) === u0, `a directory that answers "incident" is put in plain words (${s})`)
+    twist = null
+    await act(x.p, '#failed-back', ['failed']); await act(x.p, '#passkeys-ask', ['signed-in']); await act(x.p, '#pk-add', ['passkeys']); await makeOther(x)
+    skew = 6 * 60_000
+    s = await act(x.p, '#add-approve', ['add-approve', 'working'])
+    ok(s[0] === 'failed' && s[1] === 'nonce' && (await snap(x.e)) === u0, `approved after more than five minutes: refused in words, nothing changed (${s})`)
+    skew = 0
+    x = await withList('una') // a new one: the virtual security key holds three passkeys and no more
+    await prove(x.p); await makeOther(x)
+    W.env.MAILER.send = () => { throw new Error('refused') }
+    s = await act(x.p, '#add-approve', ['add-approve', 'working'])
+    ok(s[0] === 'failed' && s[1] === 'mail' && !(await W.store(x.e)).get('pend'), `no mail, no change: a notice that cannot be sent stops the addition (${s})`)
+
+    console.log('\n7   the answer is lost after the directory acted: never "nothing changed"')
+    for (const how of ['lost', 'garbled', 'error']) {
+      x = await withList('ria')
+      await prove(x.p); await makeOther(x); twist = how
+      s = await act(x.p, '#add-approve', ['add-approve', 'working'])
+      const said = await flat(x.p, '[data-for=failed]')
+      ok(!!(await W.store(x.e)).get('pend') && s[1] === 'no-answer' && /may have gone through/.test(said) && /delete no passkey/.test(said) && !/Nothing changed/.test(said) && await x.p.locator('#failed-unused').isHidden(), `an addition that waits at the directory (${how}): the page says it does not know, and to delete no passkey (${s})`)
+    }
+    twist = null
+    x = await twoOf('ros')
+    const ros1 = (await parseRos((await W.store(x.e)).get('link:00000000').ros)).value.members[0].pub
+    await act(x.p, await removeBtn(ros1), ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
+    twist = 'lost'
+    s = await act(x.p, '#remove', ['confirm-remove', 'working'])
+    ok((await W.store(x.e)).get('head').members.length === 1 && s[1] === 'no-answer' && !/Nothing changed/.test(await flat(x.p, '[data-for=failed]')), `a removal that took effect at once: the same (${s})`)
+    twist = null
+
+    x = await withList('rue', { open: false })
+    await act(x.p, '#delete-ask', ['signed-in']); twist = 'lost'
+    s = await act(x.p, '#delete', ['confirm-delete', 'working'])
+    ok((await W.store(x.e)).get('pend')?.kind === 'deletion' && s[1] === 'no-answer' && !/Nothing changed/.test(await flat(x.p, '[data-for=failed]')), `a deletion that waits at the directory: the same (${s})`)
+    twist = null
+    r = await stopRun(null, {}).catch(() => null) // control: it can be stopped
+    await reset(); const sp = await fresh(), se = addr('sid')
+    await setUp(sp, se); skew = 15 * DAY
+    const sq = await fresh(); await sq.goto(await mailedLink('reset', se)); await settled(sq); await click(sq, '#make', ['loading', 'ready', 'working']); await sq.close()
+    await plant(sp, se); await sp.goto(`${S}/account`); await settled(sp); await act(sp, '#stop-ask', ['signed-in']); twist = 'error'
+    s = await act(sp, '#stop', ['confirm-stop', 'working'])
+    ok(r?.s[0] === 'reset-stopped' && !(await W.store(se)).get('pend') && s[1] === 'no-answer', `a reset that was stopped: the same (${s})`)
+    twist = null
+
+    console.log('\n7   what changed meanwhile')
+    x = await withList('ned')
+    await addOther(x)
+    skew = 72 * HOUR + 60_000 // the tab stays open until the new passkey has joined
+    await act(x.p, '#add-done', ['add-waiting', 'working'])
+    ok((await x.p.locator('#pk-list li').count()) === 2 && await x.p.locator('#pk-dates').isVisible(), 'a passkey that joined since the sign-in: the page offers to show the dates again')
+    const o1 = (await x.a.otherCreds()).length
+    s = await act(x.p, '#pk-add', ['passkeys'])
+    ok(s[0] === 'prove', `and asks for a passkey again before another one is added (${s})`)
+    await act(x.p, '#prove-go', ['prove', 'working']); s = await makeOther(x)
+    ok(s[1] === 'already-here' && (await x.a.otherCreds()).length === o1, `so its device is not offered a second one (${s})`)
+    x = await withList('tom')
+    await prove(x.p)
+    const link = await mailedLink('reset', x.e), tq = await ctx.newPage(); await authenticator(tq)
+    await tq.goto(link); await settled(tq); await click(tq, '#make', ['loading', 'ready', 'working']); await tq.close()
+    s = await makeOther(x)
+    ok(s[0] === 'failed' && s[1] === 'pending' && (await x.a.otherCreds()).length === 0 && await x.p.locator('#failed-unused').isHidden(), `a change that began to wait since the list was read: no passkey is made for nothing (${s})`)
+    await act(x.p, '#failed-back', ['failed']); await act(x.p, '#passkeys-ask', ['signed-in'])
+    ok(await x.p.locator('#pk-reset-box').isHidden() && await x.p.locator('#pk-stop-reset').isVisible(), 'while a reset waits, no second link is offered, only the way to stop it')
+    // another tab signs in as somebody else while this one stands at a button that acts
+    const AT = {
+      '#pk-reset': async () => {}, '#pk-add': async () => {},
+      '#add-make': async (p) => { await prove(p) },
+      '#delete': async (p) => { await act(p, '#pk-back', ['passkeys']); await act(p, '#delete-ask', ['signed-in']) },
+      '#signout': async (p) => { await act(p, '#pk-back', ['passkeys']); await act(p, '#signout-ask', ['signed-in']) },
+      '#prove-go': async (p) => { await act(p, '#pk-dates-go', ['passkeys']) },
+    }
+    const elsewhere = async (x, button, want) => {
+      const there = addr('yol')
+      await plant(x.p, there)
+      const n = dirReqs.length, g = await calls(x.p), m = W.mails.length
+      s = await act(x.p, button, ['working', ...(want === 'failed' ? ['add-approve'] : [])])
+      await until(async () => (await state(x.p))[0] === want, 3000)
+      s = await state(x.p); const g2 = await calls(x.p)
+      return s[0] === want && dirReqs.length === n && g2.get === g.get && g2.create === g.create && W.mails.length === m && (want === 'failed' || (await x.p.locator('#account').textContent()) === there)
+    }
+    for (const [button, go] of Object.entries(AT)) {
+      if (button === '#pk-add') continue // reads and asks only; the buttons behind it are here
+      x = await withList('xan'); await go(x.p)
+      ok(await elsewhere(x, button, 'signed-in'), `${button}, another account in another tab meanwhile: no prompt, no request, no mail; the page shows that account (${s})`)
+    }
+    x = await twoOf('xiu')
+    const xi = (await W.store(x.e)).get('head').members[0].pub
+    await act(x.p, await removeBtn(xi), ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
+    ok(await elsewhere(x, '#remove', 'signed-in'), `#remove: the same (${s})`)
+    x = await withList('xeb'); await prove(x.p); await makeOther(x)
+    ok(await elsewhere(x, '#add-approve', 'failed') && s[1] === 'add-cancelled' && await x.p.locator('#failed-unused').isVisible(), `#add-approve: nothing is sent, and the page says the new passkey is unused (${s})`)
+    await reset(); const kp = await fresh(), ke = addr('kit')
+    await setUp(kp, ke); skew = 15 * DAY
+    const kq = await fresh(); await kq.goto(await mailedLink('reset', ke)); await settled(kq); await click(kq, '#make', ['loading', 'ready', 'working']); await kq.close()
+    await plant(kp, ke); await kp.goto(`${S}/account`); await settled(kp); await act(kp, '#stop-ask', ['signed-in'])
+    ok(await elsewhere({ p: kp }, '#stop', 'signed-in'), `#stop: the same (${s})`)
+
+    // what a sign-in told about one account never shows on another's page
+    await reset(); const an = addr('ann'), bo = addr('bob')
+    await setUp(await fresh(), bo); const ap = await fresh(); await setUp(ap, an)
+    await ap.goto(`${S}/account`); await settled(ap); await act(ap, '#passkeys-ask', ['signed-in']); await act(ap, '#pk-dates-go', ['passkeys']); await act(ap, '#prove-go', ['prove', 'working'])
+    const annSees = await flat(ap, '#pk-list')
+    // the same key on both accounts is the hardest case: only the account tells them apart
+    const bs = await W.store(bo), as = await W.store(an)
+    for (const [k, v] of as) if (k === 'head' || k.startsWith('link:') || k.startsWith('pk:') || k.startsWith('cid:')) bs.set(k, structuredClone(v))
+    await plant(ap, bo); await act(ap, '#pk-back', ['passkeys']); await until(async () => (await ap.locator('#account').textContent()) === bo)
+    await act(ap, '#passkeys-ask', ['signed-in'])
+    const bobSees = await flat(ap, '#pk-list')
+    ok(/Added/.test(annSees) && !/Added|You used/.test(bobSees) && await ap.locator('#pk-dates').isVisible(), `what the sign-in told about one account is not shown on another's page (${bobSees})`)
+    s = await act(ap, '#pk-add', ['passkeys'])
+    ok(s[0] === 'prove', `and a change to it asks for a passkey first (${s})`)
+
+    // the email's "Cancel, and remove the passkey that asked for it"
+    x = await twoOf('sue')
+    const su1 = (await parseRos((await W.store(x.e)).get('link:00000000').ros)).value.members[0].pub, su2 = (await W.store(x.e)).get('head').members.find((m) => m.pub !== su1).pub
+    await act(x.p, await removeBtn(su2), ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working']); await act(x.p, '#remove', ['confirm-remove', 'working'])
+    const vf = new URLSearchParams(mailsTo(x.e).pop().body.match(/\/void#(\S+)/)[1])
+    const vr = await W.handler(new Request(`${DIR}/v1/void`, { method: 'POST', body: JSON.stringify({ email: x.e, token: vf.get('t'), choice: 'remove' }) }))
+    await reopen(x)
+    pend = (await W.store(x.e)).get('pend')
+    const susBox = await flat(x.p, '#pk-waiting'); list = await flat(x.p, '#pk-list')
+    ok(vr.status === 200 && pend?.kind === 'removal' && susBox.includes(`Passkey ${await fpOf(su1)} is suspended. It is removed at ${when(pend.ripensAt)}.`) && /can’t sign in any more/.test(susBox) && /puts it back/.test(susBox) && list.includes(`${await fpOf(su1)} Suspended: it can’t sign in.`) && !list.includes(`${await fpOf(su2)} Suspended`) && (await x.p.locator('#pk-list button').count()) === 0,
+      `a suspended passkey is shown as one, until when, and what puts it back (${susBox.slice(0, 110)})`)
+    x = await withList('kay')
+    const st = await W.store(x.e), hd = st.get('head'), ck = Buffer.from(await crypto.subtle.exportKey('raw', (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])).publicKey)).toString('base64url')
+    st.set('pend', { kind: 'member', mailed: true, ros: buildRos({ address: x.e, seq: 1, prev: hd.hash, members: [...hd.members, { kind: 'ck', pub: ck, quarantined: false }], dirNonce: 'A'.repeat(54), created: Date.now() }), change: { op: 'add', pub: ck, kind: 'ck' }, requestedAt: Date.now(), ripensAt: Date.now() + 7 * DAY })
+    await reopen(x)
+    list = (await flat(x.p, '#pk-waiting')) + (await flat(x.p, '#pk-list'))
+    ok(list.includes(`A new app key, ${await fpOf(ck)}, is waiting. It is added at ${when(st.get('pend').ripensAt)}.`) && list.includes(`App key ${await fpOf(ck)}`), `an app key is called one, as in the mails, with its own time (${list.slice(0, 90)})`)
+    x = await withList('oli')
+    await prove(x.p)
+    await x.p.evaluate(() => { delete AuthenticatorAttestationResponse.prototype.getPublicKey })
+    s = await makeOther(x)
+    ok(s[1] === 'old-browser' && (await x.a.otherCreds()).length === 0, `a browser that cannot say the new key: told before a passkey is made (${s})`)
+
+    console.log('\n7   a passkey of another account approves nothing here')
+    await reset(); const vic = addr('vic'), wes = addr('wes')
+    await setUp(await fresh(), vic); const pv = await fresh(); await setUp(pv, wes) // pv's device holds wes's passkey alone
+    await plant(pv, vic); await pv.goto(`${S}/account`); await settled(pv); await act(pv, '#passkeys-ask', ['signed-in'])
+    await act(pv, '#pk-add', ['passkeys'])
+    s = await act(pv, '#prove-go', ['prove', 'working'])
+    ok(s[0] === 'failed' && s[1] === 'other-account' && (await stored(pv)) === vic && reqs().length === 0, `refused, and the account here stays (${s}, ${await stored(pv)})`)
+
+    console.log('\n7   the only passkey lost: the way to the reset is on the same page')
+    x = await withList('yan')
+    s = await act(x.p, '#pk-reset', ['passkeys', 'working'])
+    ok(s[0] === 'mailed' && !!linkIn(W.mails, 'reset', x.e) && (await calls(x.p)).get === 0, `one press mails the reset link, no passkey needed (${s})`)
+    const yq = await ctx.newPage(); await authenticator(yq)
+    await yq.goto(linkIn(W.mails, 'reset', x.e)); await settled(yq); await click(yq, '#make', ['loading', 'ready', 'working']); await yq.close()
+    await reopen(x)
+    pend = (await W.store(x.e)).get('pend')
+    const resetBox = await flat(x.p, '#pk-waiting')
+    ok(resetBox.includes(`At ${when(pend.ripensAt)} a new passkey, ${await fpOf(pend.change.pub)}, replaces every passkey below.`), `a waiting reset is shown for what it is (${resetBox.slice(0, 110)})`)
+    s = await act(x.p, '#pk-stop-reset', ['passkeys', 'working'])
+    ok(s[0] === 'confirm-stop', `and can be stopped from here (${s})`)
+    x = await withList('zoe', { open: false })
+    await act(x.p, '#delete-ask', ['signed-in']); await act(x.p, '#delete', ['confirm-delete', 'working']); await act(x.p, '#delete-back', ['deletion-waiting']); await act(x.p, '#passkeys-ask', ['signed-in'])
+    ok((await flat(x.p, '#pk-waiting')).includes(`waiting to be deleted, at ${when((await W.store(x.e)).get('pend').ripensAt)}`) && await x.p.locator('#pk-add').isHidden(), 'a waiting deletion is shown too, and nothing can be added under it')
+
+    console.log('\n7   by keyboard, for a screen reader, and on a narrow phone')
+    x = await twoOf('abe')
+    const focus = () => x.p.evaluate(() => { const a = document.activeElement; return [a.tagName, a.id, (a.getAttribute('aria-label') || a.textContent).trim()] })
+    let f = await focus()
+    ok(f[0] === 'H1' && f[2] === 'Your passkeys', `a new view is announced: the focus is on its heading (${f})`)
+    const stops = []
+    for (let i = 0; i < 7; i++) { await x.p.keyboard.press('Tab'); stops.push((await focus())[2]) }
+    ok(stops.slice(0, 6).join('|') === [...(await x.p.locator('#pk-list button').evaluateAll((b) => b.map((y) => y.getAttribute('aria-label')))), 'Show when they were added…', 'Add a passkey…', 'Back', 'Email me a reset link'].join('|') && /^Remove passkey [0-9a-f]{8}…$/.test(stops[0]) && stops[0] !== stops[1], `Tab goes through every button in order, each Remove with its passkey's name (${stops.slice(0, 6).join(' | ')})`)
+    await x.p.locator('#pk-add').focus(); await x.p.keyboard.press('Enter'); await settled(x.p, ['passkeys'])
+    await x.p.keyboard.press('Tab'); await x.p.keyboard.press('Enter'); await settled(x.p, ['prove', 'working'])
+    await x.p.keyboard.press('Tab'); await x.a.use('other')
+    // the other device has the other passkey, so a new one is made on neither: take the excluded answer as the end of the walk
+    f = await focus()
+    ok((await state(x.p))[0] === 'add-make' && f[1] === 'add-make', `the whole way to "Make the new passkey" without a mouse (${await state(x.p)}, ${f[1]})`)
+    await x.a.use('this')
+    await x.p.setViewportSize({ width: 320, height: 640 })
+    const wide = []
+    for (const v of ['passkeys', 'prove', 'add-make', 'add-approve', 'add-waiting', 'confirm-remove', 'remove-waiting', 'removed', 'failed']) {
+      const o = await x.p.evaluate((v) => {
+        for (const el of document.querySelectorAll('[data-account]')) el.textContent = 'a.very.long.name.indeed.for.an.address@a-rather-long-company-name.example'
+        for (const el of document.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== v
+        return [document.documentElement.scrollWidth, [...document.querySelectorAll(`[data-for="${v}"] button`)].filter((b) => b.offsetHeight > 0 && (b.offsetHeight < 44 || b.getBoundingClientRect().right > 320)).length]
+      }, v)
+      if (o[0] > 320 || o[1]) wide.push(`${v} ${o}`)
+      if (v === 'passkeys') await shot(x.p, '5-phone')
+    }
+    ok(wide.length === 0, `320 px wide, a long address: nothing runs off the side, every button is at least 44 px high (${wide})`)
+    }
 
     const sig = signals.reduce((x, y) => x + y, 0)
     ok(sig === 0, `no page called the WebAuthn Signal API (${sig})`)

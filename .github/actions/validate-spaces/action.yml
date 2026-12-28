@@ -663,3 +663,16 @@ runs:
         slides/node_modules/.bin/esbuild scripts/test-spaces-remote-text.ts --bundle --platform=node --format=esm \
           --outfile="$RUNNER_TEMP/test-spaces-remote-text.mjs"
         node "$RUNNER_TEMP/test-spaces-remote-text.mjs"
+
+    - name: Spaces release rig
+      # What a released space says about itself for good: "What's new" opens a
+      # tag of spaces and not of slides, the licence notices are in the shell,
+      # and the update dialog has six lead-ins to show.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-spaces-release.ts
+
+    - name: Rehearse a spaces release with a throwaway key
+      # release.mjs end to end for this app, into a temp folder: the signed
+      # manifest, the hash, the app id, and every refusal (12 s, full tier).
+      shell: bento-step {0}
+      run: node scripts/test-release-channel.mjs --app spaces

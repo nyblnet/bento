@@ -28,12 +28,12 @@
 // object already holds (every link in the chain was logged before its
 // countersign, roster.js link()).
 //
-// THE SWITCH (PQ_SEALS, a [vars] value, default "off"): seals are made and
-// sent only while it is exactly "on". An identity proof carrying `pq` is
-// refused outright by any agent built before the kernel reserved the field,
-// so the switch stays off until every host that resolves proofs runs that
-// kernel. While it is on, a key that is missing or does not import fails the
-// check-in CLOSED (nothing renewed), exactly as a missing DIR_KEY_JWK does.
+// THE SWITCH (PQ_SEALS, a [vars] value; wrangler.toml ships "on"): seals are
+// made and sent only while it is exactly "on". While it is on, a key that is
+// missing or does not import fails the check-in CLOSED (nothing renewed),
+// exactly as a missing DIR_KEY_JWK does. An agent that REQUIRES seals (it pins
+// the public key) is another step, and a later one: README, "The post-quantum
+// seals".
 //
 // THE KEY: DIR_PQ_KEY, a secret, the 32-byte ML-DSA-65 seed (base64url),
 // minted OFFLINE by the maintainer; DIR_PQ_KID names it. It needs the

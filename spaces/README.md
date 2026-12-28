@@ -257,20 +257,10 @@ pages are one document rather than one file each.
 
 ## Not built yet
 
-- **Fine-grained sharing.** There is a people panel, presence in the page tree
-  and a live session, but no per-person roles or invite links yet — the file is
-  still the capability, so anyone you send it to can edit.
-- **Embeds.** Deliberate: the format is permanent, so a block type ships when
-  its model is right, not when its UI is ready.
-
-  Tables and databases DID ship, as two separate things, which is the whole of
-  working/design/spaces-design.md §2.6. A **table** is content — a `table` block whose
-  `rows` are inline html, with no formulas and nothing that recalculates
-  (`tableOf`/`writeTable` in `src/model.ts`, the pipe-table export in
-  `src/blocks.ts`). A **database** is the tracker: `doc.fields` is the schema, a
-  `prop` block is a value, and a `view` block is a board or a list of them
-  (`src/fields.ts`). Recalculation is bento/dash's, and cross-app data arrives
-  as a snapshot with provenance, never as a nested runtime.
+- **Roles for single people.** *Share → Invite to edit…* saves a copy that joins
+  the live session, *View-only copy…* one that follows it, and *Save a reading
+  copy…* one without the editor. Everybody with an editing copy can edit
+  everything: the file is the capability.
 - **Fetched link previews.** A `link` block is a card for an address on the
   web, and every field in it is typed by the author and stored. Nothing is
   fetched — not at render and not in the editor: reading a url's OpenGraph tags
@@ -280,8 +270,14 @@ pages are one document rather than one file each.
   range inside a block needs an offset pair that survives the concurrent edit
   that moved it, and the format is permanent — so the anchor ships when its
   model is right.
+- **Merging inside a table cell, a page title and the footnotes.** Each is one
+  value under sync: two people changing the same one in the same moment, and one
+  version wins. That needs the kernel.
+- **Language packs.** The nine languages are compiled in; there is no pack
+  channel yet (`packs: false` in `scripts/apps.mjs`).
 
-- **Tables and embeds.** Deliberate: the format is permanent, so a block type
-  ships when its model is right, not when its UI is ready. (Databases DID ship —
-  as the tracker: `doc.fields` is the schema, a `prop` block is a value, and a
-  `view` block is a board or a list of them. `src/fields.ts` is the core.)
+What a table is and is not: a **table** is content — a `table` block whose `rows`
+are inline html, with nothing that recalculates. A **database** is the tracker:
+`doc.fields` is the schema, a `prop` block is a value, and a `view` block is a
+board or a list of them (`src/fields.ts`), with formula and rollup properties
+worked out when they are drawn.

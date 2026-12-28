@@ -46,9 +46,10 @@ export async function pinnedDirectoryKeys(root) {
  * DIRECTORY_PQ_KEYS of the same module ({"<kid>": {alg, pub}}, the kernel's
  * parsePqPins shape), or {} when the module or the export is not there yet.
  * A pin whose algorithm the kernel verifies makes every peer REQUIRE the
- * directory's seals (kernel/src/pqseal.ts), so it is pinned only after the
- * directory has sealed every live chain (deploy, then 24 hours). A malformed
- * set throws.
+ * directory's seals (kernel/src/pqseal.ts), so it is pinned only once every
+ * host that resolves proofs, the native apps included, makes seals for its own
+ * proofs and accepts them in others', and 24 hours after the last of them does
+ * (server/directory/README.md). A malformed set throws.
  */
 export async function pinnedDirectoryPqKeys(root) {
   const file = path.join(root, DIRECTORY_KEYS_MODULE)

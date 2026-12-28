@@ -26,45 +26,44 @@
 //                            takes from a document (default and ceiling: the
 //                            largest file it opens). Rigs only, so the cap has a row.
 //   --check                  run every check below and stop: nothing is written.
-//   --identity               add the bento/id agent (src/identity.ts): the
-//                            library then also talks to the directory and
-//                            opens the sign-in host. A PRODUCTION identity
+//   --identity               add the bento/id agent (src/identity.ts) AND the
+//                            identity port (src/idport.ts): the library talks
+//                            to the directory and opens the sign-in host, and
+//                            documents in the frame ask bento/id (whoami, sign,
+//                            resolve) through a frozen __bentoIdentity after
+//                            the library's own consent dialog, above the
+//                            security floor (B5/M1). A PRODUCTION identity
 //                            build carries the kernel's pinned directory keys
 //                            (kernel/src/directory-keys.ts) and nothing else,
 //                            and only for the library at https://home.bento.page:
 //                            without pinned keys it is refused ("no pinned
-//                            directory keys"). A --dev build may instead pass
+//                            directory keys"). The frame site of an identity
+//                            build must be deployed BEFORE its library (the
+//                            frame accepts a third port; an older frame refuses
+//                            every open). A --dev build may instead pass
 //   --directory-keys <json>  --dev only: the directory's public keys, {"<kid>":
 //                            "<raw P-256 point, base64url>"}, pinned into the build.
 //                            Refused in a production build, with or without
 //                            --identity: a production key comes from the kernel.
-//                            A --dev --identity build with --directory-keys also
-//                            carries the identity PORT: documents in the frame
-//                            ask bento/id (whoami, sign, resolve) through a
-//                            frozen __bentoIdentity, after the library's own
-//                            consent dialog. The frame site of such a build must
-//                            be deployed BEFORE its library (the frame accepts a
-//                            third port; an older frame refuses every open).
-//                            Never in a production build (security ruling ID3, A12).
 //   --directory-pq-keys <json>  --dev, with --directory-keys only: TEST post-quantum
 //                            directory keys, {"<kid>": {alg, pub}} (the kernel's
 //                            parsePqPins). A pin the kernel verifies makes the
 //                            port's resolver REQUIRE the directory's seals. A
 //                            production identity build pins the kernel's
 //                            DIRECTORY_PQ_KEYS (none yet) and nothing else.
-//   --live                   --dev only: the frame's connect-src gains exactly one
-//                            relay origin (as wss: and https:, the second for its
-//                            encrypted blobs), so a document can join its live
-//                            session from the frame. The library's policy and
-//                            both pages' bytes are unchanged. Off by default:
-//                            whether a production build turns it on is the
-//                            maintainer's. The frame then declares that relay to
-//                            the kernel (window.__bentoHostNet, kernel/src/net.ts
-//                            hostRelay; null in every other build). NOTE: no
-//                            released shell connects from the frame yet: their
-//                            kernels predate the declaration (sandboxed()).
-//   --sync-origin <origin>   --live only: that relay (default wss://sync.bento.page,
-//                            the shipped one). wss:// or ws:// and an origin only.
+//   --live                   give the frame's connect-src one relay origin (as
+//                            wss: and https:, the second for its encrypted
+//                            blobs) and declare it to the kernel
+//                            (window.__bentoHostNet, kernel/src/net.ts
+//                            hostRelay; null without --live), so documents that
+//                            opt in can join their live session from the frame.
+//                            In production, the relay is always the shipped
+//                            wss://sync.bento.page; live opens wait for a fresh
+//                            release history (failing closed if unreachable)
+//                            and close if their release is marked unsafe.
+//   --sync-origin <origin>   --dev --live only: replace the shipped relay
+//                            (default wss://sync.bento.page). wss:// or ws://
+//                            and an origin only.
 //
 // Every bundled history must verify against the key the build carries, be for
 // an app the library knows, and be the only one for its app; otherwise the
@@ -207,12 +206,12 @@ if (opt('directory-pq-keys')) {
   try { directoryPqKeys = await pinnedDirectoryPqKeys(root) } catch (e) { die(`--identity: ${e.message}`) }
 }
 // The identity PORT (security ruling ID3, A9 and A12): documents ask bento/id
-// through a third port the frame turns into a frozen `__bentoIdentity`. Only in
-// a --dev --identity build pinning a TEST key file, never in a production
-// build, until the security floor (B5) exists. Eliminated at build time: a
-// production build's library and frame carry none of its code.
-const identityPort = identity && dev && directoryKeySource === 'file'
-if (identityPort) {
+// through a third port the frame turns into a frozen `__bentoIdentity`, above
+// the security floor (B5/M1). Included in every --identity build (eliminated at
+// build time when --identity is absent). A --dev build pinning a --directory-keys
+// file still refuses any production kid or key from kernel/src/directory-keys.ts.
+const identityPort = identity
+if (identity && directoryKeySource === 'file') {
   // a module that is there but unreadable is a broken kernel, never "no production keys": refuse
   let pinned
   try { pinned = await pinnedDirectoryKeys(root) } catch (e) { die(`--identity --dev: the production key module cannot be read, so the test keys cannot be checked against it (${e.message})`) }
@@ -227,24 +226,23 @@ if (identityPort) {
     if (prodPq.some(([k, p]) => k === kid || p.pub === pin.pub)) die(`--identity --dev: the identity port pins test keys only, and ${kid} is a production post-quantum key (${DIRECTORY_KEYS_MODULE})`)
   }
   console.warn('home/web build: IDENTITY PORT build (--dev, test directory keys): documents may ask bento/id; never a release')
+}
+if (identityPort) {
   // the port's resolver bundles the ML-DSA verifier home/web/package.json pins (src/pqverify.ts): exactly that version
   const want = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).dependencies['@noble/post-quantum']
   const got = (() => { try { return JSON.parse(fs.readFileSync(path.join(here, 'node_modules/@noble/post-quantum/package.json'), 'utf8')).version } catch { return null } })()
   if (got !== want) die(`--identity: @noble/post-quantum ${want} is not installed in home/web (${got ?? 'none'}): npm ci --prefix home/web`)
 }
 
-// --- live sessions: --dev only until the maintainer rules on a production default ----
+// --- live sessions -------------------------------------------------------------------
 // A document names its relay in its own collab.room (kernel/src/sync/online.ts),
 // so the frame's connect-src is what holds it to this one: a document naming any
 // other host is refused by the browser. Nothing a document or the library posts
 // reaches this setting, and the kernel's localStorage override is unreachable
-// from the opaque frame.
-// Lifting this refusal is what gives a production frame a relay (its connect-src
-// AND its __bentoHostNet declaration follow `live`). Before it is lifted, either
-// the release floor for live rooms ships or in-place handle writes are off for
-// live opens (export only): see "In-place writes and a relay" in README.md.
+// from the opaque frame. In production, --live pins only the shipped relay
+// (wss://sync.bento.page); --sync-origin is a development seam.
 const live = args.includes('--live')
-if (live) devOnly('--live lets documents join their live session from the frame; a production default is the maintainer\'s ruling')
+if (opt('sync-origin')) devOnly('--sync-origin replaces the shipped relay')
 const syncOrigins = (() => {
   if (!live) { if (opt('sync-origin')) die('--sync-origin needs --live'); return null }
   const u = opt('sync-origin', 'wss://sync.bento.page')
@@ -263,7 +261,7 @@ const syncOrigins = (() => {
   const http = (x.protocol === 'wss:' ? 'https://' : 'http://') + x.host
   return { ws: `${x.protocol}//${x.host}`, http }
 })()
-if (live) console.warn(`home/web build: LIVE build (--dev): documents join their live session through ${syncOrigins.ws}`)
+if (live && dev) console.warn(`home/web build: LIVE build (--dev): documents join their live session through ${syncOrigins.ws}`)
 
 const esbuild = process.env.ESBUILD || path.join(root, 'slides/node_modules/.bin/esbuild')
 if (!fs.existsSync(esbuild)) die(`esbuild not found at ${esbuild} (npm ci --prefix slides, or set ESBUILD)`)
@@ -308,8 +306,7 @@ function bundle(entry, extra = {}) {
   return js.trim()
 }
 const libJs = bundle(identityPort ? 'main-identity-port.ts' : identity ? 'main-identity.ts' : 'library.ts', { __RELEASE_KEY__: key, __HISTORIES__: historyTexts, ...(identity ? { __DIRECTORY_KEYS__: directoryKeys, __DIRECTORY_PQ_KEYS__: directoryPqKeys } : {}) })
-// the frame declares its relay to the kernel (null unless --live, and --live is
-// --dev only): the one switch a production relay would have to pass
+// the frame declares its relay to the kernel (null unless --live)
 const frameJs = bundle('frame.ts', { __HOST_RELAY__: live ? syncOrigins.ws : null })
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }))
 

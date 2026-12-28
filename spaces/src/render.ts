@@ -9,11 +9,12 @@
 // story, native ⌘F, print fidelity and lossless markdown export at once, from
 // one decision.
 
-import { type SpacesDoc, type Page, type Block, loadsRemotely, assetValue, tableOf, linkCard, coverSrc } from './model'
+import { type SpacesDoc, type Page, type Block, loadsRemotely, assetValue, tableOf, linkCard, coverValue } from './model'
 import { proceduralCoverSvg, proceduralCoverFor } from './procedural'
 import { sanitizeInline, inertBody, esc } from './sanitize'
 import { decorateTags } from './tags.ts'
 import { decorateAt } from './atmentionui.ts'
+import { safeColor } from './atmention.ts'
 import { tokenize } from './highlight'
 import { t, locale } from './i18n'
 import { hasAsset } from '../../kernel/src/sync/pictures.ts'
@@ -733,7 +734,7 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
         dot.className = 'sp-prop-dot'
         // colour is a HINT, never the meaning — the label is always present, so
         // this reads correctly in monochrome and without colour vision
-        if (opt.color) dot.style.background = opt.color
+        if (opt.color) dot.style.backgroundColor = opt.color
         val.appendChild(dot)
       }
       const text = document.createElement('span')
@@ -1234,8 +1235,8 @@ function remoteHost(src: string): string {
  * them (scripts/build-spaces-i18n.mjs reads the source). Their call sites say
  * them; this says the part that is identical.
  */
-function remotePlaceholder(
-  src: string, b: Block, opts: RenderOpts, line0: string, action: string,
+export function remotePlaceholder(
+  src: string, b: { alt?: unknown }, opts: Pick<RenderOpts, 'printing' | 'editable' | 'allowRemote'>, line0: string, action: string,
 ): HTMLElement {
   const box = document.createElement('div')
   box.className = 'sp-remote'
@@ -1408,7 +1409,7 @@ export function renderPage(page: Page, doc: SpacesDoc, opts: RenderOpts = {}): H
   // `resolveSrc` is the same lookup an image block goes through, and `coverSrc`
   // is what refuses a remote one — so a cover can never make opening a document
   // a network request (PLATFORM §1).
-  const cover = resolveSrc(coverSrc(page), doc)
+  const cover = coverValue(page, doc)
   if (cover) {
     art.classList.add('sp-has-cover')
     const wrap = document.createElement('div')
@@ -1826,7 +1827,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       const cur = optionOf(field, values.get(groupKey))
       const d = document.createElement('span')
       d.className = 'sp-prop-dot'
-      if (cur?.color) d.style.background = cur.color
+      if (cur?.color) d.style.backgroundColor = cur.color
       set.append(d, document.createTextNode(shownValue(field, values.get(groupKey))))
       meta.appendChild(set)
     }
@@ -1841,7 +1842,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       if (o?.color) {
         const d = document.createElement('span')
         d.className = 'sp-prop-dot'
-        d.style.background = o.color
+        d.style.backgroundColor = o.color
         chip.appendChild(d)
       }
       chip.append(document.createTextNode(shownValue(f2, v)))
@@ -1902,7 +1903,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
 
       const shot = document.createElement('div')
       shot.className = 'sp-gcard-shot'
-      const src = resolveSrc(coverSrc(r.page), doc)
+      const src = coverValue(r.page, doc)
       if (src) {
         const img = document.createElement('img')
         img.src = src
@@ -1964,7 +1965,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         if (o?.color) {
           const d = document.createElement('span')
           d.className = 'sp-prop-dot'
-          d.style.background = o.color
+          d.style.backgroundColor = o.color
           chip.appendChild(d)
         }
         chip.append(document.createTextNode(shownValue(f, v)))
@@ -2072,7 +2073,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         chip.className = 'sp-prop-chip'
         const dot = document.createElement('span')
         dot.className = 'sp-prop-dot'
-        if (opt.color) dot.style.background = opt.color
+        if (opt.color) dot.style.backgroundColor = opt.color
         chip.append(dot, document.createTextNode(opt.label))
         into.appendChild(chip)
       } else if (v !== undefined && v !== null && String(v) !== '') {
@@ -2246,7 +2247,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     ch.className = 'sp-col-head'
     const dot = document.createElement('span')
     dot.className = 'sp-prop-dot'
-    if (opt.color) dot.style.background = opt.color
+    if (opt.color) dot.style.backgroundColor = opt.color
     // a page's column is headed by the page, as a link to it
     if (rel && opt.id) {
       const pg = rctx.byId.get(opt.id)
@@ -2304,7 +2305,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
  *  preview.ts makes, and for the same reason: the theme comes out of a file. */
 const flatColor = (v: unknown): string | null => {
   const s = typeof v === 'string' ? v.trim() : ''
-  return /^#[0-9a-f]{3,8}$/i.test(s) || /^rgb/i.test(s) ? s : null
+  return safeColor(s) || null
 }
 
 const svgEl = (name: string, attrs: Record<string, string | number>): SVGElement => {
@@ -2517,7 +2518,7 @@ function renderWorkload(host: HTMLElement, doc: SpacesDoc, rows: IssueRow[], gro
     chip.className = 'sp-issue-chip'
     const dot = document.createElement('span')
     dot.className = 'sp-prop-dot'
-    dot.style.background = flatColor(b.color) ?? accent
+    dot.style.backgroundColor = flatColor(b.color) ?? accent
     chip.append(dot, document.createTextNode(`${b.label} · ${b.total}`))
     list.appendChild(chip)
   }

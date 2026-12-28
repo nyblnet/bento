@@ -91,6 +91,19 @@ const now = Date.now()
 
 configureApp({ appId: APP, appName: APP, manifestUrl: 'https://example.invalid/m.json' })
 
+// ---- the shared database does not answer yet ---------------------------------
+// A row written now would end the carrying over for good: the target is not empty any more.
+{
+  const factory = Object.getPrototypeOf(indexedDB), real = factory.open, timer = globalThis.setTimeout, clock = performance.now.bind(performance)
+  factory.open = function (name: string, v?: number) { return name === LEGACY ? {} : real.call(this, name, v) }
+  ;(globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => timer(f, ms === 5000 ? 30 : ms, ...a)
+  const kept = await Promise.race([putRecovery({ docId: 'early', title: 'early', json: '' } as any), new Promise((r) => timer(() => r('waits'), 1500))])
+  factory.open = real; globalThis.setTimeout = timer
+  const db = await open(EXPECTED_DB), rows = await readAll(db, 'recovery'); db.close()
+  ok(kept === false && rows.length === 0, `while the shared database does not answer, nothing is written (${kept}, ${rows.length} rows)`)
+  performance.now = () => clock() + 5000 // the pause after a failed open
+}
+
 // ---- first use triggers open + migration -----------------------------------
 const carried = await getRecovery('deck-uuid-1')
 ok((await dbNames()).includes(EXPECTED_DB), `the database is named ${EXPECTED_DB}, not the shared ${LEGACY}`)
@@ -247,12 +260,13 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
 // (the same for every app: once is enough)
 if (APP === 'bento-slides') {
   const factory = Object.getPrototypeOf(indexedDB), real = factory.open, conns: any[] = []
-  let opens = 0, plan: Array<'fail' | 'slow' | 'later'> = [], release = () => {}
+  let opens = 0, plan: Array<'fail' | 'slow' | 'later' | 'silent'> = [], release = () => {}
   factory.open = function (name: string, v?: number) {
     if (name !== EXPECTED_DB) return real.call(this, name, v)
     opens++
     const how = plan.shift()
     if (how === 'fail') throw new DOMException('planted', 'UnknownError')
+    if (how === 'silent') return {} // no answer, ever, as Chromium does when the site data are cleared just then
     const q = real.call(this, name, v)
     if (how === 'slow') {
       // the answer is held back until release()
@@ -295,6 +309,17 @@ if (APP === 'bento-slides') {
   ok(second === 2 && opens === 2, `a second later it is, and the pause after that is longer (${second}, ${opens})`)
   pass(1000); await putRecovery(doc('re-1', 'five')); pass(4050)
   ok(opens === 3 && await putRecovery(doc('re-1', 'six')) === true && await there('re-1') === '[["six"],[]]', 'and once it opens again, the next copy is kept')
+
+  // an open that never answers (the 5 s it is given pass at once here)
+  await cut(); opens = 0; plan = ['silent']; const slowly = globalThis.setTimeout; (globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => slowly(f, ms === 5000 ? 30 : ms, ...a)
+  const mute = await Promise.race([putRecovery(doc('re-1', 'mute')), sleep(1500).then(() => 'waits')]); (globalThis as any).setTimeout = slowly
+  pass(1050); const next6 = await Promise.race([putRecovery(doc('re-1', 'six')), sleep(1500).then(() => 'waits')])
+  ok(mute === false && next6 === true && opens === 2 && await there('re-1') === '[["six"],[]]', `an open that never answers is a failed one, and the next copy is kept (${mute}, ${next6}, ${opens} opens)`)
+  // one that opens after that is closed, or it would be in the way of another version
+  await cut(); plan = ['slow']; (globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => slowly(f, ms === 5000 ? 30 : ms, ...a)
+  const early = await putRecovery(doc('re-1', 'late')); (globalThis as any).setTimeout = slowly; release(); await sleep(20)
+  let shut = false; try { conns.at(-1).transaction('recovery') } catch { shut = true }
+  ok(early === false && shut, `one that opens too late is closed (${early}, ${shut})`); pass(5000); await putRecovery(doc('re-1', 'six'))
 
   // a copy from the visit before, which could not be read when the document was opened
   await cut(); opens = 0; plan = ['fail']
@@ -381,7 +406,15 @@ if (APP === 'bento-slides') {
   let down = true; const opened = factory.open; factory.open = function (n: string, v?: number) { if (down) throw new DOMException('planted', 'UnknownError'); return opened.call(this, n, v) }
   await cut(); setEncryptionPassword('pw'); await clearRecovery('re-9'); const stays = await shared(); down = false
   for (let i = 0; i < 100 && await shared(); i++) await sleep(100)
-  ok(stays && !await shared(), 'the older shared database could not be opened either: its copy is deleted a little later'); old.close(); factory.open = opened
+  ok(stays && !await shared(), 'the older shared database could not be opened either: its copy is deleted a little later')
+  // the same where it never answers
+  await new Promise<void>((r) => { const t = old.transaction('recovery', 'readwrite'); t.oncomplete = () => r(); t.objectStore('recovery').put({ docId: 're-9', at: 1, title: 'PLAIN', json: '{}' }) })
+  let dumb = true; factory.open = function (n: string, v?: number) { return dumb && n === LEGACY ? {} : opened.call(this, n, v) }
+  const timed = globalThis.setTimeout; (globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => timed(f, ms === 5000 ? 30 : ms, ...a)
+  const over = await Promise.race([clearRecovery('re-9').then(() => 'goes on'), sleep(1500).then(() => 'waits')]); const still = await shared(); dumb = false
+  for (let i = 0; i < 100 && await shared(); i++) await sleep(100)
+  ;(globalThis as any).setTimeout = timed
+  ok(over === 'goes on' && still && !await shared(), `nor did it answer: the same (${over})`); old.close(); factory.open = opened
   // somebody sets the password while a copy is asked for the second time
   setEncryptionPassword(null); await putRecovery(doc('re-1', 'PLAIN')); await cut(); plan = ['fail']; const asking = getRecovery('re-1'); await sleep(0); setEncryptionPassword('pw')
   ok(await asking === null, 'the password is set while a copy is asked for again: it is not handed out')
