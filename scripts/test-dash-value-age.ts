@@ -3,24 +3,28 @@
 // Copyright (c) 2026 The Bento authors
 // THE AGE OF A VALUE IS THE SAME HOWEVER A COPY HEARD OF IT.
 //
-//   node scripts/test-dash-value-age.ts            (ACTS=4 takes some minutes, 5 an hour)
+//   node scripts/test-dash-value-age.ts            (ACTS=3 takes two minutes, 4 half an hour)
 //   PART=2/4 …   every fourth of them, from the second
 //   ONLY='DU/XEDU' node scripts/test-dash-value-age.ts
 //
 // Counted, not drawn: two people, one row of a dataset, and every short sequence of what they can do to it.
 //   D delete the row   U undo   E edit the row's cell (in the new column, if there is one)   X add a column
-//   C take a column out
+//   C take a column out   T make a column of numbers text, or numbers again   I put the row in, as the first act of the one: then nobody else has heard of it
 // `AB/CD` are the acts of the one and of the other, apart; `=`, `>` and `<` between two such pairs: both, the second, the
 // first hears what the other did. Each also with the clock of the one or the other ahead, and with either name the greater. Then a third takes it all in: by edits in every order that keeps each person's own, by the
 // states of both, by both in turn, once and twice, and with their files. Everybody has to show the same, and to hold every
 // value to be of the same age: the newest of its edits and of the inserts of its row that named its column (`bornAgain`).
 
 import { Win, copy, sharedBook } from './lib/dash-live-room.ts'
+import { Ages } from './lib/dash-ages.ts'
 
-const ACTS = Number(process.env.ACTS ?? 3), ONLY = process.env.ONLY, [PART, OF] = (process.env.PART ?? '1/1').split('/').map(Number)
+const ACTS = Number(process.env.ACTS ?? 2), ONLY = process.env.ONLY, [PART, OF] = (process.env.PART ?? '1/1').split('/').map(Number)
 let turn = 0
 const F: any = await sharedBook(), NS = '\u001f', ROW = 2, node = `r${NS}t${NS}${ROW}`
 F.sheets = F.sheets.filter((s: any) => s.id === 't')
+/** …the same without the row, for `I` */
+const BARE = copy(F)
+{ const t = BARE.sheets[0]; t.rids = [[1, 1], [3, 2]]; for (const d of Object.values(t.data) as any[]) (d.idx ?? d.v).splice(1, 1) }
 const table = (w: any): any => w.doc.sheets.find((s: any) => s.id === 't')
 const rids = (w: any): number[] => table(w).rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, i) => a + i))
 const own = (w: any): any[] => copy(w.session.log.filter((o: any) => o.a === w.session.actor))
@@ -35,7 +39,7 @@ function told(w: any, ages = true): string {
     if (b && s.rnamed[node]?.includes(c.id) && newer(b, age)) age = b
     if (g && newer(g, age)) age = g
     if (cb && !(age && newer(age, cb))) age = cb
-    out.push(`${c.id}: ${l.map((_, i) => at(i)).join()}${ages && l.includes(ROW) ? ` @${age ?? 0}` : ''}`)
+    out.push(`${c.id}: ${l.map((_, i) => at(i)).map((x) => (typeof x === 'number' ? x : x === null ? '' : `'${x}`)).join()}${ages && l.includes(ROW) ? ` @${age ?? 0}` : ''}`)
   }
   return out.join(' | ')
 }
@@ -45,21 +49,24 @@ function act(w: any, a: string, n: { x: number }): boolean {
   const t = table(w), here = rids(w).includes(ROW), x = t.columns.find((c: any) => c.id[0] === 'x')
   if (a === 'U') return w.did > 0 && (w.did--, w.store.undo(), true)
   if (a === 'D' && here) w.commit({ op: 'deleteRows', sheet: 't', rids: [ROW] })
+  else if (a === 'I' && !here && !w.did) { const at = Object.fromEntries(t.columns.map((c: any) => [c.id, [c.type === 'number' ? 9 : `i${c.id}`]])); w.commit({ op: 'insertRows', sheet: 't', rids: [ROW], at: [1], values: at }) }
   else if (a === 'E' && here) w.commit({ op: 'setCells', sheet: 't', col: (x ?? t.columns.at(-1)).id, rids: [ROW], v: [`e${w.who}${++n.x}`] })
   else if (a === 'X' && !x) w.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: `x${w.who}`, name: `x${w.who}`, type: 'text' }, data: { enc: 'raw', v: rids(w).map((r) => `x${w.who}${r}`) } })
+  else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: t.columns.find((c: any) => c.id === 'b').type === 'text' ? 'number' : 'text' } })
   else if (a === 'C' && t.columns.length > 2) w.commit({ op: 'removeColumn', sheet: 't', col: (x ?? t.columns.at(-1)).id })
   else return false
   w.did++
   return true
 }
 
+const ages = new Ages()
 /** whose name is the greater one decides between two stamps of one number */
 let first = 'p'
 const chance = Math.random
-const people = (): any[] => ['p', 'q'].map((who) => { let k = 0; Math.random = () => ((who === first ? 0.1 : 0.7) + (++k % 7) / 100); const w: any = new Win(copy(F)); Math.random = chance; w.who = who; w.did = 0; return w })
+const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.random = () => ((who === first ? 0.1 : 0.7) + (++k % 7) / 100); const w: any = new Win(copy(base)); Math.random = chance; w.who = who; w.did = 0; return w })
 /** lives the acts; null when one of them cannot be done */
 function live(name: string, ahead: string): any[] | null {
-  const [A, B] = people(), n = { x: 0 }, sentTo = new Map([[A, 0], [B, 0]])
+  const [A, B] = people(name[0] === 'I' ? BARE : F), n = { x: 0 }, sentTo = new Map([[A, 0], [B, 0]])
   if (ahead) (ahead === 'p' ? A : B).session.state.lamport += 10 // (has done other things before)
   const give = (from: any, to: any): void => { const l = own(from); to.session.applyRemote(copy(l.slice(sentTo.get(from)))); sentTo.set(from, l.length) }
   for (const part of name.split(/([=<>])/)) {
@@ -79,17 +86,27 @@ function* orders<T>(a: T[], b: T[]): Iterable<T[]> {
 
 let tried = 0, ways = 0, failures = 0
 const wrong: string[] = [], kinds = new Map<string, number>()
-function check(name: string, names = ACTS > 3 ? ['p', 'q'] : ['p']): void { if (turn++ % OF === PART - 1) for (const ahead of ['', 'p', 'q']) for (first of names) if (!one(name, ahead)) return }
+function check(name: string, names = ACTS > 2 ? ['p', 'q'] : ['p']): void {
+  if (name[0] !== 'I' && !ONLY && name.replace(/[^A-Z]/g, '').length < ACTS) check(`I${name}`, names)
+  if (turn++ % OF === PART - 1) for (const ahead of ['', 'p', 'q']) for (first of names) if (!one(name, ahead)) return }
 function one(name: string, ahead: string): boolean {
+  ages.forget()
   const two = live(name, ahead)
   if (!two) return false
   tried++
   const [A, B] = two, a = own(A), b = own(B)
   const file = [copy(A.file()), copy(B.file())], snap = [A, B].map((w) => copy(w.session.snapshot()))
   const all: Array<[string, any]> = []
-  const fresh = (f: any = F): any => new Win(copy(f)), edits = (w: any, l: any[]): any => { for (const o of l) w.session.applyRemote([copy(o)]); return w }
-  const merge = (w: any, i: number): any => { w.session.state.mergeSnapshot(w.doc, copy(snap[i]).doc, copy(snap[i]).state); return w }, take = (w: any, i: number): any => { const z = copy(snap[i]); w.session.applySnapshot(z.doc, z.state); return w }
-  edits(A, b); edits(B, a)
+  let broke = ''
+  const look = (w: any, on: string): void => { const x = broke ? null : ages.wrong(w); if (x) broke = `after ${on}: ${x}` }
+  const base = name[0] === 'I' ? BARE : F, fresh = (f: any = base): any => new Win(copy(f)), edits = (w: any, l: any[]): any => { for (const o of l) { w.session.applyRemote([copy(o)]); look(w, 'an edit') } return w }
+  const merge = (w: any, i: number): any => { w.session.state.mergeSnapshot(w.doc, copy(snap[i]).doc, copy(snap[i]).state); look(w, 'a state') ; return w }, take = (w: any, i: number): any => { const z = copy(snap[i]); w.session.applySnapshot(z.doc, z.state); look(w, 'a state taken over'); return w }
+  // (a column and its values are two edits and come together, as they were sent)
+  const acts = (l: any[]): any[][] => l.reduce((o: any[][], x) => (x.op === 'cell' && o.at(-1)?.at(-1)?.op === 'ins' ? o.at(-1)!.push(x) : o.push([x]), o), [])
+  for (const x of acts(b)) { A.session.applyRemote(copy(x)); look(A, 'an act of the other') }
+  for (const x of acts(a)) { B.session.applyRemote(copy(x)); look(B, 'an act of the other') }
+  // (as each of them is then, when the other never hears of it)
+  const left = [A, B].map((w, i) => ({ told: told(w), more: own(w).slice([a, b][i].length), asks: w.session.state.wants.length }))
   // (who brings a row back writes into it what another wrote meanwhile: that goes round too)
   const rest: any[] = [], had = new Map([[A, a.length], [B, b.length]])
   for (let more = true, r = 0; more && r < 6; r++) { more = false; for (const [x, y] of [[A, B], [B, A]]) { const l = own(x).slice(had.get(x)); if (l.length) { more = true; had.set(x, had.get(x)! + l.length); rest.push(...l); edits(y, l) } } }
@@ -106,7 +123,7 @@ function one(name: string, ahead: string): boolean {
     all.push([`the file of ${n}, then edits ${m}`, edits(fresh(file[x]), l)], [`the file of ${n}, then state ${m}`, merge(fresh(file[x]), y)], [`the file of ${n}, and that of ${m} merged`, (() => { const w = fresh(file[x]), o = fresh(file[y]), z = copy(o.session.snapshot()); w.session.state.mergeSnapshot(w.doc, z.doc, z.state); o.close(); return w })()])
   }
   // (what a file or a state left out is asked for, and given by anybody who has it)
-  const asked = (): void => { for (const [, w] of all) for (const from of [A, B]) { const l = w.session.state.wants; if (l.length) w.session.receive(copy(from.session.state.give(l))) } }
+  const asked = (): void => { for (const [, w] of all) for (const from of [A, B]) { const l = w.session.state.wants; if (l.length) w.session.receive(copy(from.session.state.give(l))); look(w, 'an answer') } }
   const same = (when: string, l: Array<[string, any]>): boolean => {
     const want = told(l[0][1])
     for (const [how, w] of l) {
@@ -121,23 +138,45 @@ function one(name: string, ahead: string): boolean {
     }
     return true
   }
+  // one of them has heard the other, and closes: whoever comes has what that one shows
+  for (const [i, x] of left.entries()) if (!x.asks) {
+    const w = once(fresh(), [...a, ...b, ...x.more]), v = edits(fresh(file[1 - i]), [...[a, b][i], ...x.more])
+    for (const from of [A, B]) { const l = v.session.state.wants; if (l.length) v.session.receive(copy(from.session.state.give(l))) }
+    for (const [how, z] of [['edits', w], ['edits one by one', edits(fresh(), [...a, ...b, ...x.more])], ['edits, and that one’s echo by itself', once(once(fresh(), [...a, ...b]), x.more)], ['the file of the other, then edits', v]] as Array<[string, any]>) {
+      ways++
+      const got = told(z), kind = `when _ has closed: ${how}`
+      if (got !== x.told && !z.session.state.wants.length) { failures++; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); if (kinds.get(kind)! <= 3) wrong.push(`${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], when ${'pq'[1 - i]} has closed, ${how}:\n        ${got}\n        ${x.told} (${'pq'[i]})`) }
+      z.close()
+    }
+  }
   // twice: before what the two wrote on hearing each other is there, which may cover a difference, and after
+  // …and one who hears it from somebody who had to ask as well, before that one has it and after: a value goes on with its age
+  const others = all.slice(2).filter(([how]) => how.includes('file') || how.includes('state')).map(([, w]) => w), poor = others.filter((w) => w.session.state.wants.length).slice(0, 2)
+  const before = poor.map((w) => copy(w.session.snapshot()))
+  asked()
+  const after = poor.map((w) => copy(w.session.snapshot()))
+  for (const i of [0, 1]) for (const [k, z] of before.entries()) {
+    const w = fresh(file[i])
+    for (const x of [z, ...after]) { w.session.state.mergeSnapshot(w.doc, copy(x).doc, copy(x).state); look(w, 'a state at second hand') }
+    all.push([`the file of ${'pq'[i]}, then what a third had before and after (${k + 1})`, w])
+  }
   asked()
   if (same('at first', all.slice(2))) { for (const [, w] of all.slice(2)) edits(w, rest); asked(); same('in the end', all) }
+  if (broke) { failures++; kinds.set('an age without its value', (kinds.get('an age without its value') ?? 0) + 1); if (kinds.get('an age without its value')! <= 6) wrong.push(`${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${broke}`) }
   for (const [, w] of all) w.close()
   return true
 }
 
-function* words(n: number): Iterable<string> { yield ''; if (n) for (const c of 'DUEXC') for (const r of words(n - 1)) yield c + r }
+function* words(n: number): Iterable<string> { yield ''; if (n) for (const c of 'DUEXCT') for (const r of words(n - 1)) yield c + r }
 const warn = console.warn; console.warn = () => {}
 if (ONLY) check(ONLY, ['p', 'q'])
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
-  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/']) check(name, ['p', 'q'])
+  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U']) check(name, ['p', 'q'])
   const by = (n: number): string[] => [...words(n)]
   // apart all the time
   const l = by(ACTS)
-  for (const a of l) for (const b of l) if (a.length + b.length <= ACTS && (a.length > b.length || (a.length === b.length && a <= b)) && b) check(`${a}/${b}`)
+  for (const a of l) for (const b of l) if (a.length + b.length <= ACTS && b) { if (a.length > b.length || (a.length === b.length && a <= b)) check(`${a}/${b}`); else if (a.length + b.length < ACTS) check(`I${a}/${b}`) }
   // …and with something heard in between
   const s = by(ACTS - 1)
   for (const a of s) for (const b of s) if (a.length + b.length && a.length + b.length < ACTS) for (const how of '=><') for (const c of s) for (const d of s) if (c.length + d.length && a.length + b.length + c.length + d.length <= ACTS && (how !== '>' || a) && (how !== '<' || b)) check(`${a}/${b}${how}${c}/${d}`)

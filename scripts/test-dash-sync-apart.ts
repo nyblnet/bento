@@ -18,7 +18,9 @@
 // Every save goes through saving.ts, as the app's do.
 
 import { DashSync, RoomSocket, SYNC_V, Store, SyncSession, Win, parseDoc, content, copy, online, relayOf, settle, sharedBook, until, words } from './lib/dash-live-room.ts'
+import { Ages } from './lib/dash-ages.ts'
 const saving = await import('../dash/src/saving.ts') as any
+const ages = new Ages()
 const { setEncryptionPassword, encodeDocBody, parseEnvelope, decryptEnvelope } = await import('../kernel/src/save.ts') as any
 /** `--lives`: the random part alone, which waits for nothing */
 const LIVES = process.argv.includes('--lives')
@@ -362,6 +364,14 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   A.close()
 }
 {
+  // …and its place among the tabs, when the state that takes over does not know it
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), ids = (w: any): string => w.doc.sheets.map((s: any) => s.id).join()
+  A.commit({ op: 'setSheet', id: 'zz9', at: 0, sheet: { id: 'zz9', name: 'Z', kind: 'canvas', cells: {} } }); A.commit({ op: 'setSheet', id: 'zz9' }); A.session.delivered(copy(A.session.log)); B.set('B1', 1); B.session.applyRemote(copy(A.session.log)); const z = copy(B.session.snapshot()), st = A.session.state; delete z.state.pos['s\u001fzz9']
+  A.session.applySnapshot(z.doc, z.state); A.store.undo(); const C: any = new Win(F), y = copy(A.session.snapshot()); C.session.applySnapshot(y.doc, y.state)
+  ok(st !== A.session.state && ids(A) === 'zz9,g,t' && ids(C) === ids(A) && !!A.session.state.pos['s\u001fzz9'], `a tab that is brought back stands where it stood (${ids(A)}; ${ids(C)})`)
+  for (const w of [A, B, C]) w.close()
+}
+{
   // the last two sheets, each deleted by somebody else: the one that was deleted last stays, for who has only the other one too
   const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), ids = (w: any): string => w.doc.sheets.map((s: any) => s.id).join()
   A.commit({ op: 'setSheet', id: 'g' }); B.set('B1', 1); B.commit({ op: 'setSheet', id: 't' }); const f = copy(B.file()); A.session.applyRemote(copy(B.session.log)); const C: any = new Win(f); C.session.applyRemote(copy(A.session.log)); const asks = C.session.state.lacking.join(), z = copy(A.session.snapshot()); C.session.applySnapshot(z.doc, z.state)
@@ -692,8 +702,12 @@ console.log('\nrandom lives')
       if (live.length && flat.length) return w.commit({ op: 'setOverrides', sheet: t.id, keys: [`${pick(live as any[]).id}:${pick(flat)}`], v: [rnd() < 0.5 ? { bold: true } : { v, why: 'w' }] })
     }
     open(start)
+    ages.forget()
+    let broke = ''
+    const look = (when: unknown, l: any[]): void => { if (!broke) for (const w of l) { const x = ages.wrong(w); if (x) { broke = x; if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}): at step ${when}, ${w.session.actor}, ${x}`); return } } }
     for (let i = 0; i < steps; i++) {
       step = i; if (skip?.has(i)) continue
+      look(i, wins)
       const w = pick(wins), k = rnd()
       if (!w || k < 0.06) { if (wins.length < 4) open(pick(files)); continue }
       if (k < 0.62) edit(w)
@@ -712,12 +726,14 @@ console.log('\nrandom lives')
     const late = open(start); room.connect(late); pump(late)
     for (const w of all) pump(w)
     // (a sheet that somebody has shown again and a file left out: who lacks it asks, and is sent it)
+    look('end', [...all, late])
     const settleAll = (): void => { for (let i = 0; i < 6; i++) for (const w of [...all, late]) { /* (no time passes here: who misses a value asks again as it would after a while, and who gave it just now gives it again) */ if (w.session.state.wants.length) { for (const x of [...all, late]) x.session.gaveAt = 0; w.session.want(true) } if (w.session.state.lacking.length || w.session.state.gappedActors.length) { for (const x of [...all, late]) x.session.lentAt = 0; w.session.askedAt = 0; w.session.ask(true) } for (const x of [...all, late]) pump(x); for (const x of [...all, late]) (x.session as any).lendRest() } }
     settleAll()
     const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON());
       /* (Of a sheet that a window may not have all of, and says so and asks (`lacking`), only what it shows is compared: files leave out what is known of a deleted sheet, and when nobody has the whole of it any more some know more than others) */
       const part = new Set([...all, late].flatMap((x) => x.session.state.lacking)); for (const f of ['regs', 'births', 'tombs', 'gaps']) for (const n in j[f] ?? {}) if (part.has(n.split('\u001f')[1])) delete j[f][n]
       for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) { const r = (j.regs[n] ??= {})[k]; /* (an older edit that came late: both are known, and the newer counts) */ if (!r || m[k][0] > r[0] || (m[k][0] === r[0] && m[k][1] > r[1])) j.regs[n][k] = m[k] } /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort(), w.doc.sheets.flatMap((s: any) => (s.kind === 'table' && !part.has(s.id) ? s.columns.map((c: any) => [s.id, c.id, w.session.state.pos[`c\u001f${s.id}\u001f${c.id}`]]) : []))]) }
+    look('end, settled', [...all, late])
     let apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
     // …and then all that was deleted is shown again: whoever has it, has all of it, and the others ask
     if (apart < 0) {
@@ -729,13 +745,14 @@ console.log('\nrandom lives')
         const again = all[0].see(); apart = [...all, late].findIndex((w) => w.see() !== again || st(w) !== st(all[0]))
       }
     }
-    let how: string | null = null
+    look('end, all shown', [...all, late])
+    let how: string | null = broke ? 'an age without its value' : null
     if (apart >= 0) {
       const l = [...all, late], see = l[0].see(), o = l[apart].see(); let d = 0
       while (d < see.length && see[d] === o[d]) d++
       // (what differs, so that a life that is cut down stays the same fault)
       const parts = (w: any): any => { const { sheets, ...rest } = JSON.parse(w.see()); return { rest, tabs: sheets.map((s: any) => s.id), ...Object.fromEntries(sheets.flatMap((s: any) => Object.entries(s).map(([k, v]) => [`${s.kind}.${k}`, v]))) } }, [p, r] = [parts(l[0]), parts(l[apart])]
-      how = see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join()
+      how = broke ? how : see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join()
       if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
       if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
@@ -744,7 +761,7 @@ console.log('\nrandom lives')
     return how
   }
   // Lives that ended apart once (2026-12-28), each for a reason of its own: the rows above have those by themselves.
-  const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140]]
+  const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140], [2006213, 70], [2104852, 70], [2208313, 140]]
   if (process.argv.includes('--shrink')) {
     const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
     const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }

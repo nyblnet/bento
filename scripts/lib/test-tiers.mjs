@@ -92,7 +92,7 @@ export const ENTRIES = [
   { rig: 'test-dash-corrected.ts', tier: 'fast', why: 'corrected dataset cells in everything that reads the column, node only (about 1 s here)' },
   { rig: 'test-dash-xlsx-live-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): the import doors, the marks and typing over them. The answers are fast rows in test-dash-xlsx-live.ts' },
   { rig: 'test-dash-parked.ts', tier: 'fast', why: 'dash rows, columns and sheets deleted and brought back, by one person and by three: every cell against the last write to it; node only (about 10 s)' },
-  { rig: 'test-dash-value-age.ts', tier: 'fast', why: 'dash, one row of a dataset, two people, every sequence of up to three acts (four at a release) and every way to hear of it: the same value and the same age; node only (about 25 s)', sweepEnv: { ACTS: '4' } },
+  { rig: 'test-dash-value-age.ts', tier: 'fast', why: 'dash, one row of a dataset, two people, every sequence of up to two acts (three at a release) and the longer ones that were wrong once, and every way to hear of it: the same value and the same age; node only (about 15 s)', sweepEnv: { ACTS: '3' } },
   { rig: 'test-dash-people.ts', tier: 'fast', why: 'dash with every kind of edit at random, one person with undo and several with files, snapshots and a pretend relay; formulas, tabs, datasets, comments; node only (about 20 s)' },
   { rig: 'test-dash-hostile.ts', tier: 'fast', why: 'dash hears wrong edits, snapshots and saved states, one and hundreds; node only (about 6 s)' },
   { rig: 'test-dash-lines-exact.ts', tier: 'fast', why: 'dash inserts and deletes one after another, every range against a plain positional model; node only (about 2 s)' },

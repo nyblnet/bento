@@ -128,7 +128,7 @@ import { boxText, type Box } from '../cellrules.ts'
 import { judgePlacements } from '../placement.ts'
 import { columnWords, formulaNames, tableWord } from '../colnames.ts'
 import { applyCanvasShift, cutsOf, type CanvasShift } from '../gridshift.ts'
-import { applyPatch, readCell, type Patch } from '../store.ts'
+import { applyPatch as storePatch, readCell, type Patch } from '../store.ts'
 import { applyHide, outlineOf } from '../outline.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
 import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
@@ -646,6 +646,36 @@ const newer = (l: number, a: string, r: Reg | undefined): boolean =>
 const older = (l: number, a: string, r: Reg | undefined): boolean =>
   !!r && (l < r[0] || (l === r[0] && a < r[1]))
 const regNewer = (x: Reg, y: Reg | undefined): boolean => newer(x[0], x[1], y)
+/**
+ * A COLUMN OF NUMBERS HOLDS NO TEXT THAT IS EXACTLY A NUMBER, and a column of text no number, whatever way it came: typed here,
+ * heard, or with a state. Somebody may make the column text and take that back while another window writes its values
+ * down again as what they were for a moment. Left as they came, they stood as text in a column of numbers, and every
+ * sum was without them. (Only what is the same both ways: "007" and "1.0" stay what they are.)
+ */
+const NUMBERS: ReadonlySet<string> = new Set(['number', 'money', 'percent'])
+const isPlain = (v: unknown): boolean => typeof v === 'string' && v !== '' && String(Number(v)) === v && Number.isFinite(Number(v))
+function fitting(type: unknown, l: unknown[]): unknown[] {
+  if (type === 'text') return l.some((v) => typeof v === 'number') ? l.map((v) => (typeof v === 'number' ? String(v) : v)) : l
+  return NUMBERS.has(type as string) && l.some(isPlain) ? l.map((v) => (isPlain(v) ? Number(v) : v)) : l
+}
+function asTyped(doc: DashDoc, p: Patch): void {
+  if (p.op !== 'setCells' && p.op !== 'insertRows' && p.op !== 'addColumn' && p.op !== 'setColumn') return
+  const of = (col: string): unknown => tableOf(doc, p.sheet)?.columns.find((c) => c.id === col)?.type
+  if (p.op === 'setCells') p.v = fitting(of(p.col), p.v)
+  else if (p.op === 'insertRows') { for (const [c, l] of Object.entries(p.values ?? {})) { const v = fitting(of(c), l); if (v !== l) p.values = { ...p.values, [c]: v } } }
+  else if (p.data?.enc === 'raw') { const v = fitting(p.op === 'addColumn' ? p.column.type : p.patch.type ?? of(p.col), p.data.v); if (v !== p.data.v) p.data = { ...p.data, v } as typeof p.data }
+}
+/** …and the values that a column has already, when its type is news here */
+function refit(doc: DashDoc, sheet: string, col: string): void {
+  const t = tableOf(doc, sheet), d = t?.data[col], c = t?.columns.find((x) => x.id === col)
+  if (!t || !c || d?.enc !== 'raw') return
+  const v = fitting(c.type, d.v), at = v === d.v ? [] : v.flatMap((x, i) => (x === d.v[i] ? [] : [i]))
+  if (!at.length) return
+  const rids = rleExpand(t.rids)
+  storePatch(doc, { op: 'setCells', sheet, col, rids: at.map((i) => rids[i]), v: at.map((i) => v[i]) })
+}
+function applyPatch(doc: DashDoc, p: Patch): ReturnType<typeof storePatch> { asTyped(doc, p); return storePatch(doc, p) }
+
 /** is what is known here, if anything, older than that? */
 const olderThan = (at: Reg, r: Reg | undefined): boolean => !r || regNewer(at, r)
 const cmpReg = (x: Reg, y: Reg): number => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)
@@ -1856,6 +1886,7 @@ export class DashSync {
       ops.push(this.outward(o) as T)
       return o
     }
+    asTyped(doc, p) // (as everybody will hold it)
     // A sheet brought in whole goes out as its author will hold it (keyComments).
     if (p.op === 'setSheet' && p.sheet) {
       keyComments(p.sheet)
@@ -4450,8 +4481,10 @@ export class DashSync {
       res.changed = true
       if (id[0] === 's') res.structure = true
     }
+    const anew = new Set(rebirths)
     for (const [n, m] of Object.entries(rstate.gaps ?? {})) for (const [k, r] of Object.entries(m)) {
-      const had = this.reg(n, k), g = this.gaps[n]?.[k]
+      // (a value that came here with its row is as old as that; not when the row's insert is only now taken from them)
+      const had = n[0] === 'r' && !anew.has(n) ? this.cellAuth(nodeSheet(n), Number(nodeTail(n)), k, this.rowNames(n, keyCol(k))) : this.reg(n, k), g = this.gaps[n]?.[k]
       if ((had && !regNewer(r, had)) || (g && !regNewer(r, g))) continue
       ;(this.gaps[n] ??= {})[k] = clone(r)
     }
@@ -4590,7 +4623,7 @@ export class DashSync {
         if (node !== DOC_NODE) {
           const b = this.births[node]
           // superseded by a whole-node assignment (a row that is put in says nothing of a column that it does not name)
-          if (b && !regNewer(rr, b) && !(node[0] === 'r' && isVKey(key) && !this.rowNames(node, keyCol(key)))) continue
+          if (b && !regNewer(rr, b) && !(node[0] === 'r' && isVKey(key) && (!this.rowNames(node, keyCol(key)) || (cmpReg(rr, b) === 0 && this.notHere(node, key, rr))))) continue
           const sb = node[0] === 'c' && !isCmNode(node) ? this.births[shNode(nodeSheet(node))] : undefined
           if (sb && !regNewer(rr, sb)) continue // …and a column of a sheet that was put in again (`applySet`)
         }
@@ -4637,6 +4670,15 @@ export class DashSync {
     for (const key of Object.keys(rstate.regs?.[DOC_NODE] ?? {})) {
       if (key.startsWith('names.')) this.foldNameCase(doc, key)
     }
+    // a value that is missing here, and came to them with its row
+    for (const [n, m] of Object.entries(this.gaps)) if (n[0] === 'r') for (const [k, r] of Object.entries(m)) {
+      const b = rstate.births?.[n]
+      if (!isVKey(k) || !b || cmpReg(b, r) !== 0 || !rstate.rnamed?.[n]?.includes(keyCol(k)) || rstate.gaps?.[n]?.[k] || this.reg(n, k)) continue
+      const t = tableOf(rdoc, nodeSheet(n))
+      if (!t?.data[keyCol(k)] || !rleHas(t.rids, Number(nodeTail(n)))) continue
+      this.setReg(n, k, clone(r))
+      this.mergeCellReg(doc, rdoc, theirs, rstate, n, k, r)
+    }
     const hid = Lines.fromJSON(rstate.hid)
     for (const sh of hid.sheets()) for (const ax of ['row', 'col'] as const) this.hid = this.hid.with(sh, ax, this.hid.of(sh, ax).withAll(hid.of(sh, ax)))
     for (const sh of this.hid.sheets()) for (const ax of ['row', 'col'] as const) if (this.rehide(doc, sh, ax)) res.changed = res.structure = true
@@ -4657,11 +4699,16 @@ export class DashSync {
     this.writeLines(doc)
     this.snapRids(doc)
     this.checkGaps(doc)
+    this.refitAll(doc)
     this.agesIn(rstate.ages)
     if (this.gave.size || this.aged.size) this.cameWith(rdoc, rstate, knew, had)
     return res
   }
 
+  /** The columns that somebody has put in, or given another type: what stands in them fits it (`fitting`) */
+  private refitAll(doc: DashDoc): void {
+    for (const t of doc.sheets) if (t.kind === 'table') for (const c of t.columns) { const n = colNode(t.id, c.id); if (this.births[n] || this.births[shNode(t.id)] || this.reg(n, 'type')) refit(doc, t.id, c.id) }
+  }
   /** Edits that wait for a row or a column of a dataset that a state has brought */
   private drainLines(doc: DashDoc, res: ApplyResult): void {
     for (const n of Object.keys(this.pending)) {
@@ -4797,7 +4844,7 @@ export class DashSync {
     const rAt = rsheet ? rleIndex(rsheet.rids, rid) : -1
     // (a value from before the sheet or the column was put in again is not in it, as for an edit that arrives: `applyCell`)
     // (…and a row that was put in, only of the columns that it names)
-    for (const n of [shNode(sh), colNode(sh, col), ...(isVKey(key) && !this.rowNames(node, col) ? [] : [node])]) { const b = this.births[n]; if (b && !regNewer(rr, b)) return }
+    for (const n of [shNode(sh), colNode(sh, col), ...(isVKey(key) && (!this.rowNames(node, col) || this.notHere(node, key, rr)) ? [] : [node])]) { const b = this.births[n]; if (b && !regNewer(rr, b)) return }
     const value = isVKey(key)
       ? (rAt >= 0 && rsheet ? readCell(rsheet.data[col], rAt) : rstate.stash?.[node]?.[key]?.v)
       : (theirs.value(node, key) ?? rstate.stash?.[node]?.[key]?.v)
@@ -4955,6 +5002,7 @@ export class DashSync {
   private putKey(id: string, node: Record<string, unknown>, k: string, v: unknown): void {
     if (k === 'name' && id[0] === 's') delete this.want[nodeSheet(id)]
     writeKey(node, k, v)
+    if (k === 'type' && id[0] === 'c') refit(this.doc, nodeSheet(id), nodeTail(id))
   }
   /** the names this commit gives */
   private renamed: Coming[] | null = null
@@ -5324,6 +5372,8 @@ export class DashSync {
         for (const [n, x] of Object.entries(its)) to[n] = to[n] === undefined ? x : [...to[n] as Op[], ...x as Op[]] // (both only of edits that wait)
         ;(this as unknown as Record<Inside, unknown>)[f] = to
       }
+      // (where the sheet itself stands, when the state that takes over has never heard of it: its insert was in no file any more)
+      if (was.pos[shNode(id)]) this.pos[shNode(id)] ??= was.pos[shNode(id)]
       if (was.base[id]) this.base[id] ??= was.base[id]
       if (was.born[id]) this.born[id] ??= was.born[id]
     }
@@ -5360,7 +5410,7 @@ export class DashSync {
     }
     this.stale = true
     // (an edit that was taken along may have waited for a row that the room's state knows)
-    this.whole(doc, () => { const now: ApplyResult = { changed: false, structure: false }; for (const n of Object.keys(this.pending)) if (n[0] === 'l' && this.blocks.has(n.slice(2))) this.drainPending(doc, n, now); this.drainLines(doc, now); this.writeLines(doc) })
+    this.whole(doc, () => { const now: ApplyResult = { changed: false, structure: false }; for (const n of Object.keys(this.pending)) if (n[0] === 'l' && this.blocks.has(n.slice(2))) this.drainPending(doc, n, now); this.drainLines(doc, now); this.refitAll(doc); this.writeLines(doc) })
     this.checkGaps(doc)
   }
   private stale = false
@@ -7182,7 +7232,7 @@ function opOf(n: string, k: string, v: unknown, r: Reg): Op | null {
  * Every kind of state there is, and what becomes of it when a deleted sheet is left out (`withoutSheets`) and when a window
  * that has the sheet takes over a state without it (`DashSync.succeed`). Both go by this list, and it does not compile
  * with a kind missing: one that `succeed` had forgotten put columns in another order.
- *   inside: by node. Left out, and taken along. (`tombs` and `pos` of the sheet itself stay: that it is deleted, and where it stood)
+ *   inside: by node. Left out, and taken along. (`tombs` and `pos` of the sheet itself stay: that it is deleted, and where it stood, if that is known there)
  *   sheet:  left out and taken along too, each in its own way, in those two
  *   stays:  says nothing of what was in the sheet, and is in the state that takes over
  */

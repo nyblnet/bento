@@ -14,6 +14,7 @@ The version that came out of watching somebody use 0.2.0.
   was deleted and brought back could have its columns in another order for who had been away, or lack
   something typed into it. When two people each deleted one of the last two tabs, copies could show
   different ones. A row put in beside one that had been deleted and brought back could stand elsewhere for the others.
+  Numbers could stand as text in a column whose type somebody had changed and changed back, and were in no sum.
   An undo after a cut and paste could write the old place into a formula. Versions before
   this one are in no room with it; their files open.
 - **Find looks in spreadsheets too.** Ctrl+F finds in cells, in the answers of formulas and
