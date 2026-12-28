@@ -71,7 +71,7 @@ const args = process.argv.slice(2)
 const ONLY = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : ['t8', 'emb', 'd5', 'd7']
 const runs = (s) => ONLY.includes(s)
 
-const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { startServers, holdPorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { guardBrowser, apiLogger } = await import(path.join(ROOT, 'scripts/lib/browser-guard.mjs'))
@@ -113,7 +113,7 @@ const F = (k) => path.join(work, `${k}.bento.html`)
 
 // --- builds ---------------------------------------------------------------------------------------
 async function build(name, extra = []) {
-  const [pl, pf, pr] = await freePorts(3)
+  const [pl, pf, pr] = await holdPorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   const env = { ...process.env }
