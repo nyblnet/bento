@@ -25416,6 +25416,9 @@ Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `
   each by a rule of its own, and three of them had left the note behind. Sync has one place that reads (`readsAs`), one that
   writes into the document (`putVals`, `valShown`), and a record is made only where its note is known;
   `scripts/test-dash-one-value.ts` reads the source for that.
+  **That all copies agree is not enough.** A column of links made one of choices was emptied, on every copy, by its author too: the note
+  was made from the kind before the step and the values were those after it. The rigs with several people ask for agreement; so
+  `scripts/test-dash-alone.ts` does the same acts with sync and without, and what a store without sync shows is the measure.
   **One function reads,** `readValue` in `import.ts`: the change of a column's type and sync both go through it, and what a type keeps
   comes back from its own text as it was. Sync has one value and not the column to go by (`readBack`), so what could be two things
   (1/2/2024, `1,234`) stays the text it is, as does what cannot be read.

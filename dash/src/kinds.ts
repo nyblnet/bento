@@ -236,7 +236,7 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
   let options: string[] | undefined
   if (kind === 'multi') {
     options = Array.isArray(col.options) ? col.options.filter((o) => typeof o === 'string') : []
-    const split = now.map((v) => { const o = optionsIn(v); for (const x of o) if (!options!.includes(x)) options!.push(x); return o.length ? o : null })
+    const split = now.map((v) => { const o = optionsIn(typeof v === 'number' || typeof v === 'boolean' ? String(v) : v); for (const x of o) if (!options!.includes(x)) options!.push(x); return o.length ? o : null })
     if (t.data[col.id] && n && col.kind !== 'multi') out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: split })
   }
 

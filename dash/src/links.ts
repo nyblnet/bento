@@ -291,7 +291,7 @@ export function computedColumns(doc: DashDoc, t: TableSheet, fix?: Fix, fixFor?:
  * Text as linked rids: what a paste, the formula bar, a change of kind and a cell that is shown all go by. The whole text, or
  * each part between commas, is a record of `target` by its primary field (case-insensitive), as the cell displays them,
  * so a copied link cell ("Ada, Bo") pastes back as the same links. Null when one of the names is no record's, or
- * more than one's: then the text stays as it is and is shown, and nothing is picked or left out for anybody.
+ * more than one's, or when the whole is one record's name and its parts are others': then the text stays as it is and is shown, and nothing is picked or left out for anybody.
  */
 export function readsNames(target: TableSheet): (text: string) => number[] | null {
   const named = new Map<string, number>()
@@ -300,8 +300,8 @@ export function readsNames(target: TableSheet): (text: string) => number[] | nul
     if (name) named.set(name, named.has(name) ? -1 : rid)
   }
   return (text) => {
-    const one = named.get(text.trim().toLowerCase())
-    const l = one !== undefined ? [one] : text.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => named.get(x) ?? -1)
+    const one = named.get(text.trim().toLowerCase()), parts = text.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => named.get(x) ?? -1)
+    const l = one === undefined ? parts : parts.length > 1 && !parts.includes(-1) ? [] : [one]
     return l.length && !l.includes(-1) ? [...new Set(l)] : null
   }
 }
