@@ -96,6 +96,8 @@ export interface CollabUiHost {
    * how "Start" and "Invite" end up disagreeing about whether it is on.
    */
   goLive(): Promise<void>
+  /** the connection to the relay is there, or not */
+  linked?(on: boolean): void
 }
 
 export class CollabUi {
@@ -125,7 +127,7 @@ export class CollabUi {
     // page title out of a 220px sidebar.
     for (const p of here.slice(0, 3)) {
       const d = el('span', 'sp-dot', initial(p.name))
-      d.style.background = p.color
+      d.style.backgroundColor = p.color
       d.title = p.name
       wrap.append(d)
     }
@@ -195,6 +197,7 @@ export class CollabUi {
     // sync over BroadcastChannel with no relay at all. The first version of
     // this button reported a peer count of 1 under the words "Not sharing
     // yet", which is a control contradicting itself in one glance.
+    this.host.linked?.(onlineTransport()?.status === 'open')
     const online = st === 'live' || st === 'connecting' || st === 'viewer'
     b.classList.toggle('sp-live-on', st === 'live' || st === 'viewer')
     b.classList.toggle('sp-live-off', !online)
@@ -337,7 +340,7 @@ export class CollabUi {
           item.type = 'button'
           item.className = 'sp-pitem'
           const d = el('span', 'sp-dot', initial(p.name))
-          d.style.background = p.color
+          d.style.backgroundColor = p.color
           item.append(d, el('span', 'sp-pname', p.name))
           const page = store.index.page.get(p.slide)
           const where = [this.roleLabel(p.role), page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')
@@ -453,7 +456,7 @@ export class CollabUi {
           void this.host.goLive().then(() => {
             this.host.session.tellTabs()
             this.sync(); this.host.paintTree()
-            if (this.host.session.staysOff()) return
+            if (this.host.session.staysOff() || !sharingOn(this.host.store)) return
             this.host.status(first ? t('Save this file too, so it is live the next time you open it.') : t('Live — send someone the file to bring them in'))
           })
         }))

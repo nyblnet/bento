@@ -20,6 +20,7 @@
 // out, a page as its own space) sits in the slot of its KIND — exports with
 // the export, Import beside Replace from JSON, the two ways a document arrives.
 
+import { leftSaid } from './sound.ts'
 import { setEncryptionPassword, isEncryptionActive, isBodySealed } from '../../kernel/src/save.ts'
 import { setTabTitle } from './tabtitle.ts'
 import { navKey } from './nav.ts'
@@ -391,7 +392,8 @@ export function openReplaceJson(h: DocHost): void {
       // replaceFromJson parses and applies going BACK (restoregate.ts), so the
       // live docId, collab, file mode and history all stay — for this and
       // bento.loadDoc alike.
-      if (!replaceFromJson(h.store, ta.value)) {
+      const left = replaceFromJson(h.store, ta.value)
+      if (!left) {
         ta.classList.add('sp-ab-bad')
         apply.textContent = t('That is not a bento/spaces document')
         setTimeout(() => { apply.textContent = t('Replace') }, 2000)
@@ -399,7 +401,7 @@ export function openReplaceJson(h: DocHost): void {
       }
       h.repaint()
       close()
-      h.notice(t('Document replaced — ⌘Z undoes'))
+      h.notice(t('Document replaced — ⌘Z undoes') + (left.length ? ` · ${leftSaid(left)}` : ''))
     }, true)
     body.append(actions(button(t('Cancel'), close), apply))
     queueMicrotask(() => ta.focus())

@@ -171,7 +171,7 @@ export function personChip(raw: string, p: Person, o: ChipOpts = {}): HTMLElemen
     styleChip(root)
     const dot = document.createElement('span')
     dot.className = 'd'
-    dot.style.background = personColor(p)
+    dot.style.backgroundColor = personColor(p)
     dot.textContent = initialOf(p.name)
     const l = document.createElement('span')
     l.className = 'l'
@@ -425,7 +425,7 @@ export class AtMentions {
       pop.classList.add('sp-atperson')
       const head = el('div', 'sp-atperson-head')
       const dot = el('span', 'sp-dot', initialOf(p.name))
-      dot.style.background = personColor(p)
+      dot.style.backgroundColor = personColor(p)
       head.append(dot, el('strong', '', p.name))
       pop.append(head)
       const list = (caption: string, pages: Page[]) => {
@@ -679,7 +679,7 @@ export class AtMentions {
         if (ql && !n.startsWith(ql) && !n.split(' ').some((part) => part.startsWith(ql))) continue
         const dot = el('span', 'sp-result-ico')
         const d = el('span', 'sp-dot', initialOf(p.name))
-        d.style.background = personColor(p)
+        d.style.backgroundColor = personColor(p)
         dot.append(d)
         people.push({
           icon: dot, label: p.name,
