@@ -1903,7 +1903,8 @@ export class Editor {
     this.lostBar = null
     if (!this.lost.length) return
     const bar = el('div', 'sp-banner sp-lostwords')
-    const said = this.lost.slice(0, 6).map((m) => { const w = saidIn(m); return `“${w.length > 80 ? `${w.slice(0, 80)}…` : w}”` }).join(' ')
+    const short = (w: string): string => (w.length > 80 ? w.slice(0, 80) + '…' : w)
+    const said = this.lost.slice(0, 6).map((m) => '“' + short(saidIn(m)) + '”').join(' ')
     bar.append(el('span', '', t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') })))
     const button = (label: string, cls: string, run: () => void): void => {
       const b = el('button', cls, label) as HTMLButtonElement

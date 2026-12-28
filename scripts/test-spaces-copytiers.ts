@@ -626,7 +626,10 @@ console.log('\nevery builder routes through projectForCopy (source)')
   const handStrip: string[] = []
   for (const f of files) {
     const s = rd(f)
-    if (/delete [\w.]+\.collab\b/.test(s)) handStrip.push(`${f}: delete .collab`)
+    // two that are no copy, pinned as written: the OPEN document loses its room when it is made from a template, and when it is a
+    // damaged shared space (main.ts `held`: read only, not live)
+    const open: Record<string, RegExp> = { 'model.ts': /delete doc\.template\n  delete doc\.collab\n  doc\.docId = mint\(\)/, 'main.ts': /if \(held\) delete doc\.collab\n/ }
+    if (/delete [\w.]+\.collab\b/.test(open[f] ? s.replace(open[f], '') : s)) handStrip.push(`${f}: delete .collab`)
     if (/collabFor(Reader|Invite)\(/.test(s)) handStrip.push(`${f}: collabFor*`)
     // and no HISTORY field is stripped by name: the class drops it, from the
     // map, so a copy rule added later covers it without anyone remembering.

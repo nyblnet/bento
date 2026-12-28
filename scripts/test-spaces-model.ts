@@ -744,8 +744,8 @@ for (const [label, input, err] of [
   ok(/layout === 'gallery'/.test(render), 'a view can be a gallery')
   ok(nextLayout('table') === 'gallery' && VIEW_LAYOUTS.includes('gallery'),
     '…reachable from the one layout control, which cycles through it')
-  ok(/resolveSrc\(coverSrc\(r\.page\), doc\)/.test(render),
-    '…and a card asks coverSrc for the picture, so a remote cover is refused there too')
+  ok(/coverValue\(r\.page, doc\)/.test(render),
+    '…and a card asks coverValue for the picture, so a remote cover is refused there too')
   ok(/sp-gcard-bare/.test(render),
     '…and a page with no cover gets a panel of its own rather than a hole')
   ok(/pickCover\(pageId: string\)/.test(ed2), 'a cover is chosen through the editor')
