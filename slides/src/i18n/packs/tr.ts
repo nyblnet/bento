@@ -1558,4 +1558,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Otomatik geçişi sürdür (A)",
   "Pause or resume auto-advance": "Otomatik geçişi duraklat veya sürdür",
   "Auto-advance waits while the show’s window is covered or minimised.": "Gösteri penceresi örtülüyken veya simge durumundayken otomatik geçiş bekler.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Bu belge, bu tarayıcıda kurtarma kopyası tutmak için fazla büyük. Değişikliklerinizi korumak için dosyayı kaydedin.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Bu cihazda kurtarma kopyası için yer yok. Değişikliklerinizi korumak için dosyayı kaydedin.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Bu belge, bu tarayıcıda kurtarma kopyası tutmak için fazla büyük. Yalnızca o kopya eksik: değişiklikleriniz dosyaya kaydedildi.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Bu cihazda kurtarma kopyası için yer yok. Yalnızca o kopya eksik: değişiklikleriniz dosyaya kaydedildi.",
 }

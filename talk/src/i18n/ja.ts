@@ -537,6 +537,8 @@ export const ja: Catalog = {
   "The relay keeps a live talk for 30 days after anyone last used it. Your saved file is the record.": "リレーは、最後に誰かが使ってから 30 日間ライブのトークを保持します。記録として残るのは保存したファイルです。",
   "The same channels, no messages, a new identity": "同じチャンネル、メッセージなし、新しい識別情報",
   "This browser kept a different version of this talk than the file holds.": "このブラウザーには、ファイルの内容とは異なるバージョンのトークが残っています。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "このドキュメントは大きすぎるため、このブラウザーに復元用コピーを保存できません。変更を残すにはファイルを保存してください。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "このデバイスには復元用コピーを保存する空きがありません。変更を残すにはファイルを保存してください。",
   "This browser kept {n} message(s) that are not in this file.": "このブラウザーには、このファイルにないメッセージが {n} 件残っています。",
   "This channel": "このチャンネル",
   "This channel already has {n} pinned messages. Unpin one first.": "このチャンネルにはすでに {n} 件のピン留めがあります。先に 1 件外してください。",

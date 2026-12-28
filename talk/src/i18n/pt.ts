@@ -540,6 +540,8 @@ export const pt: Catalog = {
   "The relay keeps a live talk for 30 days after anyone last used it. Your saved file is the record.": "O retransmissor mantém uma conversa ao vivo por 30 dias depois do último uso. Seu arquivo salvo é o registro.",
   "The same channels, no messages, a new identity": "Os mesmos canais, sem mensagens, uma nova identidade",
   "This browser kept a different version of this talk than the file holds.": "Este navegador guardou uma versão desta conversa diferente da que está no arquivo.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Este documento é grande demais para uma cópia de recuperação neste navegador. Salve o arquivo para manter suas alterações.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Não há espaço para uma cópia de recuperação neste dispositivo. Salve o arquivo para manter suas alterações.",
   "This browser kept {n} message(s) that are not in this file.": "Este navegador guardou {n} mensagem(ns) que não estão neste arquivo.",
   "This channel": "Este canal",
   "This channel already has {n} pinned messages. Unpin one first.": "Este canal já tem {n} mensagens fixadas. Desafixe uma primeiro.",

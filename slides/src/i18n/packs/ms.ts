@@ -1560,4 +1560,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Sambung maju automatik (A)",
   "Pause or resume auto-advance": "Jeda atau sambung maju automatik",
   "Auto-advance waits while the show’s window is covered or minimised.": "Maju automatik menunggu selagi tetingkap tayangan terlindung atau diminimumkan.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Dokumen ini terlalu besar untuk salinan pemulihan dalam pelayar ini. Simpan fail untuk mengekalkan perubahan anda.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Tiada ruang untuk salinan pemulihan pada peranti ini. Simpan fail untuk mengekalkan perubahan anda.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Dokumen ini terlalu besar untuk salinan pemulihan dalam pelayar ini. Hanya salinan itu yang tiada: perubahan anda telah disimpan dalam fail.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Tiada ruang untuk salinan pemulihan pada peranti ini. Hanya salinan itu yang tiada: perubahan anda telah disimpan dalam fail.",
 }
