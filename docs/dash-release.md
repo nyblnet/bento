@@ -25,6 +25,11 @@ list of August is done but for the points below; it is in this file's history.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in
   what is shown.
+- **Sync, a value that nobody has any more.** Two people type in the same cell of a column that a third has deleted, and the
+  one who typed last closes the window: what is in a deleted column is in no file and not in the room, so that value is gone. When a
+  fourth, who has not heard of the delete, puts the column in again (by giving it another type), one window can show the older of
+  the two values in that cell and another none. It stays so until somebody writes in the cell, and that is what helps. One random
+  life in 300,000; `test-dash-sync-apart.ts` knows it by its cause and counts it apart.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside
@@ -39,6 +44,13 @@ list of August is done but for the points below; it is in this file's history.
   `viewport-fit=cover` out. With it the row numbers, the name box, "New sheet" and the tab menu lie under the
   notch; only the top bar keeps clear of it by itself. To be changed when the grid, tabs and panels do too.
 - Four rules in `panels.css` style nothing (`.dp-left`, `.dp-sheet`, `.dp-add`, `.dp-icon`).
+
+For after 0.3.0:
+
+- A quiet mark at a cell whose newest value is known to be missing and that nobody can give, the same for all.
+- `31/12/2024` typed in a date column stays text without a word. It should say so at the cell.
+- An undo that cannot be carried out says why and stays, and what was done before it cannot be undone either. After the second try it
+  should be possible to go past it, saying so.
 
 The limits of everyday use are in the changelog; the long list is in the
 description of #1391.

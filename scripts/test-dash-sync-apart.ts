@@ -680,6 +680,7 @@ console.log('\nrandom lives')
   /** `tape`: what was drawn at each step, so that a life can be lived again without some of them. */
   type Tape = Record<'a' | 'b', Record<number, number[]>>
   const LAST = 1e6
+  const unheld: string[] = [] // lives with a cell whose newest value nobody holds, which was not the same for all
   const life = (seed: number, steps: number, opts: any = {}): string | null => {
     const rnd = Math.random
     try { return life_(seed, steps, opts) } catch (e) { // (an act that throws is a fault as any other, and the next life is lived all the same)
@@ -775,6 +776,18 @@ console.log('\nrandom lives')
       }
     }
     look('end, all shown', [...all, late])
+    // A cell whose newest value nobody holds any more (docs/dash-release.md): everybody knows of the same value that it is missing,
+    // and nobody can give it. What stands in its place is not the same for all. Such cells are set aside, and everything else has to be the same.
+    if (apart >= 0) {
+      const l = [...all, late], docs = l.map((w) => JSON.parse(w.see())), aside = new Set<string>(); let fault = false
+      const lost = (n: string, k: string): boolean => { const g = l.map((w) => w.session.state.gaps[n]?.[k]); return g.every((r) => r && r[0] > 0 && r[0] === g[0][0] && r[1] === g[0][1]) && l.every((w) => !w.session.state.give([[n, k, g[0]]]).length) }
+      for (const n of Object.keys(l[0].session.state.gaps)) for (const k of Object.keys(l[0].session.state.gaps[n])) if (n[0] === 'r' && k.startsWith('v\u001f') && lost(n, k)) {
+        const [, sh, rid] = n.split('\u001f'), c = k.slice(2), was = docs.map((d) => { const t = d.sheets.find((x: any) => x.id === sh), i = t?.rids?.indexOf(Number(rid)) ?? -1; if (i < 0 || !t.data?.[c]) return undefined; const v = JSON.stringify(t.data[c][i]); t.data[c][i] = null; return v })
+        // (one value that is a number for one and its text for another is not this: somebody has not read it by the column's type)
+        const kinds = new Set(was).size; if (kinds > 1 && new Set(was.map((v) => (v === undefined || v === 'null' ? '' : String(JSON.parse(v))))).size === kinds) aside.add(`${sh} ${c}:${rid}`); else if (kinds > 1) fault = true
+      }
+      if (!fault && aside.size && docs.every((d) => JSON.stringify(d) === JSON.stringify(docs[0])) && l.every((w) => st(w) === st(l[0]))) { apart = -1; unheld.push(`${seed}: ${[...aside].join()}`) }
+    }
     let how: string | null = unsound ? 'something that is not valid was sent' : broke ? 'an age without its value' : null
     if (unsound && (opts.tell || say)) console.log(`    seed ${seed} (STEPS=${steps}): ${unsound}`)
     if (apart >= 0) {
@@ -815,6 +828,7 @@ console.log('\nrandom lives')
   for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
   ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
+  console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, and which is not the same for all${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)
 }
 void RoomSocket; void online
