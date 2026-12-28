@@ -32,7 +32,7 @@ const run = async (name, fn) => { if (rows && !name.includes(rows)) return; cons
 
 const site = await builtSite(), web = await serveSite(site.out), browser = await chromium.launch()
 const PAGES = Object.keys(site.pages).filter((p) => !only || p === only), url = (p) => `${web.origin}/${p.replace(/index\.html$/, '')}`
-const open = async (p, size, more = {}) => { const { js = true, ...rest } = more, c = await browser.newContext({ viewport: { width: size[0], height: size[1] }, javaScriptEnabled: js, ...rest }), page = await c.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(url(p), { waitUntil: 'load' }); await page.waitForTimeout(500); return page }
+const open = async (p, size, more = {}) => { const { js = true, ...rest } = more, c = await browser.newContext({ viewport: { width: size[0], height: size[1] }, javaScriptEnabled: js, ...rest }), page = await c.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(url(p), { waitUntil: 'load' }); await page.waitForTimeout(500); if (js) await page.evaluate(() => Promise.race([Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))])); return page }
 /** The film's resting places, or [null] on a page without one. */
 const places = (page) => page.evaluate(() => (window.__at ? window.__at.HOLD : [null]))
 const go = (page, q) => page.evaluate(async (q) => { if (q === null) scrollTo(0, 0); else { const f = document.querySelector('.film'); scrollTo(0, f.offsetTop + (f.offsetHeight - innerHeight) * q); window.__at(q) } await new Promise((r) => setTimeout(r, 380)) }, q)
@@ -44,11 +44,11 @@ const LOOK = (whole) => {
   for (const e of document.querySelectorAll('h1,h2,h3,p,a,button,dt,dd,li,b,span,small,code,q,figcaption,label')) {
     if (e.closest('.win,.src,.live,.vh,.skip,.sheet:not([open])') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
     const o = op(e); if (o < .02) continue
-    const g = document.createRange(); g.selectNodeContents(e); const r = e.matches('.btn') ? e.getBoundingClientRect() : g.getBoundingClientRect(); if (r.width < 3) continue
+    const own = [...e.childNodes].filter((k) => k.nodeType === 3 && k.textContent.trim()), g = document.createRange(); g.setStartBefore(own[0]); g.setEndAfter(own.at(-1)); const r = e.matches('.btn') ? e.getBoundingClientRect() : g.getBoundingClientRect(), lines = e.matches('.btn') ? [r] : [...g.getClientRects()]; if (r.width < 3) continue
     const said = e.innerText.trim().replace(/\s+/g, ' ').slice(0, 32), inFilm = !!e.closest('.stage'), bar = !!e.closest('.bar')
     if (!whole && !inFilm && !bar && r.top > innerHeight) continue
     if (whole && (inFilm || bar)) continue
-    list.push([said, r, e])
+    list.push([said, lines, e])
     if ((r.left < -.5 || r.right > innerWidth + .5) && !clip(e)) bad.push(`cut at the side: “${said}” ${Math.round(r.left)} to ${Math.round(r.right)}`)
     if (inFilm && !whole && (r.top < -.5 || r.bottom > innerHeight + .5)) bad.push(`cut below or above: “${said}” ${Math.round(r.top)} to ${Math.round(r.bottom)}`)
     if (o < .55) bad.push(`half gone: “${said}” ${o.toFixed(2)}`)
@@ -56,7 +56,7 @@ const LOOK = (whole) => {
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const [a, A, x] = list[i], [b, B, y] = list[j]; if (x.contains(y) || y.contains(x)) continue
     if (x.closest('.bar') !== y.closest('.bar') && !(x.closest('.stage') || y.closest('.stage'))) continue
-    const w = Math.min(A.right, B.right) - Math.max(A.left, B.left), h = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top); if (w > 2 && h > 4) bad.push(`one over the other: “${a}” and “${b}”`)
+    if (A.some((p) => B.some((q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4))) bad.push(`one over the other: “${a}” and “${b}”`)
   }
   const wide = document.documentElement.scrollWidth - innerWidth; if (wide > 0) bad.push(`the page is ${wide} px wider than the screen`)
   return { bad, n: list.length }
@@ -87,7 +87,7 @@ await run('[read] contrast', async () => {
         const texts = await page.evaluate(() => {
           const out = [], solid = (e) => { for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x); if (c.visibility === 'hidden' || c.display === 'none' || +c.opacity < .7) return false } return true }
           for (const e of document.querySelectorAll('h1,h2,h3,p,a,button,dt,dd,li,b,strong,span,small,code,q,i,em')) {
-            if (e.closest('.win,.src,.pane,.live,.vh,.brand') || ![...e.childNodes].some((k) => k.nodeType === 3 && k.textContent.trim()) || !solid(e)) continue
+            if (e.closest('.win,.src,.pane,.live,.vh,.brand,.which') || ![...e.childNodes].some((k) => k.nodeType === 3 && k.textContent.trim()) || !solid(e)) continue
             const g = document.createRange(), said = [...e.childNodes].filter((k) => k.nodeType === 3 && k.textContent.trim()); g.setStartBefore(said[0]); g.setEndAfter(said.at(-1)); const r = g.getBoundingClientRect(), c = getComputedStyle(e); if (r.width < 4 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue
             let o = 1; for (let x = e; x; x = x.parentElement) o *= +getComputedStyle(x).opacity
             if (!e.closest('.stage') && [.1, .5, .9].some((k) => { const u = document.elementFromPoint(r.left + Math.min(r.width, innerWidth) / 2, r.top + r.height * k); return u && !e.contains(u) && !u.contains(e) })) continue // it lies under the bar

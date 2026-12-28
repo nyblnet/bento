@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--#parts/head.html title="bento/id: show that it is you" description="An optional account made of your e-mail address and your passkeys, with no password. People you share a document with see that it is really you." path="/id/" colour="#02060D" -->
+<link rel="stylesheet" href="{{asset:css/page.css}}">
+</head>
+<body>
+<!--#parts/bar.html tone="dark" -->
+<main id="main">
+<section class="hero dark deep" data-tone="dark"><picture class="place"><source media="(max-width: 860px)" srcset="{{asset:img/m-deep.avif}}"><img src="{{asset:img/deep.avif}}" width="2000" height="1125" alt="" fetchpriority="high"></picture><div class="in">
+  <div class="text"><p class="which">bento<i>/</i>id</p><h1>Show that it is you.</h1>
+  <p class="lede">Your e-mail address and your passkeys, and no password. The people you share a document with see who is really there.</p>
+  <!--#if id=out--><div class="acts"><a class="btn" href="https://signin.id.bento.page/account">Get your bento/id</a><a class="btn line" href="#how">How it works</a></div>
+  <p class="fine">You never need it to write, to present or to share.</p><!--#else--><p class="soon">{{Word:id}}</p>
+  <p class="fine">You will never need it to write, to present or to share.</p><!--#end--></div>
+  <div class="people"><img src="{{asset:img/people.avif}}" width="1180" height="475" alt="The People list of a shared deck. Mette is the owner. Ingrid and Jonas are shown with their addresses and “✓ via id.bento.page”. A guest is shown as “not verified”."></div>
+</div></section>
+
+<section class="sec first" data-tone="light"><div class="in">
+  <div class="split top"><h2>A name is only a name</h2><p class="lede">In a shared deck anybody can call themselves Ingrid. Somebody with a bento/id is listed with an address instead, and the ✓ says that id.bento.page has checked it. Everybody else is “not verified”, and can work with you all the same.</p></div>
+  <div class="shot wide"><img src="{{asset:img/together-light.avif}}" width="2000" height="1111" loading="lazy" decoding="async" alt="A deck that three people have open. Two of them have a frame with their name around what they are changing"></div>
+</div></section>
+
+<section class="sec white" id="how" data-tone="light"><div class="in">
+  <h2>Three steps, no password</h2>
+  <ol class="steps">
+    <li><h3>Ask for a link</h3><p>Type your address on signin.id.bento.page. We mail you a link that works for 20 minutes. There is no code to copy, now or later.</p></li>
+    <li><h3>Make a passkey</h3><p>Your phone or computer makes it, and the secret half stays there. We only ever get the public half. With a second one on another device you can lose one without a worry.</p></li>
+    <li><h3>Open the deck in bento/home</h3><p>Sign in there, open the shared file, and the others read your address with a ✓. A browser stays signed in for up to seven days while you use it.</p></li>
+  </ol>
+  <!--#if id=out--><div class="acts" style="margin-top:44px"><a class="btn" href="https://signin.id.bento.page/account">Get your bento/id</a></div><!--#end-->
+</div></section>
+
+<section class="sec" data-tone="light"><div class="in">
+  <h2>If something goes wrong</h2>
+  <dl class="facts">
+    <div><dt>You lose a passkey</dt><dd>Sign in with another one and take the lost one off the account.</dd></div>
+    <div><dt>You lose all of them</dt><dd>We mail a link to your address, and you make a new one. It counts after 72 hours, so that nobody can take your account overnight.</dd></div>
+    <div><dt>Somebody else tries</dt><dd>Every change waits 72 hours, and you get an e-mail about it with a link that stops it.</dd></div>
+    <div><dt>You have had enough</dt><dd>Delete the account on the sign-in page. After 72 hours your passkeys and your list are gone. A record that the account was deleted stays. <a href="/id/delete/">What exactly</a></dd></div>
+  </dl>
+</div></section>
+
+<section class="sec white" data-tone="light"><div class="in">
+  <h2>What we keep, and what we never see</h2>
+  <div class="two">
+    <div><h3>We keep</h3><ul class="know"><li>Your address, and the public half of each passkey. Whoever knows your address can look these up. Nobody can browse the list.</li><li>Every change to them, with its time.</li><li>For a day, how often a network has asked, under a fingerprint instead of its IP address.</li></ul></div>
+    <div><h3>We never get</h3><ul class="know"><li>Your documents, or anything in them.</li><li>Any private key, or a password. There is none.</li><li>Whom you share with, or a list of your contacts.</li></ul></div>
+  </div>
+  <p class="fine" style="margin-top:36px">All of it, word for word: <a href="/id/privacy/">the privacy notice of bento/id</a>.</p>
+</div></section>
+
+<section class="sec" data-tone="light"><div class="in split top">
+  <h2>Good to know</h2>
+  <ul class="know">
+    <li>The ✓ stands for an e-mail address. It does not prove a person’s name, and it says nothing about what is in the file.</li>
+    <li>You see it in bento/slides, in the People list of a shared deck. bento/spaces and bento/dash do not show it yet.</li>
+    <li>The code of the directory is public, as everything else is. <a href="https://github.com/nyblnet/bento/tree/main/server/directory">Read it</a></li>
+  </ul>
+</div></section>
+</main>
+<div class="sec last dark" data-tone="dark"><div class="sky"><img src="{{asset:img/deep.avif}}" width="2000" height="1125" loading="lazy" decoding="async" alt=""><div class="in">
+  <h2>Good night.</h2>
+  <p class="lede">Your passkey is on your phone, and your files are where you left them.</p>
+  <div class="acts"><!--#if id=out--><a class="btn" href="https://signin.id.bento.page/account">Get your bento/id</a><!--#end--><a class="btn line" href="/home/">See bento/home</a></div>
+</div></div>
+<!--#parts/foot.html--></div>
+<script src="{{asset:js/site.js}}" defer></script>
+</body>
+</html>

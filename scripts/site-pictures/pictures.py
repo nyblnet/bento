@@ -3,7 +3,7 @@
 """art: crops of the painting for the documents (before make.mjs).
 web: the captures as AVIF into site-src/assets/img, and the three documents into site-src/assets/docs.
     python3 pictures.py art | web"""
-import json, os, random, re, sys
+import json, os, random, re, shutil, sys
 from PIL import Image
 here = os.path.dirname(os.path.abspath(__file__)); W = os.path.join(here, '../../working/site-pictures/'); O = os.path.join(here, '../../site-src/assets/')
 if sys.argv[1] == 'art':
@@ -19,6 +19,9 @@ def put(src, name, size, q=62, box=None):
 C = 'cap/'
 # the place, at night and in the morning
 put('art/dawn-12.png', 'night', (2000, 1125)); put('art/dawn-12.png', 'm-night', (1280, 720)); put('art/dawn-day.png', 'day', (2000, 1125))
+# the same place for the page of each app: an hour before the sun goes, by the moon, further along the line, and with no train
+for a, n in (('dawn-gold', 'gold'), ('dawn-deep', 'deep'), ('dawn-58', 'far'), ('dawn-empty', 'empty')): put('art/' + a + '.png', n, (2000, 1125)); put('art/' + a + '.png', 'm-' + n, (1280, 720))
+put('art/dawn-day.png', 'm-day', (1280, 720))
 # the film
 put(C + 'slides-dark.png', 'slides-dark', (2160, 1200), 58); put(C + 'm400-deck-dark.png', 'm-deck-dark', (1014, 1040)); put(C + 'm400-deck-light.png', 'm-deck-light', (1014, 1040))
 for n in ('slides', 'space', 'book'): put(C + n + '-light.png', n + '-light', (2520, 1400))
@@ -36,6 +39,12 @@ for n in ('slides', 'spaces', 'dash'): put(C + 'd-' + n + '.png', 'd-' + n, (144
 for t in ('light', 'dark', 'light-before', 'dark-before'): put(C + 'together-' + t + '.png', 'together-' + t, (2000, 1111), 58)
 put(C + 'people-list.png', 'people', (1180, 475), 66)
 for n in ('signal', 'terra', 'orbital', 'picnic'): put(C + 'g-' + n + '.png', 'g-' + n, (1200, 675), 58)
+# the films, and the still that stands for each
+os.makedirs(O + 'films', exist_ok=True)
+for n in ('slides-morph', 'slides-chart', 'slides-themes', 'slides-speaker', 'spaces-write', 'spaces-links', 'spaces-board', 'spaces-search', 'dash-formula', 'dash-pivot', 'dash-views', 'dash-sql'):
+    put('films/' + n + '.png', 'f-' + n, (1600, 900) if n in ('slides-morph', 'slides-chart') else (1600, 1000), 56)
+    if os.path.exists(W + 'films/' + n + '.mp4'): shutil.copy(W + 'films/' + n + '.mp4', O + 'films/' + n + '.mp4')
+for n in ('open', 'refused'): put(C + 'home-' + n + '.png', 'home-' + n, (1600, 1000), 56)
 # a tile of grain, so that no gradient bands
 random.seed(4); g = Image.new('LA', (84, 84)); g.putdata([(255 if random.random() > .5 else 0, min(20, int(abs(random.gauss(0, 1)) * 3.5) * 2)) for _ in range(84 * 84)]); g.save(O + 'grain.png', optimize=True)
 # the documents, without an id: every copy gets its own

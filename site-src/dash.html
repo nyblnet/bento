@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--#parts/head.html title="bento/dash: numbers that keep up" description="Spreadsheets, tables and dashboards in one HTML file. More than 230 functions, pivots, charts and SQL, and whoever gets the file can go on calculating." path="/apps/dash/" colour="#2F5C8F" -->
+<link rel="stylesheet" href="{{asset:css/page.css}}">
+</head>
+<body>
+<!--#parts/bar.html tone="dark" -->
+<main id="main">
+<section class="hero dark gold" data-tone="dark"><picture class="place"><source media="(max-width: 860px)" srcset="{{asset:img/m-gold.avif}}"><img src="{{asset:img/gold.avif}}" width="2000" height="1125" alt="" fetchpriority="high"></picture><div class="in">
+  <div class="text"><p class="which">bento<i>/</i>dash</p><h1>Numbers that keep up.</h1>
+  <p class="lede">Spreadsheets, tables and dashboards in one HTML file. Whoever gets it can go on calculating, with nothing to install.</p>
+  <!--#if dash=out--><div class="acts"><a class="btn" href="/dash/">Open bento/dash</a><a class="btn line" href="{{file:dash}}" download>Download <small>{{kb:dash}}</small></a></div>
+  <p class="fine">Version {{version:dash}}. Free and open source.</p><!--#else--><p class="soon">{{Word:dash}}</p><!--#end--></div>
+  <!--#if dash=out--><a class="shot stand" href="/dash/" data-live="dash" aria-label="Open the example workbook in bento/dash"><!--#else--><div class="shot stand"><!--#end--><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-book-light.avif}}"><img src="{{asset:img/book-light.avif}}" width="1440" height="800" alt="bento/dash with a forecast of the winter: four key figures, a table of five lines and two charts"></picture><!--#if dash=out--></a><!--#else--></div><!--#end-->
+</div></section>
+
+<section class="sec first" data-tone="light"><div class="in">
+  <div class="split top"><h2>The formulas and the keys you know.</h2><p class="lede">More than 230 functions, XLOOKUP, FILTER, LET and LAMBDA among them, with help while you type. Insert, cut, fill and freeze, and the formulas follow.</p></div>
+  <!--#parts/demo.html name="dash-formula" w="1024" h="640" what="typing a formula" alt="A cell in bento/dash with the formula XLOOKUP half typed. A note beside it names the parts that are still to come" -->
+  <div class="rows">
+    <article class="row"><div><h3>Tick a field, and the totals follow</h3><p>Pivots from a table or straight from cells. Change a number anywhere, and pivots, charts and coloured cells change with it.</p></div><!--#parts/demo.html name="dash-pivot" w="1024" h="640" what="building a pivot" alt="A pivot table by route and status, with the list of fields beside it" --></article>
+    <article class="row"><div><h3>The same rows, another way</h3><p>In a dataset every column has a type: money, dates, choices, links to other tables. See the rows as a grid, a board, a calendar, a gallery or a form.</p></div><!--#parts/demo.html name="dash-views" w="1024" h="640" what="a table as a board and as a gallery" alt="Twenty rows of bookings as a board, stacked by their status" --></article>
+    <article class="row"><div><h3>Or ask in SQL</h3><p>Put a question to the workbook and keep the answer as a table, which works itself out again when its source changes.</p></div><!--#parts/demo.html name="dash-sql" w="1024" h="640" what="a question in SQL" alt="A query in SQL that adds up the revenue of each route, and its answer in five rows" --></article>
+  </div>
+</div></section>
+
+<section class="sec white" data-tone="light"><div class="in">
+  <h2>Also in the file</h2>
+  <dl class="also">
+    <div><dt>Excel</dt><dd>Files come in and go out: formulas, formats, tables, charts. A list says what does not come along. CSV works too.</dd></div>
+    <div><dt>Dashboards</dt><dd>Figures and charts on one page. A click filters all of them.</dd></div>
+    <div><dt>Stories</dt><dd>Walk somebody through the numbers, step by step.</dd></div>
+    <div><dt>Live together</dt><dd>Invite somebody and you both work in the same sheets, encrypted. <a href="/#together">How that works</a></dd></div>
+    <div><dt>It says when it cannot</dt><dd>A formula that cannot be read is not entered, and you are told why.</dd></div>
+    <div><dt>On paper</dt><dd>Page setup, titles on every page, and a print area.</dd></div>
+    <div><dt>Comments and notes</dt><dd>Threads on cells, short notes, and earlier versions in your browser.</dd></div>
+    <div><dt>Password</dt><dd>The file is then encrypted, and no readable copy stays in the browser.</dd></div>
+    <div><dt>Nine languages</dt><dd>Numbers follow the reader. Function names stay English: SUM, not SUMME.</dd></div>
+  </dl>
+</div></section>
+
+<section class="sec" data-tone="light"><div class="in split top">
+  <h2>Good to know</h2>
+  <ul class="know">
+    <li>We checked the formulas against Microsoft’s own pages, not in Excel itself. Look an important file over after it went across, and keep the original.</li>
+    <li>Macros, slicers, pictures, shapes and comments do not come along from Excel or to it. Notes do.</li>
+    <li>To work with somebody, send the copy that the Share button makes. A plain copy is a workbook of its own.</li>
+    <li>Chrome and Edge save into the file you opened. Safari and Firefox give you a new copy.</li>
+  </ul>
+</div></section>
+</main>
+<!--#parts/live.html -->
+<div class="sec last dark" data-tone="dark"><div class="sky"><img src="{{asset:img/night.avif}}" width="2000" height="1125" loading="lazy" decoding="async" alt=""><div class="in">
+  <!--#if dash=out--><h2>Start your first sheet</h2>
+  <p class="lede">Open it in the browser, or keep the file. It is the same app.</p>
+  <div class="acts"><a class="btn" href="/dash/">Open bento/dash</a><a class="btn line" href="{{file:dash}}" download>Download <small>{{kb:dash}}</small></a></div><!--#else--><h2>bento/dash is {{word:dash}}</h2>
+  <p class="lede">Until then, bento/slides draws your charts from numbers you type in.</p>
+  <div class="acts"><a class="btn" href="/slides/">Open bento/slides</a></div><!--#end-->
+  <p class="next"><a href="/apps/slides/">bento/slides, for the talk</a><a href="/apps/spaces/">bento/spaces, for notes</a></p>
+</div></div>
+<!--#parts/foot.html--></div>
+<script src="{{asset:js/site.js}}" defer></script>
+</body>
+</html>

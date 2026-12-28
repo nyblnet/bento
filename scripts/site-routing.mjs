@@ -83,6 +83,7 @@ export const CONTENT_TYPES = {
   png: 'image/png',
   avif: 'image/avif',
   woff2: 'font/woff2',
+  mp4: 'video/mp4',
   css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   zip: 'application/x-zip-compressed',

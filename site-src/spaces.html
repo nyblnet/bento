@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--#parts/head.html title="bento/spaces: notes that find each other" description="Notes, a wiki and a tracker in one HTML file. Every page knows the pages that link to it, and whoever gets the file can read it and write in it." path="/apps/spaces/" colour="#8DB2D8" -->
+<link rel="stylesheet" href="{{asset:css/page.css}}">
+</head>
+<body>
+<!--#parts/bar.html tone="" -->
+<main id="main">
+<section class="hero" data-tone="sky"><picture class="place"><source media="(max-width: 860px)" srcset="{{asset:img/m-day.avif}}"><img src="{{asset:img/day.avif}}" width="2000" height="1125" alt="" fetchpriority="high"></picture><div class="in">
+  <div class="text"><p class="which">bento<i>/</i>spaces</p><h1>Notes that find each other.</h1>
+  <p class="lede">Notes, a wiki and a tracker in one HTML file. Whoever gets it can read it and write in it, with nothing to install.</p>
+  <!--#if spaces=out--><div class="acts"><a class="btn" href="/spaces/">Open bento/spaces</a><a class="btn line" href="{{file:spaces}}" download>Download <small>{{kb:spaces}}</small></a></div>
+  <p class="fine">Version {{version:spaces}}. Free and open source.</p><!--#else--><p class="soon">{{Word:spaces}}</p><!--#end--></div>
+  <!--#if spaces=out--><a class="shot stand" href="/spaces/" data-live="spaces" aria-label="Open the example space in bento/spaces"><!--#else--><div class="shot stand"><!--#end--><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-space-light.avif}}"><img src="{{asset:img/space-light.avif}}" width="1440" height="800" alt="bento/spaces with the plan for a winter timetable: a list of pages on the left, tasks and dates on the page"></picture><!--#if spaces=out--></a><!--#else--></div><!--#end-->
+</div></section>
+
+<section class="sec first" data-tone="light"><div class="in">
+  <div class="split top"><h2>Write, and leave the mouse alone.</h2><p class="lede">Markdown becomes formatting while you type. A slash adds any kind of block, two brackets link a page, and an @ brings a date or a person.</p></div>
+  <!--#parts/demo.html name="spaces-write" w="1024" h="640" what="writing minutes with a link and two tasks" alt="The page Minutes in bento/spaces, with a link to another page, a heading and two open tasks that have just been typed" -->
+  <div class="rows">
+    <article class="row"><div><h3>Links go both ways</h3><p>Every page lists the pages that link to it, and the places that name it without a link. The graph shows how all of it hangs together.</p></div><!--#parts/demo.html name="spaces-links" w="1024" h="640" what="following a link back, and the graph" alt="The graph of a space: nineteen pages as dots, with a line for every link between them" --></article>
+    <article class="row"><div><h3>The same pages, as a board</h3><p>Give pages a status, a date or an owner, and see them as a board, a list, a table, a gallery, a calendar, a timeline or a chart of who has how much to do.</p></div><!--#parts/demo.html name="spaces-board" w="1024" h="640" what="moving a card on the board" alt="A board with the columns Backlog, Todo and In progress. A card has just moved to In progress" --></article>
+    <article class="row"><div><h3>One search over everything</h3><p>It looks through every page and every line, and it opens with two keys.</p></div><!--#parts/demo.html name="spaces-search" w="1024" h="640" what="searching for two words" alt="The page Station signs, Hamburg, found by two words of its text" --></article>
+  </div>
+</div></section>
+
+<section class="sec white" data-tone="light"><div class="in">
+  <h2>Also in the file</h2>
+  <dl class="also">
+    <div><dt>Bring your notes</dt><dd>From Notion, Obsidian, Markdown, Word, OpenDocument, Google Docs and web pages.</dd></div>
+    <div><dt>Take them with you</dt><dd>As Markdown, a web page, Word, slides for bento/slides, or on paper.</dd></div>
+    <div><dt>Live together</dt><dd>Invite somebody and you both write in the same page, encrypted. <a href="/#together">How that works</a></dd></div>
+    <div><dt>More than text</dt><dd>Tables, code in colour, diagrams, equations, footnotes, pictures, video, and pages inside pages.</dd></div>
+    <div><dt>Six designs</dt><dd>For the space or for one page, light and dark, with covers and icons.</dd></div>
+    <div><dt>Every version</dt><dd>Each save records what changed, in the file. Look at it and bring it back.</dd></div>
+    <div><dt>Present a page</dt><dd>Full screen, as slides. Or save a copy that is only for reading.</dd></div>
+    <div><dt>Password</dt><dd>The file is then encrypted, and no readable copy stays in the browser.</dd></div>
+    <div><dt>Your assistant</dt><dd>The space is text at heart, with <a href="/spaces/agents.md">a guide</a> for AI assistants.</dd></div>
+  </dl>
+</div></section>
+
+<section class="sec" data-tone="light"><div class="in split top">
+  <h2>Good to know</h2>
+  <ul class="know">
+    <li>To work with somebody, send the copy that the Share button makes. A plain copy is a space of its own.</li>
+    <li>In running text both people’s letters are kept. A table cell, a title or a property is one value: if two people change the same one in the same moment, one version wins.</li>
+    <li>Chrome and Edge save into the file you opened. Safari and Firefox give you a new copy.</li>
+    <li>Versions in the file hold what you deleted as well. An invite can leave them out.</li>
+  </ul>
+</div></section>
+</main>
+<!--#parts/live.html -->
+<div class="sec last dark" data-tone="dark"><div class="sky"><img src="{{asset:img/night.avif}}" width="2000" height="1125" loading="lazy" decoding="async" alt=""><div class="in">
+  <!--#if spaces=out--><h2>Start your first page</h2>
+  <p class="lede">Open it in the browser, or keep the file. It is the same app.</p>
+  <div class="acts"><a class="btn" href="/spaces/">Open bento/spaces</a><a class="btn line" href="{{file:spaces}}" download>Download <small>{{kb:spaces}}</small></a></div><!--#else--><h2>bento/spaces is {{word:spaces}}</h2>
+  <p class="lede">Until then, a deck is a good place for a plan.</p>
+  <div class="acts"><a class="btn" href="/slides/">Open bento/slides</a></div><!--#end-->
+  <p class="next"><a href="/apps/slides/">bento/slides, for the talk</a><a href="/apps/dash/">bento/dash, for numbers</a></p>
+</div></div>
+<!--#parts/foot.html--></div>
+<script src="{{asset:js/site.js}}" defer></script>
+</body>
+</html>

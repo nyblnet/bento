@@ -19,6 +19,16 @@
   // the change that Ingrid makes arrives on the other screen, once, when both can be seen
   const pair = $('#pair'); if (pair) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); Promise.all($$('img', pair).map((i) => i.decode().catch(() => {}))).then(() => setTimeout(() => pair.classList.add('done'), 1100)) } }, { threshold: .6 }).observe(pair)
 
+  // the films: one plays when it comes into view, once; the button stops it and plays it again
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  $$('.demo').forEach((d) => {
+    const v = $('video', d), b = $('.again', d); if (!v) return
+    const say = (t) => { b.firstChild.data = t }, start = () => { v.src ||= v.dataset.film; if (v.ended) v.currentTime = 0; v.play().catch(() => {}) }
+    v.onplaying = () => { d.classList.add('on', 'run'); say('Pause') }; v.onpause = () => { d.classList.remove('run'); say(v.ended ? 'Play again' : 'Play') }
+    b.onclick = () => { v.paused ? start() : v.pause() }
+    if (!calm) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); start() } }, { threshold: .6 }).observe(d)
+  })
+
   // ---- the documents of the pictures, opened in the released apps
   const APPS = JSON.parse($('#live-apps')?.textContent || '{}'), made = {}
   let dlg = null, now = null

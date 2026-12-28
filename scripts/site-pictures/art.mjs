@@ -7,5 +7,5 @@ const { chromium } = createRequire('/')('playwright')
 const here = new URL('.', import.meta.url).pathname, out = new URL('../../working/site-pictures/art/', import.meta.url).pathname
 fs.mkdirSync(out, { recursive: true })
 const b = await chromium.launch()
-await Promise.all([[12, '12'], [58, '58'], ['12&t=day', 'day']].map(async ([q, s]) => { const p = await b.newPage(); await p.goto(`file://${here}dawn.html?s=${q}`); const u = await p.evaluate(() => document.getElementById('c').toDataURL('image/png')); fs.writeFileSync(`${out}dawn-${s}.png`, Buffer.from(u.split(',')[1], 'base64')) }))
+await Promise.all([[12, '12'], [58, '58'], ['12&t=day', 'day'], ['33&t=gold', 'gold'], ['71&t=deep', 'deep'], ['12&train=0', 'empty']].map(async ([q, s]) => { const p = await b.newPage(); await p.goto(`file://${here}dawn.html?s=${q}`); const u = await p.evaluate(() => document.getElementById('c').toDataURL('image/png')); fs.writeFileSync(`${out}dawn-${s}.png`, Buffer.from(u.split(',')[1], 'base64')) }))
 await b.close()

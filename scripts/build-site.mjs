@@ -39,7 +39,8 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 export const SRC = join(root, 'site-src')
 export const ORIGIN = 'https://bento.page'
 export const STATES = { out: 'out now', next: 'coming next', later: 'later' }
-/** The kinds of document, in the order they are shown. id and home are not documents. */
+/** The kinds of document, in the order they are shown. id and home are not documents, and
+ *  homeapps are the apps of bento/home for phones and desktops. */
 export const KINDS = ['slides', 'spaces', 'dash', 'type', 'draw', 'form', 'talk', 'mail']
 /** The apps that have an example document in assets/docs/. */
 export const SHOWN = ['slides', 'spaces', 'dash']
@@ -47,6 +48,12 @@ export const SHOWN = ['slides', 'spaces', 'dash']
 /** page source in site-src/ → where it is published */
 export const PAGES = {
   'landing.html': 'index.html',
+  'slides.html': 'apps/slides/index.html',
+  'spaces.html': 'apps/spaces/index.html',
+  'dash.html': 'apps/dash/index.html',
+  'id.html': 'id/index.html',
+  'home.html': 'home/index.html',
+  '404.html': '404.html',
 }
 const COPIES = ['og.png', 'robots.txt']
 /** Other addresses a search engine should know: path, how often it changes, weight. */
@@ -59,7 +66,7 @@ export function sitemap(pages = PAGES) {
 
 export function readSuite(text = readFileSync(join(SRC, 'suite.json'), 'utf8')) {
   const suite = JSON.parse(text)
-  const known = [...KINDS, 'id', 'home']
+  const known = [...KINDS, 'id', 'home', 'homeapps']
   for (const k of known) if (!(suite[k] in STATES)) throw new Error(`suite.json: ${k} must be one of ${Object.keys(STATES).join(', ')}`)
   for (const k of Object.keys(suite)) if (!known.includes(k)) throw new Error(`suite.json: unknown ${k}`)
   if (suite.slides !== 'out') throw new Error('suite.json: slides is released, and the pages offer its file')
@@ -159,7 +166,7 @@ export function forDisk(html, page, have) {
     const file = [path.slice(1), posix.join(path.slice(1), 'index.html'), `${path.slice(1)}.html`].map((f) => f || 'index.html').find((f) => have.has(f))
     return file ? `${posix.relative(from, file) || posix.basename(file)}${tail.replace(/^\?v=\w+/, '')}` : ORIGIN + url
   }
-  return html.replace(/(\s(?:href|src|srcset|data-src|data-srcset)=")(\/[^"]*)"/g, (all, pre, url) => `${pre}${link(url)}"`)
+  return html.replace(/(\s(?:href|src|srcset|data-src|data-srcset|data-film)=")(\/[^"]*)"/g, (all, pre, url) => `${pre}${link(url)}"`)
 }
 
 const walk = (dir, base = dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), base) : [relative(base, join(dir, e.name)).split('\\').join('/')]))

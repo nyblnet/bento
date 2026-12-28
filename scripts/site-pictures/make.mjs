@@ -96,6 +96,14 @@ const book={format:'bento/dash',version:1,policy:'bento-dash-1',docId:'7c1d3a71-
 let bid=0;const b=(type,html='',o={})=>({id:'b'+(++bid),type,html,...o}),prop=(key,value,html)=>b('prop',html,{key,value})
 const SL={todo:'Todo',doing:'In progress',review:'In review',done:'Done'},cap=(x)=>x[0].toUpperCase()+x.slice(1)
 const issue=(id,title,status,who,due,labels,prio='medium',body='')=>({id,title,parent:'board',icon:'',blocks:[prop('status',status,`Status: ${SL[status]}`),prop('assignee',who,`Assignee: ${who}`),prop('due',due,`Due: ${due}`),prop('labels',labels,`Labels: ${labels.join(', ')}`),prop('priority',prio,`Priority: ${cap(prio)}`),b('p',body)]})
+const to=(id,name)=>`<a href="#p/${id}">${name}</a>`,li=(...t)=>t.map((x)=>b('bullet',x)),td=(...t)=>t.map(([x,done])=>b('todo',x,done?{done:true}:{}))
+/** What the night team knows about each line. */
+const LINE={
+ n1:[b('p',`Leaves Copenhagen at 18:40, arrives in Basel at 07:55. 284 berths a night. In Basel it meets the ${to('n3','N3')}.`),b('h3','Good to know'),...li('The 05:10 slot at Copenhagen Airport is ours: '+to('i7','Slot at Copenhagen Airport'),'Doors on the left in Hamburg and in Cologne','Breakfast is served from Karlsruhe on')],
+ n2:[b('p',`Leaves Amsterdam at 19:30, arrives in Vienna at 08:20. 312 berths, the longest train we have. It crosses the ${to('n4','N4')} in Munich.`),b('h3','Good to know'),...li('Water is taken in Cologne, 14 minutes','On Fridays with a bicycle car','Vienna wants the train out of platform 7 by 08:50')],
+ n3:[b('p',`Leaves Paris at 20:51, arrives in Venice at 08:34. 268 berths. The viaduct is at about six, so wake whoever asked for it.`),b('h3','Good to know'),...li('The picture on the cover of the deck is this one: '+to('press','Press'),'Passports are kept by the crew: '+to('handbook','Night crew handbook'),'Two cars go on to Milan with the '+to('n4','N4'))],
+ n4:[b('p',`Leaves Berlin at 20:10, arrives in Milan at 07:40. 296 berths.`),b('h3','Good to know'),...li('Takes over two cars of the '+to('n3','N3')+' in Basel','The buffet car is the old one until March')],
+ n5:[b('p',`New from 12 December. Leaves Stockholm at 17:42, arrives in Hamburg at 06:30. 240 berths a night, and a connection to the ${to('n1','N1')}.`),b('h3','Before the first night'),...td([to('i6','Ticket shop, Swedish'),1],[to('i1','Second sleeping car for the N5')],[to('i2','Crew plan, Stockholm')],[to('i3','Safety case, Sweden')],[to('i5','Station signs, Hamburg')])]}
 const cId='b900',c1='b901',c2='b902'
 const space={format:'bento/spaces',version:1,docId:'8d2e4b82-9c30-4e2d-9e77-2c3d4e5f6071',title:'Vesper',home:'home',
  theme:{background:'#FFFFFF',color:'#1E2A3A',accent:PEACH,fontFamily:"'Instrument Sans', system-ui, sans-serif",measure:760},assets:{cover:webp('cover')},
@@ -110,20 +118,20 @@ const space={format:'bento/spaces',version:1,docId:'8d2e4b82-9c30-4e2d-9e77-2c3d
    b('h2','What is moving'),
    b('view','Launch board',{layout:'board',groupBy:'status'}),
   ]},
-  {id:'lines',title:'Lines',icon:'link',blocks:[b('p','One page for each line: route, crew, rolling stock, and what the night team wrote down.')]},
-  ...LINES.map(l=>({id:l.id.toLowerCase(),title:`${l.id} ${l.from} to ${l.to}`,parent:'lines',blocks:[b('p',`${l.berths} berths a night.`)]})),
+  {id:'lines',title:'Lines',icon:'link',blocks:[b('p','One page for each line: route, crew, rolling stock, and what the night team wrote down.'),...LINES.map((l)=>b('bullet',`${to(l.id.toLowerCase(),`${l.id} ${l.from} to ${l.to}`)}, ${l.berths} berths`))]},
+  ...LINES.map(l=>({id:l.id.toLowerCase(),title:`${l.id} ${l.from} to ${l.to}`,parent:'lines',blocks:LINE[l.id.toLowerCase()]})),
   {id:'board',title:'Launch board',icon:'board',blocks:[b('view','Launch board',{layout:'board',groupBy:'status'})]},
-  issue('i1','Second sleeping car for the N5','doing','Ingrid','2027-10-08',['rolling stock'],'high','Car 15 comes from the depot in Basel.'),
-  issue('i2','Crew plan, Stockholm','doing','Jonas','2027-10-01',['crew'],'high'),
-  issue('i3','Safety case, Sweden','review','Amira','2027-11-19',['safety'],'urgent'),
-  issue('i4','Breakfast menu, winter','todo','Luca','2027-10-22',['on board'],'low'),
-  issue('i5','Station signs, Hamburg','todo','Mette','2027-11-05',['stations'],'medium'),
+  issue('i1','Second sleeping car for the N5','doing','Ingrid','2027-10-08',['rolling stock'],'high',`Car 15 comes from the depot in Basel, on the ${to('n1','N1')} of 6 October.`),
+  issue('i2','Crew plan, Stockholm','doing','Jonas','2027-10-01',['crew'],'high',`Twelve people for the ${to('n5','N5')}. They learn the ${to('handbook','Night crew handbook')} first.`),
+  issue('i3','Safety case, Sweden','review','Amira','2027-11-19',['safety'],'urgent',`Signed by 1 December, or the ${to('n5','N5')} does not leave.`),
+  issue('i4','Breakfast menu, winter','todo','Luca','2027-10-22',['on board'],'low','Porridge stays. The boiled egg goes.'),
+  issue('i5','Station signs, Hamburg','todo','Mette','2027-11-05',['stations'],'medium',`Platform 8 for the ${to('n5','N5')}. Walk it once before ordering.`),
   issue('i6','Ticket shop, Swedish','done','Jonas','2027-09-20',['web'],'medium'),
-  issue('i7','Slot at Copenhagen Airport','done','Ingrid','2027-09-10',['timetable'],'high'),
-  issue('i8','Night photography','todo','Mette','2027-12-01',['press'],'low'),
-  {id:'minutes',title:'Minutes',icon:'note',blocks:[b('h2','9 September'),b('p','Present: Ingrid, Jonas, Amira, Luca.')]},
-  {id:'handbook',title:'Night crew handbook',icon:'book',blocks:[b('p','What to do when somebody misses their stop.')]},
-  {id:'press',title:'Press',icon:'globe',blocks:[b('p','Pictures, texts and who to call.')]},
+  issue('i7','Slot at Copenhagen Airport','done','Ingrid','2027-09-10',['timetable'],'high',`05:10, confirmed. It is for the ${to('n1','N1')}.`),
+  issue('i8','Night photography','todo','Mette','2027-12-01',['press'],'low',`The ${to('n3','N3')} on the viaduct. Texts are on ${to('press','Press')}.`),
+  {id:'minutes',title:'Minutes',icon:'note',blocks:[b('h2','9 September'),b('p','Present: Ingrid, Jonas, Amira, Luca.'),...li(`The ${to('n5','N5')} gets two sleeping cars instead of one`,`Jonas writes the ${to('i2','crew plan')} by 1 October`,'We do not book the brass band')]},
+  {id:'handbook',title:'Night crew handbook',icon:'book',blocks:[b('p','What to do at night, in the order in which it happens.'),b('h3','Somebody misses their stop'),...li('Wake the crew leader, not the driver','The next stop is in the table of each line: '+to('lines','Lines'),'A bed and a breakfast on the way back, no questions'),b('h3','Lights'),...li('Corridor at a third from 22:00','Nobody rings a bell before six')]},
+  {id:'press',title:'Press',icon:'globe',blocks:[b('p','Pictures, texts and who to call.'),...li('The '+to('n3','N3')+' on the viaduct, twenty minutes before sunrise','First night in Stockholm: '+to('n5','N5')+', platform 11, 17:42')]},
  ],modified:'2027-09-14T08:00:00.000Z'}
 fs.mkdirSync(here+'out',{recursive:true})
 fs.writeFileSync(here+'out/deck.html',splice(fs.readFileSync(R+'/slides/dist-single/Bento_Slides.bento.html','utf8'),deck))
@@ -131,3 +139,15 @@ fs.writeFileSync(here+'out/book'+(DARK?'-dark':'')+'.html',splice(fs.readFileSyn
 fs.writeFileSync(here+'out/space.html',splice(fs.readFileSync(R+'/spaces/dist-single/Bento_Spaces.bento.html','utf8'),space))
 fs.writeFileSync(here+'out/deck.json',JSON.stringify({...deck,assets:undefined},null,1))
 console.log('made')
+
+// --- a deck of three slides that share the ids of five shapes, for the film of the glide (films.mjs)
+{
+ const TIMES={N1:[18+40/60,31+55/60],N2:[19.5,32+20/60],N3:[20+51/60,32+34/60],N4:[20+10/60,31+40/60],N5:[17.7,30.5]},col=(l)=>l.id==='N5'?PEACH:'#3A5478',ink=(l)=>l.id==='N5'?INK:'#fff',bg=()=>sh('bg','rect',0,0,1280,720,INK,{fillGradient:night}),head=(t)=>H(t,112,{color:'#fff',fontSize:60}),X=(h)=>430+(h-17)*46
+ const three=[
+  {id:'g1',name:'Lines',background:INK,transition:'none',notes:'',elements:[bg(),...mark(true),head('Five trains leave at night.'),...LINES.flatMap((l,i)=>[sh('b-'+l.id,'rect',80,252+i*78,74,52,col(l),{radius:12}),tx('n-'+l.id,80,265+i*78,74,28,l.id,20,{align:'center',fontWeight:700,color:ink(l)}),tx('r-'+l.id,180,262+i*78,420,32,`${l.from} to ${l.to}`,23,{color:'#fff'})])]},
+  {id:'g2',name:'Berths',background:INK,transition:'morph',notes:'',elements:[bg(),...mark(true),head('1,400 beds, every night.'),...LINES.flatMap((l,i)=>{const h=l.berths*1.02,x=80+i*232;return[sh('b-'+l.id,'rect',x,618-h,176,h,col(l),{radius:14}),tx('n-'+l.id,x,618-h+18,176,50,l.id,34,{align:'center',fontWeight:700,color:ink(l)}),tx('v-'+l.id,x,618-h-44,176,36,String(l.berths),24,{align:'center',fontWeight:600,color:'#fff'}),tx('r-'+l.id,x-28,632,232,28,`${l.from} to ${l.to}`,15,{align:'center',color:MIST})]})]},
+  {id:'g3',name:'Night',background:INK,transition:'morph',notes:'',elements:[bg(),...mark(true),head('You sleep through all of them.'),...[18,21,24,27,30,33].flatMap((h)=>[sh('t'+h,'rect',X(h),246,1.5,388,'rgba(255,255,255,.13)'),tx('u'+h,X(h)-40,642,80,24,`${String(h%24).padStart(2,'0')}:00`,15,{align:'center',color:MIST})]),...LINES.flatMap((l,i)=>{const[a,z]=TIMES[l.id],y=254+i*76;return[sh('b-'+l.id,'rect',X(a),y,X(z)-X(a),52,col(l),{radius:26}),tx('n-'+l.id,X(a)+8,y+13,74,28,l.id,20,{align:'center',fontWeight:700,color:ink(l)}),tx('r-'+l.id,80,y+13,330,28,`${l.from} to ${l.to}`,19,{color:'#fff'})]})]}]
+ const deck=JSON.parse(fs.readFileSync(here+'out/deck.html','utf8').match(/id="bento-doc">\s*([\s\S]*?)\s*<\/script>/)[1])
+ fs.writeFileSync(here+'out/morph.html',splice(fs.readFileSync(R+'/slides/dist-single/Bento_Slides.bento.html','utf8'),{...deck,docId:'d-morph',title:'The night',slides:three,assets:Object.fromEntries(Object.entries(deck.assets).filter(([k])=>k.startsWith('font-')))}))
+ fs.copyFileSync(R+'/slides/dist-single/Bento_Slides.bento.html',here+'out/starter.html')
+}

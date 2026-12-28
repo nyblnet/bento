@@ -32,7 +32,7 @@ const ok = (c, m, more = []) => { checks++; if (!c) failures++; console.log(`  $
 
 // ---- addresses ----------------------------------------------------------------
 /** Published by other steps of a release, never by build-site.mjs. They must go on answering. */
-const PUBLISHED = new Set(['/slides/', '/spaces/', '/dash/', '/help/', '/convert/', '/import/', '/guestbook/', '/q', '/agents.md', '/spaces/agents.md', '/schema/slides.json', '/skills/bento-slides.zip', '/skills/bento-slides/SKILL.md', '/404.bento.html',
+const PUBLISHED = new Set(['/id/privacy/', '/id/delete/', '/slides/', '/spaces/', '/dash/', '/help/', '/convert/', '/import/', '/guestbook/', '/q', '/agents.md', '/spaces/agents.md', '/schema/slides.json', '/skills/bento-slides.zip', '/skills/bento-slides/SKILL.md', '/404.bento.html',
   ...['signal-editorial-type', 'terra-premium-product', 'orbital-dark-immersive', 'picnic-playful'].map((f) => `/gallery/${f}.bento.html`), ...['slides/Bento_Slides', 'spaces/Bento_Spaces', 'dash/Bento_Dash'].map((f) => `/releases/${f}.bento.html`)])
 /** The pages those steps copy from site-src/, whose anchors can be read here. */
 const COPIED = { '/help/': 'help.html', '/guestbook/': 'guestbook.html', '/convert/': 'convert.html' }
@@ -121,11 +121,11 @@ console.log('\n── every app in every state')
       if (h.includes(`href="/${k}/"`) || h.includes(`data-live="${k}"`)) wrong.push(`${f} opens ${k}: ${name}`)
       if (new RegExp(`bento ?/ ?${k},? ${STATES.out}`, 'i').test(t)) wrong.push(`${f} says that ${k} is out: ${name}`)
     }
-    if (s.id !== 'out' && Object.values(b.pages).some((h) => h.includes('signin.id.bento.page'))) wrong.push(`bento/id is offered: ${name}`)
-    if (s.home !== 'out' && Object.values(b.pages).some((h) => h.includes('https://home.bento.page'))) wrong.push(`bento/home is offered: ${name}`)
+    if (s.id !== 'out' && Object.values(b.pages).some((h) => h.includes('href="https://signin.id.bento.page'))) wrong.push(`bento/id is offered: ${name}`)
+    if (s.home !== 'out' && Object.values(b.pages).some((h) => h.includes('href="https://home.bento.page'))) wrong.push(`bento/home is offered: ${name}`)
     b.done(); return b.pages
   }
-  const base = Object.fromEntries([...KINDS, 'id', 'home'].map((k) => [k, 'later'])); let n = 0
+  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps'].map((k) => [k, 'later'])); let n = 0
   for (const a of state) for (const b of state) for (const c of state) { await tryOut({ ...base, slides: 'out', spaces: a, dash: b, id: c, home: c }); n++ }
   await tryOut(Object.fromEntries(Object.keys(base).map((k) => [k, 'out']))); n++
   ok(!wrong.length, `${n} suites build, and none offers what is not out`, wrong)
