@@ -3,7 +3,7 @@
 // Copyright (c) 2026 The Bento authors
 // THE AGE OF A VALUE IS THE SAME HOWEVER A COPY HEARD OF IT.
 //
-//   node scripts/test-dash-value-age.ts            (ACTS=3 takes two minutes, 4 half an hour)
+//   node scripts/test-dash-value-age.ts            (ACTS=3 takes half an hour in one process, 4 hours)
 //   PART=2/4 …   every fourth of them, from the second
 //   ONLY='DU/XEDU' node scripts/test-dash-value-age.ts
 //
@@ -222,7 +222,7 @@ else {
   // …and a column of each type made text and back, or text made one and back, while the other writes into it, or its row comes back
   for (type of Object.keys(TYPES)) for (asText of [false, true]) {
     for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U', 'WCU/', 'W/CU', 'WC/=U/', 'W/T=/U', 'W/TU', 'WDU/T', 'WD/T>U/U', 'WT/=U/', 'W/T>/TU', 'WC/T>U/U']) check(name, ACTS > 2 || type === 'bool' ? ['p', 'q'] : ['p'])
-    if (ACTS > 2) count(ACTS, 'DUVT'), count(ACTS, 'CUWT')
+    if (ACTS > 2) for (const of of ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), of) // (four of these for each type would take days)
   }
 }
 console.warn = warn
