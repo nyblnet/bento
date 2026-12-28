@@ -25227,9 +25227,11 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
   that was put in once costs nothing. The lack of this rule was mended in three places before it was written down.
 - **The note of an age and the value go together.** At equal age a value beats a missing one, and what stands in place of a missing value is
   not kept as that value. The rigs look at it in every copy after every step (`scripts/lib/dash-ages.ts`).
-- **A column of numbers, money or percentages holds no text that is exactly a number, and a column of text no number,** whichever way it came
-  (`fitting`). When somebody made such a column text and took that back while another window wrote its values down again, they stood as
-  text in a column of numbers, a whole column of them, and every sum was without them. "007" and "1.0" stay as they are.
+- **A value is what it was in the column it was written into.** Text that spells a number says into which column it was written
+  (`in`: since which insert of it), and where the column has another type by now it is read by that one (`readBy`), as the change of type
+  read the others. When somebody made a column text and took that back while another window wrote its values down again, they
+  stood as text in a column of numbers, a whole column of them, and every sum was without them. A column of text may still
+  hold real numbers, and a text in a column of numbers stays one until somebody gives the column another type.
 - **A deleted tab keeps its place** in a window that takes over a state which has never heard of it.
 - **An edit that waits for a column** is made when a state brings the column, as one that waits for a row was.
 - **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of

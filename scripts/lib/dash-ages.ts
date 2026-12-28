@@ -5,7 +5,6 @@
 // The rig hears every edit that any window makes, and so knows which value belongs to which age. `wrong(w)` looks at one
 // window, whenever it is asked: each cell of a dataset that is shown, of which an age is noted, holds the value of that
 // age, unless it is known to be missing (`gaps`) and asked for. Compared as text: a column's type may have been changed since.
-// And no column of numbers holds a text that is exactly a number.
 
 import { SyncSession } from './dash-live-room.ts'
 
@@ -38,8 +37,6 @@ export class Ages {
         const n = `r${NS}${t.id}${NS}${rid}`, regs = s.regs[n], b = s.births[n]
         if (!regs && !b) continue
         for (const c of t.columns) {
-          const now = ((d) => (d?.enc === 'dict' ? d.dict[d.idx[i]] : d?.v?.[i]))(t.data[c.id])
-          if (['number', 'money', 'percent'].includes(c.type) && typeof now === 'string' && String(Number(now)) === now) return `row ${rid}, ${c.id}: the text ${JSON.stringify(now)} in a column of numbers`
           const k = `v${NS}${c.id}`, d = t.data[c.id], cb = s.births[`c${NS}${t.id}${NS}${c.id}`]
           let age: Reg | undefined = regs?.[k]
           if (b && s.rnamed[n]?.includes(c.id) && newer(b, age)) age = b
@@ -51,6 +48,14 @@ export class Ages {
           if (String(v) !== String(want)) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }
       }
+    }
+    return null
+  }
+  /** a text that spells a number in a column of numbers. (Only for a rig that never writes one there itself.) */
+  textAmongNumbers(w: any): string | null {
+    for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) {
+      const d = t.data[c.id], bad = ['number', 'money', 'percent'].includes(c.type) ? (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: unknown) => typeof v === 'string' && v !== '' && String(Number(v)) === v) : undefined
+      if (bad !== undefined) return `${c.id}: the text ${JSON.stringify(bad)} in a column of numbers`
     }
     return null
   }

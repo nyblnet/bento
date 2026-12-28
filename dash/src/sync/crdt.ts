@@ -128,7 +128,7 @@ import { boxText, type Box } from '../cellrules.ts'
 import { judgePlacements } from '../placement.ts'
 import { columnWords, formulaNames, tableWord } from '../colnames.ts'
 import { applyCanvasShift, cutsOf, type CanvasShift } from '../gridshift.ts'
-import { applyPatch as storePatch, readCell, type Patch } from '../store.ts'
+import { applyPatch, readCell, type Patch } from '../store.ts'
 import { applyHide, outlineOf } from '../outline.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
 import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
@@ -251,6 +251,7 @@ const isKeptMove = (o: unknown): o is CvCellOp => validOp(o) && o.op === 'cvc' &
 export function validOp(x: unknown): x is Op {
   if (!x || typeof x !== 'object') return false
   const o = x as Record<string, any>
+  if (o.in !== undefined && !(o.in && typeof o.in === 'object' && !Array.isArray(o.in) && Object.values(o.in).every((r) => isStamp(r, MAX_L)))) return false
   const str = (v: unknown): boolean => typeof v === 'string'
   const list = (v: unknown, n?: number): v is unknown[] => Array.isArray(v) && (n === undefined || v.length === n)
   if (!str(o.a) || !Number.isSafeInteger(o.s) || !Number.isSafeInteger(o.l) || o.l > MAX_L) return false
@@ -512,7 +513,7 @@ const canvasOf = (doc: DashDoc, id: string): CanvasSheet | undefined => {
 
 /** sheet id out of a sheet/column/row node id */
 /** the sheet that an edit is about */
-export const sheetOf = (o: Op): string | undefined => ('sh' in o ? o.sh : 'n' in o && o.n && o.n !== DOC_NODE ? nodeSheet(o.n) : undefined)
+export const sheetOf = (o: Op): string | undefined => ('sh' in o ? o.sh : 'n' in o && typeof o.n === 'string' && o.n && o.n !== DOC_NODE ? nodeSheet(o.n) : undefined) // (also asked of one that was not looked at yet)
 const nodeSheet = (node: string): string => {
   const i = node.indexOf(NS)
   const j = node.indexOf(NS, i + 1)
@@ -646,35 +647,8 @@ const newer = (l: number, a: string, r: Reg | undefined): boolean =>
 const older = (l: number, a: string, r: Reg | undefined): boolean =>
   !!r && (l < r[0] || (l === r[0] && a < r[1]))
 const regNewer = (x: Reg, y: Reg | undefined): boolean => newer(x[0], x[1], y)
-/**
- * A COLUMN OF NUMBERS HOLDS NO TEXT THAT IS EXACTLY A NUMBER, and a column of text no number, whatever way it came: typed here,
- * heard, or with a state. Somebody may make the column text and take that back while another window writes its values
- * down again as what they were for a moment. Left as they came, they stood as text in a column of numbers, and every
- * sum was without them. (Only what is the same both ways: "007" and "1.0" stay what they are.)
- */
-const NUMBERS: ReadonlySet<string> = new Set(['number', 'money', 'percent'])
-const isPlain = (v: unknown): boolean => typeof v === 'string' && v !== '' && String(Number(v)) === v && Number.isFinite(Number(v))
-function fitting(type: unknown, l: unknown[]): unknown[] {
-  if (type === 'text') return l.some((v) => typeof v === 'number') ? l.map((v) => (typeof v === 'number' ? String(v) : v)) : l
-  return NUMBERS.has(type as string) && l.some(isPlain) ? l.map((v) => (isPlain(v) ? Number(v) : v)) : l
-}
-function asTyped(doc: DashDoc, p: Patch): void {
-  if (p.op !== 'setCells' && p.op !== 'insertRows' && p.op !== 'addColumn' && p.op !== 'setColumn') return
-  const of = (col: string): unknown => tableOf(doc, p.sheet)?.columns.find((c) => c.id === col)?.type
-  if (p.op === 'setCells') p.v = fitting(of(p.col), p.v)
-  else if (p.op === 'insertRows') { for (const [c, l] of Object.entries(p.values ?? {})) { const v = fitting(of(c), l); if (v !== l) p.values = { ...p.values, [c]: v } } }
-  else if (p.data?.enc === 'raw') { const v = fitting(p.op === 'addColumn' ? p.column.type : p.patch.type ?? of(p.col), p.data.v); if (v !== p.data.v) p.data = { ...p.data, v } as typeof p.data }
-}
-/** …and the values that a column has already, when its type is news here */
-function refit(doc: DashDoc, sheet: string, col: string): void {
-  const t = tableOf(doc, sheet), d = t?.data[col], c = t?.columns.find((x) => x.id === col)
-  if (!t || !c || d?.enc !== 'raw') return
-  const v = fitting(c.type, d.v), at = v === d.v ? [] : v.flatMap((x, i) => (x === d.v[i] ? [] : [i]))
-  if (!at.length) return
-  const rids = rleExpand(t.rids)
-  storePatch(doc, { op: 'setCells', sheet, col, rids: at.map((i) => rids[i]), v: at.map((i) => v[i]) })
-}
-function applyPatch(doc: DashDoc, p: Patch): ReturnType<typeof storePatch> { asTyped(doc, p); return storePatch(doc, p) }
+/** Is it a text that spells a number, and nothing else ("007" and "1.0" do not)? */
+const spells = (v: unknown): boolean => typeof v === 'string' && v !== '' && String(Number(v)) === v && Number.isFinite(Number(v))
 
 /** is what is known here, if anything, older than that? */
 const olderThan = (at: Reg, r: Reg | undefined): boolean => !r || regNewer(at, r)
@@ -707,6 +681,9 @@ export interface OpBase {
   /** …and an edit of values that are older than it: from when, as `[how many, lamport, actor]`, for each `placesIn` in turn. What was
    *  written after that, and is still on its way, is newer than this. Older builds ignore it. */
   from?: Array<[number, number, string]>
+  /** values that are text and spell a number: by column, since when it is as it was then (its insert, or
+   *  `[0, '']`). Where it has another type by now they are read by that one, as the change of type read the others (`readBy`). */
+  in?: Record<string, Reg>
   /** clears what is in a row or a column that the same step deletes: it is no edit of its own, and is not made again */
   with?: 1
 }
@@ -1217,6 +1194,29 @@ export class DashSync {
 
   /** Is what a cell held at that age known to be missing here (a file had left it out)? Then what stands there is not it. */
   private notHere(node: string, key: string, r: Reg): boolean { const g = this.gaps[node]?.[key]; return !!g && !regNewer(r, g) }
+
+  /**
+   * A VALUE IS WHAT IT WAS IN THE COLUMN IT WAS WRITTEN INTO. A colleague made the column text and took that back, while
+   * this window wrote values down again as the text that they were for a moment; whoever heard that afterwards had text in a
+   * column of numbers, a whole column of it, and it was in no sum. So such an edit says into which column it was written (`in`),
+   * and is read by the type that the column has now if that is a newer one.
+   */
+  private saysInto(doc: DashDoc, o: Op): Op {
+    if ((o.op !== 'cell' && o.op !== 'rins') || o.in) return o
+    const t = tableOf(doc, o.sh), into: Record<string, Reg> = {}
+    for (const [c, l] of o.op === 'cell' ? [[o.col, o.v] as const] : Object.entries(o.vals ?? {})) if (t?.columns.some((x) => x.id === c) && l.some(spells)) into[c] = this.births[colNode(o.sh, c)] ?? [0, '']
+    return Object.keys(into).length ? { ...o, in: clone(into) } : o
+  }
+  private readBy(t: TableSheet | undefined, col: string, since: Reg | undefined, v: unknown): unknown {
+    const b = t && this.births[colNode(t.id, col)]
+    return spells(v) && b && regNewer(b, since) && t.data[col]?.enc === 'raw' && t.columns.find((c) => c.id === col)?.type !== 'text' ? Number(v) : v
+  }
+  private readOp(doc: DashDoc, o: Op): Op {
+    if (!o.in || (o.op !== 'cell' && o.op !== 'rins')) return o
+    const t = tableOf(doc, o.sh)
+    if (o.op === 'cell') return o.in[o.col] ? { ...o, v: o.v.map((v) => this.readBy(t, o.col, o.in![o.col], v)) } : o
+    return { ...o, vals: Object.fromEntries(Object.entries(o.vals ?? {}).map(([c, l]) => [c, o.in![c] ? l.map((v) => this.readBy(t, c, o.in![c], v)) : l])) }
+  }
 
   /** did the insert that created this row carry a value for `col`? */
   private rowNames(node: string, col: string): boolean {
@@ -1883,10 +1883,9 @@ export class DashSync {
     const push = <T extends Op>(o: T): T => {
       // Never put this copy's own keys on the wire (LOCAL_ONLY_DOC_KEYS).
       if (o.op === 'set' && ((o as unknown as SetOp).n ?? DOC_NODE) === DOC_NODE && isLocalOnlyDocKey((o as unknown as SetOp).k)) return o
-      ops.push(this.outward(o) as T)
+      ops.push(this.saysInto(doc, this.outward(o)) as T)
       return o
     }
-    asTyped(doc, p) // (as everybody will hold it)
     // A sheet brought in whole goes out as its author will hold it (keyComments).
     if (p.op === 'setSheet' && p.sheet) {
       keyComments(p.sheet)
@@ -2722,6 +2721,7 @@ export class DashSync {
     // Delivered (the sequence advanced, so no gap and no `need` storm) but
     // without effect. Gap-buffered and parked ops replay through here too.
     if (isUnsafeOp(op) || !validOp(op)) return
+    op = this.readOp(doc, op)
     if (op.op !== 'cvc' && op.op !== 'cvz' && op.op !== 'srt') res.more = true
     // One that cannot be carried out takes none of those after it along.
     try { this.effect(doc, op, res) } catch (err) { DashSync.onFailed(err, op) }
@@ -3867,7 +3867,10 @@ export class DashSync {
     const n = rleCount(sheet.rids)
     // A dictionary holds text, so a number that waited in one is text by now. The
     // column's new storage keeps numbers, as it would have if this had come first.
-    if (sheet.data[col]?.enc === 'dict' && enc === 'raw') for (const k of keeps) if (typeof k[1] === 'string' && String(Number(k[1])) === k[1]) k[1] = Number(k[1])
+    if (enc === 'raw' && sheet.columns.find((c) => c.id === col)?.type !== 'text') {
+      for (const k of keeps) if (spells(k[1])) k[1] = Number(k[1])
+      for (const [n, st] of Object.entries(this.stash)) if (n.startsWith(prefix) && spells(st[key]?.v)) st[key] = { ...st[key], v: Number(st[key].v) }
+    }
     if (enc === undefined && keeps.every(([, v]) => v === null || v === undefined)) delete sheet.data[col] // a formula column stores nothing
     else if (enc === 'dict') sheet.data[col] = { enc: 'dict', dict: [], idx: new Array(n).fill(null) }
     else sheet.data[col] = { enc: 'raw', v: new Array(n).fill(null) }
@@ -4699,16 +4702,11 @@ export class DashSync {
     this.writeLines(doc)
     this.snapRids(doc)
     this.checkGaps(doc)
-    this.refitAll(doc)
     this.agesIn(rstate.ages)
     if (this.gave.size || this.aged.size) this.cameWith(rdoc, rstate, knew, had)
     return res
   }
 
-  /** The columns that somebody has put in, or given another type: what stands in them fits it (`fitting`) */
-  private refitAll(doc: DashDoc): void {
-    for (const t of doc.sheets) if (t.kind === 'table') for (const c of t.columns) { const n = colNode(t.id, c.id); if (this.births[n] || this.births[shNode(t.id)] || this.reg(n, 'type')) refit(doc, t.id, c.id) }
-  }
   /** Edits that wait for a row or a column of a dataset that a state has brought */
   private drainLines(doc: DashDoc, res: ApplyResult): void {
     for (const n of Object.keys(this.pending)) {
@@ -4797,7 +4795,7 @@ export class DashSync {
     for (const c of cols) {
       const rd = rt.data[c], to: number[] = [], v: unknown[] = []
       if (!rd || !room(t, c)) continue
-      if (!rows && (rd.enc === 'dict' || rd.enc === 'raw') && t.data[c].enc !== rd.enc && t.data[c].enc !== 'pack') {
+      if (!rows && (rd.enc === 'dict' || rd.enc === 'raw') && t.data[c].enc !== 'pack' && (t.data[c].enc !== rd.enc || (rt.columns.find((x) => x.id === c)?.type !== 'text' && (t.data[c] as { v?: unknown[] }).v?.some(spells)))) {
         // (stored as they store it, as `resetColumnValues` does: the same value would be text here and a number there)
         const had = t.data[c], n = rleCount(t.rids), all = rleExpand(t.rids), v = all.map((_, i) => { const x = readCell(had, i) ?? null; return rd.enc === 'raw' && typeof x === 'string' && String(Number(x)) === x ? Number(x) : x })
         t.data[c] = rd.enc === 'dict' ? { enc: 'dict', dict: [], idx: new Array(n).fill(null) } : { enc: 'raw', v: new Array(n).fill(null) }
@@ -4808,7 +4806,7 @@ export class DashSync {
         const i = have.get(rid), j = at.get(rid)
         // (a row that they have not got: the column is as they put it in, and says nothing there, as for who hears it as an edit)
         if (i === undefined || (j === undefined && rows)) continue
-        const now = readCell(d, i) ?? null, then = j === undefined ? null : readCell(rd, j) ?? null
+        const now = readCell(d, i) ?? null, then = j === undefined ? null : this.readBy(t, c, rstate.births?.[colNode(sh, c)], readCell(rd, j)) ?? null
         if (now === then || same(now, then) || ours(rowNode(sh, rid), vKey(c))) continue
         to.push(rid)
         v.push(clone(then))
@@ -4855,7 +4853,7 @@ export class DashSync {
       return
     }
     if (isVKey(key)) {
-      if (room(sheet, col)) applyPatch(doc, { op: 'setCells', sheet: sh, col, rids: [rid], v: [clone(value ?? null)] })
+      if (room(sheet, col)) applyPatch(doc, { op: 'setCells', sheet: sh, col, rids: [rid], v: [clone(this.readBy(sheet, col, rstate.births?.[colNode(sh, col)], value) ?? null)] })
     } else {
       // One HALF of the override, taken from whichever side's register won —
       // which is what keeps merge(A←B) and merge(B←A) landing in the same
@@ -4948,7 +4946,7 @@ export class DashSync {
         if (!cb || cb[1] !== this.actor || !rsheet.data[c.id]) continue
         this.again_(sheet, c.id, cb, come.flatMap((rid): Array<[number, unknown]> => (gone(rid, vKey(c.id)) ? [[rid, readCell(rsheet.data[c.id], from.get(rid)!)]] : [])))
       }
-      const values = Object.fromEntries(Object.keys(sheet.data).map((col) => [col, come.map((rid) => (rsheet.data[col] && !gone(rid, vKey(col)) ? readCell(rsheet.data[col], from.get(rid)!) : null))]))
+      const values = Object.fromEntries(Object.keys(sheet.data).map((col) => [col, come.map((rid) => (rsheet.data[col] && !gone(rid, vKey(col)) ? this.readBy(sheet, col, rstate.births?.[colNode(sheet.id, col)], readCell(rsheet.data[col], from.get(rid)!)) : null))]))
       applyPatch(doc, { op: 'insertRows', sheet: sheet.id, rids: come, at, values })
       const keys: string[] = [], v: Array<CellOverride | null> = []
       for (const [k, ov] of Object.entries(rsheet.cells ?? {})) {
@@ -5002,7 +5000,6 @@ export class DashSync {
   private putKey(id: string, node: Record<string, unknown>, k: string, v: unknown): void {
     if (k === 'name' && id[0] === 's') delete this.want[nodeSheet(id)]
     writeKey(node, k, v)
-    if (k === 'type' && id[0] === 'c') refit(this.doc, nodeSheet(id), nodeTail(id))
   }
   /** the names this commit gives */
   private renamed: Coming[] | null = null
@@ -5410,7 +5407,7 @@ export class DashSync {
     }
     this.stale = true
     // (an edit that was taken along may have waited for a row that the room's state knows)
-    this.whole(doc, () => { const now: ApplyResult = { changed: false, structure: false }; for (const n of Object.keys(this.pending)) if (n[0] === 'l' && this.blocks.has(n.slice(2))) this.drainPending(doc, n, now); this.drainLines(doc, now); this.refitAll(doc); this.writeLines(doc) })
+    this.whole(doc, () => { const now: ApplyResult = { changed: false, structure: false }; for (const n of Object.keys(this.pending)) if (n[0] === 'l' && this.blocks.has(n.slice(2))) this.drainPending(doc, n, now); this.drainLines(doc, now); this.writeLines(doc) })
     this.checkGaps(doc)
   }
   private stale = false
@@ -6755,7 +6752,7 @@ export class DashSync {
         if (l.length) full.set(n, { ...base, op: 'cell', col, rids: l.map(([x]) => x), v: l.map(([, v]) => clone(v)), from: runsOf(l.map(([x]) => this.ageAt(rowNode(sh, x), vKey(col)))) })
         if (keys.length) over.set(n, { ...base, op: 'ovr', keys, v: keys.map((k) => { const x = rowNode(sh, Number(k.slice(col.length + 1))); return ovMerge(this.kept(x, oKey(col), t.cells![k]) as CellOverride, this.kept(x, oPKey(col), t.cells![k]) as CellOverride, 2) }), m: keys.map(() => 3), from: runsOf(keys.flatMap((k) => { const x = rowNode(sh, Number(k.slice(col.length + 1))); return [this.ageAt(x, oKey(col)), this.ageAt(x, oPKey(col))] })) })
       }
-      const make = (o: Op): Op => { const { a: _a, s: _s, l: _l, ...body } = o, mine = { ...body, ...('hv' in o && o.hv ? this.heardOf() : {}), re: 1, ...this.stamp() } as Op; this.applyEffect(doc, clone(mine), res); out.push(mine); return mine }
+      const make = (o: Op): Op => { const { a: _a, s: _s, l: _l, ...body } = o, mine = { ...body, ...('hv' in o && o.hv ? this.heardOf() : {}), re: 1, ...this.stamp() } as Op; delete mine.in; const said = this.saysInto(doc, mine); this.applyEffect(doc, clone(said), res); out.push(said); return mine }
       for (const { op, g } of late) {
         // (its author has put it in again since, and that has arrived)
         const again = (n: string): boolean => { const b = this.births[n]; return !!b && b[1] === op.a && regNewer(b, [op.l, op.a]) }

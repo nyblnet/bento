@@ -106,6 +106,8 @@ function one(name: string, ahead: string): boolean {
   for (const x of acts(b)) { A.session.applyRemote(copy(x)); look(A, 'an act of the other') }
   for (const x of acts(a)) { B.session.applyRemote(copy(x)); look(B, 'an act of the other') }
   // (as each of them is then, when the other never hears of it)
+  const texts = (w: any, on: string): void => { const x = broke ? null : ages.textAmongNumbers(w); if (x) broke = `${on}: ${x}` }
+  for (const w of [A, B]) texts(w, `${w.who} has heard the other`)
   const left = [A, B].map((w, i) => ({ told: told(w), more: own(w).slice([a, b][i].length), asks: w.session.state.wants.length }))
   // (who brings a row back writes into it what another wrote meanwhile: that goes round too)
   const rest: any[] = [], had = new Map([[A, a.length], [B, b.length]])
@@ -161,7 +163,7 @@ function one(name: string, ahead: string): boolean {
     all.push([`the file of ${'pq'[i]}, then what a third had before and after (${k + 1})`, w])
   }
   asked()
-  if (same('at first', all.slice(2))) { for (const [, w] of all.slice(2)) edits(w, rest); asked(); same('in the end', all) }
+  if (same('at first', all.slice(2))) { for (const [, w] of all.slice(2)) edits(w, rest); asked(); same('in the end', all); for (const [how, w] of all) texts(w, how) }
   if (broke) { failures++; kinds.set('an age without its value', (kinds.get('an age without its value') ?? 0) + 1); if (kinds.get('an age without its value')! <= 6) wrong.push(`${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${broke}`) }
   for (const [, w] of all) w.close()
   return true
