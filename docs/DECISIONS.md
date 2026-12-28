@@ -25390,6 +25390,9 @@ The start page and the page of each app are built by `scripts/build-site.mjs` fr
 - **Every app's release builds these pages again**, not only a slides release: they embed no shell, and they say how large each app's file is.
 - **The pages share their styles, scripts, fonts and pictures** (`/assets/…`, addressed with a hash of the bytes), where the start page used to
   be one self-contained file. They ask nothing of another site and keep nothing in the browser.
+- **Before anybody scrolls, a page asks for its first view and what lies within one more screen, and no more.** `loading="lazy"` in
+  site-src/ is what the builder turns into that (a browser's own rule for it differs with the network); the film of the start page fetches
+  its later pictures at the first scroll and waits for the one it needs. The rig weighs a page until the network has been quiet.
 - **A film is fetched whole and played from memory.** bento.page answers a request for a part of a file with all of it, and Safari does not
   play a film from such a server.
 - **The pictures are the real apps**, captured from three example documents of an invented company (`scripts/site-pictures/`), and those

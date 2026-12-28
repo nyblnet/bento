@@ -24,8 +24,8 @@
   const moved = () => { tone(); trains.forEach((t) => t()) }
   let due = 0; addEventListener('scroll', () => { due ||= requestAnimationFrame(() => { due = 0; moved() }) }, { passive: true }); addEventListener('resize', moved); moved()
 
-  // what only stands far below is fetched once the first view is there
-  const late = () => root.classList.add('late'); document.readyState === 'complete' ? late() : addEventListener('load', () => setTimeout(late, 200))
+  // the two letters that only stand far below are fetched when somebody goes there
+  const late = () => root.classList.add('late'); if (scrollY > 0) late(); else for (const t of ['scroll', 'wheel', 'touchstart', 'keydown']) addEventListener(t, late, { once: true, passive: true })
 
   // the menu on a phone
   const sheet = $('.sheet')
@@ -33,8 +33,14 @@
 
   $$('.copy').forEach((b) => { b.onclick = async () => { const t = $('code, q', b.parentElement).textContent.trim(); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied' } catch { const r = document.createRange(); r.selectNodeContents($('code, q', b.parentElement)); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = 'Selected' } setTimeout(() => { b.textContent = 'Copy' }, 1800) } })
 
+  // Pictures further down are fetched when they are a screen away; each has its size from the start, so nothing moves.
+  // (Those of the film are fetched by film.js.) A row that is moved sideways is fetched whole.
+  const bring = (i) => { if (!i.dataset.src) return; for (const s of i.parentElement.tagName === 'PICTURE' ? $$('[data-srcset]', i.parentElement) : []) { s.srcset = s.dataset.srcset; delete s.dataset.srcset } i.src = i.dataset.src; delete i.dataset.src }
+  const far = $$('img[data-src]').filter((i) => !i.closest('.stage')), near = new IntersectionObserver((seen) => { for (const e of seen) if (e.isIntersecting) { near.unobserve(e.target); (e.target.tagName === 'IMG' ? [e.target] : $$('img', e.target)).forEach(bring) } }, { root: document, rootMargin: '100% 0px' })
+  new Set(far.map((i) => i.closest('ul') ?? i)).forEach((e) => near.observe(e)); addEventListener('beforeprint', () => far.forEach(bring))
+
   // the change that Ingrid makes arrives on the other screen, once, when both can be seen
-  const pair = $('#pair'); if (pair) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); Promise.all($$('img', pair).map((i) => i.decode().catch(() => {}))).then(() => setTimeout(() => pair.classList.add('done'), 1100)) } }, { threshold: .6 }).observe(pair)
+  const pair = $('#pair'); if (pair) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); Promise.all($$('img', pair).map((i) => { bring(i); return i.decode().catch(() => {}) })).then(() => setTimeout(() => pair.classList.add('done'), 1100)) } }, { threshold: .6 }).observe(pair)
 
   // a link to the skill opens the part of the page it is in
   const unfold = () => { const d = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (d?.tagName === 'DETAILS') { d.open = true; d.scrollIntoView() } }; addEventListener('hashchange', unfold); unfold()

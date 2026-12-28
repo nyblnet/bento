@@ -170,7 +170,18 @@ export function render(html, ctx) {
     bytes: (k) => shell(k).bytes,
     say: (k) => SAY[k](suite), origin: () => ORIGIN,
   }
-  return html.replace(/\{\{(\w+):([\w./-]*)\}\}/g, (all, f, k) => { if (!value[f]) throw new Error(`unknown value ${all}`); let v; try { v = value[f](k) } catch (e) { if (e !== MISSING) throw e; v = f === 'bytes' ? 1 : '' } if (v === undefined || v === null) throw new Error(`${all} has no value`); return v })
+  return later(html.replace(/\{\{(\w+):([\w./-]*)\}\}/g, (all, f, k) => { if (!value[f]) throw new Error(`unknown value ${all}`); let v; try { v = value[f](k) } catch (e) { if (e !== MISSING) throw e; v = f === 'bytes' ? 1 : '' } if (v === undefined || v === null) throw new Error(`${all} has no value`); return v }))
+}
+
+/** Pictures marked loading="lazy" are fetched by assets/js/site.js when they are a screen away. How early a browser
+ *  does it by itself is the browser's own rule, and it differs with the network. Without JavaScript nothing changes. */
+export function later(html) {
+  return html.replace(/<picture>(?:(?!<\/picture>)[\s\S])*<\/picture>|<img\b[^>]*>/g, (all) => {
+    const img = all.match(/<img\b[^>]*>/)[0], [w, h] = ['width', 'height'].map((k) => img.match(new RegExp(`\\s${k}="(\\d+)"`))?.[1])
+    if (!img.includes(' loading="lazy"') || !w || !h) return all
+    const empty = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}'/%3E`
+    return `${all.replace(/\ssrcset="/g, ' data-srcset="').replace(/(<img\b[^>]*?)\ssrc="([^"]*)"/, (m, before, src) => `${before} src="${empty}" data-src="${src}"`).replace(' loading="lazy"', '')}<noscript>${all}</noscript>`
+  })
 }
 
 /** For a folder opened from the disk: links inside the folder become relative, all others go to bento.page. */

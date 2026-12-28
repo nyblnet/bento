@@ -11,6 +11,7 @@
 //   [calm]     with reduced motion nothing runs by itself, and the film is a row of stills
 //   [no-js]    without JavaScript every word of the page is there to read
 //   [pull]     the film on the page of slides goes where its handle is
+//   [wait]     the film waits for a picture that is not there yet
 //   [load]     what the first view weighs, when its largest part stands, that nothing jumps
 //   [quiet]    through the whole page no request to another site, and none that is not there
 //
@@ -36,7 +37,7 @@ const PAGES = Object.keys(site.pages).filter((p) => !only || p === only), url = 
 const open = async (p, size, more = {}) => { const { js = true, ...rest } = more, c = await browser.newContext({ viewport: { width: size[0], height: size[1] }, javaScriptEnabled: js, ...rest }), page = await c.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(url(p), { waitUntil: 'load' }); await page.waitForTimeout(500); if (js) await page.evaluate(() => Promise.race([Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))])); return page }
 /** The film's resting places, or [null] on a page without one. */
 const places = (page) => page.evaluate(() => (window.__at ? window.__at.HOLD : [null]))
-const go = (page, q) => page.evaluate(async (q) => { if (q === null) scrollTo(0, 0); else { const f = document.querySelector('.film'); scrollTo(0, f.offsetTop + (f.offsetHeight - innerHeight) * q); window.__at(q) } await new Promise((r) => setTimeout(r, 380)) }, q)
+const go = (page, q) => page.evaluate(async (q) => { if (q === null) scrollTo(0, 0); else { const f = document.querySelector('.film'); scrollTo(0, f.offsetTop + (f.offsetHeight - innerHeight) * q); await window.__at.ready(); window.__at(q) } await new Promise((r) => setTimeout(r, 380)) }, q)
 
 /** In the page: every text that can be seen, with its box; what is cut, covered or half gone. */
 const LOOK = (whole) => {
@@ -181,13 +182,24 @@ await run('[load] weight, speed, stillness', async () => {
     const c = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, isMobile: slow }), page = await c.newPage(), d = await c.newCDPSession(page); await d.send('Network.enable')
     // a phone of the middle class on a mobile network, as Lighthouse simulates it: four times slower, 1.6 Mbit/s, 150 ms
     if (slow) { await d.send('Emulation.setCPUThrottlingRate', { rate: 4 }); await d.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 1.6e6 / 8, uploadThroughput: .75e6 / 8 }) }
-    let sum = 0, first = 0; d.on('Network.loadingFinished', (e) => { sum += e.encodedDataLength }); page.on('load', () => { first = sum })
+    // the first view is all that the page asks for before anybody scrolls, until the network has been quiet for a second
+    let sum = 0, open = 0, last = Date.now(); const heard = () => { last = Date.now() }; d.on('Network.requestWillBeSent', () => { open++; heard() }); d.on('Network.loadingFailed', () => { open--; heard() }); d.on('Network.loadingFinished', (e) => { open--; heard(); sum += e.encodedDataLength })
     await page.addInitScript(() => { window.__lcp = 0; window.__cls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lcp = e.startTime }).observe({ type: 'largest-contentful-paint', buffered: true }); new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value }).observe({ type: 'layout-shift', buffered: true }) })
-    await page.goto(url(p)); await page.waitForTimeout(slow ? 3500 : 1200); const lcp = await page.evaluate(() => window.__lcp)
+    await page.goto(url(p)); for (const t0 = Date.now(); (open > 0 || Date.now() - last < 1000) && Date.now() - t0 < 15000;) await page.waitForTimeout(100); const first = sum, lcp = await page.evaluate(() => window.__lcp)
     await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)) } }); const cls = await page.evaluate(() => window.__cls)
     const most = p === 'index.html' ? 200_000 : 260_000
     ok(first < most, `${p} at ${w}: the first view weighs ${Math.round(first / 1000)} KB (${most / 1000})`); if (slow) ok(lcp < 1500, `${p} at ${w}: its largest part stands after ${(lcp / 1000).toFixed(2)} s on a slow phone (1.50)`); ok(cls < .02, `${p} at ${w}: nothing jumps (${cls.toFixed(4)})`); await c.close()
   }
+})
+
+await run('[wait] the film waits for its pictures', async () => {
+  const p = 'index.html'; if (!PAGES.includes(p)) return
+  const c = await browser.newContext({ viewport: { width: 1280, height: 800 } }), page = await c.newPage(); let let_go = null; const held = new Promise((r) => { let_go = r })
+  await page.route(/book-light/, async (r) => { await held; await r.continue() }); await page.goto(url(p)); await page.waitForTimeout(600)
+  const to = (q) => page.evaluate((q) => { const f = document.querySelector('.film'); scrollTo(0, f.offsetTop + (f.offsetHeight - innerHeight) * q) }, q), where = () => page.evaluate(() => window.__at.where())
+  const asked = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /slide1|space-light|book-light/.test(e.name)).length); ok(!asked, 'before anybody scrolls no picture of a later scene is asked for')
+  await to(.87); await page.waitForTimeout(2600); const at = await where(); ok(at > .7 && at < .745, `without the picture of the workbook the film stands before its scene (${at.toFixed(3)})`)
+  let_go(); await page.waitForTimeout(2600); const on = await where(); ok(Math.abs(on - .87) < .01, `with it the film goes on to where the page is (${on.toFixed(3)})`); await c.close()
 })
 
 await run('[quiet] no other site is asked', async () => {

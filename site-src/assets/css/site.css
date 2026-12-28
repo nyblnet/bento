@@ -7,6 +7,7 @@
   --cream: #F7F4EE; --paper: #FFFFFF; --soft: #45556B; --hair: rgba(13, 27, 46, .13);
   --gut: clamp(20px, 5vw, 72px); --wide: max(1240px, min(72vw, 1560px)); --gap: clamp(84px, 11vw, 168px); --ease: cubic-bezier(.2, .7, .2, 1); --mono: ui-monospace, Menlo, monospace
 }
+html:not(.js) img[data-src] { display: none } /* its place is held for site.js; the picture itself follows it in <noscript> */
 html:is(.late, :not(.js)) { --mono: 'Fragment Mono', ui-monospace, Menlo, monospace }
 * { box-sizing: border-box; margin: 0 } [hidden] { display: none !important }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 88px; background: var(--cream); color: var(--ink) }

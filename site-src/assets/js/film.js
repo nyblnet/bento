@@ -5,6 +5,8 @@
   const at = (p, a, b) => io(clamp((p - a) / (b - a))), lin = (p, a, b) => clamp((p - a) / (b - a)), mix = (a, b, t) => a + (b - a) * t, band = (p, a, b, c, d) => Math.min(lin(p, a, b), 1 - lin(p, c, d))
   const show = (el, o) => { el.style.opacity = o.toFixed(3); el.style.visibility = o < .004 ? 'hidden' : 'visible' }
   const T = (el, x, y, s, rx = 0, ry = 0, z = 0) => { el.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,${z}px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(${s.toFixed(4)})` }
+  // where a scene starts, and the pictures it needs
+  const REELS = [[.145, '#play'], [.298, '#day'], [.489, '#art, #u2'], [.744, '#u3'], [.858, '#morning, .name']]; let reach = REELS[0][0]
   let vw, vh, M, G, cur = 0, raf = 0, over = true, came = calm ? 1 : 0, flat = false, pinned = true
   const measure = () => {
     // a window too low for the film (a phone on its side, a page zoomed to 200 %) gets the page without it
@@ -19,6 +21,7 @@
       slide: M ? [37, 139.6, 316, 177.75] : [284, 187.3, 840, 472.5],                                                          // the slide, where slides shows it
       cover: M ? { box: [0, 57, 390, 168], img: [-86.3, -75, 562.6] } : { box: [244, 47, 1196, 240], img: [244, -292.5, 1196] } } // the same picture, where spaces shows it
     for (const n of [0, 1, 2]) { const e = $('g' + n); if (!e) continue; e.style.display = M ? 'none' : ''; e.style.transform = `translate(${(vw / 2 + W * s0 / 2 * (1 - n * .055) + 16).toFixed(1)}px,${(G.y0 - n * lip + 6).toFixed(1)}px)` }
+    if (M && reels) load('#play')
     $('cap').style.setProperty('--cw', `${Math.round(W * s1)}px`)
     paint(cur)
   }
@@ -66,12 +69,16 @@
   if (!calm) { let t0 = 0; const go = (t) => { t0 ||= t; came = 1 - (1 - Math.min(1, (t - t0) / 2600)) ** 3; if (!raf) paint(cur); if (came < 1) requestAnimationFrame(go) }; requestAnimationFrame(go) }
   // who asked for less motion gets the same scenes as stills
   const HOLD = [0, .3, .47, .7, .87, 1]
-  const want = () => { const r = film.getBoundingClientRect(); over = r.bottom > 40; pinned = r.bottom > innerHeight - 6; if (!over) { bar.style.background = ''; show($('get'), 1) } const t = clamp(-r.top / (r.height - vh)); return calm ? HOLD.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a) : t }
+  const want = () => { const r = film.getBoundingClientRect(); over = r.bottom > 40; pinned = r.bottom > innerHeight - 6; if (!over) { bar.style.background = ''; show($('get'), 1) } const t = Math.min(reach, clamp(-r.top / (r.height - vh))); return calm ? HOLD.filter((h) => h <= reach).reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a) : t }
   const tick = () => { const t = want(); cur += (t - cur) * (calm ? 1 : .13); if (Math.abs(t - cur) < .0002) cur = t; paint(cur); raf = cur === t ? 0 : requestAnimationFrame(tick) }
   window.__at = (p) => { cancelAnimationFrame(raf); raf = 0; cur = p; paint(p) }; window.__at.HOLD = HOLD // for a picture of one moment
-  // the pictures of later scenes are fetched once the first screen stands, and decoded before their scene
-  const bring = () => { for (const e of document.querySelectorAll('[data-srcset], [data-src]')) { if (e.dataset.srcset) e.srcset = e.dataset.srcset; if (e.dataset.src) e.src = e.dataset.src; delete e.dataset.srcset; delete e.dataset.src } for (const i of document.querySelectorAll('.stage img')) i.decode?.().catch(() => {}) }
-  if (document.readyState === 'complete') bring(); else { addEventListener('load', () => setTimeout(bring, 60)); addEventListener('scroll', bring, { once: true, passive: true }) }
+  // The pictures of later scenes are fetched when somebody starts to scroll, one scene after the other, and the film
+  // waits for the one it needs: nobody sees a scene without its picture. (A phone has two that a wide window never shows.)
+  const load = (where) => Promise.all([...document.querySelectorAll(where)].flatMap((b) => [...b.querySelectorAll('img[data-src]')]).filter((i) => M || !i.classList.contains('mo')).map((i) => { for (const s of i.parentElement.tagName === 'PICTURE' ? i.parentElement.querySelectorAll('[data-srcset]') : []) { s.srcset = s.dataset.srcset; delete s.dataset.srcset } i.src = i.dataset.src; delete i.dataset.src; return i.decode().catch(() => {}) }))
+  let reels = null; const bring = () => reels ??= (async () => { for (const [n, [, where]] of REELS.entries()) { await load(where); reach = REELS[n + 1]?.[0] ?? 1; raf ||= requestAnimationFrame(tick) } })()
+  const start = () => { if (flat) load('.name'); else if (film.getBoundingClientRect().bottom > 0) bring() }
+  for (const t of ['scroll', 'wheel', 'touchstart', 'keydown']) addEventListener(t, start, { passive: true })
+  window.__at.ready = bring; window.__at.where = () => cur
   addEventListener('resize', measure); measure(); document.fonts?.ready.then(measure); new ResizeObserver(() => measure()).observe($('lead')) // (larger letters, wider spaces: the windows make room)
   addEventListener('scroll', () => { raf ||= requestAnimationFrame(tick) }, { passive: true })
 })()
