@@ -668,6 +668,18 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
     for (let i = 0; i < 3; i++) { const l = [a, z, c], m = l.map((p) => p.mail()); l.forEach((p, i) => m.forEach((x, j) => { if (i !== j) p.hear(x) })); asked(l) }
     ok(val(a, 'm', 4) === '5' && val(z, 'm', 4) === '5' && val(c, 'm', 4) === '5', 'a row undone over a value that no file kept, in a column that a colleague made text: everybody has the text', [a, z, c].map((p) => val(p, 'm', 4)))
   }
+  { // who says that a cell is empty means that, also to a window that knows what was typed by the same edit
+    const a = new Person('ann', book({})), b = new Person('bob', book({})); a.c({ op: 'insertRows', sheet: 't', rids: [2001], at: [1], values: { m: ['651'] } }); const m = a.mail(); later(b, 5); b.c(col('m', { type: 'text' })); const n = b.mail()
+    const c = new Person('cat', book({})), d = new Person('dan', book({})); c.hear(m); d.hear(m); d.hear(n); c.merge(d) // (Ann and Bob have left)
+    ok(val(d, 'm', 1) === null && shown(c) === shown(d), 'typed in a new row while its column was given another type, by people who have left: heard of by a state it is what it is by edits', [T(c).data.m, T(d).data.m])
+  }
+  { // a window that takes over the room’s state keeps what waits for a deleted column, and goes on keeping it
+    const a = new Person('ann', book({})), b = new Person('bob', book({})), e = new Person('eve', book({})); later(a, 5); a.c({ op: 'insertRows', sheet: 't', rids: [2001], at: [1], values: { m: ['typed'] } }); const m = a.mail(); b.c({ op: 'removeColumn', sheet: 't', col: 'm' }); const n = b.mail()
+    const c = new Person('cat', book({})); c.hear(m); c.hear(n); const room = c.reopen('cat'); room.sync.succeed(c.sync, room.store.doc)
+    room.c(cells('k', [1], ['x'])); room.mail(); const was = room.reopen('dan') // (an edit of something else, and saved)
+    e.c(col('m', { type: 'text' })); const u = e.mail(); room.hear(u); was.hear(u) // (Eve has not heard of the delete, and puts the column in anew)
+    ok(val(room, 'm', 1) === 'typed' && was.sync.wants.length === 1, 'a new row in a column that a colleague deleted: after taking over the room’s state and an edit elsewhere its value still waits, and a file says that there is one', [T(room).data.m, was.sync.wants])
+  }
   { // what waited with a deleted row can still be given once it is written over: with the type its column had
     const a = new Person('ann', book({})), b = new Person('bob', book({})), c = new Person('cat', book({})); a.c({ op: 'deleteRows', sheet: 't', rids: [5] }); c.hear(a.mail()); later(b, 3); b.c(cells('k', [5], [0.12])); const m = b.mail(), o = m[m.length - 1]; c.hear(m); a.store.undo(); c.hear(a.mail()); c.c(cells('k', [5], ['new'])); c.reopen('cat2') // (saved, which forgets the note of what is written over)
     const l = c.sync.give([['r\u001ft\u001f5', 'v\u001fk', [o.l, o.a]]]); ok(l.length === 1 && l[0][3] === 0.12 && l[0][4] === 'text', 'a number typed among text, given to somebody by a window that had its row deleted: it says that the column was text', l)

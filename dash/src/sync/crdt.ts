@@ -1269,9 +1269,10 @@ export class DashSync {
   /** what is written into the document for it. What was typed is kept, where that is not the same */
   private valShown(t: TableSheet, rid: number, col: string, x: Val, now = t.columns.find((c) => c.id === col)): unknown {
     const n = rowNode(t.id, rid), k = vKey(col), had = this.asTyped[n]?.[k]
+    if (x.v === null || x.v === undefined) return x.v // (whoever says that it is empty means that: it may be from before its column)
     x = this.typedOf(n, k, x.r) ?? x
     const v = this.readsAs(x, now)
-    if (x.v !== null && x.v !== undefined && isKept(x, v) && !(had && !regNewer(x.r, had.r))) (this.asTyped[n] ??= {})[k] = clone(x)
+    if (isKept(x, v) && !(had && !regNewer(x.r, had.r))) (this.asTyped[n] ??= {})[k] = clone(x)
     return clone(v)
   }
   private putVals(doc: DashDoc, t: TableSheet, col: string, l: ReadonlyArray<readonly [number, Val]>): void {
@@ -3194,7 +3195,9 @@ export class DashSync {
         // back the write replays, and if it does not the op simply never runs.
         // Dropping it instead cost exactly one replica exactly one number.
         this.setReg(node, key, [op.l, op.a])
-        this.pend(colNode(op.sh, op.col), { ...op, rids: [rid], v: [op.v[i]] })
+        // (one that came with its row, given back, is as old as the row: as an edit it would be taken for one from before it the next time)
+        if (birth && cmpReg([op.l, op.a], birth) === 0) this.parkVal(node, op.col, this.inOp(op, op.col, i))
+        else this.pend(colNode(op.sh, op.col), { ...op, rids: [rid], v: [op.v[i]] })
         continue
       }
       if (!rleHas(sheet!.rids, rid)) {
