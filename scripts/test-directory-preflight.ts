@@ -132,7 +132,7 @@ try {
   }
   ok((await failsOf(toml.replace('\n[vars]\n', '\n[vars]\nDEV = "1"'), good)).some((t) => /^DEV is set/.test(t)), 'P2 DEV set is a FAIL')
   ok((await failsOf(toml.replace('\n[vars]\n', '\n[vars]\nVRF_KEY = "x"'), good)).some((t) => /VRF_KEY is in wrangler.toml, which is public/.test(t)), 'P2 a secret put into wrangler.toml is a FAIL')
-  ok((await failsOf(toml.replace('enabled = false', 'enabled = true'), good)).some((t) => /observability/.test(t)) && (await failsOf(toml.replace('[observability]', '[other]'), good)).some((t) => /observability/.test(t)), 'P2 Workers Logs switched on, or not switched off, is a FAIL')
+  ok((await failsOf(toml.replace('enabled = false', 'enabled = true'), good)).some((t) => /observability/.test(t)) && (await failsOf(toml.replace('[observability]', '[other]'), good)).length === 1, 'P2 Workers Logs switched on, or not switched off, is a FAIL')
   const one = { ...good, VRF_KEY: JSON.parse(good.DIR_KEY_JWK).d }
   ok((await failsOf(toml, one)).join() === 'no private key is used for two purposes', 'P2 one private key for two purposes is a FAIL')
   const off = (await checkRows({ toml: set(set(toml, 'PQ_SEALS', '"off"'), 'LEVER_PUBKEY', '""'), secrets: good, now }) as Row[]).filter((r) => r.state === 'WARN').map((r) => r.text)

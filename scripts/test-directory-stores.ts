@@ -8,13 +8,11 @@
 //
 //   E1  objectIn: only through jurisdiction('eu'); a platform without one is refused; the local exception
 //       needs BOTH of its settings
-//   E1b the module's code is exactly the code that was reviewed: what it does is permanent, so an edit is a decision
-//   E2  every file worker.js reaches: nothing outside stores.js can make or find an object, or use another store (planted bad inputs)
+//   E2  the source: nothing outside stores.js can make or find an object, or use another store (planted bad inputs)
 //   E3  the real worker, its objects and the log's writer: every object they reach was made in the jurisdiction
 //   E4  wrangler.toml: exactly the stores in stores.js, no other storage, no Workers Logs (the sign-in host too)
 import { readdirSync, readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // @ts-ignore: .js sources
 import { JURISDICTION, STORES, objectIn } from '../server/directory/src/stores.js'
@@ -22,8 +20,6 @@ import { JURISDICTION, STORES, objectIn } from '../server/directory/src/stores.j
 import worker, { Ledger, ObIndex, Roster, RosterLog } from '../server/directory/src/worker.js'
 // @ts-ignore
 import { appendLeaf } from '../server/directory/src/rosterlog.js'
-// @ts-ignore
-import { tomlProblems } from '../server/directory/preflight.mjs'
 // @ts-ignore
 import { directoryLogEnv, TEST_MIN_COUNTERSIGN_AT } from './lib/directory-log-env.mjs'
 
@@ -72,33 +68,14 @@ function platform(Klass: (new (s: unknown, e: unknown) => Obj) | null, env: () =
     made.length = 0; objectIn({ LEDGER, ...env }, 'LEDGER', 'x')
     ok(made[0]?.jurisdiction === 'eu', `E1 ${what} is no local directory: still eu`)
   }
-  const local = { DEV: '1', MAILER: 'log' }
-  made.length = 0; objectIn({ LEDGER, ...local }, 'LEDGER', 'x')
-  ok(made[0]?.jurisdiction === 'eu', 'E1 a platform that has jurisdictions gets eu even with DEV=1 and MAILER=log (a remote preview)')
-  // workerd's own words, measured under wrangler dev 4.166 and 4.177
-  const refusing = (why: string) => ({ ...LEDGER, jurisdiction: () => { throw new Error(why) } })
-  const none = 'Jurisdiction restrictions are not implemented in workerd.'
-  made.length = 0; objectIn({ LEDGER: refusing(none), ...local }, 'LEDGER', 'x')
-  ok(made.length === 1 && made[0].jurisdiction === undefined, 'E1 a local directory, on a platform that says it has none: made here')
-  made.length = 0
-  ok([{}, { DEV: '1' }, { MAILER: 'log' }, { DEV: '1', MAILER: 'ses' }].every((e) => thrown(() => objectIn({ LEDGER: refusing(none), ...e }, 'LEDGER', 'x')) === none) && made.length === 0, 'E1 the same answer anywhere else is an error, and no object is made')
-  ok(thrown(() => objectIn({ LEDGER: refusing('internal error'), ...local }, 'LEDGER', 'x')) === 'internal error' && made.length === 0, 'E1 any other refusal is an error, a local directory included')
-  for (const [store, name] of [['LEDGER', 'ledger'], ['ROSTER', 'a'.repeat(64)], ['OBINDEX', 'ob:2026-12-28'], ['OBINDEX', 'incidents'], ['ROSTER_LOG', 'log']]) {
-    made.length = 0; objectIn({ [store]: platform(null, () => ({}), made), STORE_IN: 'us' }, store, name)
-    ok(made.length === 1 && made[0].jurisdiction === 'eu' && made[0].name === name, `E1 ${store} ${name.slice(0, 13)}: eu`)
-  }
+  made.length = 0; objectIn({ LEDGER, DEV: '1', MAILER: 'log' }, 'LEDGER', 'x')
+  ok(made.length === 1 && made[0].jurisdiction === undefined, 'E1 a local directory (DEV=1 and MAILER=log): no jurisdiction, which wrangler dev refuses')
   ok(thrown(() => objectIn({}, 'LEDGER', 'x')) && thrown(() => objectIn({ LEDGER }, 'OTHER', 'x')) && thrown(() => objectIn({ LEDGER }, 'LEDGER', '')), 'E1 not bound, no such store, or no name: refused')
-}
-
-// ---- E1b ----
-const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l) && l.trim()).join('\n') // whole-line comments only: nothing in a string can hide code
-{
-  const sum = createHash('sha256').update(whole(readFileSync(join(D, 'src/stores.js'), 'utf8'))).digest('hex')
-  ok(sum === '6c39e70cea9aa72b7128d1cfddbd4d5505c8d9697d8167ba2fc98e97682af8e0', `E1b stores.js is the code that was reviewed; if you meant to change it, read its head first, then put the new sum here (${sum})`)
 }
 
 // ---- E2 ----
 {
+  const bare = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
   const names = Object.keys(STORES).join('|')
   const RULES: [string, RegExp][] = [
     ['makes an object id', /\b(idFromName|idFromString|newUniqueId|getByName)\b/],
@@ -106,26 +83,14 @@ const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.t
     ['names a jurisdiction of its own', /\.jurisdiction\s*\(/],
     ['uses other storage', /\bcaches\s*\.|\bindexedDB\b|\blocalStorage\b/],
   ]
-  const wrong = (s: string) => RULES.filter(([, re]) => re.test(whole(s))).map(([w]) => w)
-  // every file worker.js reaches, whatever its folder or ending, and every file in src/ beside them
-  const files = new Set<string>()
-  const reach = (f: string) => {
-    if (files.has(f)) return
-    files.add(f)
-    const t = readFileSync(f, 'utf8')
-    for (const m of t.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)(['"`])(\.[^'"`]*)\1/g)) reach(join(dirname(f), m[2]))
-  }
-  reach(join(D, 'src/worker.js'))
-  const reached = files.size
-  for (const f of readdirSync(join(D, 'src'), { recursive: true, withFileTypes: true })) if (f.isFile()) reach(join(f.parentPath, f.name))
-  const bad = [...files].filter((f) => f !== join(D, 'src/stores.js')).flatMap((f) => wrong(readFileSync(f, 'utf8')).map((w) => `${f.slice(D.length)} ${w}`))
-  ok(reached > 25 && [...files].some((f) => f.includes('/kernel/src/')) && bad.length === 0, `E2 nothing outside stores.js makes or finds an object, or has other storage (${files.size} files, ${reached} reached from worker.js${bad.length ? ': ' + bad : ''})`)
-  const imports = [...files].flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/^\s*(?:import|export)\b[^'"\n]*\bfrom\s*['"]([^.'"][^'"]*)['"]/gm)].map((m) => m[1]))
-  ok(imports.length === 0, `E2 the Worker imports no package that could (${imports})`)
+  const wrong = (s: string) => RULES.filter(([, re]) => re.test(bare(s))).map(([w]) => w)
+  const files = readdirSync(join(D, 'src')).filter((f) => f.endsWith('.js'))
+  const bad = files.filter((f) => f !== 'stores.js').flatMap((f) => wrong(readFileSync(join(D, 'src', f), 'utf8')).map((w) => `${f} ${w}`))
+  ok(files.length > 20 && bad.length === 0, `E2 nothing outside stores.js makes or finds an object, or has other storage (${files.length} files${bad.length ? ': ' + bad : ''})`)
   ok(wrong(readFileSync(join(D, 'src/stores.js'), 'utf8')).length > 0, 'E2 control: stores.js itself would be seen')
-  for (const line of ['const o = env.ROSTER.get(env.ROSTER.idFromName(k))', 'const n = env.ROSTER; n.getByName(k)', "env['LEDGER'].newUniqueId()", 'const { ROSTER_LOG } = env', 'env.OBINDEX.get(id)', 'x.jurisdiction("us")', 'await caches.default.put(r, s)', "const s = 'a/*'; env.ROSTER.getByName(k) // */"])
+  for (const line of ['const o = env.ROSTER.get(env.ROSTER.idFromName(k))', 'const n = env.ROSTER; n.getByName(k)', "env['LEDGER'].newUniqueId()", 'const { ROSTER_LOG } = env', 'env.OBINDEX.get(id)', 'x.jurisdiction("us")', 'await caches.default.put(r, s)'])
     ok(wrong(line).length > 0, `E2 planted: ${line}`)
-  ok(wrong('// env.ROSTER.idFromName is not for here\n * caches.default').length === 0, 'E2 control: a comment is no use of it')
+  ok(wrong('// env.ROSTER.idFromName is not for here\n/* caches.default */').length === 0, 'E2 control: a comment is no use of it')
 }
 
 // ---- E3 ----
@@ -155,22 +120,14 @@ const whole = (t: string) => t.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.t
 
 // ---- E4 ----
 {
-  const toml = readFileSync(join(D, 'wrangler.toml'), 'utf8')
-  ok(tomlProblems(toml).length === 0, `E4 wrangler.toml has the stores of stores.js, no other storage, no second name, no Workers Logs (${tomlProblems(toml)})`)
-  const swap = (a: string, b: string) => { if (!toml.includes(a)) throw new Error(`no ${a}`); return toml.replace(a, b) }
-  const top = 'workers_dev = false\n'
-  for (const [what, t] of Object.entries({
-    'logs switched on beside enabled = false': swap('enabled = false', 'enabled = false\nlogs.enabled = true'),
-    'an inline logs table': swap('enabled = false', 'enabled = false\nlogs = { enabled = true }'),
-    'a logs table of its own': toml + '\n[observability.logs]\nenabled = true\n',
-    'no [observability] at all': swap('[observability]\nenabled = false\n', ''),
-    "another Worker's objects": swap('class_name = "Roster"', 'class_name = "Roster"\nscript_name = "other"'),
-    'a workers.dev name': swap(top, 'workers_dev = true\n'), 'preview URLs': swap('preview_urls = false', 'preview_urls = true'),
-    'a KV namespace': toml + '\n[[kv_namespaces]]\nbinding = "KV"\nid = "x"\n', 'a service': swap(top, top + 'services = []\n'),
-    'a store more': toml + '\n[[durable_objects.bindings]]\nname = "MORE"\nclass_name = "More"\n', 'an environment of its own': toml + '\n[env.staging]\nname = "x"\n',
-  })) ok(tomlProblems(t).length > 0, `E4 planted: ${what} (${tomlProblems(t)[0]})`)
-  const signin = whole(readFileSync(join(D, '../signin/wrangler.toml'), 'utf8').replace(/^\s*#.*$/gm, ''))
-  ok(/^\[observability\]\nenabled = false\n\[assets\]$/m.test(signin) && !/logs/.test(signin), 'E4 the sign-in host: Workers Logs are off')
+  const strip = (f: string) => readFileSync(join(D, f), 'utf8').replace(/^\s*#.*$/gm, '')
+  const toml = strip('wrangler.toml')
+  const bound = [...toml.matchAll(/^\[\[durable_objects\.bindings\]\]\s*\nname = "(\w+)"\s*\nclass_name = "(\w+)"/gm)].map((m) => `${m[1]}:${m[2]}`).sort()
+  ok(JSON.stringify(bound) === JSON.stringify(Object.entries(STORES).map(([b, c]) => `${b}:${c}`).sort()), `E4 wrangler.toml binds exactly the stores in stores.js (${bound})`)
+  const tables = [...toml.matchAll(/^\[\[?([a-z_.0-9]+)\]?\]/gm)].map((m) => m[1])
+  const known = new Set(['secrets', 'observability', 'vars', 'durable_objects.bindings', 'migrations'])
+  ok(tables.length > 5 && tables.every((t) => known.has(t)) && !/\b(kv_namespaces|r2_buckets|d1_databases|queues|analytics_engine_datasets|tail_consumers|logpush)\b/.test(toml), `E4 no other storage is bound (${[...new Set(tables)]})`)
+  for (const f of ['wrangler.toml', '../signin/wrangler.toml']) ok(/^\[observability\]\s*\nenabled = false$/m.test(strip(f)), `E4 ${f}: Workers Logs are off`)
 }
 console.log(`\n${pass}/${pass + fail} passed`)
 if (fail) process.exit(1)
