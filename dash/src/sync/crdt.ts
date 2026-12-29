@@ -3237,7 +3237,15 @@ export class DashSync {
         this.parkVal(node, op.col, this.inOp(op, op.col, i))
         continue
       }
-      if (!sheet || superseded) { this.setReg(node, key, [op.l, op.a]); continue }
+      if (!sheet || superseded) {
+        this.setReg(node, key, [op.l, op.a])
+        // (its row came just now, and with what stood in it at first: what was typed there after that is what goes back into the column, not that)
+        if (sheet && superseded && this.cameBack.has(node)) {
+          this.late = this.late.filter(({ op: x }) => !(x.op === 'cell' && x.l === 0 && x.sh === op.sh && x.col === op.col && x.rids.length === 1 && x.rids[0] === rid))
+          this.late.push({ op: { ...op, rids: [rid], v: [op.v[i]], from: runsOf([writtenAt(op, op.rids.length)[i]]) }, g: { r: colBirth!, l: colBirth![0], hv: {} } })
+        }
+        continue
+      }
       if (colDead) {
         // Buried HERE — but an undo may already have revived it elsewhere, and
         // this write may out-stamp that revival, in which case the replicas
