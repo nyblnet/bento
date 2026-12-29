@@ -7,7 +7,7 @@
 <title>Convert a file — bento.page</title>
 <meta name="description" content="Open a PowerPoint deck in bento/slides, or save a bento/slides deck as PowerPoint. Converted on your device — nothing is uploaded.">
 <link rel="canonical" href="https://bento.page/convert">
-<meta name="theme-color" content="#0D1B2E">
+<meta name="theme-color" content="#F7F4EE">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="bento">
 <meta property="og:url" content="https://bento.page/convert">
@@ -18,16 +18,14 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2316273E'/%3E%3Crect x='5' y='5' width='7' height='22' rx='2.5' fill='%235E7699'/%3E%3Crect x='14' y='5' width='13' height='10' rx='2.5' fill='%23FF9E8A'/%3E%3Crect x='14' y='17' width='13' height='10' rx='2.5' fill='%23F0EBE0'/%3E%3C/svg%3E">
 <style>
 :root{
-  --ink:#0D1B2E; --panel:#16273E; --panel2:#1B2F49; --line:rgba(182,193,210,.16);
-  --text:rgba(196,206,221,.92); --dim:rgba(182,193,210,.62); --white:#F4F6F9;
-  --peach:#FF9E8A; --peach2:#ED8266; --steel:#5E7699; --bone:#F0EBE0; --bad:#FF8A8A;
-  --in:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-  --fr:Fraunces,Georgia,'Times New Roman',serif;
+ --ink:#F7F4EE; --panel:#FFFFFF; --panel2:#EFEAE0; --line:rgba(13,27,46,.15);
+ --text:#45556B; --dim:#56647A; --white:#0D1B2E;
+ --peach:#A93E2A; --peach2:#8C3121; --bone:#33445B; --bad:#A3271C;
+ --in:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+ --fr:Fraunces,Georgia,'Times New Roman',serif;
 }
-/* The page is dark, so native controls must be too: without this the
-   unchecked radio and checkbox draw the browser's light default (a white
-   box with a grey border). accent-color tints the checked state. */
-:root{color-scheme:dark}
+/* The page is light in every setting, native controls included. */
+:root{color-scheme:light}
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:var(--ink);color:var(--text);font-family:var(--in);line-height:1.6;-webkit-font-smoothing:antialiased}
 a{color:var(--peach)}
@@ -35,18 +33,18 @@ button{font:inherit}
 .wrap{max-width:760px;margin:0 auto;padding:0 16px}
 header{border-bottom:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:16px;height:60px}
-.mark{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--white);font-weight:800;font-size:19.5px}
+.mark{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--white);font-weight:650;font-size:18px;letter-spacing:-.015em}
 .mark .sub{color:var(--dim);font-weight:500}
 .spacer{flex:1}
 .nav{color:var(--dim);text-decoration:none;font-weight:600;font-size:14px}
-h1{font-family:var(--fr);color:var(--white);font-size:clamp(28px,5vw,40px);line-height:1.15;margin:48px 0 12px}
+h1{font-family:var(--fr);font-weight:500;letter-spacing:-.022em;color:var(--white);font-size:clamp(36px,6vw,60px);line-height:1.05;margin:64px 0 16px}
 .lede{font-size:17px;margin-bottom:24px}
 .private{display:flex;gap:12px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:28px;font-size:14.5px}
 .private strong{color:var(--white)}
 .step{display:flex;align-items:baseline;gap:10px;color:var(--white);font-size:15px;font-weight:700;margin:28px 0 12px}
-.step .num{color:var(--peach);font-size:12.5px;font-weight:800;letter-spacing:.08em}
+.step .num{color:var(--peach)}
 #drop{display:block;border:2px dashed var(--line);border-radius:16px;padding:40px 20px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
-#drop.over,#drop:hover{border-color:var(--peach);background:rgba(255,158,138,.05)}
+#drop.over,#drop:hover{border-color:var(--peach);background:rgba(255,255,255,.7)}
 #drop strong{display:block;color:var(--white);font-size:18px;margin-bottom:6px}
 #drop input{position:absolute;width:1px;height:1px;opacity:0}
 #drop:focus-within{outline:2px solid var(--peach);outline-offset:3px}
@@ -65,12 +63,12 @@ h1{font-family:var(--fr);color:var(--white);font-size:clamp(28px,5vw,40px);line-
 .option.off{cursor:default;opacity:.62}
 .flag{display:flex;align-items:center;gap:8px;margin-top:8px;color:var(--text);font-size:13.5px}
 .flag input{accent-color:var(--peach);width:15px;height:15px}
-.btn{display:inline-block;background:var(--peach);color:var(--ink);font-weight:800;text-decoration:none;padding:12px 20px;border-radius:10px;border:0;cursor:pointer;margin:6px 0 4px}
-.btn:hover{background:var(--peach2)}
+.btn{display:inline-block;background:#0D1B2E;color:#fff;font-weight:600;text-decoration:none;padding:13px 21px;border-radius:12px;border:0;cursor:pointer;margin:6px 0 4px}
+.btn:hover{background:#1D3351}
 .btn:disabled{background:var(--panel2);color:var(--dim);cursor:default}
 #convert{margin-top:16px}
 #status{margin:22px 0;padding:12px 16px;border-radius:10px;background:var(--panel)}
-#status[data-kind=error]{color:var(--bad);border:1px solid rgba(255,138,138,.35)}
+#status[data-kind=error]{color:var(--bad);border:1px solid rgba(163,39,28,.4)}
 #result{margin:24px 0;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
 #result h2{color:var(--white);font-size:19px;margin-bottom:4px;word-break:break-all}
 .meta{color:var(--dim);font-size:13.5px;margin:6px 0}
@@ -80,7 +78,7 @@ h1{font-family:var(--fr);color:var(--white);font-size:clamp(28px,5vw,40px);line-
 .stats span{color:var(--dim);font-size:12.5px}
 .report{list-style:none;margin:12px 0 18px}
 .report li{padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}
-.tag{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:2px 7px;border-radius:5px;margin-right:6px;background:var(--panel2);color:var(--bone)}
+.tag{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.03em;padding:2px 7px;border-radius:5px;margin-right:6px;background:var(--panel2);color:var(--bone)}
 .dropped .tag{color:var(--bad)}
 .where,.n{color:var(--dim)}
 .nudge{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--panel2);font-size:14px}

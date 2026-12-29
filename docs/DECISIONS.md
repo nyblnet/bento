@@ -25426,3 +25426,27 @@ ids, roles, hidden states and the order of focus are the ones they had.
 - **The two answers of the consent dialog look the same,** so that the look recommends neither, and both are pale while it takes no press yet.
 - **The styles of bento/home are written tight,** one rule a line: the page has a byte budget (`scripts/lib/home-web-budget.mjs`).
   The one of the build with bento/id was raised once, by 2 KB, and stands there too.
+
+## 2026-12-28 — bento.page: the pages come from site-src/ by one builder, and one file says what is out
+
+The start page and the page of each app are built by `scripts/build-site.mjs` from `site-src/` (`landing.html`, `parts/`, `assets/`).
+`scripts/build-landing.mjs` is gone. `node scripts/build-site.mjs --preview` builds a folder that opens from the disk.
+
+- **`site-src/suite.json` holds the state of each app** (out, next, later), one line per app, and every page reads it. In the real tree an
+  app is shown as out only when `releases/` holds its release as well, so no page can offer a file that is not there.
+- **bento/id and bento/home have no file there, so each has a sign of its own.** bento/id is out when the tree holds its privacy notice
+  (`id/privacy/index.html`), bento/home when it holds the status of its releases (`releases/home/status.json`). Until then their pages
+  say "coming next" and link to neither. `--preview --state id=next,home=next` shows that state.
+- **Every app's release builds these pages again**, not only a slides release: they embed no shell, and they say how large each app's file is.
+- **The pages share their styles, scripts, fonts and pictures** (`/assets/…`, addressed with a hash of the bytes), where the start page used to
+  be one self-contained file. They ask nothing of another site and keep nothing in the browser.
+- **Before anybody scrolls, a page asks for its first view and what lies within one more screen, and no more.** `loading="lazy"` in
+  site-src/ is what the builder turns into that (a browser's own rule for it differs with the network); the film of the start page fetches
+  its later pictures at the first scroll and waits for the one it needs. The rig weighs a page until the network has been quiet.
+- **A film is fetched whole and played from memory.** bento.page answers a request for a part of a file with all of it, and Safari does not
+  play a film from such a server.
+- **The pictures are the real apps**, captured from three example documents of an invented company (`scripts/site-pictures/`), and those
+  documents open in the released apps on the page itself.
+
+Guarded by `scripts/test-site.mjs` (links, the anchors that people linked, app states, foreign requests, sizes, words) and
+`scripts/test-site-browser.mjs` (thirteen screen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, weight and speed).

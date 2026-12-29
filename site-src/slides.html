@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--#parts/head.html card="assets/og/slides.jpg" title="bento/slides: presentations that move" description="A presentation app in one HTML file. The deck, the editor and the show travel together, so whoever gets the file can open it, change it and present it." path="/apps/slides/" colour="#0A1220" -->
+<link rel="stylesheet" href="{{asset:css/page.css}}">
+</head>
+<body>
+<!--#parts/bar.html tone="dark" -->
+<main id="main">
+<section class="hero dark" data-tone="dark"><picture class="place"><source media="(max-width: 860px)" srcset="{{asset:img/m-night.avif}}"><img src="{{asset:img/night.avif}}" width="2000" height="1125" alt="" fetchpriority="high"></picture><div class="in">
+  <div class="text"><p class="which">bento<i>/</i>slides</p><h1>Presentations that move.</h1>
+  <p class="lede">The deck, the editor and the show are one HTML file. Whoever gets it can open it, change it and present it, with nothing to install.</p>
+  <div class="acts"><a class="btn" href="/slides/">Open bento/slides</a><a class="btn line" href="{{file:slides}}" download>Download <small>{{kb:slides}}</small></a></div>
+  <p class="fine">Version {{version:slides}}. Free and open source.</p></div>
+  <a class="shot stand" href="/slides/" data-live="slides" aria-label="Open the example deck in bento/slides"><picture><source media="(max-width: 860px)" srcset="{{asset:img/m-deck-dark.avif}}"><img src="{{asset:img/slides-map.avif}}" width="1440" height="800" alt="bento/slides with a deck open: seven slides on the left, and in the middle the second one, a map of five night-train lines"></picture><span class="btn tryit">Try this deck here</span></a>
+</div></section>
+
+<section class="sec first" data-tone="light"><div class="in">
+  <div class="split top"><h2>Move a thing. The show does the rest.</h2><p class="lede">Copy a slide and put things elsewhere. When you present, whatever stands on both slides glides from one place to the other, with its size and its colour. There is no timeline to fill in.</p></div>
+  <figure class="demo" data-stops=".8 2.1 3.1 4.4"><div class="shot"><img src="{{asset:img/f-slides-morph.avif}}" width="1280" height="720" loading="lazy" decoding="async" alt="The last of three slides that share five shapes. They were the badges of a list of night trains, then bars for the beds in each, and are now stripes for the hours they run"><video data-film="{{asset:films/slides-morph.mp4}}" width="1280" height="720" muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video></div>
+    <div class="pull"><button class="again" type="button">Play<span class="vh"> the film: five shapes glide through three slides</span></button><label><span>Or pull it yourself</span><input type="range" min="0" max="2" step="0.002" value="2" aria-label="The show, from slide 1 to slide 3" aria-valuetext="Slide 3"></label><span class="stops" aria-hidden="true"><i>Slide 1</i><i>Slide 2</i><i>Slide 3</i></span></div></figure>
+  <div class="rows">
+    <article class="row"><div><h3>Charts that answer</h3><p>Point at a bar during the show and it says its number. Bars, lines, pies and points are drawn by the file itself, from numbers you can edit.</p></div><!--#parts/demo.html name="slides-chart" w="1280" h="720" what="pointing at a chart during the show" alt="A bar chart during a presentation. A small label on the last bar says: March, this winter, 36,229" --></article>
+    <article class="row"><div><h3>Another look in one click</h3><p>Twelve themes for colours, fonts and charts, each shown on the slide you are at. What you coloured yourself stays as it is, and undo takes the whole theme back.</p></div><!--#parts/demo.html name="slides-themes" near="--x:78%;--y:40%;--z:1.2" w="1024" h="640" what="choosing themes" alt="The Themes panel of bento/slides, open beside a deck that has just taken the theme Dune" --></article>
+    <article class="row"><div><h3>What only you see</h3><p>Speaker view opens in a window of its own: the clock, the next slide, your notes, and a strip of all slides to jump to.</p></div><figure class="demo near" style="--x:0%;--y:10%;--z:1.1"><div class="shot"><img src="{{asset:img/f-slides-speaker.avif}}" width="1024" height="640" loading="lazy" decoding="async" alt="Speaker view: the slide that is shown, the next one, the notes, the time, and all seven slides in a strip"></div></figure></article>
+  </div>
+</div></section>
+
+<section class="sec white" data-tone="light"><div class="in">
+  <h2>Also in the file</h2>
+  <dl class="also">
+    <div><dt>PowerPoint</dt><dd>Decks come in and go out at <a href="/convert/">bento.page/convert</a>, in your browser. A list says what changed on the way.</dd></div>
+    <div><dt>Live together</dt><dd>Send a copy with Share, and you write in the same deck, encrypted. <a href="/#together">How that works</a></dd></div>
+    <div><dt>Live audience</dt><dd>Broadcast the show to people who only watch, wherever they are.</dd></div>
+    <div><dt>Comments</dt><dd>On a slide or on one thing in it, answered and resolved in the file.</dd></div>
+    <div><dt>Any page</dt><dd>16:9, 4:3, square, upright, A4, or a size of your own. PDF when paper is what they want.</dd></div>
+    <div><dt>Templates</dt><dd>Six to fill in are in the app, and <a href="/#gallery">four finished decks</a> are here. Your own deck can be one too.</dd></div>
+    <div><dt>Password</dt><dd>The file is then encrypted, and opens for whoever knows it.</dd></div>
+    <div><dt>Nine languages</dt><dd>In every file, and more as downloads.</dd></div>
+    <div><dt>Your assistant</dt><dd>The deck is text at heart, with <a href="/agents.md">a guide</a> and <a href="/#get-skill">a skill</a> for AI assistants.</dd></div>
+  </dl>
+</div></section>
+
+<section class="sec" data-tone="light"><div class="in split top">
+  <h2>Good to know</h2>
+  <ul class="know">
+    <li>Editing is most at home on a computer. A phone shows a deck, presents it, and lets you change its words.</li>
+    <li>In Chrome and Edge you choose the file once, and from then on the app saves into it. Safari and Firefox give you a new copy each time.</li>
+    <li>A deck goes online only when you share it. Decks saved by 1.3.2 or earlier connect whenever they are opened. <a href="/help/#collab">How to stop that</a></li>
+    <li>Two people can change the same text at once. If they change the same number or colour in the same moment, one of the two stays.</li>
+  </ul>
+</div></section>
+</main>
+<!--#parts/live.html -->
+<div class="sec last dark" data-tone="dark"><div class="sky"><div class="rail"><img src="{{asset:img/empty.avif}}" loading="lazy" decoding="async" width="2000" height="1125" alt=""><img class="train" src="{{asset:img/train.avif}}" loading="lazy" decoding="async" width="1480" height="70" alt=""></div><div class="in">
+  <h2>Start your first deck</h2>
+  <p class="lede">Open it in the browser, or keep the file. It is the same app.</p>
+  <div class="acts"><a class="btn" href="/slides/">Open bento/slides</a><a class="btn line" href="{{file:slides}}" download>Download <small>{{kb:slides}}</small></a></div>
+  <p class="next"><a href="/apps/spaces/">bento/spaces, for notes</a><a href="/apps/dash/">bento/dash, for numbers</a></p>
+</div></div>
+<!--#parts/foot.html--></div>
+<script src="{{asset:js/site.js}}" defer></script>
+</body>
+</html>
