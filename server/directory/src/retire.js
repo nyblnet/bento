@@ -46,6 +46,7 @@
 //   its own new key, so a browser whose previous key is retired still signs in.
 // - Nothing un-retires a key: not a suspension undone, not the lever.
 
+import { oweFirst } from './backup.js'
 import { verifyWret } from '../../../kernel/src/devices.ts'
 import { addressKey, normalize } from './address.js'
 import { issueChallenge } from './challenge.js'
@@ -102,6 +103,7 @@ export async function retireOp(obj, a, now, h) {
   if (was !== null) return out(200, { ok: true, retiredAt: was })
   // a browser key this address enrolled, and nothing else
   if (typeof a.oldPub !== 'string' || !(await s.get(`wd:${a.oldPub}`))) return out(403, { error: 'unknown' })
+  await oweFirst(obj)
   await s.put(`rt:${a.oldPub}`, { retiredAt: now })
   await obj.log({ k: 'wret', at: now, pub: a.oldPub, successor: '', os: h.origin, rq: '' })
   return out(200, { ok: true, retiredAt: now })

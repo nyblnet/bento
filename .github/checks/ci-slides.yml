@@ -115,6 +115,36 @@ jobs:
         # through the editor's own text editing, over the real relay code; with
         # `--with <a shipped file>` one of them is on an older version
         run: node --no-warnings scripts/test-two-places-browser.mjs
+      - name: "One person's work comes out the same, shared or not: spaces (short)"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces --rounds 1 --acts 20
+      - name: "One person's work comes out the same, shared or not: spaces"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces
+      - name: "Two people in turn make what one person makes: spaces"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces --turns
+      - name: "...and a fault planted in the live session is found: spaces"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces --plant --rounds 6
+      - name: "One person's work comes out the same, shared or not: slides (short)"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides --rounds 1 --acts 20
+      - name: "One person's work comes out the same, shared or not: slides"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides
+      - name: "Two people in turn make what one person makes: slides"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides --turns
+      - name: "...and a fault planted in the live session is found: slides"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides --plant --rounds 6
+      - name: "One person's work comes out the same, shared or not: type (short)"
+        run: node scripts/test-same-as-alone-browser.mjs --app type --rounds 1 --acts 20
+      - name: "One person's work comes out the same, shared or not: type"
+        run: node scripts/test-same-as-alone-browser.mjs --app type
+      - name: "Two people in turn make what one person makes: type"
+        run: node scripts/test-same-as-alone-browser.mjs --app type --turns
+      - name: "...and a fault planted in the live session is found: type"
+        run: node scripts/test-same-as-alone-browser.mjs --app type --plant --rounds 6
+      - name: Two small edits of one line, in every order (part)
+        # bold, italic, links, letters and pastes in slides and spaces: no letter goes
+        # missing, the copies agree, and formatting goes wrong no more often than it did
+        run: node scripts/test-format-orders-browser.mjs --few
+      - name: Two small edits of one line, in every order (all)
+        run: node scripts/test-format-orders-browser.mjs
       - name: Offline mode switched on in one tab reaches every live tab of every app
         run: node --no-warnings scripts/test-offline-tabs-browser.mjs
       - name: A picture that is not in this copy says so, and appears when it comes

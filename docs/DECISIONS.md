@@ -25377,6 +25377,80 @@ copies, in slides no automatic saving into the file either, and ⌘S where it as
 
 Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `scripts/test-file-handle.ts`.
 
+## 2026-12-28 — bento/id: the backup of accounts and log
+
+**Decisions (maintainer, 2026-12-28).**
+
+- **A second provider in the EU, not Cloudflare,** over the common S3 interface, with nothing of one provider's own; which one is open.
+- **While the backup cannot be reached, changes that give or take wait or are refused, in plain words.** What stops something, signing in,
+  countersigning and the incident lever never depend on it (the table is in `server/directory/README.md`, "The backup").
+- **30 days of history.** Who keeps the second copy of the offline key is open, to be settled before the first real start.
+- **The testers' phase may run with `BACKUP = "off"`,** said by `where.mjs` and refused by `preflight.mjs check --open`; what is made
+  meanwhile is owed and written once it is on.
+- **A restored account the log knows a later change of is LOCKED** until a reset by mailed link.
+
+**Settled while building it.**
+
+- **The order is: owed, backup, log line, countersign, store.** The change is worked out on a copy in memory by the same code. So a change
+  the backup refused leaves no line in the log. A published checkpoint never has a line the backup lacks. The rule that nothing is
+  countersigned before the log has its line stands: a copy on its way carries its newest link without the countersign, and a restore
+  has the directory sign it once the line is in the log.
+- **The highest signed number is the newest, never the last arrival,** and a signing key counts by when the PROVIDER received an object,
+  because whoever has a key can write any time into it. A jump of numbers is not followed.
+- **Names in the bucket have a key of their own.** It is never changed for a bucket: objects under old names would stay for good.
+- **The owed list holds the platform's object ids,** not the hash of the address, and strikes a deleted account 31 days after its record.
+- **`src/stores.js` finds an object by the platform's id too** (`objectById`), still only in the EU jurisdiction.
+- **Time while the directory is closed does not count** (`CLOSED`, `src/closed.js`; for a restore and for any pause). What was waiting gets
+  what was left, at least 24 hours, counted from an accepted mail with a link that works. For this a waiting change wakes every hour.
+- **A restore goes into an empty, closed directory under a new Worker name,** the log first and only if it gives every checkpoint known.
+  The route exists only while `CLOSED` holds a restore number; each part is signed offline for the origin, the restore number and its object.
+- **An older day is held against the account's newest copy too,** not only against the log: a removal or a stop from minutes before a loss
+  is known there alone. What cannot be read from the bucket ends a restore; only what was read and is broken is passed over.
+- **A deletion alone does not wait for ever for a mail that is refused:** after 14 days it takes effect. Everything else waits.
+- **Another offline key is made with `backup.mjs newoffline`,** which keeps the signing keys and the names' key, and the old key beside the new one.
+- **A new `BACKUP_EPOCH` starts the list afresh.** Records of accounts struck from it before are not written again.
+
+Guarded by `scripts/test-directory-backup.ts`, `scripts/test-directory-backup-writes.ts`, `scripts/test-directory-restore.ts` and the end of
+`scripts/test-id-local-e2e.mjs`.
+
+## 2026-12-28 — bento/id sign-in pages and bento/home: one look, inside the same policy
+
+`server/signin/public` and `home/web` take the look of bento.page: paper, night, the mark, one clear button. Only the look changed: words,
+ids, roles, hidden states and the order of focus are the ones they had.
+
+- **No font and no picture file.** The policies of both hosts allow none, and a look is no reason to open them. The type is the system's; the
+  mark is drawn in the markup on the sign-in host and with gradients in bento/home.
+- **A coral line ends what is bento/home's.** The bar over an open document, the strip that names the account and the notices are above it,
+  the document is below. A document may be as dark as the bar, or draw another line; it cannot take this one away. Keep it.
+- **No sign beside a heading where the page cannot say how it stands,** as after a request without an answer.
+- **The two answers of the consent dialog look the same,** so that the look recommends neither, and both are pale while it takes no press yet.
+- **The styles of bento/home are written tight,** one rule a line: the page has a byte budget (`scripts/lib/home-web-budget.mjs`).
+  The one of the build with bento/id was raised once, by 2 KB, and stands there too.
+
+## 2026-12-28 — bento.page: the pages come from site-src/ by one builder, and one file says what is out
+
+The start page and the page of each app are built by `scripts/build-site.mjs` from `site-src/` (`landing.html`, `parts/`, `assets/`).
+`scripts/build-landing.mjs` is gone. `node scripts/build-site.mjs --preview` builds a folder that opens from the disk.
+
+- **`site-src/suite.json` holds the state of each app** (out, next, later), one line per app, and every page reads it. In the real tree an
+  app is shown as out only when `releases/` holds its release as well, so no page can offer a file that is not there.
+- **bento/id and bento/home have no file there, so each has a sign of its own.** bento/id is out when the tree holds its privacy notice
+  (`id/privacy/index.html`), bento/home when it holds the status of its releases (`releases/home/status.json`). Until then their pages
+  say "coming next" and link to neither. `--preview --state id=next,home=next` shows that state.
+- **Every app's release builds these pages again**, not only a slides release: they embed no shell, and they say how large each app's file is.
+- **The pages share their styles, scripts, fonts and pictures** (`/assets/…`, addressed with a hash of the bytes), where the start page used to
+  be one self-contained file. They ask nothing of another site and keep nothing in the browser.
+- **Before anybody scrolls, a page asks for its first view and what lies within one more screen, and no more.** `loading="lazy"` in
+  site-src/ is what the builder turns into that (a browser's own rule for it differs with the network); the film of the start page fetches
+  its later pictures at the first scroll and waits for the one it needs. The rig weighs a page until the network has been quiet.
+- **A film is fetched whole and played from memory.** bento.page answers a request for a part of a file with all of it, and Safari does not
+  play a film from such a server.
+- **The pictures are the real apps**, captured from three example documents of an invented company (`scripts/site-pictures/`), and those
+  documents open in the released apps on the page itself.
+
+Guarded by `scripts/test-site.mjs` (links, the anchors that people linked, app states, foreign requests, sizes, words) and
+`scripts/test-site-browser.mjs` (thirteen screen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, weight and speed).
+
 ## 2026-12-28 — dash: sync version 7, and what a window takes along when it rebuilds itself
 
 - **A window that takes over the room's state keeps, of a sheet that is deleted there, all it knew of it.** What is deleted is in no state
