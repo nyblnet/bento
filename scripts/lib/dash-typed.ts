@@ -32,7 +32,9 @@ export class Typed {
   }
   /** what each record was called when a window opened, by dataset and row */
   private names = new Map<string, Set<string>>()
-  forget(): void { this.said = []; this.all.clear(); this.names.clear() }
+  /** cells of which a window has said that somebody else wrote there too, and that theirs stands (clash.ts) */
+  private clashed = new Set<string>()
+  forget(): void { this.said = []; this.all.clear(); this.names.clear(); this.clashed.clear() }
   private here(w: any, x: Said): boolean {
     const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table')
     return !!t?.columns.some((c: any) => c.id === x.col) && t.rids.some(([a, n]: any) => x.rid >= a && x.rid < a + n)
@@ -40,11 +42,18 @@ export class Typed {
   /** this window closes: what its person typed, now or in an earlier window of the file, and that stands in something deleted at that moment, no file holds, and nobody looks after it from then on
    *  (docs/dash-release.md), unless a later window of theirs does again */
   closes(w: any): void {
+    w.session.clashNow?.() // (two seconds go by for people)
     const st = w.session.state, own = new Set([w.session.actor, ...st.selves ?? [], ...w.was ?? []])
     for (const x of this.said) if (own.has(x.r[1])) { if (!this.here(w, x)) x.shut = true; else { const m = st.mine?.get(`r\u001f${x.sheet}\u001f${x.rid} v\u001f${x.col}`); if (m && m.x.r[0] === x.r[0] && m.x.r[1] === x.r[1]) x.shut = false } }
   }
+  /** Is this person here again, with a file that they saved after their edit `s`? (Whoever opens an older file of theirs knows nothing of what they did later.) */
+  returned?: (actor: string, s: number) => boolean
   /** what came over it */
   why(x: Said): string {
+    // (their last act on this cell: an undo may have brought back what they had typed before)
+    const act = Math.max(x.s, ...[...this.all.values()].flatMap(({ o }) => (o.a === x.r[1] && !o.re && (o.op === 'cell' ? o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) : o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? [o.s] : [])))
+    if (this.returned && !this.returned(x.r[1], act)) return 'who typed it has left for good'
+    if (this.clashed.has(`${x.sheet} ${x.col}:${x.rid} ${(Array.isArray(x.v) ? x.v.join(', ') : String(x.v ?? '')).slice(0, 80)}`)) return 'its writer was told that somebody else wrote there too'
     if (x.shut) return 'it stood in something deleted when its writer closed'
     const c = `c\u001f${x.sheet}\u001f${x.col}`, by = [...this.all.values()].filter(({ o }) => newer([o.l, o.a], x.r) && (o.hv ? (o.hv[x.r[1]] ?? 0) < x.s : true)), other = (o: any): boolean => o.a !== x.r[1]
     const redone = by.some(({ o, undo }) => o.op === 'ins' && o.n === c && (undo || o.re))
@@ -63,6 +72,7 @@ export class Typed {
     w.toldOf = []
     for (const t of w.doc.sheets) if (t.kind === 'table') for (const [a, n] of t.rids) for (let rid = a; rid < a + n; rid++) { const x = rowLabel(t, rid), k = `${t.id} ${rid}`; if (x) (this.names.get(k) ?? this.names.set(k, new Set()).get(k)!).add(String(x)) }
     const taken = w.session.onTaken; w.session.onTaken = (x: any): void => { w.toldOf.push(...x.said); taken?.(x) }
+    const clash = w.session.onClash; w.session.onClash = (l: any[]): void => { for (const c of l) if (c.rid !== undefined) this.clashed.add(`${c.sheet} ${c.col}:${c.rid} ${c.yours}`); clash?.(l) }
     const during = (f: () => unknown): { ops: any[]; is: unknown } => { const had = this.ops; this.ops = []; try { const is = f(); return { ops: this.ops, is } } finally { this.ops = had } }
     const commit = s.commit.bind(s), undo = s.undo.bind(s), redo = s.redo.bind(s)
     s.commit = (p: any): void => {
@@ -113,11 +123,16 @@ export class Typed {
     }
     return out
   }
+  /** this record is in no other dataset any more, or was deleted after the link to it was made (its name went with it, also if it came back: docs/dash-release.md) */
+  private dead(w: any, x: Said, q: number): boolean {
+    return !w.doc.sheets.some((y: any) => y.kind === 'table' && y.id !== x.sheet && y.rids.some(([p, n]: any) => q >= p && q < p + n))
+      || [...this.all.values()].some(({ o }) => newer([o.l, o.a], x.r) && ((o.op === 'rdel' && o.sh !== x.sheet && o.rids.includes(q)) || (o.op === 'del' && o.n[0] === 's' && o.n !== `s\u001f${x.sheet}`)))
+  }
   private madeOf(w: any, x: Said, is: unknown, typed: string, shown: string): boolean {
     // (records and choices by what they are called: the same ones, each of them once. A record may have been called otherwise when the link was made)
     const parts = (y: string): string[] => [...new Set(y.split(',').map((z) => z.trim()).filter(Boolean))], recs = [x.v, is].find((l): l is number[] => Array.isArray(l) && l.some((y) => typeof y === 'number'))
     const names = (y: string): string => parts(y).sort().join(), other = recs && String(recs === x.v ? is : x.v)
-    const alike = recs && !(Array.isArray(x.v) && Array.isArray(is)) ? ((l: string[]): boolean => l.length > 0 && l.every((y) => recs.some((q) => this.called(w, x.sheet, q).has(y))) && recs.every((q) => l.some((y) => this.called(w, x.sheet, q).has(y))))(parts(other!)) : names(typed) === names(shown)
+    const alike = recs && !(Array.isArray(x.v) && Array.isArray(is)) ? ((l: string[]): boolean => l.length > 0 && l.every((y) => recs.some((q) => this.called(w, x.sheet, q).has(y))) && recs.every((q) => (Array.isArray(x.v) && this.dead(w, x, q)) || l.some((y) => this.called(w, x.sheet, q).has(y))))(parts(other!)) : names(typed) === names(shown)
     if (is === null) return false
     // (records that are called so in a column that is no link any more: nobody writes that, every copy reads it so)
     const oneOf = (l: unknown, y: string): boolean => Array.isArray(l) && l.length === 1 && [...this.called(w, x.sheet, l[0])].some((q) => q.trim().toLowerCase() === y.trim().toLowerCase())
@@ -151,8 +166,11 @@ export class Typed {
       if (this.madeOf(w, x, is, typed, shown)) continue
       // (a link whose records are all deleted has no name to show in a column that is none of links any more)
       if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.every((q: any) => typeof q === 'number') && !w.doc.sheets.some((y: any) => y.kind === 'table' && y.id !== t.id && x.v && (x.v as number[]).some((q) => y.rids.some(([p, n]: any) => q >= p && q < p + n)))) continue
+      // (and a text that became a link to a record of that name, which was deleted then)
+      if (is === null && col.kind !== 'link' && typed !== '' && [...this.all.values()].some(({ o }) => { const l = o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? o.v[o.rids.indexOf(x.rid)] : null; return Array.isArray(l) && l.length === 1 && typeof l[0] === 'number' && this.dead(w, x, l[0]) && [...this.called(w, x.sheet, l[0])].some((q) => q.trim().toLowerCase() === typed.trim().toLowerCase()) })) continue
       // (nor has a record that nobody ever gave a name)
-      if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && (![...this.called(w, x.sheet, q, true)].some(Boolean) || Object.values(this.all.get(`${x.r[1]}:${x.s}`)?.o.names ?? {}).some((y: any) => y?.of?.[q] === '')))) continue
+      const plain = col.kind !== 'link' || [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)) // (or it was none in between)
+      if (is === null && plain && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && (![...this.called(w, x.sheet, q, true)].some(Boolean) || Object.values(this.all.get(`${x.r[1]}:${x.s}`)?.o.names ?? {}).some((y: any) => y?.of?.[q] === '')))) continue
       const said = told.get(x.by) ?? told.set(x.by, [...x.by.toldOf ?? []]).get(x.by)!, at = said.findIndex((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))
       if (at >= 0) { said.splice(at, 1); continue }
       const why = this.why(x); this.causes.push(why)
