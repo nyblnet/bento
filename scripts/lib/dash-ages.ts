@@ -23,6 +23,9 @@ export class Ages {
   private said = new Map<string, unknown>()
   /** …and what the records are called that it links to */
   private names = new Map<string, unknown>()
+  /** how old a value was that an edit wrote, and what stands instead of one that was taken back, for whoever has heard of that */
+  private from = new Map<string, string>()
+  private instead = new Map<string, { v: unknown; from: string; a: string; s: number }>()
   /** cells that show the name of such a record as text */
   renamed = new Set<string>()
   private at = (sh: string, rid: number, col: string, r: Reg): string => `${sh}${NS}${rid}${NS}${col}${NS}${r[0]}${NS}${r[1]}`
@@ -30,11 +33,15 @@ export class Ages {
     const me = this, was = (SyncSession as any).prototype.remember
     ;(SyncSession as any).prototype.remember = function (ops: any[], ...x: any[]) { me.learn(ops); return was.call(this, ops, ...x) }
   }
-  forget(): void { this.renamed.clear(); this.said.clear(); this.names.clear() }
+  forget(): void { this.renamed.clear(); this.said.clear(); this.names.clear(); this.from.clear(); this.instead.clear() }
   learn(ops: any[]): void {
     for (const o of ops) {
       const r: Reg = [o.l, o.a]
       for (const [c, x] of Object.entries(o.names ?? {}) as any) for (const rid of o.rids) this.names.set(this.at(o.sh, rid, c, r), x)
+      if (o.op === 'cell' && o.from) {
+        const each = (l: any[]): Reg[] => l.flatMap(([n, x, a]) => Array.from({ length: n }, (): Reg => [x, a])), old = each(o.from), back = each(o.back ?? [])
+        o.rids.forEach((rid: number, i: number) => { const at = (x: Reg): string => this.at(o.sh, rid, o.col, x); this.from.set(at(r), at(old[i])); if (back[i]) this.instead.set(at(back[i]), { v: o.v[i] ?? null, from: at(old[i]), a: o.a, s: o.s }) })
+      }
       if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, o.col, r), o.v[i] ?? null))
       else if (o.op === 'ovr') o.keys.forEach((k: string, i: number) => { const c = k.slice(0, k.indexOf(':')), rid = Number(k.slice(c.length + 1)); for (const [m, h] of [[1, 'o'], [2, 'q']] as const) if (o.m[i] & m) this.said.set(this.at(o.sh, rid, `${h}${NS}${c}`, r), half(o.v[i], h === 'q')) })
       else if (o.op === 'rins') for (const [c, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, c, r), v[i] ?? null))
@@ -65,7 +72,8 @@ export class Ages {
           if (!d || !age || (gap && !newer(age, gap)) || (cb && !newer(age, cb)) || (sb && !newer(age, sb))) continue
           const id = this.at(t.id, rid, c.id, age)
           if (!this.said.has(id)) continue
-          const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, want = this.said.get(id) ?? null
+          const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null; let want = this.said.get(id) ?? null
+          for (let e = this.instead.get(this.from.get(id) ?? ''), k = 0; e && (s.vv[e.a] ?? 0) >= e.s && k < 50; e = this.instead.get(e.from), k++) want = e.v
           // (a list in a column that is none by now: the choices, or what its records are called, without the ones that were deleted since)
           // (an edit from a file that was saved while the record was deleted says no name: then it is called what it is called now)
           const x: any = this.names.get(id), now = (q: number): string => { const z = w.doc.sheets.find((y: any) => y.id === x.to), at = z?.rids?.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(q) ?? -1; return at < 0 ? '' : rowLabel(z, q) }, called = (q: number): string => x.of?.[q] ?? now(q)
