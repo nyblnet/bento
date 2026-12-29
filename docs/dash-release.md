@@ -22,6 +22,13 @@ list of August is done but for the points below; it is in this file's history.
 
 ## Known, and not in the way
 
+- **Sync, typing in a row that somebody else is just deleting: for the maintainer to decide whether 0.3.0 goes out with it.** Somebody
+  types in a row while another person deletes it and takes that back, neither having heard the other. While the one who brought the row
+  back is there, their window writes the typed text again and everybody has it. When they have left before it reaches them, the row
+  returns as it was, for everybody, and what was typed in it is gone, also when they come back later. The person who typed is told, with
+  what they had typed, if their window has been open since and hears of the delete as an edit. **They are told nothing** when they have
+  closed the workbook and opened it again since typing, and when their window hears of it only by a merged state. It is the same for a
+  value, a correction and a look.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in
   what is shown.
@@ -61,6 +68,9 @@ For after 0.3.0:
 
 - First: when two copies are merged by their states alone, a new name and a new type of a column can be lost to a colleague's change of type that was
   taken back (above, “merged without their edits”). It is something a person did that is gone without a word.
+- Also first: what somebody typed in a row that was deleted and brought back meanwhile (the first of the known limits above). To begin with the
+  notice in the two silent cases; then their own window writes it again. For that the edit that puts a row back has to say what its author had heard (`hv`),
+  as that of a column does.
 - A quiet mark at a cell whose newest value is known to be missing and that nobody can give, the same for all.
 - A percent or a duration made text should be what the cell showed (`12%`, `1:30`), by the reader's locale; it is `0.12` and the number of
   seconds now. Both together: text is read back the right way since 0.3.0, so nothing is lost by it.

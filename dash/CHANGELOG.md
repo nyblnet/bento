@@ -85,6 +85,10 @@ Good to know before you rely on it:
   was lost to somebody else's change, dash tells you in nearly every case. The
   look of a cell and its note count as one thing: change both at the same moment
   and one is lost.
+- **Typing in a row that somebody else is just deleting.** If they take the delete back
+  and close dash before your change reaches them, the row returns as it was and what
+  you typed there is gone. dash tells you if your window has been open since; look at
+  the row again if you worked offline.
 - **Everybody you invite to edit can edit everything.** Protecting a range guards
   against slips, not against people. For somebody who should only read there is a
   reading copy, or a view-only copy that follows live.
