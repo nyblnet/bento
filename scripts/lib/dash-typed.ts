@@ -34,7 +34,8 @@ export class Typed {
   /** what came over it */
   why(x: Said): string {
     const c = `c\u001f${x.sheet}\u001f${x.col}`, by = [...this.all.values()].filter(({ o }) => newer([o.l, o.a], x.r) && (o.hv ? (o.hv[x.r[1]] ?? 0) < x.s : true)), other = (o: any): boolean => o.a !== x.r[1]
-    if (by.some(({ o, undo }) => o.op === 'ins' && o.n === c && !undo)) return 'a type or a kind given meanwhile'
+    const redone = by.some(({ o, undo }) => o.op === 'ins' && o.n === c && (undo || o.re))
+    if (!redone && by.some(({ o }) => o.op === 'ins' && o.n === c)) return 'a type or a kind given meanwhile'
     if (by.some(({ o }) => o.op === 'cell' && o.hv && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid))) return 'a type or a kind given meanwhile' // (links and choices are written into the whole column)
     if (by.some(({ o }) => o.op === 'ins' && o.n === c)) return 'a type, or the column, given back meanwhile'
     if (by.some(({ o, undo }) => undo && other(o) && o.op === 'cell' && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid))) return 'somebody took back what they had typed there'
