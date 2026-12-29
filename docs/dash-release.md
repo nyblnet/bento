@@ -34,6 +34,8 @@ list of August is done but for the points below; it is in this file's history.
   meanwhile somebody else has made that link column a plain one. The cell then says the old name for some and the new one for others,
   until somebody writes in it: a file that was saved while the record was deleted has not got the name, as nothing that is deleted is
   in a file. And: names made links, the table they link to deleted, while a colleague makes the column plain: those names are gone.
+- **Sync, the place of a column.** One person moves columns, another deletes one, and both undo: the column comes back, with everything in
+  it, and may stand one place further than it did. It is the same for everybody. One in 16,000 random runs of two who take turns.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside

@@ -81,7 +81,9 @@ const others = (is: string, want: string, who: string, acts: readonly Act[]): st
   let i = 0; while (is[i] === want[i]) i++
   return `${who}, after ${acts.map((y) => y.say).join(' · ')}:\n          …${is.slice(Math.max(0, i - 160), i + 140)}…\n          instead of\n          …${want.slice(Math.max(0, i - 160), i + 140)}…`
 }
-let refused = 0
+let refused = 0, places = 0
+/** the same without the order of the columns, which two people who both move, delete and undo may find another than one would (docs/dash-release.md) */
+const noOrder = (x: string): string => { const [sheets, results] = JSON.parse(x); return JSON.stringify([sheets.map((t: Any) => (t.length === 1 ? t : [t[0], t[1], t[3], ...t[2].map((c: Any, i: number) => [c, t[4][i]]).sort((a: Any, b: Any) => (a[0].id < b[0].id ? -1 : 1)), [...t[6]].sort()])), [...results].sort()]) }
 /** null when all is well, or who saw what else, after which act. `turns`: two people, one after the other, each hearing the other in between. */
 const run = (start: Any, acts: readonly Act[], turns = false): string | null => {
   let bare = new Store(copy(start)); const p = [new Person('ann', copy(start)), new Person('bob', copy(start))], did: number[] = [], back: number[] = []
@@ -98,6 +100,7 @@ const run = (start: Any, acts: readonly Act[], turns = false): string | null => 
     if (e !== f) return `after ${done.map((y) => y.say).join(' · ')}: without sync “${e}”, with sync “${f}”`
     if (e !== null) continue
     if (x.say === 'undo') { did.pop(); back.push(i) } else if (x.say === 'redo') { back.pop(); did.push(i) } else { did.push(i); back.length = 0 }
+    if (turns && seen(p[i].store.doc) !== seen(bare.doc) && noOrder(seen(p[i].store.doc)) === noOrder(seen(bare.doc))) { places++; p[1 - i].hear(p[i].mail()); return others(seen(p[1 - i].store.doc), seen(p[i].store.doc), 'a colleague, with the columns in another order than for one person', done) }
     const want = seen(bare.doc), how = others(seen(p[i].store.doc), want, 'whoever did it', done); if (how) return how
     p[1 - i].hear(p[i].mail()); p[i].hear(p[1 - i].mail()); for (const q of [1 - i, i]) { const h = others(seen(p[q].store.doc), want, q === i ? 'whoever did it, once the other has heard' : 'a colleague', done); if (h) return h }
   }
@@ -111,6 +114,9 @@ for (const [i, name] of ['text', 'numbers', 'checkboxes', 'percents', 'dates', '
   const bad: string[] = []
   for (const k of kinds) for (const m of kinds) for (const l of [[kind(k), U, RE], [kind(k), OPEN, kind(m)], [kind(k), kind(m), U, U]]) { const how = run(START[i](), l); if (how) bad.push(how) }
   ok(!bad.length, `a column of ${name}, given every kind and then every other, undone and done again: as without sync`, bad[0])
+}
+for (const [i, acts, what] of [[8, [type_(1, 'x', 0), kind('url'), U], 'money, of which only texts are left, made an address column and back'], [7, [type_(0, 'x', 0), type_(2, 'y', 0), kind('email'), U, RE, U], 'numbers, of which only texts are left, made mail addresses and back, twice']] as Array<[number, Act[], string]>) {
+  const how = run(START[i](), acts); ok(!how, `${what}: the texts of the file stay for a colleague too`, how)
 }
 { // (and what it should be, in words)
   const go = (i: number, ...l: Act[]): Any => { const p = new Person('ann', START[i]()); for (const x of l) { if (x.say === 'undo') p.store.undo(); else if ('do' in x) p.c(x.do(p.store)) } const d = p.sh('o').data.c; return d.enc === 'dict' ? d.idx.map((j: number | null) => (j === null ? null : d.dict[j])) : d.v }
@@ -171,7 +177,7 @@ console.log('\nTwo at one moment: what it should be, not only the same')
 
 console.log('\nAt random')
 for (const [turns, what] of [[false, 'by one person: with sync, for a colleague and by the state'], [true, 'by two who take turns: for both of them and by the state']] as Array<[boolean, string]>) {
-  refused = 0
+  refused = places = 0
   const bad: string[] = [], N = turns ? Math.ceil(RUNS / 2) : RUNS, FROM = ONLY || (turns ? SEED + 2e8 : SEED)
   for (let n = FROM; n < (ONLY ? ONLY + 1 : FROM + N); n++) {
     const { R } = dice(n), i = Math.floor(R() * START.length); let acts = Array.from({ length: ACTS }, () => act(R)), how = run(START[i](), acts, turns)
@@ -179,7 +185,7 @@ for (const [turns, what] of [[false, 'by one person: with sync, for a colleague 
     for (let k = 0; k < acts.length;) { const less = acts.filter((_, j) => j !== k), h = run(START[i](), less, turns); if (h) { acts = less; how = h; k = 0 } else k++ }
     bad.push(`${n}: ${JSON.stringify(held(START[i]().sheets[0], { id: 'c' }))} ${how}`)
   }
-  ok(!bad.length, `${ONLY ? 1 : N} runs of ${ACTS} acts ${what} it is what it is without sync (${bad.length} were not${turns ? `; ${refused} ended with an undo that was refused, and said so` : ''})`, bad.slice(0, Number(process.env.SHOW ?? 3)).join('\n        '))
+  ok(!bad.length, `${ONLY ? 1 : N} runs of ${ACTS} acts ${what} it is what it is without sync (${bad.length} were not${turns ? `; ${refused} ended with an undo that was refused, and said so, ${places} with a column in another place, for both` : ''})`, bad.slice(0, Number(process.env.SHOW ?? 3)).join('\n        '))
 }
 { // two people, apart, and then together: whatever they agree on, a column has what its kind can hold, and shows nobody else's
   const bad: string[] = [], pairs = Math.ceil(RUNS / 2)

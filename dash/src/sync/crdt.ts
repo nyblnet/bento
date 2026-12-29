@@ -2637,7 +2637,11 @@ export class DashSync {
     const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], n = rleCount(sheet.rids)
     let same = data.enc === was.enc
     for (let i = 0; same && i < n; i++) same = (readCell(data, i) ?? null) === (readCell(was, i) ?? null)
-    return same ? null : { column: t.columns.find((c) => c.id === p.col)!, data }
+    const column = t.columns.find((c) => c.id === p.col)!, l = rleExpand(sheet.rids), type = typeIn(column)
+    // (a text that stood among the numbers of a file has no note of its own. Sent as the new type alone, it would be read by that everywhere else, and stands here as it is.)
+    const plain = (i: number): boolean => { const v = readCell(data, i), node = rowNode(p.sheet, l[i]); return !isOdd(v, type) || !!this.typedOf(node, vKey(p.col), this.cellAuth(p.sheet, l[i], vKey(p.col), this.rowNames(node, p.col))) }
+    for (let i = 0; same && i < n; i++) same = plain(i)
+    return same ? null : { column, data }
   }
 
   /** One `setComment` as per-PART registers on a virtual thread node — see
