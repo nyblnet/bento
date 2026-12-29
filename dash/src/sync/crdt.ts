@@ -2353,7 +2353,7 @@ export class DashSync {
       }
       case 'setColumn': {
         const n = colNode(p.sheet, p.col)
-        const to = this.retyped(doc, p)
+        const odd = this.readOnly_(doc, p), to = odd ? null : this.retyped(doc, p)
         if (to) {
           this.mintColumn(p.sheet, to.column, to.data, this.pos[n]?.o ?? keyBetween('', ''), push)
           // an insert says the column has no corrections; this one still has them
@@ -2366,6 +2366,11 @@ export class DashSync {
           this.wrote.add(`${n} ${k}`)
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
           this.setReg(n, k, [o.l, o.a])
+        }
+        if (odd?.length) {
+          const was = odd.map(([rid]) => this.ageAt(rowNode(p.sheet, rid), vKey(p.col)))
+          const c = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), from: runsOf(was) })
+          for (const [rid] of odd) this.setReg(rowNode(p.sheet, rid), vKey(p.col), [c.l, c.a])
         }
         break
       }
@@ -2638,6 +2643,30 @@ export class DashSync {
    */
   /** the patches of the step at hand */
   private step: readonly Patch[] = []
+  /**
+   * A TYPE SAYS HOW A COLUMN IS READ, and writes nothing. Every window reads what was typed by the type that the column has, so the type goes out as that word alone,
+   * and with it only the cells that nobody else would read as they are here (a day in the order of this person's language, a word in a guessed column). It went out as
+   * all values of the column, newer than whatever a colleague had typed in it meanwhile, and that was gone. Null: the column has to go out whole.
+   */
+  private readOnly_(doc: DashDoc, p: Extract<Patch, { op: 'setColumn' }>): Array<[number, unknown]> | null {
+    const sheet = tableOf(doc, p.sheet), was = sheet?.data[p.col], from = sheet?.columns.find((c) => c.id === p.col)
+    if (!sheet || !was || was.enc === 'pack' || !from || p.patch.type === undefined || 'kind' in p.patch || isList(from)) return null
+    const scratch = { sheets: [{ ...sheet, columns: [clone(from)], data: { [p.col]: clone(was) } }] } as unknown as DashDoc
+    applyPatch(scratch, clone(p))
+    const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], column = t.columns[0], odd: Array<[number, unknown]> = [], notes: Array<[string, Val]> = []
+    if (isList(column) || data.enc === 'pack') return null
+    const own = new Set(this.step.flatMap((q) => (q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col ? q.rids : [])))
+    rleExpand(sheet.rids).forEach((rid, i) => {
+      if (own.has(rid)) return // (written in this step by itself)
+      const n = rowNode(p.sheet, rid), at = this.cellAuth(p.sheet, rid, vKey(p.col), this.rowNames(n, p.col)), now = readCell(data, i) ?? null, then = readCell(was, i) ?? null
+      if (then === null && now === null) return
+      const x = this.typedOf(n, vKey(p.col), at) ?? valOf(clone(then), at ?? [0, ''], isOdd(then, typeIn(from)) ? { in: typeIn(from) } : {})
+      if ((this.readsAs(x, column) ?? null) !== now) odd.push([rid, now])
+      else if (now !== then && at) notes.push([n, x])
+    })
+    for (const [n, x] of notes) if (!this.typedOf(n, vKey(p.col), x.r)) (this.asTyped[n] ??= {})[vKey(p.col)] = clone(x)
+    return odd
+  }
   private retyped(doc: DashDoc, p: Extract<Patch, { op: 'setColumn' }>): { column: Column; data: ColumnData } | null {
     const sheet = tableOf(doc, p.sheet), was = sheet?.data[p.col]
     if (!sheet || !was || was.enc === 'pack' || (p.data === undefined && p.patch.type === undefined)) return null
