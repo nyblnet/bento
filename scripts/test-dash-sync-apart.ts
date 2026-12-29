@@ -19,8 +19,9 @@
 
 import { DashSync, RoomSocket, SYNC_V, Store, SyncSession, Win, parseDoc, content, copy, online, relayOf, settle, sharedBook, until, words } from './lib/dash-live-room.ts'
 import { Ages } from './lib/dash-ages.ts'
+import { Typed } from './lib/dash-typed.ts'
 const saving = await import('../dash/src/saving.ts') as any
-const ages = new Ages()
+const ages = new Ages(), typed = new Typed()
 const { setEncryptionPassword, encodeDocBody, parseEnvelope, decryptEnvelope } = await import('../kernel/src/save.ts') as any
 /** `--lives`: the random part alone, which waits for nothing */
 const LIVES = process.argv.includes('--lives')
@@ -680,6 +681,7 @@ console.log('\nrandom lives')
   /** `tape`: what was drawn at each step, so that a life can be lived again without some of them. */
   type Tape = Record<'a' | 'b', Record<number, number[]>>
   const LAST = 1e6
+  const typedLost: string[] = []
   const unheld: string[] = [] // lives with a cell whose newest value nobody holds, which was not the same for all
   const life = (seed: number, steps: number, opts: any = {}): string | null => {
     const rnd = Math.random
@@ -699,7 +701,7 @@ console.log('\nrandom lives')
     // (from here on dash has guessed some of the types, and they are changed as the menu does it)
     if (seed >= GUESSED) for (const t of start.sheets) if (t.kind === 'table') for (const c of t.columns) if (!c.kind && (seed + c.id.charCodeAt(0)) % 3) c.seen = c.type
     const files: any[] = [start], wins: any[] = []
-    const open = (f: any) => { const w: any = new Win(copy(f)); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
+    const open = (f: any) => { const w: any = new Win(copy(f)); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync); typed.watch(w); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
     const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
     const edit = (w: any) => {
       const d = w.doc, t = pick(d.sheets.filter((s: any) => s.kind === 'table') as any[]), g = pick(d.sheets.filter((s: any) => s.kind === 'canvas') as any[])
@@ -735,7 +737,7 @@ console.log('\nrandom lives')
       if (live.length && flat.length) return w.commit({ op: 'setOverrides', sheet: t.id, keys: [`${pick(live as any[]).id}:${pick(flat)}`], v: [rnd() < 0.5 ? { bold: true } : { v, why: 'w' }] })
     }
     open(start)
-    ages.forget(); unsound = ''
+    ages.forget(); typed.forget(); unsound = ''
     let broke = ''
     /** a number that stands as a text among numbers, in the spelling that a change of type writes: in no sum (test-dash-number-texts.ts) */
     const asText = (w: any): string | null => { for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) if (['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi') { const d = t.data[c.id], v = (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: any) => { if (typeof v !== 'string') return false; const x = reads(v, c.type); return typeof x !== 'string' && String(x) === v }); if (v !== undefined) return `${t.id} ${c.id}: ${JSON.stringify(v)} is a text in a column of the type ${c.type}` } return null }
@@ -806,6 +808,7 @@ console.log('\nrandom lives')
       if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
       if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
+    { const lost = [...new Set([...all, late].flatMap((w) => typed.lost(w)))]; if (lost.length) { typedLost.push(`${seed} (${steps}): ${lost.join('; ')}`) } }
     for (const w of [...all, late]) w.close()
   
     return how
@@ -835,6 +838,7 @@ console.log('\nrandom lives')
   if (!ONLY) { const again = ONCE.filter(([seed, steps]) => life(seed, steps, { tell: true })); ok(!again.length, `${ONCE.length} lives that ended apart once end the same${again.length ? ` (NOT ${again.join(' ')})` : ''}`); rebuilt = merged = 0 }
   for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
+  console.log(`TYPED LOST in ${typedLost.length} of ${SEEDS}`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
   ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
   console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, or with the old and the new name of a record that was deleted for a while${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart (docs/dash-release.md)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)

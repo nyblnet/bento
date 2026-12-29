@@ -21,6 +21,7 @@
 
 import { Win, copy, sharedBook } from './lib/dash-live-room.ts'
 import { Ages } from './lib/dash-ages.ts'
+import { Typed, later } from './lib/dash-typed.ts'
 const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
 const { linkCells } = await import('../dash/src/links.ts') as any
 const { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any
@@ -120,11 +121,11 @@ function act(w: any, a: string, n: { x: number }): boolean {
   return true
 }
 
-const ages = new Ages()
+const ages = new Ages(), typed = new Typed()
 /** whose name is the greater one decides between two stamps of one number */
 let first = 'p'
 const chance = Math.random
-const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.random = () => ((who === first ? 0.1 : 0.7) + (++k % 7) / 100); const w: any = new Win(copy(base)); Math.random = chance; w.who = who; w.did = 0; return w })
+const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.random = () => ((who === first ? 0.1 : 0.7) + (++k % 7) / 100); const w: any = new Win(copy(base)); Math.random = chance; w.who = who; w.did = 0; typed.watch(w); return w })
 /** Every value of the column is as its type keeps it: no 'true' among checkboxes, no '0.12' among percents. */
 function asKept(w: any): string | null {
   const t = table(w), as = typeOf(t, 'b'), d = t.data.b
@@ -180,10 +181,11 @@ function notAsSaid(l: any[]): string {
  *  time apart: all that the one has goes to the other, who sends back all of its own with what it wrote on hearing that, and so on */
 let atOnce = false, again = false
 function one(name: string, ahead: string): boolean {
-  ages.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G')
+  ages.forget(); typed.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G')
   const two = live(name, ahead)
   if (!two) return false
   tried++
+  if (process.env.APART !== '0') later(10) // (they were apart for a while)
   const [A, B] = two, a = own(A), b = own(B)
   const file = [copy(A.file()), copy(B.file())], snap = [A, B].map((w) => copy(w.session.snapshot()))
   const all: Array<[string, any]> = []
@@ -256,6 +258,9 @@ function one(name: string, ahead: string): boolean {
   }
   asked()
   if (same('at first', all.slice(2))) { for (const [, w] of all.slice(2)) edits(w, rest); asked(); same('in the end', all); for (const [how, w] of all) texts(w, how) }
+  // what was typed last stands, for the two of them
+  const lost = [...new Set([A, B].flatMap((w) => typed.lost(w)))]
+  if (lost.length) { failures++; const why = 'what was typed last is not there'; kinds.set(why, (kinds.get(why) ?? 0) + 1); if (kinds.get(why)! <= (Number(process.env.SHOWN) || 6)) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name]${atOnce ? ' heard at once' : ''}: ${lost.join('; ')}`) }
   if (broke) { failures++; kinds.set('an age without its value', (kinds.get('an age without its value') ?? 0) + 1); if (kinds.get('an age without its value')! <= 6) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${broke}`) }
   for (const [, w] of all) w.close()
   return true
@@ -273,7 +278,8 @@ function count(n: number, of: string): void {
   const s = by(n - 1)
   for (const a of s) for (const b of s) if (a.length + b.length && a.length + b.length < n) for (const how of '=><') for (const c of s) for (const d of s) if (c.length + d.length && a.length + b.length + c.length + d.length <= n && (how !== '>' || a) && (how !== '<' || b)) check(`${a}/${b}${how}${c}/${d}`)
 }
-if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
+if (process.env.LETTERS) for (const l of process.env.LETTERS.split(',')) count(ACTS, l)
+else if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
   for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'TU/TU', 'T/TU>U/', 'TU/T</U', 'TU/K</U', 'KU/T</U', 'TU/KU', 'K/TU>U/', 'KU/K=/U']) check(name, ['p', 'q'])
@@ -287,7 +293,7 @@ else {
     if (ACTS > 2) for (const l of KINDS.includes(type) ? ['DUVT'] : ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), l) // (four of these for each type would take days)
   }
 }
-if (!ONLY && !process.env.OF && PART === 1) {
+if (!ONLY && !process.env.OF && !process.env.LETTERS && PART === 1) {
   // two records of one name, and one that gets another name meanwhile: the records count while the column is a link, the name its author saw when it is none
   type = 'link'; asText = false; first = 'q' // (the greater name is the one who picks)
   const F2 = based(F); F2.sheets.find((s: any) => s.id === 'z').data.n.v[2] = 'Bo'

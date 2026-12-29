@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// WHAT WAS TYPED LAST STANDS.
+//
+// Copies that agree can all be wrong: a value typed in a new row, corrected, and heard in one go by somebody who had given the column another
+// type was the first one again, for everybody. So a rig keeps by itself, outside dash's code, what each person wrote into a cell of a dataset,
+// and when. In the end the newest of it is what the cell shows, read by the type of its column, or its writer was told that it is gone.
+// What somebody took back does not count, and what was there before it does again.
+
+import { SyncSession } from './dash-live-room.ts'
+const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/import.ts') as any
+const { rowLabel } = await import('../../dash/src/links.ts') as any
+
+type Reg = [number, string]
+interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; told?: boolean }
+const newer = (x: Reg, y: Reg): boolean => x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
+const READ = ['number', 'percent', 'bool', 'date', 'text']
+
+/** Time goes by for everybody. (dash tells somebody that what they typed is gone only within two minutes of it: whoever was away for longer is told nothing.) */
+const clock = Date.now.bind(Date); let ahead = 0; Date.now = () => clock() + ahead
+export const later = (minutes: number): void => { ahead += minutes * 60_000 }
+
+export class Typed {
+  private said: Said[] = []
+  private ops: any[] | null = null
+  /** every edit that anybody made, to say what came over a value */
+  private all = new Map<string, any>()
+  private undoing = false
+  constructor() {
+    const me = this, was = (SyncSession as any).prototype.remember
+    ;(SyncSession as any).prototype.remember = function (ops: any[], ...x: any[]) { for (const o of ops) if (!me.all.has(`${o.a}:${o.s}`)) me.all.set(`${o.a}:${o.s}`, { o, undo: me.undoing }); if (me.ops) me.ops.push(...ops.filter((o) => o.a === this.actor && !o.re)); return was.call(this, ops, ...x) }
+  }
+  forget(): void { this.said = []; this.all.clear() }
+  /** what came over it */
+  why(x: Said): string {
+    const c = `c\u001f${x.sheet}\u001f${x.col}`, by = [...this.all.values()].filter(({ o }) => newer([o.l, o.a], x.r) && (o.hv ? (o.hv[x.r[1]] ?? 0) < x.s : true)), other = (o: any): boolean => o.a !== x.r[1]
+    if (by.some(({ o, undo }) => o.op === 'ins' && o.n === c && !undo)) return 'a type or a kind given meanwhile'
+    if (by.some(({ o }) => o.op === 'cell' && o.hv && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid))) return 'a type or a kind given meanwhile' // (links and choices are written into the whole column)
+    if (by.some(({ o }) => o.op === 'ins' && o.n === c)) return 'a type, or the column, given back meanwhile'
+    if (by.some(({ o, undo }) => undo && other(o) && o.op === 'cell' && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid))) return 'somebody took back what they had typed there'
+    if (by.some(({ o, undo }) => undo && o.op === 'cell' && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid))) return 'its writer took back something later there'
+    if (by.some(({ o }) => o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid))) return 'the row deleted and brought back'
+    if (by.some(({ o }) => (o.op === 'ins' || o.op === 'und') && o.n === `s\u001f${x.sheet}`)) return 'the dataset deleted and brought back'
+    return 'something else'
+  }
+  /** from here on what this window's person does is known */
+  watch(w: any): void {
+    const s = w.store, steps: Said[][] = [], back: Said[][] = [], long = (): [number, number] => [s.undoStack?.length ?? 0, s.redoStack?.length ?? 0]
+    w.toldOf = []
+    const taken = w.session.onTaken; w.session.onTaken = (x: any): void => { w.toldOf.push(...x.said); taken?.(x) }
+    const during = (f: () => unknown): { ops: any[]; is: unknown } => { const had = this.ops; this.ops = []; try { const is = f(); return { ops: this.ops, is } } finally { this.ops = had } }
+    const commit = s.commit.bind(s), undo = s.undo.bind(s), redo = s.redo.bind(s)
+    s.commit = (p: any): void => {
+      const l = [p].flat(), n = long()[0], { ops } = during(() => commit(p)), mine: Said[] = []
+      if (l.length && l.every((x: any) => x.op === 'setCells' || x.op === 'insertRows')) for (const o of ops) {
+        if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => mine.push({ by: w, sheet: o.sh, rid, col: o.col, v: o.v[i] ?? null, r: [o.l, o.a], s: o.s }))
+        else if (o.op === 'rins') for (const [col, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => mine.push({ by: w, sheet: o.sh, rid, col, v: v[i] ?? null, r: [o.l, o.a], s: o.s }))
+      }
+      this.said.push(...mine)
+      if (long()[0] !== n || ops.length) { steps.push(mine); back.length = 0 }
+    }
+    s.undo = (): unknown => { const n = long()[0], is = this.taking(() => undo()); if (long()[0] < n) { const l = steps.pop() ?? []; for (const x of l) x.gone = true; back.push(l) } return is }
+    s.redo = (): unknown => {
+      const n = long()[1], { ops, is } = during(() => redo())
+      if (long()[1] < n) { const l = back.pop() ?? [], r: Reg = [Math.max(0, ...ops.map((o) => o.l)), w.session.actor], again = ops.length ? l.map((x) => ({ ...x, r, s: Math.max(...ops.map((o) => o.s)), gone: false })) : l; if (!ops.length) for (const x of l) x.gone = false; else this.said.push(...again); steps.push(again) }
+      return is
+    }
+  }
+  private taking(f: () => unknown): unknown { this.undoing = true; try { return f() } finally { this.undoing = false } }
+  private text(w: any, t: any, col: any, v: any): string {
+    if (!Array.isArray(v)) return v === null || v === undefined ? '' : String(v)
+    const to = w.doc.sheets.find((x: any) => x.id === col.to) ?? w.doc.sheets.find((x: any) => x.kind === 'table' && x.id !== t.id)
+    return v.map((x) => (typeof x === 'number' && to ? rowLabel(to, x) ?? '' : String(x))).filter(Boolean).join(', ')
+  }
+  causes: string[] = []
+  /** each cell of this window that does not show what was typed there last, though its writer was not told */
+  lost(w: any): string[] {
+    const last = new Map<string, Said>(), out: string[] = []; this.causes = []
+    // (what never reached this window, as its writer closed before anybody heard of it, is not lost by anybody here)
+    for (const x of this.said) { if (x.gone || (w.session.state.vv[x.r[1]] ?? 0) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
+    for (const [k, x] of last) {
+      const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table'), col = t?.columns.find((c: any) => c.id === x.col), d = t?.data?.[x.col]
+      if (!t || !col || col.formula || !d) continue
+      const i = t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(x.rid); if (i < 0) continue
+      const is = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, shown = this.text(w, t, col, is), typed = this.text(w, t, col, x.v)
+      if (shown === typed || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed)) continue
+      if (x.by.toldOf?.some((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))) continue
+      const why = this.why(x); this.causes.push(why)
+      out.push(`[${why}] ${k}: ${JSON.stringify(x.v)} was typed last (${x.r.join('.')}), and ${JSON.stringify(is)} is shown; nobody was told`)
+    }
+    return out
+  }
+}
