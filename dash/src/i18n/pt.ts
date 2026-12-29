@@ -1648,6 +1648,7 @@ export const pt: Catalog = {
   "Delete \"{name}\" and its {n} rows?": "Excluir “{name}” e suas {n} linhas?",
   "This workbook is shared: people who already have it may still have this sheet.": "Esta pasta de trabalho está compartilhada: quem já a tem pode continuar com esta planilha.",
   "Some of what was written on “{name}” before it was deleted could not be brought back.": "Parte do que foi escrito em “{name}” antes da exclusão não pôde ser recuperada.",
+  "This workbook’s history of changes no longer fits into its file. Whoever opens the file later may see something else than the others do. Choose “{command}” and share that one.": "O histórico de alterações desta pasta de trabalho não cabe mais no arquivo. Quem abrir o arquivo mais tarde pode ver algo diferente do que os outros veem. Escolha “{command}” e compartilhe essa.",
   "“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.": "“{sheet}”: não foi possível recuperar o que outra pessoa tinha acabado de escrever em {cells}. Ninguém que o tenha está aqui.",
   "Delete \"{name}\"?": "Excluir “{name}”?",
   "Open \"{name}\" as a spreadsheet": "Abrir “{name}” como planilha",

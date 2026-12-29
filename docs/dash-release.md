@@ -27,6 +27,7 @@ list of August is done but for the points below; it is in this file's history.
   3,200 random lives, 4 lose a value because its writer never comes back, and 7 by the second (727 of the 3,200 lost one before).
 - **Two people type in the same cell at the same moment, or while one of them is away.** One value stands, the same for both, and it is not always the later one: no clock is asked. The other person is told what they had
   written, and can put it back with one click. For cells of a spreadsheet and names of columns only while that window is open.
+- **A history of changes over 16 MB** (hundreds of thousands of rows written or brought back) is not in the file any more. What nobody else has yet still is. The person is told once, and to save a new workbook and share that: whoever opens the file later may see something else than the others.
 - **Links, undone in a large column:** making 100,000 rows links takes about two seconds, taking that back 1.4.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in

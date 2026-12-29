@@ -1055,6 +1055,7 @@ export const es: Catalog = {
   "Delete \"{name}\" and its {n} rows?": "¿Eliminar “{name}” y sus {n} filas?",
   "This workbook is shared: people who already have it may still have this sheet.": "Este libro está compartido: quienes ya lo tienen pueden conservar esta hoja.",
   "Some of what was written on “{name}” before it was deleted could not be brought back.": "Parte de lo escrito en «{name}» antes de eliminarla no se pudo recuperar.",
+  "This workbook’s history of changes no longer fits into its file. Whoever opens the file later may see something else than the others do. Choose “{command}” and share that one.": "El historial de cambios de este libro ya no cabe en su archivo. Quien abra el archivo más tarde puede ver algo distinto de lo que ven los demás. Elige «{command}» y comparte ese libro.",
   "“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.": "«{sheet}»: no se pudo recuperar lo que otra persona acababa de escribir en {cells}. Nadie que lo tenga está aquí.",
   "Delete \"{name}\"?": "¿Eliminar «{name}»?",
   "Delete column": "Eliminar columna",

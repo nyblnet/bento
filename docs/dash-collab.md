@@ -447,7 +447,8 @@ the clock goes in, and THE EDITS THAT NOBODY ELSE HAS (`log`), whatever their si
 typed away from the room, and nobody else ever did. Such a copy rejoins as a fresh adopt, which is no whole answer: it knows
 what is in the workbook and not since when, so what others deleted or moved meanwhile may stay in it, and its copy and theirs
 differ until somebody opens a newer file. (`CUT=0.3 node scripts/test-dash-sync-apart.ts --lives` lets files go without their
-state. Taking the room's state whole in place of its own was tried and lost more.) So it must stay rare.
+state. Taking the room's state whole in place of its own was tried and lost more.) So it must stay rare, and the
+person is told, once while the workbook is open (`file-full`): save it as a new workbook and share that one.
 
 ### 6.7 Ops too large for the relay
 

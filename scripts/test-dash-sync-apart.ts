@@ -654,7 +654,8 @@ console.log('\nwhat a file carries')
   // the budget
   const F = await sharedBook(); let A: any = new Win(F)
   A.commit({ op: 'setCanvasCells', sheet: 'g', cells: Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`B${i + 1}`, { v: words(60, i) }])) })
-  A.noRoom = true; const f = copy(A.file()); A.noRoom = false
+  const told: string[] = []; A.session.onNotice((n: any) => told.push(n.code)); A.file(); await settle(20); const before = told.join(); A.noRoom = true; const f = copy(A.file()); A.file(); A.noRoom = false; await settle(20)
+  ok(before === '' && told.join() === 'file-full', `a file saved without the state: the person is told so, once, and not before (${told})`)
   const { log: unsent, ...left } = f.collab.sync; ok(clockOnly({ collab: { sync: left } }) && unsent?.length > 0, 'past the budget the state is left out: only the clock is in the file, and the edits that nobody else has')
   // …which reach the others when it is live again: this person saw what they had typed, and nobody else ever did
   { const G = await sharedBook(), P: any = new Win(G).join(), Q: any = new Win(G).join(); await until(() => P.tr.status === 'open' && Q.tr.status === 'open' && !P.tr.inReplay && !Q.tr.inReplay, 4000); await settle(200); P.leave(); P.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [2], v: ['typed away'] }); P.noRoom = true; const g = copy(P.file()); P.close(); const O: any = new Win(g).join(), at = (w: any): any => { const d = table(w).data.a; return d.enc === 'dict' ? d.dict[d.idx[1]] : d.v[1] }; ok(await until(() => at(O) === 'typed away' && at(Q) === 'typed away', 5000), `typed away from the room, and saved without the state: the others get it (${at(O)}; ${at(Q)})`); O.close(); Q.close() }

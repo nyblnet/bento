@@ -1055,6 +1055,7 @@ export const ja: Catalog = {
   "Delete \"{name}\" and its {n} rows?": "「{name}」とその {n} 行を削除しますか？",
   "This workbook is shared: people who already have it may still have this sheet.": "このブックは共有されています。すでに持っている人の手元には、このシートが残っている可能性があります。",
   "Some of what was written on “{name}” before it was deleted could not be brought back.": "「{name}」が削除される前に書かれた内容の一部は、元に戻せませんでした。",
+  "This workbook’s history of changes no longer fits into its file. Whoever opens the file later may see something else than the others do. Choose “{command}” and share that one.": "このブックの変更履歴がファイルに収まらなくなりました。後でファイルを開いた人には、ほかの人と違う内容が表示されることがあります。「{command}」を選び、そのブックを共有してください。",
   "“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.": "「{sheet}」：ほかの人が {cells} に書いたばかりの内容は元に戻せませんでした。それを持っている人は今ここにいません。",
   "Delete \"{name}\"?": "「{name}」を削除しますか？",
   "Delete column": "列を削除",

@@ -93,7 +93,8 @@ export interface Transport {
 export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-limited'
 
 export interface SyncNotice {
-  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back' | 'older-dash' | 'older-room' | 'newer-dash'
+  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back' | 'file-full' | 'older-dash' | 'older-room' | 'newer-dash'
+  /** 'file-full': a file was written without the state, which had no room in it (`stampInto`). Told once, for as long as the workbook is open */
   /** 'not-back': an undo brought these back without what somebody else had written there */
   cells?: string[]
   /** 'left-out': some of what was written on this sheet is nowhere any more */
@@ -238,6 +239,7 @@ export class SyncSession {
     this.asked.clear()
     for (const l of [this.gaveNow, this.wantedFor, this.leftOut, this.gaveUp, this.heardHas, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
+    this.toldFull = false
     this.begun = false
     this.edited = false
     this.versions = saved?.h ? [saved.h] : []
@@ -1202,6 +1204,7 @@ export class SyncSession {
     return () => this.noticeListeners.delete(fn)
   }
 
+  private toldFull = false
   private emitNotice(n: SyncNotice) {
     this.noticeListeners.forEach((fn) => fn(n))
   }
@@ -1513,6 +1516,7 @@ export class SyncSession {
     const whole: SavedSync = { ...foldRows(state), ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)
     if (text.length > budget) {
+      if (!this.toldFull) { this.toldFull = true; queueMicrotask(() => this.emitNotice({ code: 'file-full', permanent: true, ops: 0 })) }
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
       // (but for the edits that nobody else has: without them this person saw what they had typed, and the others never did)
       c.sync = JSON.parse(JSON.stringify({ ...bare, ...(log.length ? { log } : {}) })) as SavedSync

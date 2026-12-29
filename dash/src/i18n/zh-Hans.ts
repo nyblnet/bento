@@ -1055,6 +1055,7 @@ export const zhHans: Catalog = {
   "Delete \"{name}\" and its {n} rows?": "删除“{name}”及其 {n} 行数据？",
   "This workbook is shared: people who already have it may still have this sheet.": "此工作簿已共享：已经拥有它的人可能仍保留此工作表。",
   "Some of what was written on “{name}” before it was deleted could not be brought back.": "“{name}”被删除前写入的部分内容无法恢复。",
+  "This workbook’s history of changes no longer fits into its file. Whoever opens the file later may see something else than the others do. Choose “{command}” and share that one.": "此工作簿的更改历史已无法放入其文件。之后打开该文件的人看到的内容可能与其他人不同。请选择“{command}”，然后共享那个工作簿。",
   "“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.": "“{sheet}”：其他人刚刚在 {cells} 中写入的内容无法恢复。拥有该内容的人不在此处。",
   "Delete \"{name}\"?": "删除“{name}”？",
   "Delete column": "删除列",
