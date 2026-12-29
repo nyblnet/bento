@@ -263,7 +263,8 @@ mail. The code itself has no list of testers.
   wrangler secret put BACKUP_ACCESS_KEY_ID` and `… BACKUP_SECRET_ACCESS_KEY`,
   and `npx wrangler deploy`. If C12b is done, the privacy notice comes **before
   that deploy**: from the merged checkout, with the facts `BACKUP` = `"on"` and
-  `BACKUP_PROVIDER`, built and published as there; it promises to change first.
+  `BACKUP_PROVIDER`, built and published as there, together with `id_backup` =
+  `"out"` in `site-src/suite.json`; the notice promises to change first.
   *Shows:* after some minutes `where.mjs` says that
   everything made before is in it and nothing is owed, and `backup.mjs check`
   says `the backup is whole`. *Undo:* `"off"` again, before D3 only.
@@ -346,7 +347,11 @@ mail. The code itself has no list of testers.
   repository; the page is built into the site and published with it. The fact
   `BACKUP` is `"on"` or `"off"`, as C4b left it: while it is `"off"` the notice
   calls the backup planned and says that there is no copy yet. The build refuses
-  while a blank is left, and when that fact is not what `[vars]` says:
+  while a blank is left, and when that fact is not what `[vars]` says. **The new
+  website has a second switch for the same thing:** `id_backup` in
+  `site-src/suite.json` (not there before that website is in `main`),
+  `"later"` while the backup is off and `"out"` once it is on. Nothing compares
+  the two, so set both:
 
   ```sh
   node scripts/build-id-pages.mjs --facts <facts.json> --out <site>
