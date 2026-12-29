@@ -238,7 +238,7 @@ function count(n: number, of: string): void {
 if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
-  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U']) check(name, ['p', 'q'])
+  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'TU/TU', 'T/TU>U/', 'TU/T</U']) check(name, ['p', 'q'])
   if (!process.env.OF) count(ACTS, 'DUEXCT')
   // …and a column of each type made text and back, or text made one and back, while the other writes into it, or its row comes back
   for (type of process.env.OF?.split(',') ?? Object.keys(TYPES)) for (asText of [false, true]) {

@@ -1852,6 +1852,7 @@ export class DashSync {
       this.cmBatch = null
       this.namesSeen = undefined
       this.ends.clear()
+      this.mints.clear() // (an edit that is made again (`returned`) is about the column as it is then)
       this.renamed = null
       this.after = null
       this.prior = null
