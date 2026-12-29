@@ -106,6 +106,22 @@ holds('a range with a long code in it', range([...N, '123456789012345678']), 'nu
   ok(f.f === '=12345678901234567890*2' && v === 12345678901234567890 * 2, 'in a formula they are a number', [f, v])
 }
 
+console.log('\nwhere a person types, in every language')
+{
+  const { coerceForColumn, datasetWrite } = await import('../dash/src/grid.ts') as any, { coerceInput } = await import('../dash/src/cellprops.ts') as any, { submitForm } = await import('../dash/src/galleryform.ts') as any, { setViewerLocale } = await import('../dash/src/format.ts') as any
+  const W = ['12345678901234567890', '02134', '1e21', '1.200,5'], AMONG = ['12345678901234567890', 2134, 1e21, 1200.5]
+  const sheet = (type: string, more: any = {}): any => ({ id: 't', name: 'T', kind: 'table', columns: [{ id: 'c', name: 'C', type, ...more }], rids: [[1, 1]], nextRid: 2, steps: [], data: { c: { enc: 'raw', v: [null] } } })
+  const card = (w: string, type: string, more?: any): unknown => { const t = sheet(type, more), r = datasetWrite(t, t.columns[0], 1, w); return r.patches.find((p: any) => p.op === 'setCells')?.v[0] }
+  const form = (w: string, type: string): unknown => { const t = sheet(type), r = submitForm(t, { id: 'v', name: 'V', type: 'form' }, { c: w }, coerceForColumn); return r.ok ? r.values.c : r.errors }
+  for (const lang of ['en-US', 'de-DE', 'es-ES', 'fr-FR', 'it-IT', 'ja-JP', 'pt-BR', 'zh-Hans', 'zh-Hant', 'de-CH']) {
+    setViewerLocale(lang)
+    const got = { card: W.map((w) => card(w, 'number')), form: W.map((w) => form(w, 'number')), text: W.map((w) => card(w, 'text')), form2: W.map((w) => form(w, 'text')), cell: W.map((w) => coerceInput(undefined, w).v) }
+    ok(js(got.card) === js(AMONG) && js(got.form) === js(AMONG) && js(got.text) === js(W) && js(got.form2) === js(W) && js(got.cell) === js([W[0], W[1], 1e21, 1200.5]), `${lang}: ${W.join('  ')}, in the record card, the form and a cell`, got)
+  }
+  setViewerLocale(undefined)
+  ok(js(W.map((w) => card(w, 'text', { seen: 'text' }))) === js(W), 'and in a column that dash took for text')
+}
+
 console.log('\ndays')
 ok(js(csv(['31/12/99', '30/12/98', '29/1/29', '28/1/30', '1/2/00']).v) === js(['1999-12-31', '1998-12-30', '2029-01-29', '1930-01-28', '2000-02-01']), '.csv: two digits are a year as in Excel: 00 to 29 are 20.., 30 to 99 are 19..', csv(['31/12/99', '30/12/98', '29/1/29', '28/1/30', '1/2/00']).v)
 { const { typedDay } = await import('../dash/src/typeddays.ts') as any; ok(typedDay('31/12/99', 'dmy') === '1999-12-31' && typedDay('29/1/29', 'dmy') === '2029-01-29' && js(paste('date', ['31/12/99', '29/1/29']).v) === js(['1999-12-31', '2029-01-29']), 'typed and pasted: the same') }
