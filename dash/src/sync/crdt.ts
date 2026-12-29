@@ -1790,7 +1790,7 @@ export class DashSync {
     this.free(doc, patches)
     this.step = patches
     this.ends = new Map()
-    for (const p of patches) if (p.op === 'setColumn') { const n = colNode(p.sheet, p.col); if ('kind' in p.patch) this.kindOf_(n, { ...tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col), ...this.ends.get(n) }, p.patch as Partial<Column>); this.ends.set(n, { ...this.ends.get(n), ...p.patch as Partial<Column> }) }
+    for (const p of patches) if (p.op === 'setColumn') { const n = colNode(p.sheet, p.col); if ('kind' in p.patch) this.kindOf_(n, { ...tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col), ...this.ends.get(n) }, p.patch as Partial<Column>); const { type, ...rest } = p.patch as Partial<Column>; this.ends.set(n, { ...this.ends.get(n), ...rest, ...(p.bare && type ? { type } : {}) }) } // (a type with its values counts from its own turn on: what an undo writes before it is of the type before)
     const ops: Op[] = []
     // Every patch in the batch is minted against the PRE-batch doc, so the
     // sheet list is the one structure whose intermediate states matter here:
@@ -2358,6 +2358,7 @@ export class DashSync {
             .filter(([k]) => k.slice(0, k.indexOf(':')) === p.col)), push)
           break
         }
+        if (p.patch.type) this.ends.set(n, { ...this.ends.get(n), type: p.patch.type as ColumnType })
         for (const [k, v] of Object.entries(p.patch)) {
           this.wrote.add(`${n} ${k}`)
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })

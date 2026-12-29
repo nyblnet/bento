@@ -12,6 +12,7 @@
 //   V edit the row's cell in the column whose type T changes (only where that is what is counted, below)
 //   W …and writes there what a column of that type would not have so: `001` among numbers, a real number among texts
 //   D delete the row   U undo   E edit the row's cell (in the new column, if there is one)   X add a column
+//   K make a column of numbers (or money, …) links to records, or plain again: only where that is what is counted, below
 //   C take a column out   T make a column of numbers text, or numbers again   I put the row in, as the first act of the one: then nobody else has heard of it
 // `AB/CD` are the acts of the one and of the other, apart; `=`, `>` and `<` between two such pairs: both, the second, the
 // first hears what the other did. Each also with the clock of the one or the other ahead, and with either name the greater. Then a third takes it all in: by edits in every order that keeps each person's own, by the
@@ -46,9 +47,9 @@ const TYPES: Record<string, { v: unknown[]; put: unknown; says: string; is: unkn
 const KINDS = ['multi', 'link'], PEOPLE = ['', 'Kim', 'Bo', 'Al'], asWords = (v: any): string => v.map((x: any) => (typeof x === 'number' ? PEOPLE[x] : x)).join(', ')
 const Z = { id: 'z', name: 'Z', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }], data: { n: { enc: 'raw', v: PEOPLE.slice(1) } } }
 const ODD: Record<string, unknown> = { number: '001', money: '$3', percent: '5%', bool: 'yes', date: '31/12/2024' }
-let type = 'number', asText = false, odd = false
+let type = 'number', asText = false, odd = false, listed = false
 function based(l: any): any {
-  if (type === 'number' && !asText) return l
+  if (type === 'number' && !asText && !listed) return l
   const f = copy(l), t = f.sheets[0], v = TYPES[type].v.filter((_, i) => t.rids.length === 1 || i !== 1)
   if (KINDS.includes(type)) {
     f.sheets.push(copy(Z))
@@ -57,6 +58,7 @@ function based(l: any): any {
     t.data.b = asText ? { enc: 'dict', dict: v.map(asWords), idx: v.map((_, i) => i) } : { enc: 'raw', v }
     return f
   }
+  if (listed) f.sheets.push(copy(Z))
   t.columns[1].type = asText ? 'text' : type
   t.data.b = { enc: 'raw', v: asText ? v.map(String) : v }
   return f
@@ -88,10 +90,12 @@ function act(w: any, a: string, n: { x: number }): boolean {
   if (a === 'D' && here) w.commit({ op: 'deleteRows', sheet: 't', rids: [ROW] })
   else if (a === 'I' && !here && !w.did) { const at = Object.fromEntries(t.columns.map((c: any) => [c.id, [c.id !== 'b' ? `i${c.id}` : typeOf(t, 'b') === 'text' ? KINDS.includes(type) ? asWords(TYPES[type].put) : String(TYPES[type].put) : TYPES[type].put]])); w.commit({ op: 'insertRows', sheet: 't', rids: [ROW], at: [1], values: at }) }
   else if (a === 'W' && here && !KINDS.includes(type) && typeOf(t, 'b')) { w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' || type === 'enum' ? 1 : ODD[type]] }) }
-  else if (here && (a === 'V' ? typeOf(t, 'b') : a === 'E' && !x && t.columns.at(-1).id === 'b')) w.store.commit(gateKindWrites(w.doc, [{ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' ? TYPES[type].says : TYPES[type].is] }]))
+  else if (here && (a === 'V' ? typeOf(t, 'b') : a === 'E' && !x && t.columns.at(-1).id === 'b')) w.store.commit(gateKindWrites(w.doc, [{ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [typeOf(t, 'b') === 'text' || (listed && typeOf(t, 'b') === 'link') ? TYPES[type].says : TYPES[type].is] }]))
   else if (a === 'E' && here) w.commit({ op: 'setCells', sheet: 't', col: (x ?? t.columns.at(-1)).id, rids: [ROW], v: [`e${w.who}${++n.x}`] })
   else if (a === 'X' && !x) w.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: `x${w.who}`, name: `x${w.who}`, type: 'text' }, data: { enc: 'raw', v: rids(w).map((r) => `x${w.who}${r}`) } })
   else if (a === 'T' && KINDS.includes(type) && typeOf(t, 'b')) w.store.commit(kindPatches(w.doc, t, t.columns.find((c: any) => c.id === 'b'), typeOf(t, 'b') === 'text' ? type : null, { to: 'z' }))
+  else if (a === 'K' && listed && typeOf(t, 'b')) w.store.commit(kindPatches(w.doc, t, t.columns.find((c: any) => c.id === 'b'), typeOf(t, 'b') === 'link' ? null : 'link', { to: 'z' }))
+  else if (a === 'T' && listed && typeOf(t, 'b') === 'link') return false
   else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) { try { w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: typeOf(t, 'b') === 'text' ? type : 'text' } }) } catch { return false } } // (refused: something in it cannot be read so)
   else if (a === 'C' && t.columns.length > 2) w.commit({ op: 'removeColumn', sheet: 't', col: (x ?? t.columns.at(-1)).id })
   else return false
@@ -107,7 +111,7 @@ const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.r
 /** Every value of the column is as its type keeps it: no 'true' among checkboxes, no '0.12' among percents. */
 function asKept(w: any): string | null {
   const t = table(w), as = typeOf(t, 'b'), d = t.data.b
-  if (!as) return null
+  if (!as || (listed && as === 'link')) return null
   if (KINDS.includes(type)) {
     const l = linkCells && type === 'link' && as === 'link' ? linkCells(w.doc, t, t.columns.find((c: any) => c.id === 'b')) : rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null)
     const no = l.find((v: any) => v !== null && (as === 'link' ? v.text : (Array.isArray(v) ? v : String(v).split(', ')).some((x: any) => !PEOPLE.includes(x))))
@@ -142,9 +146,12 @@ let tried = 0, ways = 0, failures = 0
 const wrong: string[] = [], kinds = new Map<string, number>()
 function check(name: string, names = ACTS > 2 ? ['p', 'q'] : ['p']): void {
   if (name[0] !== 'I' && !ONLY && name.replace(/[^A-Z]/g, '').length < ACTS) check(`I${name}`, names)
-  if (turn++ % OF === PART - 1) for (const ahead of ['', 'p', 'q']) for (first of names) if (!one(name, ahead)) return }
+  if (turn++ % OF === PART - 1) for (const ahead of ['', 'p', 'q']) for (first of names) { atOnce = again = false; if (!one(name, ahead)) return; if (again) { atOnce = true; one(name, ahead) } } }
+/** The two hear each other act by act, and what they write on that goes round edit by edit. Then, if there was any of that (`again`), once more as after a
+ *  time apart: all that the one has goes to the other, who sends back all of its own with what it wrote on hearing that, and so on */
+let atOnce = false, again = false
 function one(name: string, ahead: string): boolean {
-  ages.forget(); odd = name.includes('W')
+  ages.forget(); odd = name.includes('W'); listed = name.includes('K')
   const two = live(name, ahead)
   if (!two) return false
   tried++
@@ -157,15 +164,16 @@ function one(name: string, ahead: string): boolean {
   const merge = (w: any, i: number): any => { w.session.state.mergeSnapshot(w.doc, copy(snap[i]).doc, copy(snap[i]).state); look(w, 'a state') ; return w }, take = (w: any, i: number): any => { const z = copy(snap[i]); w.session.applySnapshot(z.doc, z.state); look(w, 'a state taken over'); return w }
   // (a column and its values are two edits and come together, as they were sent)
   const acts = (l: any[]): any[][] => l.reduce((o: any[][], x) => (x.op === 'cell' && o.at(-1)?.at(-1)?.op === 'ins' ? o.at(-1)!.push(x) : o.push([x]), o), [])
-  for (const x of acts(b)) { A.session.applyRemote(copy(x)); look(A, 'an act of the other') }
-  for (const x of acts(a)) { B.session.applyRemote(copy(x)); look(B, 'an act of the other') }
+  if (!atOnce) for (const x of acts(b)) { A.session.applyRemote(copy(x)); look(A, 'an act of the other') }
+  if (!atOnce) for (const x of acts(a)) { B.session.applyRemote(copy(x)); look(B, 'an act of the other') }
   // (as each of them is then, when the other never hears of it)
   const texts = (w: any, on: string): void => { const x = broke ? null : asKept(w); if (x) broke = `${on}: ${x}` }
   for (const w of [A, B]) texts(w, `${w.who} has heard the other`)
-  const left = [A, B].map((w, i) => ({ told: told(w), more: own(w).slice([a, b][i].length), asks: w.session.state.wants.length }))
+  const left = atOnce ? [] : [A, B].map((w, i) => ({ told: told(w), more: own(w).slice([a, b][i].length), asks: w.session.state.wants.length }))
   // (who brings a row back writes into it what another wrote meanwhile: that goes round too)
-  const rest: any[] = [], had = new Map([[A, a.length], [B, b.length]])
-  for (let more = true, r = 0; more && r < 6; r++) { more = false; for (const [x, y] of [[A, B], [B, A]]) { const l = own(x).slice(had.get(x)); if (l.length) { more = true; had.set(x, had.get(x)! + l.length); rest.push(...l); edits(y, l) } } }
+  const rest: any[] = [], had = new Map([[A, atOnce ? 0 : a.length], [B, atOnce ? 0 : b.length]])
+  for (let more = true, r = 0; more && r < 6; r++) { more = false; for (const [x, y] of [[A, B], [B, A]]) { const l = own(x).slice(had.get(x)); if (l.length) { more = true; had.set(x, had.get(x)! + l.length); rest.push(...l.filter((o) => o.s > ((x === A ? a : b).at(-1)?.s ?? 0))); if (atOnce) { y.session.applyRemote(copy(l)); look(y, 'what the other wrote on hearing it') } else edits(y, l) } } }
+  again = rest.length > 0
   all.push(['the first', A], ['the second', B])
   let k = 0
   for (const l of orders(a, b)) { if (k++ >= 70) break; all.push([`edits ${l.map((o) => `${o.a === A.session.actor ? 'p' : 'q'}${o.s}`).join(' ')}`, edits(fresh(), l)]) }
@@ -238,11 +246,12 @@ function count(n: number, of: string): void {
 if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
-  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'TU/TU', 'T/TU>U/', 'TU/T</U']) check(name, ['p', 'q'])
-  if (!process.env.OF) count(ACTS, 'DUEXCT')
+  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'TU/TU', 'T/TU>U/', 'TU/T</U', 'TU/K</U', 'KU/T</U', 'TU/KU', 'K/TU>U/']) check(name, ['p', 'q'])
+  if (!process.env.OF) { count(ACTS, 'DUEXCT'); if (ACTS > 2) count(ACTS, 'TKUV') }
   // …and a column of each type made text and back, or text made one and back, while the other writes into it, or its row comes back
   for (type of process.env.OF?.split(',') ?? Object.keys(TYPES)) for (asText of [false, true]) {
     for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U', 'WCU/', 'W/CU', 'WC/=U/', 'W/T=/U', 'W/TU', 'WDU/T', 'WD/T>U/U', 'WT/=U/', 'W/T>/TU', 'WC/T>U/U']) check(name, ACTS > 2 || type === 'bool' ? ['p', 'q'] : ['p'])
+    if (!KINDS.includes(type) && type !== 'enum' && !asText) for (const name of ['TU/K</U', 'KU/T</U', 'TU/K>/U', 'KU/KU', 'VK/=U/']) check(name, ['p', 'q'])
     if (ACTS > 2) for (const l of KINDS.includes(type) ? ['DUVT'] : ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), l) // (four of these for each type would take days)
   }
 }
