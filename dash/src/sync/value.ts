@@ -23,6 +23,8 @@ export type Val = { v?: unknown; r: Reg } & Note & { readonly [made]: true }
 
 export const valOf = (v: unknown, r: Reg, { in: was, as }: Note): Val => ({ ...(v === undefined ? {} : { v }), r, ...(was === undefined || Array.isArray(v) ? {} : { in: was }), ...(as === undefined ? {} : { as }) } as unknown as Val)
 
+/** the same value, as another edit has it */
+export const asOf = (x: Val, r: Reg): Val => ({ ...x, r })
 /** the records in one value of a link */
 export const recordsIn = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : typeof v === 'number' ? [v] : [])
 export const ofThese = (x: Naming, v: readonly unknown[]): Naming => (x.of ? { ...x, of: Object.fromEntries(Object.entries(x.of).filter(([rid]) => v.includes(Number(rid)))) } : x)

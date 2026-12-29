@@ -129,7 +129,7 @@ import { judgePlacements } from '../placement.ts'
 import { columnWords, formulaNames, tableWord } from '../colnames.ts'
 import { applyCanvasShift, cutsOf, type CanvasShift } from '../gridshift.ts'
 import { applyPatch, readCell, type Patch } from '../store.ts'
-import { isKept, isList, isOdd, isText, noteIn, ofThese, readVal, recordsIn, typeIn, valOf, type Naming, type Note, type Val } from './value.ts'
+import { asOf, isKept, isList, isOdd, isText, noteIn, ofThese, readVal, recordsIn, typeIn, valOf, type Naming, type Note, type Val } from './value.ts'
 export type { Naming } from './value.ts'
 import { namesOf, rowLabel } from '../links.ts'
 import { applyHide, outlineOf } from '../outline.ts'
@@ -2391,7 +2391,7 @@ export class DashSync {
       }
       case 'setColumn': {
         const read = p.patch.type === undefined && !p.data ? null : this.readOnly_(doc, p.sheet, p.col, [p])
-        this.mintRead(p.sheet, p.col, p.patch as Partial<Column>, read?.odd ?? [], push)
+        this.mintRead(p.sheet, p.col, p.patch as Partial<Column>, read?.odd ?? [], push, !!p.data && !p.reads && !this.undoing)
         break
       }
       case 'setSheetProps': {
@@ -2681,7 +2681,7 @@ export class DashSync {
     return { column, odd }
   }
   /** …and it is sent: what the column is now, and those cells, each as old as what it was made from (what somebody typed there meanwhile is newer, and goes back in) */
-  private mintRead(sh: string, c: string, patch: Partial<Column>, odd: ReadonlyArray<readonly [number, unknown]>, push: <T extends Op>(o: T) => T): void {
+  private mintRead(sh: string, c: string, patch: Partial<Column>, odd: ReadonlyArray<readonly [number, unknown]>, push: <T extends Op>(o: T) => T, anew = false): void {
     const n = colNode(sh, c)
     this.ends.set(n, { ...this.ends.get(n), ...patch })
     for (const [k, v] of Object.entries(patch)) {
@@ -2690,6 +2690,11 @@ export class DashSync {
       this.setReg(n, k, [o.l, o.a])
     }
     if (!odd.length) return
+    if (anew) { // (the column was given other values with its type: that is an edit of them)
+      const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh, col: c, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), ...this.heardOf() })
+      for (const [rid] of odd) this.setReg(rowNode(sh, rid), vKey(c), [o.l, o.a])
+      return
+    }
     // (as old as the insert of its row, its column or its dataset, where nobody has written in it since)
     const older_ = [this.births[n], this.births[shNode(sh)]]
     const of = odd.map(([rid]): Reg => older_.reduce<Reg>((r, b) => (b && regNewer(b, r) ? b : r), this.cellAuth(sh, rid, vKey(c), this.rowNames(rowNode(sh, rid), c)) ?? [0, ''])), ages = odd.map(([rid]) => this.ageOf(rowNode(sh, rid), vKey(c)))
@@ -6766,7 +6771,9 @@ export class DashSync {
     o.rids.forEach((rid, i) => {
       const at = `${rowNode(o.sh, rid)} ${vKey(col)}`, r = own?.[i] ?? [o.l, o.a] as Reg
       this.mine.delete(at)
-      if (this.selves.has(r[1]) || r[1] === this.actor) this.mine.set(at, { x: { ...this.inOp(o, col, i), r } as Val, s: o.s })
+      // (what was in a row that this person had put back is as old as that, and nobody's typing)
+      if (own && [rowNode(o.sh, rid), colNode(o.sh, col), shNode(o.sh)].some((n) => { const e = this.knew.get(n); return !!e && cmpReg(e.r, r) === 0 })) return
+      if (this.selves.has(r[1]) || r[1] === this.actor) this.mine.set(at, { x: asOf(this.inOp(o, col, i), r), s: o.s })
     })
     for (const k of this.mine.keys()) { if (this.mine.size <= 5000) break; this.mine.delete(k) }
   }
@@ -6786,7 +6793,7 @@ export class DashSync {
       if (!t || typeof c !== 'string' || !t.data[c] || !Number.isSafeInteger(l) || typeof a !== 'string' || !Number.isSafeInteger(s) || !Array.isArray(rids)) continue
       this.selves.add(a)
       for (const run of rids as unknown[]) { const [x, k] = Array.isArray(run) ? run as unknown[] : []; if (Number.isSafeInteger(x) && Number.isSafeInteger(k)) for (let j = 0; j < (k as number) && left-- > 0; j++) {
-        const rid = (x as number) + j, i = rleIndex(t.rids, rid), at = `${rowNode(t.id, rid)} ${vKey(c)}`, m = i < 0 ? null : { x: { ...this.standing(t, c, i, rid), r: [l as number, a] } as Val, s: s as number }
+        const rid = (x as number) + j, i = rleIndex(t.rids, rid), at = `${rowNode(t.id, rid)} ${vKey(c)}`, m = i < 0 ? null : { x: asOf(this.standing(t, c, i, rid), [l as number, a]), s: s as number }
         if (m && this.isStill(at, m)) this.mine.set(at, m)
       } }
     }
@@ -6820,7 +6827,7 @@ export class DashSync {
         if (regNewer(o, m.x.r)) continue // (somebody has typed there since. They may take it back, and have not heard of this)
       } else if (!over || this.births[over][1] === this.actor || this.births[over][1] === m.x.r[1]) continue
       else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : undefined; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) continue }
-      for (const op of cellOps({ a: m.x.r[1], s: m.s, l: m.x.r[0], sh }, c, [[rid, m.x]])) this.late.push({ op, g: { r: [0, ''], l: 0, hv: {} } })
+      for (const op of cellOps({ a: m.x.r[1], s: m.s, l: m.x.r[0], sh }, c, [[rid, m.x]])) this.late.push({ op, g: { r: [0, ''], l: 0, hv: {}, mine: true } })
     }
   }
   /** Rows that this person put in with values (an undo of a delete, above all), and the number of the edit. */
@@ -6966,7 +6973,7 @@ export class DashSync {
       for (const rid of new Set(op.rids)) {
         const n = rowNode(op.sh, rid), r = this.reg(n, k), o = this.ageOf(n, k), e = o && this.instead(n, k, o); if (!r || !e) continue
         this.aged.set(`${n} ${k}`, { r, o: e.o })
-        const x = { ...clone(e.x), r } as Val, had = this.stash[n]?.[k]
+        const x = asOf(clone(e.x), r), had = this.stash[n]?.[k]
         if (this.typedOf(n, k, r)) delete this.asTyped[n][k]
         if (had && cmpReg(had.r, r) === 0) this.parkVal(n, op.col, x)
         else if (t && at!.has(rid) && room(t, op.col) && cmpReg(this.cellAuth(op.sh, rid, k, this.rowNames(n, op.col)) ?? r, r) === 0 && ![colNode(op.sh, op.col), shNode(op.sh)].some((b) => this.births[b] && !regNewer(r, this.births[b]))) put.push([rid, x])
@@ -7191,6 +7198,7 @@ export class DashSync {
           const x = this.reg(n, k)
           if (!x || cmpReg(x, [op.l, op.a]) === 0) return true
           if (this.withdrawn.has(`${n} ${k} ${when.get(`${n} ${k}`)}`)) return false
+          if (g.mine) return true
           // (never over what is newer than it; one without a time, `again_`: over what is older than what was put back)
           return op.l ? !regNewer(this.ageOf(n, k) ?? x, when.get(`${n} ${k}`) ?? [op.l, op.a]) : !regNewer(x, [g.l, this.actor])
         }
@@ -7752,7 +7760,7 @@ interface Placing { sh: string; n: string; cx: Codec; sheet: CanvasSheet | undef
 export interface Kept { axis: AxisName | 'cell'; count: number }
 /** what is kept with an undo step (`lineMark`) */
 /** `r`: the insert that put it back, `l`: the last edit of that step */
-interface Gave { r: Reg; l: number; hv: Record<string, number> }
+interface Gave { r: Reg; l: number; hv: Record<string, number>; /** (what stands there has been looked at already: `mineAgain`) */ mine?: true }
 interface Mark { of: DashSync; actor: string; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; tables?: Map<string, Pick<Named, 'columns' | 'tableName'> & { rids: TableSheet['rids'] }>; prior?: Map<string, unknown>; sure?: Set<string> }
 type LineStep = { order: Order; l: number; a: string } | { meant: ReadonlyArray<readonly [LineId, Said]>; l: number; a: string } | { fresh: true } | { ids: readonly LineRun[]; dead: boolean; l: number; a: string } | { block: Block } | { blocks: readonly Block[] } | { src: string; from: number; to: number; dead: boolean; l: number; a: string }
 const stepped = (l: Lines, sh: string, ax: AxisName, s: LineStep): Lines => {
