@@ -55,6 +55,8 @@ export const ja: Catalog = {
   "Somebody else added a column “{name}” at the same moment. Yours is “{new}” now.": "ほかの人が同時に列「{name}」を追加しました。あなたの列は「{new}」になりました。",
   "Type: {type}. Click to change it.": "種類: {type}。クリックして変更します。",
   "Text here, so a sum leaves it out. If it is a number, change the type of the column on its heading.": "ここでは文字列なので、合計には含まれません。数値の場合は、見出しで列の種類を変更してください。",
+  "Text here, so a sum leaves it out. Type it again to make it a number.": "ここでは文字列なので、合計には含まれません。もう一度入力すると数値になります。",
+  "“{column}” is a text column now. If its values are numbers, choose their type in the same menu.": "「{column}」はテキストの列になりました。値が数値の場合は、同じメニューで種類を選んでください。",
   "Values that do not read as “{type}” and stay text: {n}.": "「{type}」として読み取れず、文字列のまま残した値: {n}。",
   "Days such as 3/4 were read as day and month, as your language writes them.": "3/4 のような日付は、お使いの言語の書き方に合わせて日・月の順に読み取りました。",
   "Days such as 3/4 were read as month and day, as your language writes them.": "3/4 のような日付は、お使いの言語の書き方に合わせて月・日の順に読み取りました。",

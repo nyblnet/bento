@@ -173,10 +173,11 @@ export function chooseKind(store: Store, sheetId: string, colId: string, k: Colu
   const col = sheet?.columns.find((c) => c.id === colId)
   if (!sheet || !col) return
   const go = (opts: KindSettings = {}): boolean => {
-    const done = commitChecked(store, kindPatches(store.doc, sheet, col, k, opts), report)
+    const was = col.type, done = commitChecked(store, kindPatches(store.doc, sheet, col, k, opts), report)
     const is = done && k === 'link' ? sheetById(store.doc, sheetId) : undefined, now = is?.columns.find((c) => c.id === colId)
     const n = is && now ? linkCells(store.doc, is, now).filter((c) => c.text !== undefined).length : 0
     if (n) report(standText(n))
+    if (done && !k && was !== 'text' && was !== 'enum' && sheetById(store.doc, sheetId)?.columns.find((c) => c.id === colId)?.type === 'text') report(t('“{column}” is a text column now. If its values are numbers, choose their type in the same menu.', { column: col.name }))
     return done
   }
   if (k === 'link') {

@@ -406,14 +406,15 @@ const isNumericType = (ty: string): boolean => ty === 'number' || ty === 'money'
 
 /**
  * Why a stored value does not belong in its numeric column, or null.
- * A string that is not blank and not a number is the case: it will be skipped
- * by every aggregate and turn any formula that reads it into #VALUE!, and
- * until this was marked, nothing on screen said so.
+ * A string that is not blank is the case: it will be skipped by every
+ * aggregate, and one that is no number turns any formula that reads it into
+ * #VALUE!. Until this was marked, nothing on screen said so. (`2` as text too:
+ * it looks like a number, and the sum below it is without it.)
  */
 export function mistypedWhy(c: Column, v: unknown): string | null {
   if (!isNumericType(c.type) || c.formula) return null
-  if (typeof v !== 'string' || v.trim() === '') return null
-  if (Number.isFinite(Number(v))) return null
+  if (typeof v !== 'string' || v.trim() === '' || c.kind === 'link' || c.kind === 'multi') return null
+  if (Number.isFinite(Number(v))) return t('Text here, so a sum leaves it out. Type it again to make it a number.')
   return t('Not a number — left out of totals, and a formula that reads it gives #VALUE!')
 }
 

@@ -55,6 +55,8 @@ export const zhHant: Catalog = {
   "Somebody else added a column “{name}” at the same moment. Yours is “{new}” now.": "其他人同時新增了欄「{name}」。你的欄現在名為「{new}」。",
   "Type: {type}. Click to change it.": "類型：{type}。按一下即可變更。",
   "Text here, so a sum leaves it out. If it is a number, change the type of the column on its heading.": "這裡是文字，因此加總時不計入。如果它是數字，請在標題處變更欄的類型。",
+  "Text here, so a sum leaves it out. Type it again to make it a number.": "這裡是文字，因此加總時不計入。重新輸入即可變為數字。",
+  "“{column}” is a text column now. If its values are numbers, choose their type in the same menu.": "「{column}」現在是文字欄。如果其中的值是數字，請在同一選單中選擇類型。",
   "Values that do not read as “{type}” and stay text: {n}.": "無法讀取為「{type}」、仍為文字的值：{n}。",
   "Days such as 3/4 were read as day and month, as your language writes them.": "像 3/4 這樣的日期已依您語言的寫法讀作日、月。",
   "Days such as 3/4 were read as month and day, as your language writes them.": "像 3/4 這樣的日期已依您語言的寫法讀作月、日。",

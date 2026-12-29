@@ -68,6 +68,8 @@ export const pt: Catalog = {
   "Somebody else added a column “{name}” at the same moment. Yours is “{new}” now.": "Outra pessoa adicionou uma coluna “{name}” no mesmo momento. A sua agora se chama “{new}”.",
   "Type: {type}. Click to change it.": "Tipo: {type}. Clique para alterar.",
   "Text here, so a sum leaves it out. If it is a number, change the type of the column on its heading.": "Aqui é texto, então uma soma não o inclui. Se for um número, altere o tipo da coluna no cabeçalho.",
+  "Text here, so a sum leaves it out. Type it again to make it a number.": "Aqui é texto, então uma soma não o inclui. Digite de novo para torná-lo um número.",
+  "“{column}” is a text column now. If its values are numbers, choose their type in the same menu.": "“{column}” agora é uma coluna de texto. Se os valores forem números, escolha o tipo no mesmo menu.",
   "Values that do not read as “{type}” and stay text: {n}.": "Valores que não podem ser lidos como “{type}” e continuam como texto: {n}.",
   "Days such as 3/4 were read as day and month, as your language writes them.": "Datas como 3/4 foram lidas como dia e mês, como o seu idioma as escreve.",
   "Days such as 3/4 were read as month and day, as your language writes them.": "Datas como 3/4 foram lidas como mês e dia, como o seu idioma as escreve.",

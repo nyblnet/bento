@@ -1216,7 +1216,7 @@ export class DashSync {
     const into: Record<string, ColumnType> = {}, names: Record<string, Naming> = {}, t = tableOf(doc, o.sh)
     const note = (rid: number, c: string, e: Val): void => { (this.asTyped[rowNode(o.sh, rid)] ??= {})[vKey(c)] = e }
     for (const [c, l] of o.op === 'cell' ? [[o.col, o.v] as const] : Object.entries(o.vals ?? {})) {
-      const was = t?.columns.find((x) => x.id === c), at = colNode(o.sh, c), col = this.mints.get(at) ?? (was && this.ends.has(at) ? { ...was, ...this.ends.get(at) } : was), type = typeIn(col)
+      const was = t?.columns.find((x) => x.id === c), at = colNode(o.sh, c), mint = this.mints.get(at), had = mint ?? was, col = had && this.ends.has(at) ? { ...had, ...this.ends.get(at), ...(mint ? { type: mint.type } : {}) } : had, type = typeIn(col)
       l.forEach((v, i) => { if (type && isOdd(v, type)) { into[c] = type; note(o.rids[i], c, valOf(clone(v), [o.l, o.a], { in: type })) } })
       const name = this.namingOf(doc, l, [col, was])
       if (!name) continue
@@ -6952,6 +6952,8 @@ export class DashSync {
         // (its author has put it in again since, and that has arrived)
         const again = (n: string): boolean => { const b = this.births[n]; return !!b && b[1] === op.a && regNewer(b, [op.l, op.a]) }
         if (op.op === 'del' && (this.gave.get(op.n) === g || again(op.n) || ins.some((o) => o.n === op.n && o.a === op.a && o.s > op.s))) continue
+        // (nor is a type of a column that its author has given another since: said again it would be the newer of the two)
+        if (op.op === 'ins' && op.n[0] === 'c' && again(op.n)) continue
         const sh = 'sh' in op ? op.sh : nodeSheet((op as { n: string }).n), t = tableOf(doc, sh), places = placesIn(op), when = new Map(writtenAt(op, places.length).map((x, i): [string, Reg] => [places[i].join(' '), x]))
         const free = (n: string, k: string): boolean => {
           const x = this.reg(n, k)

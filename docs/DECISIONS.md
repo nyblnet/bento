@@ -25416,6 +25416,11 @@ Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `
   each by a rule of its own, and three of them had left the note behind. Sync has one place that reads (`readsAs`), one that
   writes into the document (`putVals`, `valShown`), and a record is made only where its note is known;
   `scripts/test-dash-one-value.ts` reads the source for that.
+  **The type of a column and what stands in it agree after every act.** In a column of numbers there are numbers, or texts that no number
+  can be read from; a text like `2` only where somebody wrote it so or a file had it, and then it is marked, as a sum leaves it out.
+  No choice in a menu, no undo and no edit of anybody else makes one (`test-dash-alone.ts`, after every act; `test-dash-conversions.ts`).
+  So links or choices taken off a column that a colleague made money meanwhile leave a column of text, and the message says so.
+  An undo writes the values first and the type after them: a type counts from its own turn in the step, not from its start.
   **That all copies agree is not enough.** A column of links made one of choices was emptied, on every copy, by its author too: the note
   was made from the kind before the step and the values were those after it. The rigs with several people ask for agreement; so
   `scripts/test-dash-alone.ts` does the same acts with sync and without, and what a store without sync shows is the measure.

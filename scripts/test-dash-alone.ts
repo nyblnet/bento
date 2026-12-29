@@ -34,6 +34,8 @@ const START: Array<() => Any> = [
   // (a text that stood among numbers when the file was opened: nobody knows any more how it was typed)
   () => book('number', [2, '007', 5, 'x']), () => book('money', ['1,200.5', 4, '12%', null]), () => book('text', [5, true, 'Ada', '2024-05-06']), () => book('bool', ['maybe', true, false, 3]),
   // (…and in a column whose type dash has guessed)
+  // (links and choices in a column that has a type of numbers: two people chose the one and the other at one moment)
+  () => book('money', [[1], '2', '1,200.5', null], { kind: 'link', to: 'cl' }), () => book('number', [['2'], ['1', '3'], ['x'], null], { kind: 'multi', options: ['1', '2', '3', 'x'] }),
   () => book('number', [2, '12%', 4, 'x'], { seen: 'number' }), () => book('text', [2, 'x', '007', true], { seen: 'text' }), () => book('money', ['1,200.5', 9.5, '2024-05-06', null], { seen: 'money' }),
 ]
 const TYPED = ['Ada', 'Bo, Cy', '007', '1,200.5', '12%', '✓', 'yes', '2024-05-06', '1/2/2024', 'x', 5, 0.12, true, false, null, '7e1', '$7.50']
@@ -43,6 +45,12 @@ const held = (t: Any, c: Any): Any[] | undefined => { const d = t.data[c.id]; re
 // (a formula by what it gives: that its text follows a column that is renamed, moved or deleted is the engine's work, and test-dash-people.ts has it)
 const seen = (doc: Any): string => JSON.stringify([doc.sheets.map((t: Any) => (t.kind !== 'table' ? [t.id] : [t.id, t.rids, t.columns.map((c: Any) => (c.formula ? { ...c, formula: 'yes' } : c)), t.cells && Object.keys(t.cells).length ? t.cells : {}, t.columns.map((c: Any) => held(t, c)), t.columns.filter((c: Any) => c.kind === 'link').map((c: Any) => linkCells(doc, t, c)), [...derivedVectors(doc, t).vectors].map(([k, v]: Any) => [k, v])])), [...numbers(doc)]], sorted)
 
+/** THE TYPE OF A COLUMN AND WHAT STANDS IN IT AGREE, after every act: a column of numbers holds numbers, or texts that no number can be read from. A text that
+ *  could be one, `2`, is left out of every sum. It may be there only if somebody wrote it there or the file had it: no choice in a menu, no undo and nobody else's edit makes one. */
+const { isOdd = (v: Any, ty: string): boolean => typeof v === 'string' && ['number', 'money', 'percent'].includes(ty) && Number.isFinite(Number(v)) } = await import('../dash/src/sync/value.ts').catch(() => ({})) as Any
+const odds = (doc: Any): string[] => { const t = doc.sheets.find((x: Any) => x.id === 'o'), c = t?.columns.find((x: Any) => x.id === 'c'); return !c || c.formula || ['link', 'multi', 'lookup', 'rollup'].includes(c.kind) ? [] : (held(t, c) ?? []).filter((v) => v !== null && !Array.isArray(v) && isOdd(v, c.type)).map((v) => JSON.stringify(v)) }
+const typedIn = (x: Any): boolean => /^(cell|a new row)/.test(x.say)
+const disagree = (doc: Any, may: Set<string>, after: string): string | null => { const l = odds(doc).filter((v) => !may.has(v)); return l.length ? `after ${after}: ${l.join()} in a column of the type ${doc.sheets[0].columns.find((x: Any) => x.id === 'c').type}` : null }
 type Act = { say: string; do: (s: Any) => Any[] | null } | { say: 'undo' | 'redo' | 'reopen' }
 const sheet = (s: Any, id: string): Any => s.doc.sheets.find((x: Any) => x.id === id), col = (s: Any): Any => sheet(s, 'o')?.columns.find((c: Any) => c.id === 'c')
 const rids = (t: Any): number[] => t.rids.flatMap(([a, n]: number[]) => Array.from({ length: n }, (_, i) => a + i))
@@ -91,7 +99,7 @@ let refused = 0, places = 0
 const noOrder = (x: string): string => { const [sheets, results] = JSON.parse(x); return JSON.stringify([sheets.map((t: Any) => (t.length === 1 ? t : [t[0], t[1], t[3], ...t[2].map((c: Any, i: number) => [c, t[4][i]]).sort((a: Any, b: Any) => (a[0].id < b[0].id ? -1 : 1)), [...t[6]].sort()])), [...results].sort()]) }
 /** null when all is well, or who saw what else, after which act. `turns`: two people, one after the other, each hearing the other in between. */
 const run = (start: Any, acts: readonly Act[], turns = false): string | null => {
-  let bare = new Store(copy(start)); const p = [new Person('ann', copy(start)), new Person('bob', copy(start))], did: number[] = [], back: number[] = []
+  let bare = new Store(copy(start)); const p = [new Person('ann', copy(start)), new Person('bob', copy(start))], did: number[] = [], back: number[] = [], may = new Set(odds(start))
   for (const [n, x] of acts.entries()) {
     const done = acts.slice(0, n + 1)
     if (x.say === 'reopen') { bare = new Store(copy(bare.doc)); p[1].hear(p[0].mail()); p[0].hear(p[1].mail()); for (const i of turns ? [0, 1] : [0]) p[i] = p[i].reopen(`${'ab'[i]}${n}`); did.length = back.length = 0; continue }
@@ -104,6 +112,8 @@ const run = (start: Any, acts: readonly Act[], turns = false): string | null => 
     const e = go(bare, x)
     if (e !== f) return `after ${done.map((y) => y.say).join(' · ')}: without sync “${e}”, with sync “${f}”`
     if (e !== null) continue
+    if (typedIn(x)) for (const v of odds(bare.doc)) may.add(v)
+    const no_ = disagree(bare.doc, may, done.map((y) => y.say).join(' · ')); if (no_) return no_
     if (x.say === 'undo') { did.pop(); back.push(i) } else if (x.say === 'redo') { back.pop(); did.push(i) } else { did.push(i); back.length = 0 }
     if (turns && seen(p[i].store.doc) !== seen(bare.doc) && noOrder(seen(p[i].store.doc)) === noOrder(seen(bare.doc))) { places++; p[1 - i].hear(p[i].mail()); return others(seen(p[1 - i].store.doc), seen(p[i].store.doc), 'a colleague, with the columns in another order than for one person', done) }
     const want = seen(bare.doc), how = others(seen(p[i].store.doc), want, 'whoever did it', done); if (how) return how
@@ -115,12 +125,12 @@ const run = (start: Any, acts: readonly Act[], turns = false): string | null => 
 console.log('One act after the other, by hand')
 const U: Act = { say: 'undo' }, RE: Act = { say: 'redo' }, OPEN: Act = { say: 'reopen' }
 const kinds = [null, 'link', 'multi', 'url', 'rating', 'lookup'] as const
-for (const [i, name] of ['text', 'numbers', 'checkboxes', 'percents', 'dates', 'links', 'choices', 'numbers with a text among them', 'money with texts among it', 'text with real numbers in it', 'checkboxes with a word among them', 'numbers, guessed', 'text, guessed', 'money, guessed'].entries()) {
+for (const [i, name] of ['text', 'numbers', 'checkboxes', 'percents', 'dates', 'links', 'choices', 'numbers with a text among them', 'money with texts among it', 'text with real numbers in it', 'checkboxes with a word among them', 'links in a column of money', 'choices in a column of numbers', 'numbers, guessed', 'text, guessed', 'money, guessed'].entries()) {
   const bad: string[] = []
   for (const k of kinds) for (const m of kinds) for (const l of [[kind(k), U, RE], [kind(k), OPEN, kind(m)], [kind(k), kind(m), U, U]]) { const how = run(START[i](), l); if (how) bad.push(how) }
   ok(!bad.length, `a column of ${name}, given every kind and then every other, undone and done again: as without sync`, bad[0])
 }
-for (const [i, acts, what] of [[8, [type_(1, 'x', 0), kind('url'), U], 'money, of which only texts are left, made an address column and back'], [7, [type_(0, 'x', 0), type_(2, 'y', 0), kind('email'), U, RE, U], 'numbers, of which only texts are left, made mail addresses and back, twice'], [11, [type('bool'), U, RE, U], 'guessed numbers with 12% among them made checkboxes and back, twice'], [11, [type('date'), type('percent'), U, U], 'the same made dates, then percents, and back'], [12, [type('number'), U], 'guessed text with a real number in it made numbers and back']] as Array<[number, Act[], string]>) {
+for (const [i, acts, what] of [[8, [type_(1, 'x', 0), kind('url'), U], 'money, of which only texts are left, made an address column and back'], [7, [type_(0, 'x', 0), type_(2, 'y', 0), kind('email'), U, RE, U], 'numbers, of which only texts are left, made mail addresses and back, twice'], [13, [type('bool'), U, RE, U], 'guessed numbers with 12% among them made checkboxes and back, twice'], [13, [type('date'), type('percent'), U, U], 'the same made dates, then percents, and back'], [14, [type('number'), U], 'guessed text with a real number in it made numbers and back']] as Array<[number, Act[], string]>) {
   const how = run(START[i](), acts); ok(!how, `${what}: the texts of the file stay for a colleague too`, how)
 }
 { // (and what it should be, in words)
@@ -142,6 +152,7 @@ console.log('\nTwo at one moment: what it should be, not only the same')
   }
   two('names made links, and at that moment an address column by a colleague: whoever is later, the names or the links', START[0](), (a, b) => { does(a, kind('link')); does(b, kind('url')) }, { ann: ['Ada', 'Bo, Cy', 'x', null], bob: [[1], [2, 3], 'x', []] })
   two('numbers made links while a colleague makes them money: no record is linked', START[1](), (a, b) => { does(a, kind('link')); b.c({ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: 'money' } }) }, ['2', '1', '5', []])
+  two('numbers made links while a colleague makes them money, and the links taken off: text, which can be made money again', START[1](), (a, b, say) => { does(a, kind('link')); late(b, 3); b.c({ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: 'money' } }); say(); does(a, kind(null)); say(); if (col(a.store).type !== 'text') return; does(b, type('money')) }, [2, 1, 5, null])
   two('a row with choices deleted, the column made links by a colleague, and the row back: its text is there', START[6](), (a, b, say) => { a.c({ op: 'deleteRows', sheet: 'o', rids: [2] }); say(); does(b, kind('link')); say(); a.store.undo() }, [[1], [1, 2], 'x', []])
   // (the records were deleted once and are back: they had their names when the edits were made)
   const again = (p: Any): void => { p.c({ op: 'deleteRows', sheet: 'cl', rids: [1, 2] }); p.store.undo(); p.c({ op: 'setSheet', id: 'cl' }); p.store.undo() }
@@ -202,21 +213,29 @@ for (const [turns, what] of [[false, 'by one person: with sync, for a colleague 
     if (keeps && c.kind !== 'lookup' && c.kind !== 'rollup' && !c.formula) { const was = start.sheets[0].data.c.v; for (const [i, x] of v.entries()) if (was[i] !== null && was[i] !== undefined && (x === null || x === '' || (Array.isArray(x) && !x.length))) return `${JSON.stringify(was[i])} is gone` }
     return null
   }
-  const apart = (start: Any, x: readonly Act[], y: readonly Act[], late: number, state: boolean): string | null => {
+  const apart = (start: Any, x: readonly Act[], y: readonly Act[], late: number, state: boolean, mid = 0): string | null => {
     const a = new Person('ann', copy(start)), b = new Person('bob', copy(start)); for (let i = 0; i < late; i++) b.c({ op: 'setTitle', title: `t${i}` })
-    for (const [p, l] of [[a, x], [b, y]] as Array<[Any, readonly Act[]]>) for (const z of l) if (z.say !== 'reopen') go(p.store, z)
+    // (`mid`: the first hears so many acts of the second, who then goes on without having heard anything)
+    const does = (p: Any, l: readonly Act[]): void => { for (const z of l) if (z.say !== 'reopen') go(p.store, z) }
+    does(a, x); does(b, y.slice(0, mid)); if (mid) a.hear(b.mail()); does(b, y.slice(mid))
     if (state) { const c = b.reopen('bob'); b.merge(a); a.merge(c) }
-    for (let i = 0; i < 4; i++) { const m = a.mail(), n = b.mail(); a.hear(n); b.hear(m) }
-    const keeps = [...x, ...y].every((z) => /^(kind (?!lookup|rollup)|type|undo|redo|renamed|columns moved|a record renamed)/.test(z.say)), how = wrong(a, start, keeps) ?? wrong(b, start, keeps) ?? (seen(a.store.doc) === seen(b.store.doc) ? null : `not the same:\n          ${seen(a.store.doc)}\n          ${seen(b.store.doc)}`)
-    return how && `${x.map((z) => z.say).join(' · ')} | ${y.map((z) => z.say).join(' · ')} (${late}, ${state ? 'state' : 'edits'}): ${how}`
+    // (what a state leaves out, of a column that is deleted there, is asked for, as in the app)
+    for (let i = 0; i < 4; i++) { if (state) asked([a, b]); const m = a.mail(), n = b.mail(); a.hear(n); b.hear(m) }
+    // (and once more when one of them makes it plain)
+    const may = new Set([...odds(start), ...[...x, ...y].flatMap((z) => (typedIn(z) ? TYPED.map((v) => JSON.stringify(v)) : []))]); let no_ = disagree(a.store.doc, may, 'the exchange')
+    if (!no_ && col(a.store)?.kind) { const c = copy(a.store.doc), s = new Store(c); if (go(s, kind(null)) === null) no_ = disagree(s.doc, may, 'the exchange, and made plain') }
+    const keeps = [...x, ...y].every((z) => /^(kind (?!lookup|rollup)|type|undo|redo|renamed|columns moved|a record renamed)/.test(z.say)), how = wrong(a, start, keeps) ?? wrong(b, start, keeps) ?? no_ ?? (seen(a.store.doc) === seen(b.store.doc) ? null : `not the same:\n          ${seen(a.store.doc)}\n          ${seen(b.store.doc)}`)
+    return how && `${x.map((z) => z.say).join(' · ')} | ${y.map((z) => z.say).join(' · ')} (${late}, ${mid} heard before, ${state ? 'state' : 'edits'}): ${how}`
   }
-  for (let n = SEED; n < SEED + pairs; n++) {
-    const { R, I } = dice(n + 5e8), start = START[I(START.length)](), late = I(8), state = R() < 0.5; let l = [0, 1].map(() => Array.from({ length: 1 + I(3) }, () => act(R))), how = apart(start, l[0], l[1], late, state)
+  // (three of four with nothing but choices in the menu and undo, on numbers, checkboxes, percents and days: that is where type and values come apart)
+  const menu = (R: () => number): Act => { const x = R(), one = <T,>(l: readonly T[]): T => l[Math.floor(R() * l.length)]; return x < 0.45 ? { say: 'undo' } : x < 0.5 ? { say: 'redo' } : x < 0.75 ? kind(one([null, 'link', 'multi', 'rating'])) : type(one(['text', 'text', 'number', 'money', 'bool'])) }
+  for (let n = SEED; n < SEED + pairs * 4; n++) {
+    const few = n % 4 !== 0, { R, I } = dice(n + 5e8), start = START[few ? 1 + I(4) : I(START.length)](), late = I(8), state = R() < 0.5, mid = I(3); let l = [0, 1].map(() => Array.from({ length: 1 + I(3) }, () => (few ? menu : act)(R))), how = apart(start, l[0], l[1], late, state, mid)
     if (!how) continue
-    for (let go = true; go;) { go = false; for (const w of [0, 1]) for (let k = 0; k < l[w].length; k++) { const less = l.map((x, i) => (i === w ? x.filter((_, j) => j !== k) : x)), h = apart(start, less[0], less[1], late, state); if (h) { l = less; how = h; go = true } } }
+    for (let go = true; go;) { go = false; for (const w of [0, 1]) for (let k = 0; k < l[w].length; k++) { const less = l.map((x, i) => (i === w ? x.filter((_, j) => j !== k) : x)), h = apart(start, less[0], less[1], late, state, mid); if (h) { l = less; how = h; go = true } } }
     bad.push(`${n}: ${JSON.stringify(start.sheets[0].data.c.v)} ${how}`)
   }
-  ok(!bad.length, `${pairs} times two people apart, one to three acts each: the same for both, and of the column's kind (${bad.length} were not)`, bad.slice(0, Number(process.env.SHOW ?? 3)).join('\n        '))
+  ok(!bad.length, `${pairs * 4} times two people apart, one to three acts each: the same for both, and of the column's kind (${bad.length} were not)`, bad.slice(0, Number(process.env.SHOW ?? 3)).join('\n        '))
 }
 ok(!failed.length, 'no edit threw while it was made', failed.slice(0, 3))
 console.warn = warn

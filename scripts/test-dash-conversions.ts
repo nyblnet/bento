@@ -44,6 +44,11 @@ const T: Array<[string, string, Any, Any[], Record<string, Want>]> = [
   ['choices', 'text', { kind: 'multi', options: ['Ada', 'Bo', 'Cy', 'x', '007'] }, [['Ada'], ['Bo', 'Cy'], ['x'], ['007'], []], { plain: ['Ada', 'Bo, Cy', 'x', '007', _], link: [[1], [2, 3], 'x', '007', _],
     url: ['Ada', 'Bo, Cy', 'x', '007', _], email: ['Ada', 'Bo, Cy', 'x', '007', _], phone: ['Ada', 'Bo, Cy', 'x', '007', _], rating: no, duration: no }],
   ['choices that are numbers', 'text', { kind: 'multi', options: ['1', '2'] }, [['1'], ['2'], _, ['1'], ['2']], { plain: ['1', '2', _, '1', '2'], link: ['1', '2', _, '1', '2'], url: ['1', '2', _, '1', '2'], email: ['1', '2', _, '1', '2'], phone: ['1', '2', _, '1', '2'], rating: [1, 2, _, 1, 2], duration: [1, 2, _, 1, 2] }],
+  // (two people chose links and money, or choices and numbers, at one moment: made anything else it is a column of text first)
+  ['links in a column of money', 'money', { kind: 'link', to: 'cl' }, [[1], '2', '1,200.5', [2, 3], _], { plain: ['Ada', '2', '1,200.5', 'Bo, Cy', _], multi: [['Ada'], ['2'], ['1', '200.5'], ['Bo', 'Cy'], _], url: ['Ada', '2', '1,200.5', 'Bo, Cy', _], email: ['Ada', '2', '1,200.5', 'Bo, Cy', _], phone: ['Ada', '2', '1,200.5', 'Bo, Cy', _], rating: no, duration: no }],
+  ['numbers that were made links, in a column of money', 'money', { kind: 'link', to: 'cl' }, ['2', '1.5', _, '-3', '1200'], { plain: same, multi: [['2'], ['1.5'], _, ['-3'], ['1200']], url: same, email: same, phone: same, rating: [2, 1.5, _, -3, 1200], duration: [2, 1.5, _, -3, 1200] }],
+  ['choices in a column of numbers', 'number', { kind: 'multi', options: ['1', '2'] }, [['1'], ['2'], _, ['1'], ['2']], { plain: ['1', '2', _, '1', '2'], link: ['1', '2', _, '1', '2'], url: ['1', '2', _, '1', '2'], email: ['1', '2', _, '1', '2'], phone: ['1', '2', _, '1', '2'], rating: [1, 2, _, 1, 2], duration: [1, 2, _, 1, 2] }],
+  ['choices in a column of checkboxes', 'bool', { kind: 'multi', options: ['yes', 'x'] }, [['yes'], ['x'], _, _, _], { plain: ['yes', 'x', _, _, _], link: ['yes', 'x', _, _, _], url: ['yes', 'x', _, _, _], email: ['yes', 'x', _, _, _], phone: ['yes', 'x', _, _, _], rating: no, duration: no }],
   ['addresses', 'text', { kind: 'url' }, ['https://a.b/c', 'example.com', 'Ada', '007', _], { plain: same, link: ['https://a.b/c', 'example.com', [1], '007', _], multi: [['https://a.b/c'], ['example.com'], ['Ada'], ['007'], _], email: same, phone: same, rating: no, duration: no }],
   ['mail addresses', 'text', { kind: 'email' }, ['a@b.c', 'Ada', 'Bo, Cy', '5', 'yes'], { plain: same, link: ['a@b.c', [1], [2, 3], '5', 'yes'], multi: [['a@b.c'], ['Ada'], ['Bo', 'Cy'], ['5'], ['yes']], url: same, phone: same, rating: no, duration: no }],
   ['telephone numbers', 'text', { kind: 'phone' }, ['+41 44 123', '044', 'Ada', '1-2-3', '5'], { plain: same, link: ['+41 44 123', '044', [1], '1-2-3', '5'], multi: [['+41 44 123'], ['044'], ['Ada'], ['1-2-3'], ['5']], url: same, email: same, rating: no, duration: no }],
@@ -63,6 +68,9 @@ const choose = (s: Any, to: string): string | null => {
   s.commit(l); return null
 }
 const js = JSON.stringify
+const { isOdd } = await import('../dash/src/sync/value.ts') as Any
+/** a value that its column would read as something else by its text (test-dash-alone.ts says why there may be none) */
+const odd = (s: Any): Any => { const c = table(s).columns[0]; return ['link', 'multi', 'lookup', 'rollup'].includes(c.kind) ? undefined : values(s).find((v) => v !== null && (Array.isArray(v) || isOdd(v, c.type))) }
 for (const [name, type, more, v, wants] of T) {
   console.log(`\n${name}  ${js(v)}`)
   for (const to of [...TYPES, ...KINDS]) {
@@ -72,7 +80,7 @@ for (const [name, type, more, v, wants] of T) {
     const all = (what: string, is: Any[]): void => { b.hear(a.mail()); for (const [who, s] of [['without sync', bare], ['with sync', a.store], ['a colleague', b.store]] as Any) if (js(values(s)) !== js(is)) wrong.push(`${what}, ${who}: ${js(values(s))}`) }
     const said = [choose(bare, to), choose(a.store, to)]
     if (said.some((x) => (want === no ? !x || !x.includes('“C”') : x !== null))) wrong.push(`said: ${js(said)}`)
-    all(to, after)
+    all(to, after); if (want !== no) for (const s of [bare, a.store, b.store]) if (odd(s) !== undefined) wrong.push(`${js(odd(s))} in a column of the type ${table(s).columns[0].type}`)
     if (want !== no) { for (const s of [bare, a.store]) s.undo(); all('undone', v); if (js(table(a.store).columns) !== js(start.sheets[0].columns)) wrong.push(`undone: ${js(table(a.store).columns[0])}`); for (const s of [bare, a.store]) s.redo(); all('done again', after) }
     ok(!wrong.length, `${to.padEnd(8)} ${want === no ? 'refused, and it says why' : js(after)}`, wrong)
   }

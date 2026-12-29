@@ -195,6 +195,8 @@ console.log('\n6 · what each type keeps comes back from its own text, by the on
   const imp = await import('../dash/src/import.ts') as any
   const got = imp.importDelimited?.('Day,N\n2024-03-01 14:00,1\n2024-03-02 08:15,2\n', 'x')
   ok(!!got?.findings.some((f: any) => f.code === 'time-cut' && /left out: 2\./.test(f.message)), 'and an import lists them')
+  const { mistypedWhy } = await import('../dash/src/grid.ts') as any, why = (v: any, more: any = {}): string | null => mistypedWhy({ id: 'a', name: 'A', type: 'money', ...more }, v)
+  ok(/^Not a number/.test(why('abc') ?? '') && /^Text here, so a sum/.test(why('2') ?? '') && !why(2) && !why('') && !why(null) && !why('2', { type: 'text' }) && !why('2', { kind: 'link' }), 'a text in a column of money is marked, also one that looks like a number: a sum leaves it out')
   ok(setColumnType(c, 's1', 'amt', 'bool', () => {}) && JSON.stringify((c.doc.sheets[0] as any).data.amt.v) === '[true,false]', '✓ is a yes')
 }
 

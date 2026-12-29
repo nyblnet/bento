@@ -211,6 +211,11 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
     current = joined
   }
 
+  // …and both leave text. Where a colleague gave the column a type of numbers at the same moment it was made links, that type
+  // would stand over texts, and a sum would leave them out: it becomes text with them, in this step.
+  let type = col.type
+  if (current && type !== 'text' && type !== 'enum') { type = 'text'; out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type }, bare: true }) }
+
   // 2. clear what a derived kind would hide (nothing to clear on an inverse)
   const nextDerived = isDerivedKind(kind)
   if (nextDerived && t.data[col.id] && n) {
@@ -219,8 +224,8 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
   }
 
   // 3. the base type
-  const base: ColumnType = kind ? KIND_BASE[kind] : col.type
-  if (base !== col.type) out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type: base } })
+  const base: ColumnType = kind ? KIND_BASE[kind] : type
+  if (base !== type) out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type: base } })
 
   // 4. convert values into the new shape
   const now = current ?? values()

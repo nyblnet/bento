@@ -55,6 +55,8 @@ export const zhHans: Catalog = {
   "Somebody else added a column “{name}” at the same moment. Yours is “{new}” now.": "其他人同时添加了列“{name}”。你的列现在名为“{new}”。",
   "Type: {type}. Click to change it.": "类型：{type}。点击可更改。",
   "Text here, so a sum leaves it out. If it is a number, change the type of the column on its heading.": "这里是文本，因此求和时不计入。如果它是数字，请在标题处更改列的类型。",
+  "Text here, so a sum leaves it out. Type it again to make it a number.": "这里是文本，因此求和时不计入。重新输入即可变为数字。",
+  "“{column}” is a text column now. If its values are numbers, choose their type in the same menu.": "“{column}”现在是文本列。如果其中的值是数字，请在同一菜单中选择类型。",
   "Values that do not read as “{type}” and stay text: {n}.": "无法读取为“{type}”、仍为文本的值：{n}。",
   "Days such as 3/4 were read as day and month, as your language writes them.": "像 3/4 这样的日期已按您语言的写法读作日、月。",
   "Days such as 3/4 were read as month and day, as your language writes them.": "像 3/4 这样的日期已按您语言的写法读作月、日。",
