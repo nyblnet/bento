@@ -881,8 +881,10 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
 
       if (p.bare) {
         Object.assign(col, p.patch)
-        if (sheet.data[p.col]) sheet.data[p.col] = columnAsWritten(sheet.data[p.col], col) // (a colleague has made texts of them meanwhile)
-        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, bare: true }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
+        // (a colleague has made texts of them meanwhile: they are numbers again, and the way back has the very texts, or two windows would differ after it)
+        const texts = sheet.data[p.col], now = texts && columnAsWritten(texts, col)
+        if (texts) sheet.data[p.col] = now
+        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, ...(now !== texts ? { data: texts } : { bare: true as const }) }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
       }
       const nextType = p.patch.type as ColumnType | undefined
       // (a computed column has no values to convert, and is given none)

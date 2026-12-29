@@ -81,13 +81,13 @@ console.log('\ntwo people give one column two types, and one of them takes it ba
 const TO = ['text', 'number', 'money', 'percent', 'bool', 'date', 'enum'], FROM: Record<string, unknown[]> = { number: [2, 3, 4, 5], money: [2, 3.5, 4, 5], percent: [0.12, 0.5, 1, 0.07], bool: [true, false, true, false], text: ['1', '2', '3', '4'] }
 for (const [type, v] of Object.entries(FROM)) for (const seen of [true, false]) {
   let ways = 0; const apart: string[] = [], texts: string[] = []
-  for (const x of TO) for (const y of TO) for (const first of [0, 1]) for (const heard of [false, true]) for (const back of ['the one', 'the other', 'both']) {
+  for (const x of TO) for (const y of TO) for (const first of [0, 1]) for (const heard of [false, true]) for (const back of ['the one', 'the other', 'both']) for (const again of [false, true]) {
     if (x === type || y === type) continue
     const f = copy(F), c = T({ doc: f }).columns[1]; c.type = type; if (seen) c.seen = type; T({ doc: f }).data.b = { enc: 'raw', v }
     const [A, B] = pair(f, first), give = post(), both = (): void => { for (let i = 0; i < 3; i++) { give(A, B); give(B, A) } }, to = (w: any, t: string): void => { setColumnType(w.store, 't', 'b', t, () => {}, readAs) }
     to(A, x); if (heard) give(A, B); to(B, y); both()
-    if (back !== 'the other') A.store.undo(); if (back !== 'the one') B.store.undo(); both(); ways++
-    const s = (w: any): string => `${T(w).columns[1].type} ${js(read(T(w).data.b))}`, is = T(A).columns[1].type, what = `the one ${x}, the other ${y}${heard ? ' after it' : ''}, ${back} back: ${s(A)}`
+    if (back !== 'the other') A.store.undo(); if (back !== 'the one') B.store.undo(); if (again) { if (back !== 'the other') A.store.redo(); if (back !== 'the one') B.store.redo() } both(); ways++
+    const s = (w: any): string => `${T(w).columns[1].type} ${js(read(T(w).data.b))}`, is = T(A).columns[1].type, what = `the one ${x}, the other ${y}${heard ? ' after it' : ''}, ${back} back${again ? ' and again' : ''}: ${s(A)}`
     if (s(A) !== s(B)) apart.push(`${what} | ${s(B)}`)
     if (['number', 'money', 'percent', 'bool'].includes(is) && read(T(A).data.b).some((w) => typeof w === 'string' && String(readBack(w, is)) === w && readBack(w, is) !== w)) texts.push(what)
     A.close(); B.close()

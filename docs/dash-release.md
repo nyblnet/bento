@@ -49,6 +49,12 @@ list of August is done but for the points below; it is in this file's history.
   and there the later of two inserts of a column wins with all that it says. A change of type and its undo are inserts too, so: two people
   make the same column of numbers text, each takes it back, and it can stay text; or one makes a column links and takes that back while the other
   makes it text and renames it, and the new name and type are gone. No value is lost, and it is the same for everybody.
+- **Sync, a type taken back after others changed the column too.** Three ways, all rare, and in all of them everybody sees the same. A column of text whose
+  type dash guessed: one makes it numbers, another deletes it, both undo: the numbers in it stand as numbers in a column of text. A column of texts with `007` that
+  two people make percents, numbers and choices, and all of it taken back: it can stay a column of numbers, with `007` marked in it. And in a column of text
+  that holds a real number (dash makes none, a file from elsewhere can) a typed `007` is 7 after somebody has made the column money and undone that.
+- **A dash file that was shared before 0.3.0** is to be saved once and shared anew. (There was no release before it: this is for own tries.) If a number stood as a
+  text in it, it is a number when the file is opened, the state of the room that the file keeps no longer fits it, and edits that were not sent yet are lost.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside
