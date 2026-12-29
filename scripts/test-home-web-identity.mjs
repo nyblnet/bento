@@ -55,6 +55,7 @@ import { verifyDevice, CEREMONY_CAP_MS, buildDeviceCert, buildWren, buildWatt, p
 import { spliceDoc } from '../home/web/src/verify.ts'
 import { scanBlocks, executableScripts } from '../kernel/src/gate1.ts'
 import { b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
+import { HOME_WEB_BUDGET } from './lib/home-web-budget.mjs'
 
 // imported where the browser launches
 const playwright = () => import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -118,9 +119,9 @@ const PQ = await (async () => {
 const pqKeysFile = join(tmp, 'directory-pq-keys.json')
 writeFileSync(pqKeysFile, JSON.stringify({ 'pq-1': { alg: 'ML-DSA-65', pub: PQ.pub } }))
 const PQ_ENV = Object.freeze({ PQ_SEALS: 'on', DIR_PQ_KEY: PQ.seed, DIR_PQ_KID: 'pq-1' })
-/** The identity library's byte budget, without bundled histories (D5): what this build was before ML-DSA
- *  (122,046 B), plus 25 KB for the verifier, plus the pinned post-quantum keys themselves (about 2.6 KB each). */
-const IDENTITY_LIBRARY_BUDGET = 122_046 + 25 * 1024 + readFileSync(pqKeysFile, 'utf8').length
+/** The identity library's byte budget, without bundled histories (D5): lib/home-web-budget.mjs, plus the
+ *  pinned post-quantum keys themselves (about 2.6 KB each). */
+const IDENTITY_LIBRARY_BUDGET = HOME_WEB_BUDGET.identity + readFileSync(pqKeysFile, 'utf8').length
 /** A proof's seals made again over what it now carries, as the directory would: so a row that changes a
  *  P-256 part tests that part alone, never the seals the change broke (the hybrid is an AND). */
 const resealed = async (proof) => ({ ...proof, pq: await checkinSeals(PQ_ENV, proof.chain.map((l) => l.rip), proof.device.watt) })
@@ -3209,7 +3210,7 @@ try {
   const honest = build('honest')
   console.log('\nbudget')
   const bytes = JSON.parse(readFileSync(join(honest, 'build.json'), 'utf8')).bytes
-  ok(bytes.libraryWithoutHistories <= IDENTITY_LIBRARY_BUDGET, `[D5] the identity library is ${bytes.libraryWithoutHistories} B without bundled histories, within its budget of ${IDENTITY_LIBRARY_BUDGET} B (122,046 B before ML-DSA, + 25 KB, + the pinned post-quantum key)`)
+  ok(bytes.libraryWithoutHistories <= IDENTITY_LIBRARY_BUDGET, `[D5] the identity library is ${bytes.libraryWithoutHistories} B without bundled histories, within its budget of ${IDENTITY_LIBRARY_BUDGET} B (${HOME_WEB_BUDGET.identity} B, + the pinned post-quantum key)`)
   for (const name of Object.keys(ROWS).filter((n) => !ROWS_ONLY || n.includes(ROWS_ONLY))) {
     console.log(`\n${name}`)
     for (const [c, m] of await rowHolds(name, honest)) ok(c, m)

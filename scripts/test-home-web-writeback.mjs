@@ -766,6 +766,19 @@ if (CHROMIUM) {
   await new Promise((r) => setTimeout(r, 800))
   const after = await ui(page)
   ok(!!d && after.chip && after.recovery === 1, `[T6] still visible after the export starts, and the recovery copy is still held (${after.chip}, ${after.recovery})`)
+  // every control of the bar is within reach on a phone, whatever the sender called the file
+  const was = page.viewportSize(), own = await page.evaluate(() => { const n = document.getElementById('doc-name'), t = n.textContent; n.textContent = 'The plan for the board, third version with the changes from Hamburg (final).bento.html'; return t })
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 700 })
+    const bar = await page.evaluate(() => {
+      const shown = [...document.querySelectorAll('.bar button, .bar .chip')].filter((e) => e.getClientRects().length)
+      const lost = shown.filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 0.5 || document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== e })
+      return { shown: shown.map((e) => e.id), lost: lost.map((e) => e.id), over: document.documentElement.scrollWidth - innerWidth }
+    })
+    ok(bar.shown.length === 5 && !bar.lost.length && bar.over <= 0, `[T6] at ${width} px the bar keeps every control in the window, and a press on it lands on it (${JSON.stringify(bar)})`)
+  }
+  if (was) await page.setViewportSize(was)
+  await page.evaluate((t) => { document.getElementById('doc-name').textContent = t }, own)
   const bytes = exported ? fs.readFileSync(exported, 'utf8') : ''
   ok(bytes.includes(mark) && (await codeOf(bytes)) === (await codeOf(deck130)), '[T6] the export is the served release with the edit')
   // different bytes: both stay
