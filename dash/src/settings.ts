@@ -21,7 +21,7 @@
 // 2026 opens in every later build, so "am I running the newest app" is a
 // question about this copy of the reader's software.
 
-import { saveRevision, savingFor, type Acknowledge } from './saving.ts'
+import { fileCopy, saveRevision, savingFor, type Acknowledge } from './saving.ts'
 import {
   APP_VERSION, applyUpdate, applyUpdateInPlace, autoCheckEnabled, canUpdateInPlace,
   checkForUpdates, offlineEnabled, setAutoCheck, setOffline,
@@ -30,6 +30,7 @@ import {
 import { disconnectOnline, joinFromDoc } from './sync/online.ts'
 import type { SyncSession } from './sync/session.ts'
 import { openDialog } from './dialog.ts'
+import { releasePage } from './releasepage.ts'
 import { themeChoice, setTheme, type ThemeChoice } from '../../kernel/src/theme.ts'
 import { t, locale, localeChoices, setLocale } from './i18n.ts'
 import type { Store } from './store.ts'
@@ -256,6 +257,7 @@ export function openSettings(hooks: SettingsHooks): void {
       // the new version, and nothing here may put the old one back.
       const inPlace = async (): Promise<string> => {
         const out = await saveRevision(store, async (snap) => {
+          if (savingFor(store).ask || savingFor(store).fresh !== undefined) return false // (it may have waited)
           const ok = await applyUpdateInPlace(rel, snap)
           // INSIDE the queued write, not after it resolves: the next queued
           // write starts the moment this one settles, a tick before any code
@@ -268,9 +270,9 @@ export function openSettings(hooks: SettingsHooks): void {
         if (out.kind !== 'done' || !out.value) return t('Cancelled — nothing was changed.')
         return t('Updated. A backup of the old version was downloaded beside it — reload to run {v}.', { v: rel.version })
       }
-      const run = canUpdateInPlace()
+      const run = canUpdateInPlace() && savingFor(store).fresh === undefined && !savingFor(store).ask
         ? inPlace()
-        : applyUpdate(rel, store.doc).then(() =>
+        : applyUpdate(rel, fileCopy(store)).then(() =>
           t('Downloaded. Open the new file — this one is unchanged.'))
       void run
         .then((msg) => { upStatus.textContent = msg })
@@ -281,7 +283,13 @@ export function openSettings(hooks: SettingsHooks): void {
         })
     })
     take.classList.add('dx-about-take')
-    upActions.append(take)
+    const news = document.createElement('a')
+    news.className = 'dx-about-news'
+    news.href = releasePage(rel.version)
+    news.target = '_blank'
+    news.rel = 'noopener'
+    news.textContent = t('What’s new →')
+    upActions.append(take, news)
   }
 
   // What the LAUNCH check found, if it ran. Without this the dialog is silent

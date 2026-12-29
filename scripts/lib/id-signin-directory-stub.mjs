@@ -29,7 +29,8 @@
 // by the credential id and public key the account itself stores.
 //
 //   POST /v1/web/signin/challenge  {}                    → 200 {nonce}
-//   POST /v1/web/signin            {nonce, assertion}    → 200 {address}
+//   POST /v1/web/signin            {nonce, assertion}    → 200 {address, passkeys}
+//     (the directory has this route now; the stub answers {address} alone)
 //     1. spend the nonce (unknown, expired, another audience → 400 nonce)
 //     2. assertion shape; userHandle 48 bytes → else 400 assertion
 //     3. the account named by the handle's first 32 bytes, the credential in

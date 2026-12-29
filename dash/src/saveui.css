@@ -102,3 +102,5 @@
   font-size: var(--fs-ui);
   box-shadow: var(--shadow-pop);
 }
+/* One that has to be read lies over every other notice and dialog, and takes no click from them. */
+.dxs-toast-stands { z-index: 10001; border-radius: var(--radius-lg); pointer-events: none; }

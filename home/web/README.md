@@ -67,12 +67,11 @@ What "only verified code" and "no network" cover, exactly:
 - **The document** in the frame runs only its verified release's code, but its
   own content may still load `https:` images, media and embeds, exactly as it
   does opened from disk. Its scripts can reach only the release channel.
-- **There is no security floor yet.** A file whose release has a known script
-  bug runs that release, bug included, inside the opaque frame, where it has no
-  storage, keys or handles to reach. A signed mark for such releases is a
-  stage-2 gate. Since stage 2 such a file can also be saved in place: its saves
-  carry only data into its own verified code, so the code on disk never
-  changes, but the data that release wrote does.
+- **The security floor knows only what is marked.** A release with a known
+  script bug that no signed history marks yet runs, bug included, inside the
+  opaque frame, where it has no storage, keys or handles to reach. Such a file
+  can also be saved in place: its saves carry only data into its own verified
+  code, so the code on disk never changes, but the data that release wrote does.
 - **A live document is shown as it was last saved.** Its session does not
   connect here, and the page says so.
 
@@ -244,14 +243,16 @@ from the list, bounded strings, rising numbers), takes one at a time, answers
 saves past a rate with a refusal, and closes a document that keeps sending what
 it does not accept. A save it does not accept gets no answer and no write.
 
-In-place writes and a relay: the production frame has no relay today, and the
-security floor does not make one safe. A read-only open never has a live
-session, and a release the held history marks never starts. But a release
-marked only in a history this page could not fetch in time still runs, with its
-session, and one marked after it starts keeps running (above). So no
-production build may give the frame a relay until live sessions wait for a
-fresh history, a live open closes when its release is marked, and the relay's
-frame policy has had its own review. None of these exists.
+In-place writes and a relay: a `--live` build enforces the security floor
+strictly for opens that may connect to the relay. A live document (active
+`collab`) or an encrypted document (`bento/enc`, which may hide one) in a
+`--live` frame waits for a fresh release history from the channel before its
+code starts — and fails closed (nothing opens, 0 sockets) if the channel cannot
+be reached. While any writable document is open in a `--live` frame, the library
+rechecks its app's release history periodically (every 15 minutes, and on tab
+return after 1 minute); if a release becomes marked `unsafe`, the open closes
+immediately (removing the frame and its WebSocket) so it can be reopened and
+updated.
 
 ## Build and run locally
 
@@ -293,6 +294,39 @@ the very first release passes `--home-web-first`, and a missing list without
 it (or `--home-web-first` over a published one) is refused before anything is
 signed. Publish the site, and so the list, BEFORE deploying the build: a
 deploy the list does not yet hold warns every extension.
+
+### The first deploy
+
+The maintainer's, with bento/id, after the directory and the sign-in host are
+up (`server/directory/README.md`, "The first deploy", step 8):
+
+1. **Choose the frame site's domain**: another registrable domain than
+   `bento.page`, serving this one page and nothing else. It is built into the
+   library, so a later change is a new release of both.
+2. **Pin the directory's keys**: `kernel/src/directory-keys.ts` with the
+   `DIRECTORY_KEYS` line `dirkey.mjs keygen` printed, both keys, merged as a
+   kernel change of its own. No `DIRECTORY_PQ_KEYS` in it: that would make
+   seals required (`server/directory/README.md`, "The post-quantum seals").
+3. **Install what the build bundles**: `npm ci --prefix slides` and `npm ci
+   --prefix home/web` (without the second the build is refused:
+   `@noble/post-quantum … is not installed`).
+4. **Release an app** as usual, with `--home-web --home-web-first
+   --home-web-identity --home-web-live --frame-origin <url>` added. bento/home
+   is only ever built with an app's release. It refuses before it signs
+   anything when step 2 or 3 is missing. `--home-web-first` is for this once.
+5. **Check the built folder**: `node scripts/check-home-web-hosting.mjs
+   <site>.home-web` says `ok: bento/home hosting rules`.
+6. **Publish the site**, which now carries `releases/home-web/served.json`.
+7. **Deploy `<site>.home-web/frame`, then `<site>.home-web/library`.** In the
+   other order every open fails until the frame is there.
+8. **Sign and publish the first status**: `node scripts/sign-home-status.mjs
+   --served <the published served.json> --first --out <file>`, published as
+   `releases/home/status.json`. Until then its 404 counts as "nothing
+   withdrawn", so it blocks nothing; without a first one, an emergency has to
+   make it.
+9. **Look**: `node scripts/check-id-hosting.mjs --live --zone <file>` (rows
+   `home-404`, `home-coop`, `no-framing`), then sign in with a real passkey and
+   open a deck.
 
 **Publish order, every release.** Two signed files withdraw a build, and they
 must agree: the release list (`served.json`, by release `at`) and the kill
@@ -599,10 +633,9 @@ code.
   line is text only.
 
 Still to come before production identity can deploy: the kernel's pinned
-directory keys; the security floor (no identity below it); signed incident
-records verified under the pinned keys; turning the identity port (below) on
-in production; and the device runs (iOS popups, a backgrounded tab, a Safari
-restart, the installed app).
+directory keys (`kernel/src/directory-keys.ts`, which does not exist yet; the
+directory's first deploy prints its line); and the device runs (iOS popups, a
+backgrounded tab, a Safari restart, the installed app).
 
 bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 
@@ -617,18 +650,18 @@ bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 in order. `scripts/test-home-web-identity.mjs` drives the real library and the
 real sign-in host against it (`--chrome`); each rule has a row.
 
-## Documents ask bento/id (the identity port, development builds only)
+## Documents ask bento/id (the identity port)
 
-A `--dev --identity --directory-keys <test keys>` build also gives each open
+Every `--identity` build (production with `kernel/src/directory-keys.ts`, or
+`--dev --identity --directory-keys <test keys>`) gives each eligible open
 document bento/id: `whoami`, `sign` and `resolve` (kernel/src/identity.ts,
-contract 1). No other build has any of it, production included, until the
-maintainer rules on the production default: the library bundles `src/idport.ts` and `src/consent.ts`
-only in that build (`main-identity-port.ts`), and the frame's code for it is
-removed at build time elsewhere. Neither page of any other build carries the
-port's code; the library keeps only its unused hook, which never sends a third
-port (`build.json` says `identityPort`). The build refuses if a test key file
-names a production kid or key, and refuses outright if the kernel's production
-key module is there but cannot be read.
+contract 1). A build without `--identity` carries none of it: the library
+bundles `src/idport.ts` and `src/consent.ts` only with `--identity`
+(`main-identity-port.ts`), and the frame's code for it is removed at build time
+elsewhere (`build.json` says `identityPort`). A `--dev` build with
+`--directory-keys` still refuses if a test key file names a production kid or
+key, and refuses outright if the kernel's production key module is there but
+cannot be read.
 
 - **Only above the security floor.** The library asks for an identity port
   only for an open of a file's OWN release that is writable, unmarked, and
@@ -716,14 +749,15 @@ you: the dialog, "Confirm it's you" in the bar, and `__bentoIdentity` in the
 document's console (pick the frame in DevTools). The rows are in the same rig
 (`[W1]`…`[W10]`, `[A9]`).
 
-## Live sessions (`--dev --live`, development only)
+## Live sessions (`--live`)
 
 `--live` adds exactly one relay origin to the FRAME's `connect-src`, as `wss:`
-for the session and `https:` for its encrypted blobs (`--sync-origin` picks the
-relay; the default is the shipped `wss://sync.bento.page`, and a local `ws://`
-relay is accepted for development; its host must be a plain DNS name or an IP
-literal, since it lands in a CSP source verbatim, so `*`, `;`, `,` and userinfo
-are refused). Nothing else changes: the library's page and headers are
+for the session and `https:` for its encrypted blobs. In a production build
+(or `release.mjs --home-web --home-web-live`), the relay is always the shipped
+`wss://sync.bento.page`; `--sync-origin` is a `--dev` seam only (for a local
+`ws://` relay; its host must be a plain DNS name or an IP literal, since it
+lands in a CSP source verbatim, so `*`, `;`, `,` and userinfo are refused).
+Nothing else changes in the bundle: the library's page and headers are
 identical to a build without it, and the frame page differs in one literal, the
 relay its script declares to the kernel (below; null in every other build), and
 so in that script's hash.
@@ -732,8 +766,11 @@ The relay is fixed at build time. A document names its relay inside its own
 host is refused by the browser, and the kernel's `bento-sync-url` override is
 unreachable from the opaque frame.
 
-A production build refuses `--live`: whether bento/home ships with live
-sessions on is the maintainer's decision.
+Live opens in a `--live` frame enforce the security floor strictly: a file with
+an active live session (or an encrypted file) waits for a fresh release history
+and fails closed if the release channel cannot be reached, and any open in a
+`--live` frame rechecks the release channel periodically (every 15 minutes and
+on tab return) and closes immediately if its release becomes marked `unsafe`.
 
 **A shell that has not opted in does not join from the frame.** The kernel
 keeps a document off the network when it is framed, opaque and storage-less
@@ -792,9 +829,5 @@ joins as an invited member mints a new member key on every open.
 - Persisted file handles: a handle lives for one open.
 - Keeping the newest accepted history (and so its marks) across visits: held
   histories last one visit, so "a mark is permanent" holds within a visit and
-  against the bundled histories only. Provisional (recommended): not for the
-  first launch, where each deploy rebundles the histories. The limit needs
-  the maintainer's acceptance before launch.
-- The relay, in a production build: a live document opens as it was last
-  saved, and the page says it is not live here (see "Live sessions" above for
-  the development build).
+  against the bundled histories only. Accepted by the maintainer (2026-12-12)
+  for Phase 1 launch, where each deploy rebundles the histories.

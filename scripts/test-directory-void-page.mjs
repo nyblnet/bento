@@ -48,11 +48,11 @@ function namespace(Klass, env) {
   const objs = new Map()
   return {
     objs,
-    idFromName: (n) => n,
+    jurisdiction() { return this }, idFromName: (n) => n,
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()
-        const state = { blockConcurrencyWhile: (f) => f(), storage: {
+        const state = { id: { toString: () => id }, blockConcurrencyWhile: (f) => f(), storage: {
           async get(k) { return structuredClone(store.get(k)) },
           async put(k, v) { store.set(k, structuredClone(v)) },
           async delete(k) { for (const x of [].concat(k)) store.delete(x) },
@@ -125,10 +125,12 @@ async function plant(w, kind) {
   return { email, token, undo, store }
 }
 /** A link whose life ended `why` (F2): no change waits, the directory remembers the token's hash. */
+/** When a planted link ended: yesterday. The directory forgets one after 31 days, so a fixed date makes these rows fail a month on. */
+const ENDED_AT = Date.now() - 86_400_000
 async function plantEnded(w, why, by) {
   const p = await plant(w, 'c')
   p.store.delete('pend')
-  p.store.set('ended', [{ h: await sha256hex(`bento-dir/1/void\n${p.token}`), why, at: Date.parse('2026-11-09T09:00:00Z'), ...(by ? { by } : {}) }])
+  p.store.set('ended', [{ h: await sha256hex(`bento-dir/1/void\n${p.token}`), why, at: ENDED_AT, ...(by ? { by } : {}) }])
   return p
 }
 const linkOf = (p, kind = p.kind ?? 'c') => {

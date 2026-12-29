@@ -23,8 +23,14 @@
 import { DashSync, committable, mergeOrder, keyBetween, spreadKey, rowNode, _internals } from '../dash/src/sync/crdt.ts'
 import type { Op } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
+import { writeViews } from '../dash/src/views.ts'
+import { submitForm, formEdit } from '../dash/src/galleryform.ts'
+import { setRidBlock } from '../dash/src/rowcol.ts'
+import { RID_BLOCK } from '../dash/src/model.ts'
 import type { Patch } from '../dash/src/store.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
+import { kindPatches } from '../dash/src/kinds.ts'
+import { linkRids } from '../dash/src/links.ts'
 
 let failures = 0
 let checks = 0
@@ -351,7 +357,7 @@ class Replica {
   }
 
   stateFingerprint(): string {
-    const j = this.state.toJSON() as unknown as Record<string, unknown>
+    const j = this.state.toJSON(true) as unknown as Record<string, unknown>
     // `stash` is deliberately excluded: it is a dead-window holding area whose
     // contents legitimately differ (one replica parks a value at delete time,
     // another never had it) and is only ever read through a register that both
@@ -542,9 +548,9 @@ function randomMutation(r: Replica, rnd: () => number): Patch[] {
     }
     if (bad) {
       for (const part of ['regs', 'pos', 'births', 'tombs', 'anchors', 'vv'] as const) {
-        const p0 = stable((reps[0].state.toJSON() as unknown as Record<string, unknown>)[part])
+        const p0 = stable((reps[0].state.toJSON(true) as unknown as Record<string, unknown>)[part])
         for (let i = 1; i < N; i++) {
-          const pi = stable((reps[i].state.toJSON() as unknown as Record<string, unknown>)[part])
+          const pi = stable((reps[i].state.toJSON(true) as unknown as Record<string, unknown>)[part])
           if (pi === p0) continue
           let d = 0
           while (d < p0.length && p0[d] === pi[d]) d++
@@ -588,6 +594,38 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
   ok(cellAt(A, 'amount', 2) === 999 && cellAt(A, 'prob', 2) === 0.11, 'both edits kept')
 }
 {
+  // DEFINED NAMES travel per entry (`names.<k>`), so two people naming two
+  // ranges at once both keep theirs — a whole-table write would drop one.
+  console.log('defined names: concurrent definitions both survive, races agree…')
+  const [A, B] = pair()
+  const oa = A.commit([{ op: 'setDocProps', props: { names: { Sales: { ref: 'S1!$A$1:$A$3' } } } }])
+  const ob = B.commit([{ op: 'setDocProps', props: { names: { Cost: { v: 2 } } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent name definitions converged')
+  ok(Object.keys(A.doc.names ?? {}).sort().join() === 'Cost,Sales', 'both names kept')
+  const oa2 = A.commit([{ op: 'setDocProps', props: { names: { Cost: { v: 2 } } } }])
+  const ob2 = B.commit([{ op: 'setDocProps', props: { names: { Cost: { v: 2 }, Sales: { ref: 'S1!$B$1' } } } }])
+  A.receive(ob2)
+  B.receive(oa2)
+  ok(A.fingerprint() === B.fingerprint() && A.stateFingerprint() === B.stateFingerprint(),
+    'delete racing a redefinition of the same name converged')
+}
+{
+  // Names are case-insensitive; registers are per spelling. Concurrent `sales`
+  // and `SALES` must fold to ONE entry, the same on both replicas, or the
+  // engine (last key wins) computes different values from one document.
+  console.log('defined names: concurrent case-twins fold to one name…')
+  const [A, B] = pair()
+  const oa = A.commit([{ op: 'setDocProps', props: { names: { sales: { v: 1 } } } }])
+  const ob = B.commit([{ op: 'setDocProps', props: { names: { SALES: { v: 2 } } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'case-twin definitions converged')
+  ok(Object.keys(A.doc.names ?? {}).length === 1 && JSON.stringify(Object.keys(A.doc.names ?? {})) === JSON.stringify(Object.keys(B.doc.names ?? {})),
+    'one spelling survives, the same on both')
+}
+{
   console.log('same cell concurrently: one wins, both agree…')
   const [A, B] = pair()
   const oa = A.commit([{ op: 'setCells', sheet: 's1', col: 'amount', rids: [1], v: [111] }])
@@ -607,6 +645,27 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
   ok(A.fingerprint() === B.fingerprint(), 'dict writes converged')
   ok(cellAt(A, 'region', 1) === 'LATAM' && cellAt(A, 'region', 4) === 'JAPAN', 'both strings landed')
   ok(cellAt(B, 'region', 1) === 'LATAM' && cellAt(B, 'region', 4) === 'JAPAN', 'both strings landed on B')
+}
+{
+  // PAGE SETUP (dash/src/pagesetup.ts) is one whole value per sheet through
+  // `setSheetProps`: two people changing it at once keep ONE setup, the same
+  // one on both sides, and clearing it reaches the peer as a delete. A GUARD,
+  // not a fix: the generic setSheetProps path already carries it on main, and
+  // this row keeps a future special case from breaking that.
+  console.log('page setup: concurrent writes converge on one setup, a clear reaches the peer…')
+  const [A, B] = pair()
+  const oa = A.commit([{ op: 'setSheetProps', sheet: 's1', props: { pageSetup: { orientation: 'landscape', titleRows: '1:1' } } }])
+  const ob = B.commit([{ op: 'setSheetProps', sheet: 's1', props: { pageSetup: { paper: 'legal', footer: '&CPage &P of &N' } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'page setup race converged')
+  const psA = (sheet1(A) as unknown as Record<string, unknown>).pageSetup
+  const psB = (sheet1(B) as unknown as Record<string, unknown>).pageSetup
+  ok(!!psA && stable(psA) === stable(psB), `one page setup on both sides (${stable(psA)})`)
+  const od = A.commit([{ op: 'setSheetProps', sheet: 's1', props: {}, drop: ['pageSetup'] }])
+  B.receive(od)
+  ok(A.fingerprint() === B.fingerprint(), 'page setup clear converged')
+  ok(!('pageSetup' in sheet1(B)), 'the clear removed the key on the peer')
 }
 {
   console.log('row RGA: concurrent inserts at the same anchor converge…')
@@ -1022,6 +1081,103 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
     'an order minted before a collaborator ADDED a sheet is refused rather than thrown on')
   ok(!committable(doc, order([...ids, 'ghost'])),
     'and one naming a sheet a collaborator has since removed is refused too')
+}
+
+{
+  // TABLE VIEWS (viewbar.ts) are one `setSheetProps` register, `tableViews`,
+  // written whole by views.ts `writeViews`. Two people saving different views
+  // at once keep ONE list (the documented compromise, as for a list cell) —
+  // what must hold is that both replicas keep the SAME one, that a filter and a
+  // kanban move made concurrently both survive (different registers), and that
+  // deleting the last view drops the key on every replica.
+  console.log('table views: concurrent view writes converge, a card move beside them survives…')
+  const [A, B] = pair()
+  const kanban = { id: 'vk', name: 'Board', kind: 'kanban', by: 'region' }
+  const grid = { id: 'vg', name: 'Big deals', kind: 'grid', filter: [{ col: 'amount', pred: { op: 'greater', v: 900 } }], sort: [{ col: 'amount', dir: 'desc' }], hidden: ['prob'] }
+  // the exact patches the view bar commits (views.ts writeViews)
+  const oa = A.commit([writeViews(sheet1(A), [kanban as never], { view: 'vk' }) as unknown as Patch])
+  const ob = B.commit([writeViews(sheet1(B), [grid as never]) as unknown as Patch])
+  // a kanban drop is one setCells on the `by` column (views.ts moveCard)
+  const oc = B.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [2], v: ['APAC'] }])
+  A.receive([...ob, ...oc])
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent tableViews writes converged')
+  const va = JSON.stringify(sheet1(A).tableViews)
+  ok(va === JSON.stringify([kanban]) || va === JSON.stringify([grid]), `one whole list wins, never a blend (${va})`)
+  ok(sheet1(A).view === 'vk' && sheet1(B).view === 'vk', 'the default view rides its own register')
+  ok(cellAt(A, 'region', 2) === 'APAC' && cellAt(B, 'region', 2) === 'APAC', 'the card move beside them survives on both')
+  const od = A.commit([writeViews(sheet1(A), []) as unknown as Patch])
+  B.receive(od)
+  ok(A.fingerprint() === B.fingerprint(), 'deleting the last view converged')
+  ok(!('tableViews' in sheet1(B)) && !('view' in sheet1(B)), 'and the keys are gone, as in a file from before views')
+}
+
+{
+  // FORM VIEWS (viewcards.ts): a Submit is ONE insertRows carrying every value
+  // (galleryform.ts submitForm), minted in the submitter's own rid block; a
+  // form's layout is the same tableViews register as every other view. Two
+  // people submitting at once must BOTH keep their row, with its values, and a
+  // layout edit made at the same moment must not cost either row.
+  console.log('form views: concurrent submits both land, beside a form layout edit…')
+  const [A, B] = pair()
+  const form = { id: 'vf', name: 'Intake', kind: 'form', formFields: [{ col: 'region', required: true }, { col: 'amount' }] }
+  const o0 = A.commit([writeViews(sheet1(A), [form as never]) as unknown as Patch])
+  B.receive(o0)
+  const coerce = (x: string) => (x.trim() === '' ? null : Number.isFinite(Number(x)) ? Number(x) : x.trim())
+  setRidBlock(RID_BLOCK)
+  const ra = submitForm(sheet1(A), form as never, { region: 'LATAM', amount: '75' }, coerce)
+  setRidBlock(RID_BLOCK * 2)
+  const rb = submitForm(sheet1(B), form as never, { region: 'NORDICS', amount: '12' }, coerce)
+  setRidBlock(null)
+  ok(ra.ok && rb.ok, 'both forms submit')
+  if (ra.ok && rb.ok) {
+    const oa = A.commit([ra.patch])
+    const ob = B.commit([rb.patch])
+    const oc = A.commit([writeViews(sheet1(A), [formEdit.required(sheet1(A), form as never, 'amount', true)]) as unknown as Patch])
+    A.receive(ob)
+    B.receive([...oa, ...oc])
+    ok(A.fingerprint() === B.fingerprint(), 'concurrent submits and a layout edit converged')
+    const regions = (r: Replica) => { const s = sheet1(r); const out: unknown[] = []; for (const [st, n] of s.rids) for (let i = 0; i < n; i++) out.push(cellAt(r, 'region', st + i)); return out }
+    ok(regions(A).includes('LATAM') && regions(A).includes('NORDICS') && regions(B).includes('LATAM') && regions(B).includes('NORDICS'),
+      'both submitted rows are on both replicas')
+    ok(regions(A).length === 8, `and nothing else was added (${regions(A).length} rows)`)
+    const ff = (sheet1(B).tableViews as Array<{ formFields?: unknown }>)[0].formFields
+    ok(JSON.stringify(ff) === JSON.stringify([{ col: 'region', required: true }, { col: 'amount', required: true }]), 'the layout edit reached the other replica')
+  }
+}
+
+{
+  // LINKED RECORDS (docs/dash-unified.md). A link cell is ONE last-writer-wins
+  // value holding an array of rids, and its mirror on the target stores
+  // nothing — so two replicas agree on the backlinks exactly when they agree on
+  // the owner cells, which is what per-cell LWW already guarantees.
+  console.log('linked records: making a link, concurrent link cells, derived backlinks…')
+  const [A, B] = pair()
+  const deals = (r: Replica) => r.doc.sheets.find((s) => s.id === 's1') as TableSheet
+  const rates = (r: Replica) => r.doc.sheets.find((s) => s.id === 's2') as TableSheet
+  const col = (t: TableSheet, id: string) => t.columns.find((c) => c.id === id)!
+  const made = A.commit(kindPatches(A.doc, deals(A), col(deals(A), 'region'), 'link', { to: 's2' }))
+  B.receive(made)
+  ok(A.fingerprint() === B.fingerprint(), 'the link column and its mirror reached the peer identically')
+  const mirror = rates(B).columns.find((c) => c.inverseOf?.col === 'region')
+  ok(!!mirror && col(deals(B), 'region').kind === 'link' && col(deals(B), 'region').to === 's2', 'B has the link and the mirror')
+  // different cells: both kept. Same cell: one wins, both agree.
+  const oa = A.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [1, 3], v: [[1, 2], [1]] }])
+  const ob = B.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [2, 3], v: [[3], [2]] }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent link-cell writes converged')
+  ok(String(cellAt(A, 'region', 1)) === '1,2' && String(cellAt(A, 'region', 2)) === '3', `different link cells both survive (${JSON.stringify([cellAt(A, 'region', 1), cellAt(A, 'region', 2)])})`)
+  ok(JSON.stringify(cellAt(A, 'region', 3)) === JSON.stringify(cellAt(B, 'region', 3)), 'the same link cell holds one answer on both sides')
+  const back = (r: Replica) => JSON.stringify(linkRids(r.doc, rates(r), rates(r).columns.find((c) => c.inverseOf)!))
+  ok(back(A) === back(B), `the DERIVED backlinks agree on both replicas (${back(A)})`)
+  // a concurrent kind change (B makes it plain again) against a cell write (A)
+  const oc = A.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [4], v: [[2]] }])
+  const od = B.commit(kindPatches(B.doc, deals(B), col(deals(B), 'region'), null))
+  A.receive(od)
+  B.receive(oc)
+  ok(A.fingerprint() === B.fingerprint(), 'a kind change racing a link-cell write converged')
+  ok(!rates(A).columns.some((c) => c.inverseOf) && !rates(B).columns.some((c) => c.inverseOf), 'and the mirror is gone on both')
 }
 
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)

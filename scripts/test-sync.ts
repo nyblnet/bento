@@ -119,7 +119,7 @@ class Replica {
     return this.flush()
   }
   flush(text = true): Op[] {
-    const ops = this.state.diff(JSON.parse(this.shadow), this.doc, { text })
+    const ops = this.state.diff(JSON.parse(this.shadow), this.doc, { text, places: true })
     this.shadow = JSON.stringify(this.doc)
     this.log.push(...ops)
     return ops
@@ -589,7 +589,7 @@ const castCount = (d: Doc) =>
     const logA: Op[] = []
     for (let i = 1; i <= 5; i++) {
       const before = clone(docA); field(docA).x = 100 + i
-      logA.push(...A.diff(before, docA, { text: true }))
+      logA.push(...A.diff(before, docA, { text: true, places: true }))
     }
     const file = { doc: clone(docA), sync: stamped ? clone(A.toJSON()) : null }
     // B opens that file OFFLINE, as session.attach() does, and edits on top of it
@@ -597,7 +597,7 @@ const castCount = (d: Doc) =>
     const B = file.sync ? SyncState.fromJSON('B', file.sync) : new SyncState('B')
     B.adopt(docB)
     const before = clone(docB); field(docB).x = 999
-    const opsB = B.diff(before, docB, { text: true })
+    const opsB = B.diff(before, docB, { text: true, places: true })
     // they meet
     A.apply(docA, opsB)
     B.apply(docB, logA)

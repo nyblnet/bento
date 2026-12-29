@@ -1,20 +1,20 @@
 <style>
-  .id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 14px }
-  .id p { margin: 0; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere }
-  /* bento/id's consent dialog (consent.ts): an OPAQUE layer over the whole page, the document's frame included */
-  .idc-layer { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg) }
-  .idc-card { max-width: 460px; width: 100%; padding: 20px 22px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: 0 8px 32px rgba(0, 0, 0, .18) }
-  .idc-card:focus { outline: none }
-  .idc-card h2 { font-size: 18px; margin: 0 0 10px }
-  .idc-card p { margin: 0 0 10px; overflow-wrap: anywhere }
-  .idc-file { font-weight: 600; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg) }
-  .idc-caveat { color: var(--muted); font-size: 13px }
-  /* the indicator (idport.ts): its own strip under the bar, the address always whole (it wraps) */
-  .id-in-use { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--card); font-size: 14px }
-  .id-in-use[hidden], body:not(.viewing) .id-in-use { display: none }
-  .id-in-use > span { font-weight: 600; overflow-wrap: anywhere; min-width: 0; flex: 1 1 12em }
-  .id-in-use button { padding: 2px 12px; font-size: 13px; flex: 0 0 auto }
-  .idc-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px }
+.id{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:28px;padding:16px 0;border:solid var(--line);border-width:1px 0}
+.id p{flex:1 1 260px;min-width:0;margin:0;overflow-wrap:anywhere}
+.idc-layer{position:fixed;inset:0;z-index:2147483647;display:flex;padding:16px;overflow:auto;background:var(--night)}
+.idc-card{width:100%;max-width:500px;margin:auto;padding:clamp(20px,6vw,30px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink)}
+.idc-card:focus{outline:0}
+.idc-card h2{margin:0 0 12px;font-size:25px;line-height:1.2}
+.idc-card p{margin:0 0 12px;overflow-wrap:anywhere}
+.idc-card .idc-file{margin-bottom:16px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-weight:600}
+.idc-caveat{color:var(--muted);font-size:14px}
+.idc-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.idc-row button{border-color:var(--ink)}
+[data-bento-consent=waiting] .idc-row button,:disabled{opacity:.5}
+.id-in-use{display:none;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:7px 14px;--accent:#FF9E8A;background:#1D3351;color:var(--cream);font-size:15px}
+.viewing .id-in-use{display:flex}
+.id-in-use>span{flex:1 1 12em;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.id-in-use button{flex:none;min-height:34px;padding:2px 14px}
 </style>
 <section class="id" id="id-box" hidden>
   <p id="id-text"></p>

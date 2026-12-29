@@ -20,6 +20,12 @@
 // normal build REFUSES to write a page that still contains one: a privacy
 // notice that says "__CONTROLLER__" must never be published.
 //
+// PROCESSORS must not say more than is so (server/directory/README.md, "Where it
+// is kept"): the directory's records are stored and worked on in the EU; the
+// Worker in front of them may run anywhere, object ids are logged outside the
+// EU, and mail leaves the EU when the mailbox is elsewhere. So never "your data
+// never leaves the EU".
+//
 // A part of the notice that is not running yet is marked `data-planned`, and
 // must open with its visible "Planned" label, so it can never read as live.
 //
@@ -32,7 +38,7 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const FACT_KEYS = [
   'CONTROLLER', 'CONTACT_EMAIL', 'EFFECTIVE_DATE', 'LEGAL_BASIS', 'RIGHTS_JURISDICTION', 'CHILDREN',
-  'PROCESSORS', 'DELETION_RETENTION', 'DELETE_URL', 'SETUP_TIMES_RETENTION', 'DELETION_RECORD_RETENTION',
+  'PROCESSORS', 'DELETION_RETENTION', 'DELETE_URL', 'SETUP_TIMES_RETENTION', 'DELETION_RECORD_RETENTION', 'BACKUP_PROVIDER',
 ]
 /** page name → source in site-src/ and the path it is published at */
 export const PAGES = Object.freeze({

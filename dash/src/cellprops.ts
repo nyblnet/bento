@@ -47,15 +47,18 @@
 //    (`readEnteredDate` says why). In a cell already formatted Date, every
 //    unambiguous spelling is read (rule 8).
 //
-// 5. A MARK MAKES A FORMAT; a separator does not. Typing `50%` into an
-//    unformatted cell stores 0.5 and stamps `0%`; typing `$1,200.50` stores
-//    1200.5 and stamps `$#,##0.00`. Typing `1,200` stores 1200 and stamps
-//    NOTHING — a comma is how a person types a number, whereas a `%` or a
-//    currency symbol is a statement about what the number MEANS. A format is
-//    only ever stamped on a cell that had none; typing never overwrites a
-//    format somebody chose. `(5)` is -5 (accounting), and `€3,50` is 3.5 —
-//    the digits are read by import.ts's `readEntryNumber`, the same shapes a
-//    CSV is read with, and a field that fits BOTH conventions (`1,234`) goes
+// 5. WHAT WAS TYPED IS WHAT IS SHOWN. Typing `50%` into an unformatted cell
+//    stores 0.5 and stamps `0%`; typing `$1,200.50` stores 1200.5 and stamps
+//    `$#,##0.00`; typing `1,000,000` stores 1000000 and stamps `#,##0`, and
+//    `1,234.5` stamps `#,##0.0` — the grouping and the decimals the person
+//    wrote, as Excel keeps them. (Until 2026-12 a bare separator stamped
+//    nothing, on the argument that a comma is only how a person types; the
+//    cell then showed `1000000`, which is not what anybody typed.) Plain
+//    digits (`1200`, `12.50`) stamp nothing: there is no mark to keep. A
+//    format is only ever stamped on a cell that had none; typing never
+//    overwrites a format somebody chose. `(5)` is -5 (accounting), and
+//    `€3,50` is 3.5 — the digits are read by import.ts's `readEntryNumber`,
+//    the same shapes a CSV is read with, and a field that fits BOTH conventions (`1,234`) goes
 //    the way the VIEWER's own locale writes decimals.
 //
 //    This is what typing does on a spreadsheet since review finding 3.1. It
@@ -100,7 +103,8 @@
 
 import './cellprops.css'
 import { t } from './i18n.ts'
-import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal } from './format.ts'
+import { monthNamed } from './datetime.ts'
+import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, isSystemDate, readHours, readSystemDate, showsHours, typedHours, SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL } from './format.ts'
 import { readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
 import { isFormula } from './cellformula.ts'
@@ -230,12 +234,13 @@ export function classifyFormat(fmt: string | undefined): FormatChoice {
   if (looksLikeDate(f)) return { ...DEFAULT_CHOICE, kind: 'date' }
 
   const pct = f.includes('%')
-  const body = f.replace('%', '')
+  const body = f.replace(/\[[^\]$][^\]]*\]/g, '').replace('%', '') // (a colour and a condition are no sign)
   const m = body.match(/[#0][#0,]*(?:\.0+)?/)      // format.ts readPattern's own shape
   const digits = m?.[0] ?? ''
   const at = m ? body.indexOf(digits) : -1
   const dot = digits.indexOf('.')
-  const prefix = at >= 0 ? body.slice(0, at) : ''
+  // (of a whole Excel code, the sign in it: `_($* ` is a dollar with its padding, `[Red]` none)
+  const raw = at >= 0 ? body.slice(0, at) : '', prefix = /[[_*\\]/.test(raw) ? raw.replace(/\[\$([^\]-]*)[^\]]*\]/g, '$1').replace(/[_*].|["\\(]/g, '').trim() : raw
   return {
     kind: pct ? 'percent' : prefix ? 'currency' : 'number',
     dp: dot >= 0 ? digits.length - dot - 1 : 0,
@@ -273,10 +278,9 @@ export type TypedNumber = EntryNumber
  * reads 3.5 to everybody, as it does on import. See `readEntryNumber`.
  */
 export function readTypedNumber(text: string, opts: { strict?: boolean } = {}): TypedNumber | null {
-  return readEntryNumber(text, { strict: opts.strict, prefer: viewerDecimal() })
+  const flat = spacedNumber(text), n = readEntryNumber(flat ?? text, { strict: opts.strict, prefer: viewerDecimal() })
+  return n && flat !== null ? { ...n, group: true } : n
 }
-
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
 const iso = (y: number, m: number, d: number): string | null => {
   if (m < 1 || m > 12 || d < 1 || d > 31) return null
@@ -303,13 +307,13 @@ export function readTypedDate(text: string): string | null {
   // a named month is never ambiguous: `5 Mar 2026`, `Mar 5, 2026`, `March 2026`
   m = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/)
   if (m) {
-    const mi = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase())
-    return mi < 0 ? null : iso(+m[3], mi + 1, +m[1])
+    const mo = monthNamed(m[2])
+    return mo ? iso(+m[3], mo, +m[1]) : null
   }
   m = s.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$/)
   if (m) {
-    const mi = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase())
-    return mi < 0 ? null : iso(+m[3], mi + 1, +m[2])
+    const mo = monthNamed(m[1])
+    return mo ? iso(+m[3], mo, +m[2]) : null
   }
 
   // d/m/yyyy or m/d/yyyy — ONLY when one of the two cannot be a month
@@ -394,7 +398,8 @@ const orNull = (c: CanvasCell): CanvasCell | null => (Object.keys(c).length ? c 
  * that only guesses.
  */
 export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasCell | null {
-  const { v: _v, f: _f, ...rest } = prev ?? {}
+  // (nor what Excel had here: that was about the formula or the value that goes)
+  const { v: _v, f: _f, xlsxF: _x, xlsxV: _w, xlsxArray: _a, hereV: _h, hereF: _g, ...rest } = (prev ?? {}) as CanvasCell & Record<string, unknown>
   const s = text.trim()
 
   // rule 9: an emptied cell keeps its format and its appearance
@@ -414,6 +419,13 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
   const choice = has ? classifyFormat(rest.format as string) : null
   const numeric = choice !== null &&
     (choice.kind === 'number' || choice.kind === 'currency' || choice.kind === 'percent')
+
+  // hours past a day, in a cell that shows them: `40:00` (as a time of day it is none, and it would be text)
+  const span = has && showsHours(rest.format) ? readHours(s) : null
+  if (span !== null && (span < 0 || span >= 1)) return { ...rest, v: span }
+  if (span !== null) { const tm = readTypedTime(s); if (tm) return { ...rest, v: tm } }
+
+  if (isSystemDate(rest.format)) { const own = readSystemDate(s); if (own) return { ...rest, v: own } }
 
   // rule 3: strict (leading zeros are a label) unless the cell says it is a quantity
   const num = readTypedNumber(s, { strict: !numeric })
@@ -439,7 +451,8 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
       const tm = readTypedTime(s)
       if (tm) return { ...rest, v: tm, format: tm.length > 5 ? TIME_SECONDS_PATTERN : TIME_PATTERN }
     }
-    return { ...rest, v: s }
+    // (text is kept as it was typed, spaces at its ends included)
+    return { ...rest, v: text }
   }
 
   // A bare number in a PERCENT cell is percent points — Excel's rule, and the
@@ -447,7 +460,7 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
   if (choice?.kind === 'percent' && !num.pct) return { ...rest, v: num.n / 100 }
   if (has) return { ...rest, v: num.n }
 
-  // rule 5: a MARK makes a format, a separator does not
+  // rule 5: a mark makes a format — a %, a currency symbol, or a thousands separator
   if (num.pct) {
     return { ...rest, v: num.n, format: buildPattern({ ...DEFAULT_CHOICE, kind: 'percent', dp: num.dp, group: false }) }
   }
@@ -457,6 +470,9 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
       v: num.n,
       format: buildPattern({ ...DEFAULT_CHOICE, kind: 'currency', dp: num.dp, group: true, symbol: num.symbol }),
     }
+  }
+  if (num.group) {
+    return { ...rest, v: num.n, format: buildPattern({ ...DEFAULT_CHOICE, kind: 'number', dp: num.dp, group: true }) }
   }
   return { ...rest, v: num.n }
 }
@@ -563,6 +579,7 @@ export function enteredForm(cell: CanvasCell | undefined): string {
  */
 export function enteredNumber(v: number, kind: 'percent' | 'currency' | 'plain', fmt?: string): string {
   if (!Number.isFinite(v)) return String(v)
+  if (showsHours(fmt)) return typedHours(v) ?? typedNumber(v)
   if (kind === 'percent') {
     const shown = Number((v * 100).toPrecision(15))
     // full precision, but never the binary noise of ×100 (0.07·100)
@@ -570,10 +587,53 @@ export function enteredNumber(v: number, kind: 'percent' | 'currency' | 'plain',
   }
   if (kind === 'currency') {
     const p = readPattern(fmt)
-    const body = typedNumber(Math.abs(v), p.dp ?? 0)
-    return `${v < 0 ? '-' : ''}${p.prefix}${body}${p.suffix}`
+    const body = typedNumber(Math.abs(v), p.dp ?? 0), form = `${v < 0 ? '-' : ''}${p.prefix}${body}${p.suffix}`
+    // THE RULE IS THE ROUND TRIP, so it is asked: of a whole Excel code what stands around the digits is no symbol that
+    // anybody types, and with one digit changed the number was text and missing in the sum. Then the number by itself.
+    return readTypedNumber(form)?.n === v ? form : typedNumber(v)
   }
   return typedNumber(v)
+}
+
+/**
+ * A dataset cell's value in the form somebody would TYPE it — what the
+ * formula bar and the cell editor show (finding 2.8: a Percent column's 1 read
+ * `1` in the bar while the cell read 100%). The column's type says percent or
+ * money; `coerceForColumn` reads the result back to the same value.
+ */
+export function datasetEntered(v: unknown, col: { type: ColumnType; format?: string }): string {
+  if (v == null) return ''
+  if (typeof v === 'number') {
+    const kind = col.type === 'percent' ? 'percent' : col.type === 'money' ? 'currency' : 'plain'
+    return enteredNumber(v, kind, col.format)
+  }
+  return String(v)
+}
+
+/** The values of a column that gets another type, where dash had only guessed the one it had (store.ts `setColumnType`): text is read by
+ *  the viewer's rules, dates in the order that the column settles, and what does not read as that type stays exactly what it is.
+ *  `said`: what somebody has to know about it. */
+export function readAs(type: ColumnType, values: readonly unknown[]): { v: unknown[]; said: string[] } {
+  const slash = (v: unknown): [number, number, number] | null => { const m = typeof v === 'string' ? /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(v.trim()) : null; return m && [Number(m[1]), Number(m[3]), m[4].length === 2 ? Number(m[4]) + (Number(m[4]) < 30 ? 2000 : 1900) : Number(m[4])] }
+  const all = type === 'date' ? values.map(slash).filter((x) => x !== null) : [], day = all.some(([a]) => a > 12), month = all.some(([, b]) => b > 12)
+  // (settled by one of them; by none, or by two that contradict each other: as the viewer's language writes it)
+  const first = day !== month ? day : dayFirst()
+  let left = 0, guessed = false
+  const v = values.map((x) => {
+    if (typeof x !== 'string' || !x.trim()) return x
+    let is: unknown
+    if (type === 'bool') is = /^(?:y|yes|true|1|✓)$/i.test(x.trim()) ? true : /^(?:n|no|false|0|✗)$/i.test(x.trim()) ? false : undefined
+    else if (type === 'date') {
+      const p = slash(x), c = p ? null : coerceInput(undefined, x)
+      if (p) { const [a, b, y] = p, own = a > 12 ? true : b > 12 ? false : first; is = iso(y, own ? b : a, own ? a : b) ?? undefined; if (is && a <= 12 && b <= 12 && a !== b && day === month) guessed = true } else if (typeof c?.v === 'string' && c.format) is = c.v
+    } else is = readTypedNumber(x)?.n
+    if (is === undefined) { left++; return x }
+    return is
+  })
+  return { v, said: [
+    ...(left ? [t('Values that do not read as “{type}” and stay text: {n}.', { type: t(TYPE_LABEL[type]), n: left })] : []),
+    ...(guessed ? [first ? t('Days such as 3/4 were read as day and month, as your language writes them.') : t('Days such as 3/4 were read as month and day, as your language writes them.')] : []),
+  ] }
 }
 
 // --- selections, as A1 keys -------------------------------------------------
@@ -732,6 +792,50 @@ export interface CellPropsHost {
   rerender(): void
   /** the value the cursor cell SHOWS — a formula's result, not its absent `v` */
   value?: unknown
+  /** MERGED CELLS (merge.ts) — absent where the host cannot merge */
+  merge?: MergeHost
+  /** the cell is one of a table that lies here: its look is not set by cell */
+  inTable?: boolean
+  /** the fonts to choose from (fonts.ts `fontsIn`) */
+  fonts?: () => readonly string[]
+  /** open Cell history for the cursor cell (cellhistoryui.ts); absent hides the row */
+  history?: () => void
+}
+
+/** What the Merge block needs from the grid that owns the selection. */
+export interface MergeHost {
+  /** is any cell of the selection merged — what enables Unmerge */
+  touches: boolean
+  /** more than one cell selected — what enables the three merges */
+  range: boolean
+  run(mode: 'center' | 'across' | 'cells'): void
+  unmerge(): void
+}
+
+/**
+ * Excel's four merge commands, as buttons. Kept OUT of the format strip and
+ * the grid's menus (other work owns those); this panel is where a cell's
+ * shape is decided, and a merge is a cell's shape.
+ */
+export function buildMergeSection(host: HTMLElement, kit: PanelKit, m: MergeHost, readOnly: boolean): void {
+  kit.section(host, t('Merge'))
+  const wrap = document.createElement('div')
+  wrap.className = 'dp-merge'
+  const btn = (label: string, on: boolean, fn: () => void, id: string): void => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'dp-btn dp-block'
+    b.dataset.merge = id
+    b.textContent = label
+    b.disabled = readOnly || !on
+    b.addEventListener('click', fn)
+    wrap.appendChild(b)
+  }
+  btn(t('Merge & centre'), m.range, () => m.run('center'), 'center')
+  btn(t('Merge across'), m.range, () => m.run('across'), 'across')
+  btn(t('Merge cells'), m.range, () => m.run('cells'), 'cells')
+  btn(t('Unmerge cells'), m.touches, () => m.unmerge(), 'unmerge')
+  host.appendChild(wrap)
 }
 
 /** The presets a SPREADSHEET cell offers — every kind there is, since the cell
@@ -786,7 +890,7 @@ const valueType = (v: unknown): ColumnType =>
 // still writes its own `format`, a spreadsheet cell still writes its own.
 
 /** What the preset select can stand on besides a FormatKind. */
-export type FormatOption = FormatKind | 'inherit'
+export type FormatOption = FormatKind | 'inherit' | 'sysdate' | 'sysdatetime'
 
 export interface NumberFormatCtx {
   host: HTMLElement
@@ -799,8 +903,8 @@ export interface NumberFormatCtx {
   inherited?: string
   /** dataset only: the scope switch */
   scope?: { value: 'column' | 'cells'; set(v: 'column' | 'cells'): void }
-  /** the sample, printed with a candidate pattern */
-  preview(fmt: string | undefined): { text: string; sample: boolean }
+  /** the sample, printed with a candidate pattern (and its `[Red]`, if any) */
+  preview(fmt: string | undefined): { text: string; sample: boolean; color?: string }
   /** identifies the selection, so "Custom…" stays open across a rebuild */
   key: string
   locale?: string
@@ -820,6 +924,7 @@ export function formatOptionFor(
   fmt: string | undefined, kinds: readonly FormatOption[],
 ): FormatOption | 'custom' {
   if (!fmt) return kinds.includes('inherit') ? 'inherit' : 'general'
+  if (isSystemDate(fmt)) return fmt === SYSTEM_DATE ? 'sysdate' : 'sysdatetime'
   if (isCustomPattern(fmt)) return 'custom'
   const k = classifyFormat(fmt).kind
   return kinds.includes(k) ? k : 'custom'
@@ -852,13 +957,15 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
   }
 
   const options: Array<readonly [string, string]> = [
-    ...kinds.map((k) => [k, k === 'inherit' ? t('Same as column') : kindLabel(k)] as const),
+    ...kinds.flatMap((k): Array<readonly [string, string]> => [[k, k === 'inherit' ? t('Same as column') : kindLabel(k as FormatKind)],
+      ...(k === 'date' ? [['sysdate', t('Date, as your language writes it')] as const] : k === 'datetime' ? [['sysdatetime', t('Date and time, as your language writes them')] as const] : [])]),
     ['custom', t('Custom…')] as const,
   ]
   const sel = kit.select(options, shown, (v) => {
     if (v === 'custom') { customOpen = ctx.key; focusPattern = true; ctx.rerender(); return }
     customOpen = null
     if (v === 'inherit' || v === 'general') { w(undefined); ctx.rerender(); return }
+    if (v === 'sysdate' || v === 'sysdatetime') { w(v === 'sysdate' ? SYSTEM_DATE : SYSTEM_DATE_TIME); ctx.rerender(); return }
     const kind = v as FormatKind
     // No pattern yet: the preset's own defaults. A pattern already: keep the
     // decimals its author chose — switching Currency to Number must not
@@ -892,6 +999,10 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
     }
   }
 
+  // the sample's painter, set below once the sample exists — the Pattern
+  // field calls it on every keystroke, so the code previews as it is typed
+  let paint: ((f: string | undefined) => void) | null = null
+
   // THE ESCAPE HATCH — revealed only for Custom…, where it is the whole control.
   if (shown === 'custom') {
     const pat = kit.text(fmt ?? '', (v) => {
@@ -903,6 +1014,9 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
     pat.classList.add('dp-mono')
     pat.disabled = readOnly
     pat.dataset.dpField = 'pattern'
+    pat.title = t('Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions')
+    pat.addEventListener('input', () => paint?.(pat.value.trim() || basis))
+    pat.setAttribute('list', codeExamples().id)
     kit.row(host, t('Pattern'), pat)
     if (focusPattern) {
       focusPattern = false
@@ -915,15 +1029,46 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
   // The live sample: what the pattern DOES, against this cell's own value. A
   // printed line under the control, not a field — it is an answer, not a
   // question, and a bordered box here read as a third control.
-  const p = ctx.preview(basis)
   const line = document.createElement('div')
   line.className = 'dp-row dp-row-sample'
   const out = document.createElement('span')
-  out.className = p.sample ? 'dc-sample dc-sample-eg' : 'dc-sample'
   out.title = t('Sample')
-  out.textContent = p.text
+  paint = (f) => {
+    const p = ctx.preview(f)
+    out.className = p.sample ? 'dc-sample dc-sample-eg' : 'dc-sample'
+    out.textContent = p.text
+    // a palette value from numfmt.ts, checked again as a value before it is a style
+    out.style.color = p.color && /^#[0-9a-f]{6}$/.test(p.color) ? p.color : ''
+  }
+  paint(basis)
   line.append(document.createElement('span'), out)
   host.appendChild(line)
+}
+
+/**
+ * Codes worth knowing, offered under the Pattern field (a `<datalist>`).
+ * Format codes are a notation, like a formula, so they are not translated.
+ */
+const CODE_EXAMPLES = [
+  '#,##0.00;[Red](#,##0.00)', '#,##0.00;[Red]-#,##0.00;"–"', '0.0,,"M"', '#,##0,"K"',
+  '0.00E+00', '# ?/?', '# ??/16', '[h]:mm', 'hh:mm:ss.000', 'dddd, mmmm d, yyyy',
+  '[>=1000000]0.0,,"M";[>=1000]0.0,"K";0', '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)',
+  '000-00-0000', '"Total: "@',
+] as const
+
+function codeExamples(): HTMLDataListElement {
+  const id = 'dp-numfmt-codes'
+  const have = document.getElementById(id)
+  if (have instanceof HTMLDataListElement) return have
+  const list = document.createElement('datalist')
+  list.id = id
+  for (const c of CODE_EXAMPLES) {
+    const o = document.createElement('option')
+    o.value = c
+    list.appendChild(o)
+  }
+  document.body.appendChild(list)
+  return list
 }
 
 /** The sample for a spreadsheet cell: its own value, or a shape for the preset. */
@@ -934,6 +1079,8 @@ export function cellPreview(
   const kind = classifyFormat(fmt).kind
   const v = !empty ? value
     : kind === 'date' ? SAMPLE_DATE : kind === 'datetime' ? SAMPLE_DATETIME : kind === 'time' ? SAMPLE_TIME : SAMPLE
+  const coded = shownCode(v, fmt)
+  if (coded) return { text: coded.text, sample: empty, ...(coded.color ? { color: coded.color } : {}) }
   return { text: formatTemporalValue(v, fmt) ?? formatValue(v, { type: valueType(v), format: fmt }), sample: empty }
 }
 
@@ -952,6 +1099,17 @@ export function buildCellProps(ctx: CellPropsHost): void {
 
   kit.section(host, t('Cell'))
   kit.readonlyRow(host, t('Selection'), describeSelection(ranges) || cursorKey)
+
+  // Earlier values of the cursor cell, and who last wrote it — reading only,
+  // so it stays on a read-only copy too.
+  if (ctx.history) {
+    const open = ctx.history
+    const b = document.createElement('button')
+    b.className = 'dp-btn dx-hist-open'
+    b.textContent = t('Show edit history')
+    b.addEventListener('click', () => open())
+    kit.row(host, t('History'), b)
+  }
 
   if (keys.length >= KEY_CAP) {
     kit.note(host, t('Only the first {n} cells of this selection will be changed.')
@@ -994,7 +1152,10 @@ export function buildCellProps(ctx: CellPropsHost): void {
   // ONE section builder, drawn identically on the dataset kind — see
   // cellfmt.ts. This kind's own contribution above it is the FORMAT block,
   // which is where its cell types are decided.
-  buildAppearanceSection({ host, kit, cell: cell as Appearance | undefined, readOnly, write: style })
+  buildAppearanceSection({ host, kit, cell: ctx.inTable ? undefined : cell as Appearance | undefined, readOnly: readOnly || ctx.inTable === true, write: style, tall: true, ...(ctx.fonts ? { fonts: ctx.fonts } : {}) })
+
+  if (ctx.inTable) kit.note(host, t('A table on a spreadsheet shows its cells as its columns say, and not each cell by itself.'))
+  if (ctx.merge) buildMergeSection(host, kit, ctx.merge, readOnly)
 
   if (ctx.message) kit.note(host, ctx.message)
 }

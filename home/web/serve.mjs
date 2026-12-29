@@ -95,29 +95,40 @@ function releases(files, onRequest) {
 
 const listen = (server, port) => new Promise((ok, fail) => { server.once('error', fail); server.listen(port, '::', () => ok(server.address().port)) })
 
+/** Ports kept for this process (holdPorts): port -> the server that listens there and answers nothing yet. */
+const held = new Map()
+/** Serve `server`'s requests on `port`: on the listener that holds it, if one does. Answers the server that listens. */
+async function serveOn(server, port) {
+  const h = held.get(port)
+  if (!h) { await listen(server, port); return server }
+  held.delete(port)
+  for (const f of server.listeners('request')) h.on('request', f)
+  return h.ref()
+}
+
 /**
  * Start all three. Returns { library, frame, release (origins), files (the
  * release map), close() }. Port 0 picks free ports, but the build must name
- * the origins, so rigs pick ports first (freePorts) and build against them.
+ * the origins, so rigs keep ports first (holdPorts) and build against them.
  */
 export async function startServers({ dist, ports, files = new Map(), onRequest }) {
   const lib = site(path.resolve(dist, 'library'), { index: 'index.html', onRequest })
   const frm = site(path.resolve(dist, 'frame'), { onRequest })
   const rel = releases(files, onRequest)
-  const [a, b, c] = [await listen(lib, ports.library), await listen(frm, ports.frame), await listen(rel, ports.release ?? 0)]
+  const on = [await serveOn(lib, ports.library), await serveOn(frm, ports.frame), await serveOn(rel, ports.release ?? 0)]
+  const [a, b, c] = on.map((s) => s.address().port)
   return {
     library: `http://127.0.0.1:${a}`, frame: `http://localhost:${b}`, release: `http://127.0.0.1:${c}`, files,
-    close: () => Promise.all([lib, frm, rel].map((s) => new Promise((r) => { s.closeAllConnections?.(); s.close(() => r()) }))),
+    close: () => Promise.all(on.map((s) => new Promise((r) => { s.closeAllConnections?.(); s.close(() => r()) }))),
   }
 }
 
-/** n free TCP ports. */
-export async function freePorts(n) {
-  const servers = await Promise.all(Array.from({ length: n }, async () => { const s = http.createServer(); await listen(s, 0); return s }))
-  const ports = servers.map((s) => s.address().port)
-  await Promise.all(servers.map((s) => new Promise((r) => s.close(r))))
-  return ports
+/** n TCP ports, kept until startServers serves on them (or letGo): a rig that starts at the same moment never gets one of them. */
+export async function holdPorts(n) {
+  return Promise.all(Array.from({ length: n }, async () => { const s = http.createServer().unref(), port = await listen(s, 0); held.set(port, s); return port }))
 }
+/** Give held ports up, for a server of the rig's own: call it right before that one listens. */
+export const letGo = (...ports) => Promise.all(ports.map((p) => new Promise((r) => { const s = held.get(p); held.delete(p); if (s) s.close(r); else r() })))
 
 /** Load a directory as release files: <dir>/<app>/<file> → /releases/<app>/<file>. */
 export function releaseDir(dir, files = new Map()) {

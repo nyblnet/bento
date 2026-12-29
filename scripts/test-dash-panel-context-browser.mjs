@@ -25,6 +25,7 @@
 //   5. A formula column made from Money (`Value * 2`, through the toolbar's own
 //      dialog) is Money with the source's £ format, and one column never mixes
 //      grouped and ungrouped numbers (`8600` beside `24,800`).
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -35,7 +36,7 @@ function ok(cond, msg) {
 }
 
 const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 
 async function openPage(scheme) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: scheme, deviceScaleFactor: 1 })
@@ -153,15 +154,15 @@ console.log('\n2 · one number-format control, on both kinds of sheet')
     `"These cells" + Percent writes the cell override (${after.over}) and leaves the column at £#,##0 (${after.col})`)
 
   // --- spreadsheet
-  await page.locator('[role=tab]').filter({ hasText: 'Scratch' }).first().click()
+  await page.locator('[role=tab][data-sheet="sheet-scratch"]').first().click()   // the starter's spreadsheet (Welcome)
   await page.waitForTimeout(300)
-  await select(page, 8, 1)                     // B9 — 100000, £#,##0
+  await select(page, 8, 1)                     // B9 — the Target, 250000, £#,##0
   rows = await panelRows(page)
   ok(count(rows, 'Number format') === 1, 'a spreadsheet cell shows ONE Number format select')
   ok(!has(rows, 'Format') && !has(rows, 'Shows as') && !has(rows, 'Pattern'),
     'and no Format row, no Shows as box, no Pattern field beside it')
   const sample = await page.locator('.dp-right .dc-sample').first().textContent().catch(() => null)
-  ok(sample === '£100,000', `a live sample prints the cell with its format (${sample})`)
+  ok(sample === '£250,000', `a live sample prints the cell with its format (${sample})`)
 
   let custom = false
   try {
@@ -241,7 +242,7 @@ for (const scheme of ['light', 'dark']) {
   }
 
   // POSITIVE CONTROL: a well whose cell has colours paints them.
-  await page.locator('[role=tab]').filter({ hasText: 'Scratch' }).first().click()
+  await page.locator('[role=tab][data-sheet="sheet-scratch"]').first().click()   // the starter's spreadsheet (Welcome)
   await page.waitForTimeout(300)
   await select(page, 9, 1)                     // B10 — bg #FFF4D6
   const bg = await wellPixel(page, 'Background')

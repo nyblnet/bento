@@ -84,6 +84,8 @@ function pageHelpers() {
 export async function boot({ viewport = { width: 1280, height: 900 }, colorScheme = 'light' } = {}) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
   const ctx = await browser.newContext({ viewport, colorScheme, deviceScaleFactor: 1 })
+  // the shell's own launch check would ask bento.page for a manifest
+  await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.addInitScript(pageHelpers)
   const p = await ctx.newPage()
   // A failing row should say so in a moment, not after Playwright's 30 s.

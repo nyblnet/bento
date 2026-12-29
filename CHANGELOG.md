@@ -11,6 +11,11 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Two people can change the same text at the same moment.** When both
+  formatted the same words, or one typed inside words the other had just
+  formatted, the words could be there twice or the new letters end up behind
+  them. Now each change is sent by itself. With somebody who still uses an
+  older version it can happen as before, but less often.
 - **The recovery copy in this browser is more dependable.** When the browser had
   closed its store, or could not open it, no copy was kept until you reopened the
   deck. Now one is kept again soon after. If the deck is too large for a

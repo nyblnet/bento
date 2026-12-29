@@ -82,15 +82,30 @@ const readable = (p) => p.evaluate(([says, others]) => {
   for (const [o, v] of was) o.style.pointerEvents = v
   return seen
 }, [SAYS, OTHERS])
-/** Opens a file and reads it 1 s and 6 s after the sentence came up, and 11 s after. `meanwhile` runs after 2 s. */
+/** Opens a file and reads the sentence as soon as it can be read, again and again until 6 s after it came up, and
+ *  11 s after. `meanwhile` runs after 2 s. How soon depends on how busy this machine is (it fades in, 0.25 s), so 3 s are
+ *  allowed. That nothing lies over its place does not: `clear` looks from the first moment on, every 50 ms. */
 async function reading(ctx, at, meanwhile) {
   const p = await ctx.newPage(); p.on('dialog', (d) => d.accept())
-  await p.addInitScript((says) => { delete window.showSaveFilePicker; new MutationObserver(() => { if (!window.cameUpAt && [...document.querySelectorAll('.ed-toast')].some((t) => says.some((s) => t.textContent.includes(s)))) window.cameUpAt = performance.now() }).observe(document, { subtree: true, childList: true }) }, [SAYS, OTHERS])
+  await p.addInitScript((says) => { delete window.showSaveFilePicker; new MutationObserver(() => { if (!window.cameUpAt && [...document.querySelectorAll('.ed-toast')].some((t) => says.some((s) => t.textContent.includes(s)))) {
+    window.cameUpAt = performance.now(); window.under = 0
+    const look = () => {
+      const t = [...document.querySelectorAll('.ed-toast')].find((t) => says.some((s) => t.textContent.includes(s))); if (!t) return
+      const a = t.getBoundingClientRect()
+      if ([...document.querySelectorAll('.ed-recover')].some((n) => { const b = n.getBoundingClientRect(); return a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right })) window.under++
+      if (performance.now() - window.cameUpAt < 6000) setTimeout(look, 50)
+    }
+    look()
+  } }).observe(document, { subtree: true, childList: true }) }, [SAYS, OTHERS])
   await p.goto(pathToFileURL(at).href); await p.bringToFront(); await p.waitForFunction(() => window.cameUpAt, null, { timeout: 20000 })
-  const after = async (ms) => { await p.waitForTimeout(Math.max(0, ms - await p.evaluate(() => performance.now() - window.cameUpAt))); return readable(p) }
-  const one = await after(1000); await after(2000); const other = await meanwhile?.(p)
-  const six = await after(6000), gone = !await after(11000); await p.close()
-  return { one, six, gone, other }
+  const now = () => p.evaluate(() => performance.now() - window.cameUpAt)
+  const after = async (ms) => { await p.waitForTimeout(Math.max(0, ms - await now())); return readable(p) }
+  let one = false, six = true
+  while (!(one = await readable(p)) && await now() < 3000) await p.waitForTimeout(50)
+  const soon = Math.round(await now()), stays = async (ms) => { while (await now() < ms) { six &&= await readable(p); await p.waitForTimeout(250) } }
+  await stays(2000); const other = await meanwhile?.(p); await stays(6000)
+  const clear = await p.evaluate(() => window.under === 0), gone = !await after(11000); await p.close()
+  return { one, six, gone, clear, soon, other }
 }
 
 const want = process.argv.slice(2)
@@ -179,8 +194,8 @@ try {
               return p.evaluate(() => { const t = [...document.querySelectorAll('.ed-toast')].find((t) => /Save failed/.test(t.textContent)); return !!t && +getComputedStyle(t).opacity > 0.95 })
             })
             await R.close(); const alone = [await reading(eve, f1), await reading(eve, invite)]
-            const read = (all) => all.every((r) => r.one && r.six && r.gone), show = (all) => all.map((r) => `${r.one} ${r.six} ${r.gone}`)
-            ok(read(beside), `with another window of the deck open, the sentence can be read 1 s and 6 s after it came up, then goes: the older file, an invite (${show(beside)})`)
+            const read = (all) => all.every((r) => r.one && r.six && r.gone && r.clear), show = (all) => all.map((r) => `${r.one} ${r.six} ${r.gone} ${r.clear}, ${r.soon} ms`)
+            ok(read(beside), `with another window of the deck open, the sentence can be read soon and stays so for 6 s, with nothing over it from the first moment, then goes: the older file, an invite (${show(beside)})`)
             ok(read(alone), `and with no other window (${show(alone)})`)
             ok(read([failed]) && failed.other, `a save that fails meanwhile is said, too, and does not cover it (${show([failed])}, ${failed.other})`)
             await eve.close()

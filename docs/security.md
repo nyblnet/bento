@@ -51,8 +51,7 @@ A *present-only* file and a *template* never carry a session.
 
 *bento/slides and bento/spaces are released, and spaces has followed the rule
 for new files since its first release. In the development builds in this
-repository, type and talk follow it too, and dash still connects when a saved
-file is opened again.*
+repository, dash, type and talk follow it too.*
 
 **A view-only copy follows the whole document.** The file you send leaves out what
 only you should have: the keys to change it, the version history and, in
@@ -176,7 +175,8 @@ honour-system flag and not a permissions table someone can misconfigure.**
 ## Offline mode — nothing leaves this computer
 
 An **Offline switch** (in Preferences in slides, in About, under the Bento
-logo, in spaces, in Settings in dash) hard-blocks every network touch: the update check *and* the relay transport are refused before they open a
+logo, in spaces, in Settings in dash) hard-blocks every network touch: the
+update check *and* the relay transport are refused before they open a
 socket ([`joinFromDoc`](../slides/src/sync/online.ts) returns early;
 same-machine tab sync over BroadcastChannel is not networking and stays on).
 

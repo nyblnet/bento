@@ -216,9 +216,12 @@ matters. Neither needs the signing key.
    first release of a brand-new site is the one exception:
    `--allow-missing-published`.
 
-   The shared site — landing, gallery, agent guide, skills, `/help`, `/q`, 404,
-   guestbook — is slides-derived and rebuilt only by a slides release. Every
-   other app leaves the published copies untouched.
+   Every app's release builds the pages of the suite again: the landing page, one
+   page per app, 404, `llms.txt` and the sitemap (`scripts/build-site.mjs`). They
+   say which apps are out and how large each file is. The gallery, the agent guide
+   at the root, the skills, `/help`, `/q` and the guestbook are slides-derived and
+   rebuilt only by a slides release; every other app leaves the published copies
+   untouched.
 5. Publish `./site/` to the public site repo — one step:
 
    ```sh
@@ -254,15 +257,21 @@ matters. Neither needs the signing key.
    `$BENTO_SITE_DIR`) and pushes it. **`site/` is fully generated — never edit
    it by hand.** The authored sources are tracked in *this* repo and assembled
    into `site/` by `release.mjs`:
-   - `site-src/` — the landing (`landing.html`), guestbook, 404 and QR pages.
+   - `site-src/` — the landing (`landing.html`), the page of each app, guestbook,
+     404 and QR pages. `site-src/suite.json` says which apps are out, one line per
+     app; `node scripts/build-site.mjs --preview` builds the pages into
+     `working/site/`, which opens from the disk. An app is shown as out only once
+     `site/` holds its release; bento/id once it holds `id/privacy/index.html`, and
+     bento/home once it holds `releases/home/status.json`. So put those there first,
+     and build the pages after them.
    - `scripts/build-example-decks.mjs` + `scripts/gallery-photos/` — the gallery.
 
    So a content-only change is: edit `site-src/` (or the deck scripts) → rebuild
    → publish. For a copy tweak without cutting a new app version you can rebuild
-   just the landing and publish in one go:
+   just the pages and publish in one go:
 
    ```sh
-   node scripts/build-landing.mjs site/index.html
+   node scripts/build-site.mjs site
    node scripts/publish-site.mjs "landing: copy tweak"        # add --gallery to regen decks
    ```
 
@@ -348,9 +357,10 @@ cannot cover is the live channel — step 7 above is still the last word.
 
 Everything above, with three things worth saying plainly:
 
-- **The shared site is slides-derived** (landing, gallery, `/help`, `/q`, 404,
-  guestbook, the root `agents.md`). Only a slides release rebuilds it; every
-  other release leaves the published copies exactly as they are — which is why
+- **Part of the shared site is slides-derived** (gallery, `/help`, `/q`, guestbook,
+  the skills, the root `agents.md`). Only a slides release rebuilds that; every
+  other release leaves the published copies exactly as they are, and builds only
+  the pages of the suite again (landing, one per app, 404) — which is why
   a release SEEDS `site/` from the live tree first and why publishing refuses
   to delete anything (`--allow-deletions` is not a habit to acquire).
 - **Language packs are slides-only today** (`packs: false` in the registry).

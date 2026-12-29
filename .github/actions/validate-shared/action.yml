@@ -256,6 +256,22 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-site-routing.mjs
 
+    - name: The pages of bento.page, read as text
+      # scripts/build-site.mjs and site-src/: every link and anchor leads
+      # somewhere (the addresses the site has published before included), an app
+      # that is not out is never offered (site-src/suite.json, every state),
+      # nothing is asked of another site, sizes, and words the site must not
+      # use. Each rule is also given a page that breaks it.
+      shell: bento-step {0}
+      run: node scripts/test-site.mjs
+
+    - name: The pages of bento.page in a browser
+      # What a person meets: thirteen screen sizes, the contrast of every text
+      # against the pixels behind it, the keyboard, reduced motion, no
+      # JavaScript, the weight and speed of the first view.
+      shell: bento-step {0}
+      run: node scripts/test-site-browser.mjs
+
     - name: Site verifier catches every way a host can differ
       # verify-site.mjs compares a served bento.page against the published
       # tree and, optionally, a second host. Offline: two local servers over a

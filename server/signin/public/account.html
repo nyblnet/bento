@@ -10,7 +10,7 @@
 </head>
 <body data-state="loading">
 <main>
-  <p class="brand">bento/id</p>
+  <p class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1d3351"/><rect x="5" y="5" width="7" height="22" rx="2.5" fill="#6c86ab"/><rect x="14" y="5" width="13" height="10" rx="2.5" fill="#ff9e8a"/><rect x="14" y="17" width="13" height="10" rx="2.5" fill="#f0ebe0"/></svg>bento<i>/</i>id</p>
 
   <section data-for="loading">
     <p>Loading…</p>
@@ -48,11 +48,110 @@
     <h1>Signed in</h1>
     <p>This site is signed in to bento/id as <strong id="account"></strong>.</p>
     <div class="actions">
+      <button id="passkeys-ask" type="button">Your passkeys…</button>
       <button id="signout-ask" type="button">Sign out every browser…</button>
       <button id="stop-ask" type="button">Stop a waiting reset…</button>
       <button id="switch" type="button">Use another passkey</button>
       <button id="delete-ask" type="button">Delete this account…</button>
     </div>
+  </section>
+
+  <div data-for="passkeys" hidden>
+    <section>
+      <h1>Your passkeys</h1>
+      <p>The keys on <strong data-account></strong>. A passkey signs in and approves changes. Each key has a short name, the same as in our emails.</p>
+      <div id="pk-waiting" class="warn" hidden>
+        <p><strong id="pk-waiting-what"></strong></p>
+        <p id="pk-waiting-how"></p>
+        <button id="pk-stop-reset" type="button" hidden>Stop this reset…</button>
+      </div>
+      <ul id="pk-list" class="passkeys"></ul>
+      <div id="pk-dates" hidden>
+        <p class="note">Use one of them here to see when and from where each was added.</p>
+        <button id="pk-dates-go" type="button">Show when they were added…</button>
+      </div>
+      <p class="note" id="pk-last" hidden>This is the only passkey that works on this account, so it can’t be removed: nobody could sign in any more. Add another one first.</p>
+      <p class="note" id="pk-one-at-a-time" hidden>One change at a time: nothing can be added or removed while this one waits.</p>
+      <p class="note" id="pk-full" hidden>This account has as many passkeys as it can hold. Remove one before you add another.</p>
+      <p class="note" id="pk-why-add">With a passkey on a second device, you can still sign in if you lose one.</p>
+      <div class="actions">
+        <button id="pk-add" type="button" class="primary">Add a passkey…</button>
+        <button id="pk-back" type="button">Back</button>
+      </div>
+    </section>
+    <section id="pk-reset-box">
+      <h2>Lost every passkey?</h2>
+      <p>We email a link to <strong data-account></strong> to make a new one. It takes effect 72 hours later and replaces every passkey above, and any change that is waiting.</p>
+      <p class="note">If we sent you a reset link in the last 24 hours, use that one: no second one is sent while it works.</p>
+      <div class="actions">
+        <button id="pk-reset" type="button">Email me a reset link</button>
+      </div>
+    </section>
+  </div>
+
+  <section data-for="prove" hidden>
+    <h1>First, use a passkey you have</h1>
+    <p>This page shows more about <strong data-account></strong>, and changes it, only after you use one of its passkeys. If it is on another device, such as your phone, your browser can ask for it there.</p>
+    <p class="note">If you have none of them any more, go back and ask for a reset link.</p>
+    <div class="actions">
+      <button id="prove-go" type="button" class="primary">Use a passkey</button>
+      <button id="prove-back" type="button">Back</button>
+    </div>
+  </section>
+
+  <section data-for="add-make" hidden>
+    <h1>Add a passkey</h1>
+    <ol>
+      <li>Make the new passkey. For another device, choose a phone, a tablet or a security key when your browser asks where to save it.</li>
+      <li>Approve it with the passkey you just used.</li>
+    </ol>
+    <p class="note">It is added 72 hours after you approve it, or later if the email says so. Until then it can’t sign in, and the link in the email we send stops it.</p>
+    <div class="actions">
+      <button id="add-make" type="button" class="primary">Make the new passkey</button>
+      <button id="add-cancel" type="button">Cancel</button>
+    </div>
+  </section>
+
+  <section data-for="add-approve" hidden>
+    <h1>Now approve it</h1>
+    <p>The new passkey is made, but it is not on your account yet. Approve it with the passkey you used before.</p>
+    <p class="warn" id="approve-again" role="alert" hidden>The prompt was closed. Nothing has been sent. Approve it now, or cancel.</p>
+    <div class="actions">
+      <button id="add-approve" type="button" class="primary">Approve the new passkey</button>
+      <button id="approve-cancel" type="button">Cancel</button>
+    </div>
+  </section>
+
+  <section data-for="add-waiting" hidden>
+    <h1>The new passkey is waiting</h1>
+    <p>It is added to <strong data-account></strong> at <strong data-ripens></strong>. Until then it can’t sign in or approve anything, so keep using the passkeys you have.</p>
+    <p class="note">An email about it is on its way, with a link that stops it.</p>
+    <button id="add-done" type="button">Back to your passkeys</button>
+  </section>
+
+  <section data-for="confirm-remove" hidden>
+    <h1>Remove passkey <span class="fp" id="remove-fp"></span>?</h1>
+    <p id="remove-later">It is removed from <strong data-account></strong> 72 hours after you confirm with the passkey you used here. Until then it still works, and the link in the email we send stops the removal.</p>
+    <p id="remove-now">This is the passkey you used here. It is removed from <strong data-account></strong> at once, and this can’t be undone. Before you confirm, make sure that you still have another passkey from the list.</p>
+    <p class="note">The browsers it signed in to bento/home are signed out when it goes.</p>
+    <div class="actions">
+      <button id="remove" type="button" class="danger">Remove this passkey</button>
+      <button id="remove-cancel" type="button">Cancel</button>
+    </div>
+  </section>
+
+  <section data-for="remove-waiting" hidden>
+    <h1>The removal is waiting</h1>
+    <p>Passkey <span class="fp" data-removed></span> is removed from <strong data-account></strong> at <strong data-ripens></strong>. Until then it still works.</p>
+    <p class="note">An email about it is on its way, with a link that stops it.</p>
+    <button id="remove-done" type="button">Back to your passkeys</button>
+  </section>
+
+  <section data-for="removed" hidden>
+    <h1>The passkey is removed</h1>
+    <p>Passkey <span class="fp" data-removed></span> is no longer on <strong data-account></strong>. We email you about it.</p>
+    <p class="note">Your device may still offer it. You can delete it there.</p>
+    <button id="removed-done" type="button">Back to your passkeys</button>
   </section>
 
   <section data-for="confirm-delete" hidden>
@@ -102,6 +201,7 @@
   <section data-for="working" hidden>
     <h1>Working…</h1>
     <p>Follow your browser’s passkey prompt.</p>
+    <p>Saving afterwards can take a few seconds. Keep this page open.</p>
   </section>
 
   <section data-for="mailed" hidden>
@@ -120,6 +220,7 @@
   <section data-for="failed" hidden>
     <h1>That didn’t work</h1>
     <p id="failed-text">Nothing changed. Try again.</p>
+    <p class="note" id="failed-unused" hidden>The passkey you just made is not on your account, so it can’t sign in. You can delete it on the device you saved it on.</p>
     <button id="failed-back" type="button">Back</button>
   </section>
 </main>
