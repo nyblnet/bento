@@ -297,7 +297,7 @@ if (!ONLY && !process.env.OF && !process.env.LETTERS && PART === 1) {
   // two records of one name, and one that gets another name meanwhile: the records count while the column is a link, the name its author saw when it is none
   type = 'link'; asText = false; first = 'q' // (the greater name is the one who picks)
   const F2 = based(F); F2.sheets.find((s: any) => s.id === 'z').data.n.v[2] = 'Bo'
-  const two = (then: (A: any, B: any) => void): any[] => { const [A, B] = people(F2); then(A, B); const a = own(A), b = own(B); for (let i = 0; i < 2; i++) { const x = own(A), y = own(B); A.session.applyRemote(copy(y)); B.session.applyRemote(copy(x)) } const C = new Win(copy(F2)); C.session.applyRemote(copy([...b, ...a])); const l = [A, B, C].map((w) => { const t = table(w), c = t.columns.find((x: any) => x.id === 'b'); return JSON.stringify([linkCells(w.doc, t, c)[1], (table(w).data.b.v ?? [])[1]]) }); for (const w of [A, B, C]) w.close(); return l }
+  const two = (then: (A: any, B: any) => void): any[] => { const [A, B] = people(F2); then(A, B); for (let i = 0; i < 2; i++) { const x = own(A), y = own(B); A.session.applyRemote(copy(y)); B.session.applyRemote(copy(x)) } const a = own(A), b = own(B), C = new Win(copy(F2)); C.session.applyRemote(copy([...b, ...a])); const l = [A, B, C].map((w) => { const t = table(w), c = t.columns.find((x: any) => x.id === 'b'); return JSON.stringify([linkCells(w.doc, t, c)[1], (table(w).data.b.v ?? [])[1]]) }); for (const w of [A, B, C]) w.close(); return l }
   const pick = (w: any, v: any): void => w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [v] }), turn_ = (w: any): void => w.store.commit(kindPatches(w.doc, table(w), table(w).columns.find((c: any) => c.id === 'b'), null)), call = (w: any, v: string): void => w.commit({ op: 'setCells', sheet: 'z', col: 'n', rids: [3], v: [v] })
   const is = (what: string, l: any[], want: string): void => { tried++; if (l.some((x) => x !== want)) { failures++; wrong.push(`${what}: ${l.join(' ')}, not ${want}`) } }
   is('the second of two records called Bo is picked while the other renames it', two((A, B) => { pick(A, [3]); call(B, 'Cy') }), '[{"rids":[3]},[3]]')
@@ -314,7 +314,10 @@ if (!ONLY && !process.env.OF && !process.env.LETTERS && PART === 1) {
   }
   // …each of what 94,000 lives found (2026-12-28), by itself. `all`: two people, what they do apart, and a third who hears it all, or takes over a state
   const all = (f: any, one: (w: any) => void, other: (w: any) => void, look: (w: any) => unknown): string[] => {
-    const [A, B] = people(f); one(A); other(B); const a = own(A), b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a))
+    const [A, B] = people(f); one(A); other(B); let a = own(A), b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a))
+    // (and what each of them writes on hearing the other)
+    for (let i = 0; i < 2; i++) { a = own(A); b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a)) }
+    a = own(A); b = own(B)
     const C = new Win(copy(f)), D = new Win(copy(f)), E: any = new Win(A.file()); C.session.applyRemote(copy([...b, ...a])); for (const w of [B, A]) { const z = copy(w.session.snapshot()); D.session.applySnapshot(z.doc, z.state) }
     const l = [A, B, C, D, E].map((w) => JSON.stringify(look(w))); for (const w of [A, B, C, D, E]) w.close(); return l
   }

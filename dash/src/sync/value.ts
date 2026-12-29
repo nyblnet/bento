@@ -81,5 +81,6 @@ export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, 
   const own = asWritten(x.v, col); if (own !== x.v) return own
   return x.in === type || (isText(x.in) && isText(type)) || !mayRead(x.v) ? x.v : readBack(x.v, type)
 }
-/** Does it have to be kept beside what is shown of it? */
-export const isKept = (x: Val, shown: unknown): boolean => x.as !== undefined || shown !== x.v || (x.in !== undefined && isOdd(x.v, x.in))
+const words = (v: unknown): string | null => (v === null || v === undefined ? null : Array.isArray(v) ? v.join(', ') : wordOf(v))
+/** Does it have to be kept beside what is shown of it? (Not where both are the same words: `2` and 2, `Bo` and the one choice Bo. Every type reads those alike.) */
+export const isKept = (x: Val, shown: unknown): boolean => x.as !== undefined || words(shown) !== words(x.v) || (x.in !== undefined && isOdd(x.v, x.in))

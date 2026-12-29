@@ -2636,7 +2636,7 @@ export class DashSync {
       const x = this.standing(sheet, c, i, rid)
       // (records that become text are written as they are called now: they may be deleted, or called something else, later)
       if (!same(this.readsAs(x, column) ?? null, now) || (column.kind !== 'link' && Array.isArray(x.v) && recordsIn(x.v).length)) odd.push([rid, now])
-      else if (!same(now, then) && !same(this.readsAs(valOf(clone(now), x.r, {}), from) ?? null, then)) notes.push([n, x]) // (`2` is 2 again by itself)
+      else if (isKept(x, now)) notes.push([n, x])
     })
     for (const [n, x] of notes) if (!this.typedOf(n, vKey(c), x.r)) (this.asTyped[n] ??= {})[vKey(c)] = clone(x)
     return { column, odd }

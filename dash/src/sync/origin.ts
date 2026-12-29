@@ -8,7 +8,6 @@
 // document and carries `collab` along as it found it, so a state is saved with a
 // hash of the content it describes and is ignored beside any other.
 
-import { mayRead } from '../import.ts'
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet, Sheet } from '../model.ts'
 import { readLines } from './lines.ts'
@@ -105,7 +104,7 @@ function good(m: unknown, ok: (x: unknown) => boolean): unknown {
 }
 const goodIn = (m: unknown, ok: (x: unknown) => boolean): unknown => (obj(m) ? good(Object.fromEntries(Object.entries(m).map(([k, x]) => [k, good(x, ok)])), obj) : m)
 const goodOps = (l: unknown): unknown => (Array.isArray(l) && !l.every((o) => validOp(o) && !hasUnsafeKeys(o)) ? l.filter((o) => { const y = validOp(o) && !hasUnsafeKeys(o); if (!y) leftOut.count++; return y }) : l)
-const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (Array.isArray(e.v) ? e.as === undefined || isNaming(e.as) : e.as === undefined && mayRead(e.v)) && (e.in === undefined || typeof e.in === 'string')
+const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (Array.isArray(e.v) ? e.as === undefined || isNaming(e.as) : e.as === undefined && ['string', 'number', 'boolean'].includes(typeof e.v)) && (e.in === undefined || typeof e.in === 'string')
 
 /**
  * A state from a file or a peer, or null when it is not one this build can use.
