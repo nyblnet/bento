@@ -1322,7 +1322,7 @@ export class SyncSession {
       // here on it began where the room did, and can come back as above.
       if (state.o && !this.tainted && state.o !== this.state.origin) {
         const r = this.rebuilt(rdoc, state)
-        if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc, this.state.leaving(r.state, r.doc)); this.state = r.state }
+        if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc, this.state.leaving(r.state, r.doc), this.state.answers(r.state)); this.state = r.state }
       }
     } finally {
       if (this.giveBack()) this.afterRemoteChange()
@@ -1380,11 +1380,11 @@ export class SyncSession {
 
   /** Show the rebuilt document in place of this one, and keep what is this copy's own. */
   private become(r: { doc: DashDoc; state: DashSync }) {
-    const doc = this.store.doc as unknown as Record<string, unknown>, next = r.doc as unknown as Record<string, unknown>, kept = this.state.leaving(r.state, r.doc)
+    const doc = this.store.doc as unknown as Record<string, unknown>, next = r.doc as unknown as Record<string, unknown>, kept = this.state.leaving(r.state, r.doc), known = this.state.answers(r.state)
     for (const k of Object.keys(doc)) if (!LOCAL_ONLY_DOC_KEYS.has(k) && !(k in next)) delete doc[k]
     for (const k of Object.keys(next)) if (!LOCAL_ONLY_DOC_KEYS.has(k)) doc[k] = next[k]
     r.state.lamport = Math.max(r.state.lamport, this.state.lamport)
-    r.state.succeed(this.state, this.store.doc, kept)
+    r.state.succeed(this.state, this.store.doc, kept, known)
     const was = this.state
     this.state = r.state
     // the editor, the selection and what is copied go with their rows, as for any insert
