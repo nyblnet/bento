@@ -591,10 +591,13 @@ Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the
 2. **Such a value is just newer than what it was made of** (`on`; `just`): its stamp sorts after that one and before every other. So what somebody typed
    meanwhile is newer than it, in every copy, and nobody has to come back to repair it. When it was written is still in the stamp (`whenOf`), for the names of records.
 3. **An undo is as old as what it puts back** (`from`) **and says what it takes back** (`back`). What a colleague typed under the value that is taken back shows again (`beneath`). Whoever hears
-   later of a value that was taken back, in somebody else's undo or in an old file, reads what stands instead (`withdrawn`, `takeOut`). Done again it is new.
+   later of a value that was taken back, in somebody else's undo or in an old file, reads what stands instead (`withdrawn`, `takeOut`), by itself and at once. Only the writer of a value can take it back. A state says it too, never with a value that was itself taken back, and what was
+   typed over since only for ten minutes; a file does not have that at all. Done again it is new. An undo of a value whose row or column is deleted at that moment is refused, and says so: the value is there when the row is back.
 4. **What I typed, and what somebody who had not heard of it has covered with an older state, my window writes again** (`mine`, `mineAgain`): a row, a column or a dataset that is
    put back, an undo. It says how far its author had heard (`hv`, in a state `knew`). It comes to rest by four rules: only what its own person typed; into what is there by now;
-   only over what had not heard of it; never over what another person typed. The file says which cells its person typed, by stamp and without the values, so it holds after closing and opening.
+   only over what had not heard of it; never over what another person typed. The person's own file says which cells they typed in, by stamp and without the values, so it holds after closing and opening:
+   the latest 2,000, and only where that value still stands. No invitation, no other copy, no state that is sent and no edit says it (`mineOut`; a row for each in `test-dash-sync-apart.ts`).
+   That nobody goes on answering is held by `test-dash-rest.ts`: at most three edits for each person and place after the last act of anybody.
 5. **A delete stands against a type, a name or a value that somebody gives meanwhile.** They are told, and undoing the delete brings the column back with all of it.
 6. **It is told until it has been.** Every delete says how far its author had heard (`hv`): whoever typed something that they had not heard of is told, however long
    ago that was, and the notice stays until it is answered (`tell`, main.ts). What they had heard of is told within two minutes only.

@@ -25582,12 +25582,15 @@ Guarded by `scripts/test-dash-nothing-blank.ts`.
 ## 2026-12-29 — dash: what was typed last stands
 
 - **A change that only says how something is read writes nothing.** A type, links, choices go out as that word. They went out as every value of the column, newer than what a colleague
-  typed there meanwhile, and that was gone: 642 of 1,600 random lives with all types lost something typed, 21 do now, most of them by reading (docs/dash-release.md).
+  typed there meanwhile, and that was gone: 642 of 1,600 random lives with all types lost something typed, 2 do now (docs/dash-release.md).
 - **Three rules that any app here can use.** (1) A value that is derived from another gets a stamp JUST AFTER that one: it needs a stamp that sorts after one and before every other, here
   the lamport of the first and, as actor, `first!when.who` (`!` sorts before every letter and digit that an actor's name has). (2) An undo is as old as what it puts back, and says which value it takes back. Every copy
   then reads what stands without that, whoever is still there. (3) What I typed and an older state has covered, I write again: only mine, only into what is there by now, only over what had not heard
   of it, never over what another person typed. It comes to rest after as many rounds as there are people.
 - **Not "only once per value".** A value may be covered twice.
+- **Two ways stand side by side in 0.3.0.** The new one (stamps that say how old a value is, `back`, `mine`) carries what is typed in datasets, types, kinds and rows. The old one (`returned`,
+  `gave`, `handBack`: whoever put something back writes again what came late) still carries columns and datasets that are put back, corrections, looks and notes. Taking out the old one is the
+  first thing after 0.3.0: what is put back would have to stop counting as new, in about thirty places. Where the two spoke of one value they once answered each other without end; the age of a value in a row that was put back is its own now.
 - **A delete stands against a type given meanwhile.** Whoever gave it is told.
 - **A notice lasts until it is seen,** and is given however long ago the value was typed, if the one who deleted had not heard of it.
 - **Tried and taken out:** a stamp just after the old one for the values of a row that is put back. Where a column is put back at the same moment it is newer than all of them, and the cells were blank.

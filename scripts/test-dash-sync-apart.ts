@@ -849,6 +849,8 @@ console.log('\nrandom lives')
   for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
   console.log(`TYPED LOST in ${typedLost.length} of ${SEEDS}; and in ${typedLater} once this rig had shown every deleted dataset again`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
+  // (Two limits are left, docs/dash-release.md: its writer has left for good; or it stood in something that was deleted when its writer closed. The second is one life in some hundred.)
+  { const more = typedLost.filter((x) => !/^\S+ \(\d+\): \[who typed it has left for good\][^[]*$/.test(x)); ok(ONLY > 0 || more.length <= Math.max(3, SEEDS / 100), `what was typed last stands: ${more.length} of ${SEEDS} lives lose something whose writer has not left for good`, ) }
   ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
   console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, or with the old and the new name of a record that was deleted for a while${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart (docs/dash-release.md)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)

@@ -24,7 +24,7 @@ list of August is done but for the points below; it is in this file's history.
 
 - **Sync, what is typed while somebody else, who has not heard of it, takes something back or puts something back.** It stays (docs/dash-collab.md §6.9g). Two cases are left. Its
   writer closes the file before the others hear, somebody covers it, and that file is never opened again. Or it stood in a row or a column that was deleted when its writer closed. In
-  3,200 random lives, 7 lose a value because its writer never comes back, and about 5 by the second or by something rarer (642 of the 1,600 with all types did before).
+  3,200 random lives, 4 lose a value because its writer never comes back, and 7 by the second (727 of the 3,200 lost one before).
 - **Links, undone in a large column:** making 100,000 rows links takes about two seconds, taking that back 1.4.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in

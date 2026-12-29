@@ -69,9 +69,36 @@ function life(seed: number): { most: number; why: string | null } {
   return { most: said / most, why: apart ? `silent, and not the same: ${apart.name} ${show(apart).slice(-700)} | ${all[0].name} ${show(all[0]).slice(-700)}` : null }
 }
 
+// Undo between people, case by case: what a reader found on 2026-12-29. `b:2=x` types, `b:U` takes back, `|` all hear all, `S` all take each other's state; at the end all hear all (or by state).
+let failed = 0
+const ok = (c: boolean, m: string, more?: unknown): void => { if (!c) failed++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}${c ? '' : ` ${JSON.stringify(more)}`}`) }
+{
+  const one = (start: Any[], type: string, acts: string, byState = false): Any[] => {
+    const d = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [{ id: 't', name: 'T', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'c', name: 'C', type }], data: { k: { enc: 'raw', v: ['p', 'q', 'r'] }, c: { enc: 'raw', v: [...start] } } }] })
+    const ps = [...'abc'].map((x) => new Person(x, d())), state = (): void => { for (const p of ps) for (const q of ps) if (p !== q) p.merge(new Person(q.name, copy(q.store.doc), copy(q.sync.toJSON()))) }
+    const talk = (): void => { for (let i = 0; i < 30; i++) { const m = ps.map((p) => p.mail()); if (!m.some((l) => l.length)) return; ps.forEach((p, j) => m.forEach((l, k) => { if (k !== j && l.length) p.hear(copy(l)) })) } }
+    for (const x of acts.split(' ')) { const p = ps['abc'.indexOf(x[0])]; if (x === '|') talk(); else if (x === 'S') { state(); talk() } else if (x.endsWith('U')) p.store.undo(); else if (x.endsWith('away')) p.c({ op: 'removeColumn', sheet: 't', col: 'c' }); else p.c({ op: 'setCells', sheet: 't', col: 'c', rids: [Number(x[2])], v: [Number(x.slice(4)) || x.slice(4)] }) }
+    if (byState) state(); talk(); return ps.map((p) => p.sh('t').data.c.v)
+  }
+  for (const [start, type, acts, want, byState] of [
+    [[2, '12%', 4], 'number', 'b:2=x | b:U a:2=y a:U', [2, '12%', 4]], [[true, false, true], 'bool', 'a:2=A | a:U b:2=B S b:U', [true, false, true]], [[2, 3, 4], 'number', 'b:3=x S b:U c:3=y c:U', [2, 3, 4], true],
+    [[true, false, true], 'bool', 'a:1=x | b:1=y b:U a:U', [true, false, true], true], [[2, 3, 4], 'number', 'b:2=x | c:away c:U b:U', [2, 3, 4], true], [[2, 3, 4], 'number', 'b:1=9 b:U a:1=8 | a:U', [2, 3, 4]], [[2, 3, 4], 'number', 'a:1=x b:1=y | b:U', ['x', 3, 4]],
+  ] as Any) { const l = one(start, type, acts, byState); ok(l.every((v) => JSON.stringify(v) === JSON.stringify(want)), `${acts}${byState ? ', and in the end by state' : ''}: ${JSON.stringify(want)} for all three`, l) }
+  // one person: a value in a column of another type is what it was after any other type or kind and back
+  const { setColumnType } = await import('../dash/src/store.ts') as Any, { readAs } = await import('../dash/src/cellprops.ts') as Any
+  for (const [type, v] of [['bool', 0.5], ['date', 7], ['number', true], ['money', true], ['number', '007']] as Any) for (const to of ['text', 'percent', 'date', 'bool', 'multi', 'url', 'link']) {
+    const p = new Person('a', book()), at = (): string => JSON.stringify(p.sh('t').data.b.v); p.sh('t').columns[0].type = type; p.sh('t').data.b.v = [null, null, null]; p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [v] }); const was = at()
+    if (['multi', 'url', 'link'].includes(to)) p.c(kindPatches(p.store.doc, p.sh('t'), p.sh('t').columns[0], to, { to: 'z' })); else setColumnType(p.store, 't', 'b', to, () => {}, readAs)
+    const n = p.store.undoStack.length; if (n > 1) p.store.undo(); if (at() !== was) ok(false, `${JSON.stringify(v)} in a column of the type ${type}, made ${to} and undone: ${at()}, not ${was}`)
+  }
+  // what was taken back is in no state and in no file; nobody can take back what another person wrote; and many undos in a large dataset take no time
+  { const p = new Person('a', book()), set = (v: Any): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [v] }); set('SECRET'); set('x'); p.store.undo(); p.store.undo(); ok(!JSON.stringify(p.sync.toJSON()).includes('SECRET'), 'a text typed over, and both taken back: it is in no state') }
+  { const a = new Person('a', book()), b = new Person('b', book()); a.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [100] }); b.hear(a.mail()); b.c({ op: 'removeColumn', sheet: 't', col: 'b' }); b.store.undo(); const st = copy(a.sync.toJSON()); st.undos = [{ a: 'b', s: 1, l: 1, op: 'cell', sh: 't', col: 'b', rids: [1], v: [999], from: [[1, 0, '']], back: [[1, 1, 'a']] }]; b.sync.mergeSnapshot(b.store.doc, copy(a.store.doc), st); ok(b.sh('t').data.b.v[0] === 100, 'a state that takes back somebody else’s value is not believed', b.sh('t').data.b.v) }
+  { const N = 100_000, d = book(); d.sheets[1].rids = [[1, N]]; d.sheets[1].nextRid = N + 1; for (const c of COLS) d.sheets[1].data[c] = { enc: 'raw', v: Array(N).fill(c === 'b' ? 1 : 'x') }; const p = new Person('a', d), q = new Person('b', copy(d)); let t = performance.now(); for (let i = 1; i <= 100; i++) { p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [i], v: [-1] }); p.store.undo() } q.hear(p.mail()); const ms = performance.now() - t; ok(ms < 1500, `a hundred values typed and taken back in 100,000 rows, and heard: ${Math.round(ms)} ms (it was more than five seconds)`) }
+}
 const bad: string[] = []; let most = 0
 for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) { const x = life(seed); most = Math.max(most, x.most); if (x.why) bad.push(`${seed}: ${x.why}`) }
 console.log(`  ${bad.length ? 'FAIL' : 'ok  '}  ${ONLY ? 1 : RUNS} lives of three and four people: silent after the last act, and the same for all (${bad.length} were not; the most that was said is ${Math.round(most * 100)}% of what is allowed)`)
 for (const x of bad.slice(0, 5)) console.log(`        ${x.slice(0, 1600)}`)
-console.log(`\n${bad.length ? 'FAILED' : 'ok'}`)
-process.exit(bad.length ? 1 : 0)
+console.log(`\n${bad.length || failed ? 'FAILED' : 'ok'}`)
+process.exit(bad.length || failed ? 1 : 0)
