@@ -28,10 +28,13 @@ routes = [{ pattern = "id.bento.page", custom_domain = true }]
 #   DIR_PQ_KEY             the post-quantum seal key (32-byte ML-DSA-65 seed, pqkeys.mjs); DIR_PQ_KID names it
 #   LOG_KEY_JWK, VRF_KEY   the roster log's checkpoint key and VRF secret (logkeys.mjs): PERMANENT
 #   SES_ACCESS_KEY_ID, SES_SECRET_ACCESS_KEY   an IAM key allowed ses:SendEmail only
+#   BACKUP_SIGN_KEY        signs what goes into the backup (backup.mjs keygen; newsign for another)
+#   BACKUP_NAME_KEY        names it: PERMANENT for a bucket, another key leaves the old objects there for good
+#   BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY   the bucket's key that may only write; "none" while BACKUP is "off"
 # None is ever the release key, and none does another's work. In `wrangler dev`
 # a .dev.vars entry counts only if it is named here or in [vars].
 [secrets]
-required = ["CHALLENGE_KEY", "DIR_KEY_JWK", "DIR_PQ_KEY", "LOG_KEY_JWK", "VRF_KEY", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"]
+required = ["CHALLENGE_KEY", "DIR_KEY_JWK", "DIR_PQ_KEY", "LOG_KEY_JWK", "VRF_KEY", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY", "BACKUP_SIGN_KEY", "BACKUP_NAME_KEY", "BACKUP_ACCESS_KEY_ID", "BACKUP_SECRET_ACCESS_KEY"]
 
 # No Workers Logs: they are on by default for a new Worker, would keep request
 # addresses (some hold a person's mail address) for days, and are not bound to
@@ -95,6 +98,29 @@ MIN_COUNTERSIGN_AT = ""
 # prefix (https). Empty is allowed (appends never wait on a witness), but at
 # least one witness off this Cloudflare account is a launch requirement.
 LOG_WITNESSES = "[]"
+# The backup of accounts and log (README, "The backup"): a bucket at a second
+# provider in the EU, not Cloudflare. BACKUP is exactly "on" or "off"; anything
+# else is an error, so a slip never means off. "off" is for the testers' phase
+# only: `preflight.mjs check --open` refuses it. BACKUP_KEY is the PUBLIC half
+# of the offline key (backup.mjs keygen prints it): who has it can write a
+# backup and open none.
+BACKUP = "off"
+BACKUP_ENDPOINT = ""
+BACKUP_REGION = ""
+BACKUP_BUCKET = ""
+BACKUP_KEY = ""
+# Any other text than the last one has everything written again, once (after a
+# lost bucket, or a writing key in wrong hands). The records of accounts deleted
+# more than 31 days before cannot be: README, "Deleted accounts".
+BACKUP_EPOCH = "1"
+# Closed (src/closed.js): while CLOSED holds a word the directory answers 503 to
+# everything, and nothing that waits goes on: "pause-<date>" to stop everything
+# for a while (RUNBOOK, "Switch it off, fast"), "restore-<date>" for a restore,
+# which it then takes and nothing else. Empty in every ordinary deploy;
+# preflight refuses anything else without --closed.
+# RESTORE_PUBKEY is the public half of the offline restore key (backup.mjs keygen).
+CLOSED = ""
+RESTORE_PUBKEY = ""
 
 # Every object is made in the EU jurisdiction, in ONE place: src/stores.js. No
 # setting here can say it, and it can never be changed for an object that exists.
@@ -116,6 +142,11 @@ class_name = "ObIndex"
 name = "ROSTER_LOG"
 class_name = "RosterLog"
 
+# What the backup still owes, and what it has written (src/backup.js), one instance named "backup"
+[[durable_objects.bindings]]
+name = "BACKUPS"
+class_name = "Backup"
+
 # Never deployed, so the migrations were rewritten rather than extended: the
 # first design's Address object (typed-code bindings) is gone, and v1 no longer
 # creates it. Once anything is deployed, migrations only ever grow.
@@ -134,3 +165,7 @@ new_sqlite_classes = ["ObIndex"]
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["RosterLog"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["Backup"]

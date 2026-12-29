@@ -110,6 +110,7 @@
 // key in the same request as a new ceremony (bento/home retires it by its own
 // request instead, retire.js); the mail for a new browser.
 
+import { COUNT_ONLY, oweFirst } from './backup.js'
 import { parseDeviceCert, buildWatt, verifyWren, CEREMONY_CAP_MS, WATT_MAX_MS } from '../../../kernel/src/devices.ts'
 import { b64uDec, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { parseRos, verifyRosterChain, verifyWout } from '../../../kernel/src/roster.ts'
@@ -477,7 +478,7 @@ async function chainFrom(s, pin) {
 async function storeCount(s, pub, before, count) {
   const rec = await s.get(`pk:${pub}`)
   if (!rec || rec.signCount !== before) return false
-  await s.put(`pk:${pub}`, { ...rec, signCount: count })
+  await s.put(`pk:${pub}`, { ...rec, signCount: count }, COUNT_ONLY)
   return true
 }
 
@@ -523,6 +524,7 @@ async function liveMember(s, head, credId) {
 async function signOutAll(obj, head, { signedAt, now, by, origin, co }, h) {
   const s = obj.state.storage
   const at = now // the cut-off is when the sign-out is accepted (security's D3 on #953)
+  await oweFirst(obj)
   await s.put('signoutAt', Math.max(at, (await s.get('signoutAt')) ?? 0))
   let n = 0
   for (const [key, rec] of await s.list({ prefix: 'wd:' })) {
@@ -621,6 +623,7 @@ export async function browserOp(obj, a, now, h) {
     if (!v.ok) return out(403, { error: 'assertion' })
     const certHash = await sha256b64u(a.text)
     const ob = a.rq === HOME_ORIGIN ? 1 : 0
+    await oweFirst(obj) // the backup's list, best effort: a sign-in never waits for it
     // the countersign first: without the key nothing is stored, the counter included
     const w = await countersign(obj.env, { certHash, ob, mb: await mailbox(s), ceremonyAt: c.ceremonyAt, now })
     if (!rec || !(await storeCount(s, pub, rec.signCount, v.value.signCount))) return out(403, { error: 'assertion' })
@@ -652,7 +655,7 @@ export async function browserOp(obj, a, now, h) {
     // the post-quantum seals (pqseal.js), only while PQ_SEALS is on: over the WHOLE chain from seq 0 and this watt.,
     // made before anything is stored, so a seal key that is missing or broken renews nothing
     const pq = await checkinSeals(obj.env, [...(await s.list({ prefix: 'link:' })).values()].map((l) => l.rip), w.text)
-    await s.put(`wd:${a.devicePub}`, { ...rec, renewedAt: now })
+    await s.put(`wd:${a.devicePub}`, { ...rec, renewedAt: now }, COUNT_ONLY)
     return out(200, { watt: w.text, wattSig: w.sig, signer: rec.signer, assertion: rec.assertion, roster: await chainFrom(s, a.pin), ...(pq ? { pq } : {}) })
   }
 
