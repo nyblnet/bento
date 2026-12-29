@@ -120,8 +120,6 @@ export type Patch =
     }
   | { op: 'deleteRows'; sheet: string; rids: number[] }
   | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true; along?: true; fits?: true;
-      /** the declaration alone: its values are what they should be (`setColumnType` has written those that change) */
-      bare?: true;
       /** the pre-conversion bytes, set only on the INVERSE of a type change */
       data?: ColumnData }
   /** `at` is the position; omitted appends. `data` is omitted for a FORMULA
@@ -405,6 +403,7 @@ const ridIndex = (sheet: TableSheet, rid: number): number => {
  * reason and returns false so the caller can put its control back. A third call
  * site that forgets is the failure mode this function exists to remove.
  */
+const dataHasLists = (d: ColumnData | undefined): boolean => d?.enc === 'raw' && d.v.some((v) => Array.isArray(v))
 export function setColumnType(
   store: Store,
   sheetId: string,
@@ -913,9 +912,10 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         }
       }
 
-      if (p.bare) {
+      // (of links and choices a type says nothing)
+      if (p.patch.type !== undefined && isList(col) && dataHasLists(sheet.data[p.col])) {
         Object.assign(col, p.patch)
-        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, bare: true }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
+        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
       }
       const nextType = p.patch.type as ColumnType | undefined
       // (a computed column has no values to convert, and is given none)

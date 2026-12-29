@@ -546,6 +546,18 @@ export function readBack(v: unknown, type: ColumnType | undefined): unknown {
   const inf = inferColumn([w]), dot = readNumber(w, '.'), comma = readNumber(w, ',')
   return inf.ambiguous || (String(dot) !== w && dot !== null && comma !== null && dot !== comma) ? alien(v, type) : readValue(w, type, inf) ?? alien(v, type)
 }
+/** A multi-select cell as its options — tolerant of a lone string and of junk. */
+export function optionsIn(v: unknown): string[] {
+  const list = Array.isArray(v) ? v : typeof v === 'string' && v.trim() !== '' ? v.split(',') : []
+  const out: string[] = []
+  for (const x of list) {
+    if (typeof x !== 'string' && typeof x !== 'number') continue
+    const s = String(x).trim()
+    if (s && !out.includes(s)) out.push(s)
+  }
+  return out
+}
+
 /** What a column of this type has for a value that is none of its own: its text (a 2 among days or checkboxes, a yes among numbers). So what is shown depends on what was typed, and not on what the column was in between. */
 export const alien = (v: unknown, type: ColumnType | undefined): unknown => (typeof v === (type === 'bool' ? 'number' : type === 'date' ? 'number' : 'boolean') || (type === 'date' && typeof v === 'boolean') ? wordOf(v) : v)
 

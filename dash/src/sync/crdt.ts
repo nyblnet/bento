@@ -1216,7 +1216,7 @@ export class DashSync {
     const into: Record<string, ColumnType> = {}, names: Record<string, Naming> = {}, t = tableOf(doc, o.sh)
     const note = (rid: number, c: string, e: Val): void => { (this.asTyped[rowNode(o.sh, rid)] ??= {})[vKey(c)] = e }
     for (const [c, l] of o.op === 'cell' ? [[o.col, o.v] as const] : Object.entries(o.vals ?? {})) {
-      const was = t?.columns.find((x) => x.id === c), at = colNode(o.sh, c), mint = this.mints.get(at), had = mint ?? was, col = had && this.ends.has(at) ? { ...had, ...this.ends.get(at), ...(mint ? { type: mint.type } : {}) } : had, type = !mint && this.turnsLater(o.sh, c) ? undefined : typeIn(col)
+      const was = t?.columns.find((x) => x.id === c), at = colNode(o.sh, c), mint = this.mints.get(at), had = mint ?? was, col = had && this.ends.has(at) ? { ...had, ...this.ends.get(at), ...(mint ? { type: mint.type } : {}) } : had, type = typeIn(col)
       l.forEach((v, i) => { if (type && isOdd(v, type)) { into[c] = type; note(o.rids[i], c, valOf(clone(v), [o.l, o.a], { in: type })) } })
       const name = this.namingOf(doc, l, [col, was])
       if (!name) continue
@@ -1224,12 +1224,6 @@ export class DashSync {
       l.forEach((v, i) => { if (Array.isArray(v)) note(o.rids[i], c, valOf(clone(v), [o.l, o.a], { as: ofThese(name, v) })) })
     }
     return { ...o, ...(Object.keys(into).length ? { in: into } : {}), ...(Object.keys(names).length ? { names } : {}) }
-  }
-  /** Is this column given back its type and its values further on in the step at hand? An undo writes first what stood there under the type
-   *  that it takes back. What the column is here by now may be a colleague's change: `1` would be sent as a text among numbers, and stay one. */
-  private turnsLater(sh: string, col: string): boolean {
-    const l = this.turn ? this.step.slice(this.step.indexOf(this.turn) + 1) : []
-    return l.some((p) => p.op === 'setColumn' && p.data !== undefined && p.patch.type !== undefined && p.sheet === sh && p.col === col)
   }
   /** What the records in these values of one column are called, or that they are choices. The values say themselves which: records are numbers,
    *  choices are text. The column may have changed its kind in the very step that wrote them. `cols`: as it is after that, and before. */
@@ -1323,7 +1317,7 @@ export class DashSync {
       if (!this.typedOf(n, k, r) && !(r && this.notHere(n, k, r))) (this.asTyped[n] ??= {})[k] = this.standing(t, c, i, rid)
     }
   }
-  private kindOf_(node: string, was: { kind?: Column['kind'] } | undefined, is: { kind?: Column['kind'] } | undefined): void { if (isList(was) || isList(is)) this.rekinded.add(node) }
+  private kindOf_(node: string, was: { kind?: Column['kind'] } | undefined, is: { kind?: Column['kind'] } | undefined): void { if (isList(was) || isList(is)) { this.saysNow(node); this.rekinded.add(node); this.restored.add(node) } }
   /** a column that is put in by somebody else, or again */
   private anew_(node: string, was: Column | undefined, is: Column | undefined): void { this.restored.add(node); this.kindOf_(node, was, is) }
   /** a record or its table was deleted, or is back: what links to it is read again */
@@ -1337,18 +1331,6 @@ export class DashSync {
       if (!t || !col || i < 0 || !r || cmpReg(r, e.r) !== 0 || this.notHere(n, k, r) || !room(t, c) || [colNode(sh, c), shNode(sh)].some((x) => this.births[x] && !regNewer(r, this.births[x]))) continue
       const v = this.valShown(t, rid, c, e) ?? null, was = readCell(t.data[c], i) ?? null
       if (!same(v, was)) applyPatch(doc, { op: 'setCells', sheet: sh, col: c, rids: [rid], v: [clone(v)] })
-    }
-    // (and what has no note, as it is what was typed: among links and choices there is text and lists, and lists are nowhere else)
-    for (const node of this.rekinded) {
-      const sh = nodeSheet(node), c = nodeTail(node), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c), d = t?.data[c], list = isList(col)
-      if (!t || !col || !d || d.enc === 'pack') continue
-      if (!isText(col.type)) { this.restored.add(node); continue } // (links and choices are text, so for every value this is another type)
-      for (const [i, rid] of rleExpand(t.rids).entries()) {
-        const was = readCell(d, i) ?? null, n = rowNode(sh, rid), k = vKey(c)
-        if (was === null || (list ? typeof was === 'string' || Array.isArray(was) : !Array.isArray(was))) continue
-        const r = this.cellAuth(sh, rid, k, this.rowNames(n, c)), x = this.stoodThere(t, c, i, rid, r), v = (r && this.notHere(n, k, r) ? this.readsAs(x, col) : this.valShown(t, rid, c, x)) ?? null
-        if (!same(v, was)) applyPatch(doc, { op: 'setCells', sheet: sh, col: c, rids: [rid], v: [clone(v)] })
-      }
     }
     this.rekinded.clear()
     for (const node of this.restored) {
@@ -1619,7 +1601,7 @@ export class DashSync {
       ...(Object.keys(this.attic).length ? { attic: this.attic } : {}),
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
       ...(this.mvs.length ? { mvs: this.lastMoves() } : {}),
-      ...(this.aged.size || this.onlyType.size ? this.agesOut() : {}),
+      ...(this.aged.size ? this.agesOut() : {}),
       ...(this.thin.size || this.missing.length ? { thin: [...new Set([...this.thin, ...this.missing])] } : {}),
       ...(this.partial ? { cut: 1 } : {}),
       ...(this.origin ? { o: this.origin } : {}),
@@ -1797,9 +1779,8 @@ export class DashSync {
       for (const p of patches) applyPatch(trial, structuredClone(p))
     }
     this.free(doc, patches)
-    this.step = patches
     this.ends = new Map()
-    for (const p of patches) if (p.op === 'setColumn') { const n = colNode(p.sheet, p.col); if ('kind' in p.patch) this.kindOf_(n, { ...tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col), ...this.ends.get(n) }, p.patch as Partial<Column>); const { type, ...rest } = p.patch as Partial<Column>; this.ends.set(n, { ...this.ends.get(n), ...rest, ...(p.bare && type ? { type } : {}) }) } // (a type with its values counts from its own turn on: what an undo writes before it is of the type before)
+    for (const p of patches) if (p.op === 'setColumn') { const n = colNode(p.sheet, p.col); if ('kind' in p.patch) this.kindOf_(n, { ...tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col), ...this.ends.get(n) }, p.patch as Partial<Column>); const { type: _t, ...rest } = p.patch as Partial<Column>; this.ends.set(n, { ...this.ends.get(n), ...rest }) } // (a type with its values counts from its own turn on: what an undo writes before it is of the type before)
     const ops: Op[] = []
     // Every patch in the batch is minted against the PRE-batch doc, so the
     // sheet list is the one structure whose intermediate states matter here:
@@ -1842,6 +1823,11 @@ export class DashSync {
     this.bindWith(doc, patches)
     const view = this.doc = turns ? { ...doc, sheets: doc.sheets.map(light) } : doc
     let left = patches.length
+    this.asKind = new Map()
+    for (const p of patches) if (p.op === 'setColumn' && 'kind' in p.patch) {
+      const l = patches.flatMap((q) => ((q.op === 'setCells' || q.op === 'setColumn') && q.sheet === p.sheet && q.col === p.col ? [q] : []))
+      if (this.kindly(doc, p.sheet, p.col, l)) this.asKind.set(`${p.sheet} ${p.col}`, l)
+    }
     const one = (p: Patch): void => { this.localOne(view, p, ops); if (--left && turns) this.ahead(view, p) }
     try {
       // a name first: the formulas that say it are read by it
@@ -1861,7 +1847,6 @@ export class DashSync {
       this.cmBatch = null
       this.namesSeen = undefined
       this.ends.clear()
-      this.turn = null
       this.mints.clear() // (an edit that is made again (`returned`) is about the column as it is then)
       this.renamed = null
       this.after = null
@@ -2052,9 +2037,7 @@ export class DashSync {
   }
 
   /** …and the one of them that is being written */
-  private turn: Patch | null = null
   private localOne(doc: DashDoc, p: Patch, ops: Op[]): void {
-    this.turn = p
     this.mints.clear()
     const push = <T extends Op>(o: T): T => {
       // Never put this copy's own keys on the wire (LOCAL_ONLY_DOC_KEYS).
@@ -2066,6 +2049,13 @@ export class DashSync {
     if (p.op === 'setSheet' && p.sheet) {
       keyComments(p.sheet)
       this.cmBatch?.set(p.id, { sheets: [clone(p.sheet)] } as unknown as DashDoc) // for a comment on it later in this commit
+    }
+    const kinds = p.op === 'setCells' || p.op === 'setColumn' ? this.asKind.get(`${p.sheet} ${p.col}`) : undefined
+    if (kinds && (p.op === 'setCells' || p.op === 'setColumn')) {
+      const read = kinds[0] === p ? this.readOnly_(doc, p.sheet, p.col, kinds) : null, was = tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col)
+      if (read) this.mintRead(p.sheet, p.col, Object.fromEntries(Object.keys(Object.assign({}, ...kinds.map((q) => (q.op === 'setColumn' ? q.patch : {})))).filter((k) => !same((was as unknown as Record<string, unknown>)[k], (read.column as unknown as Record<string, unknown>)[k])).map((k) => [k, (read.column as unknown as Record<string, unknown>)[k]])), read.odd, push)
+      if (p.op === 'setCells') { delete p.dictLen; delete p.dictWas }
+      return
     }
     switch (p.op) {
       case 'setCells': {
@@ -2362,27 +2352,8 @@ export class DashSync {
         break
       }
       case 'setColumn': {
-        const n = colNode(p.sheet, p.col)
-        const odd = this.readOnly_(doc, p), to = odd ? null : this.retyped(doc, p)
-        if (to) {
-          this.mintColumn(p.sheet, to.column, to.data, this.pos[n]?.o ?? keyBetween('', ''), push)
-          // an insert says the column has no corrections; this one still has them
-          this.mintOverrides(p.sheet, Object.fromEntries(Object.entries(tableOf(doc, p.sheet)?.cells ?? {})
-            .filter(([k]) => k.slice(0, k.indexOf(':')) === p.col)), push)
-          break
-        }
-        if (p.patch.type) this.ends.set(n, { ...this.ends.get(n), type: p.patch.type as ColumnType })
-        for (const [k, v] of Object.entries(p.patch)) {
-          this.wrote.add(`${n} ${k}`)
-          const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
-          this.setReg(n, k, [o.l, o.a])
-        }
-        if (odd?.length) {
-          const was = odd.map(([rid]) => this.ageAt(rowNode(p.sheet, rid), vKey(p.col)))
-          const c = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), from: runsOf(was) })
-          for (const [rid] of odd) this.setReg(rowNode(p.sheet, rid), vKey(p.col), [c.l, c.a])
-          this.dated(c) // (each is as old as what it was made from: what somebody typed there meanwhile is newer, and goes back in)
-        }
+        const read = p.patch.type === undefined && !p.data ? null : this.readOnly_(doc, p.sheet, p.col, [p])
+        this.mintRead(p.sheet, p.col, p.patch as Partial<Column>, read?.odd ?? [], push)
         break
       }
       case 'setSheetProps': {
@@ -2597,15 +2568,11 @@ export class DashSync {
       })
       if (keep.length) {
         // (an undo writes nothing new: each value is as old as it was)
-        const now = tableOf(this.doc, sh), then = now?.data[column.id], was = keep.map((x) => (this.undoing && then ? this.beforeIt(rowNode(sh, x), vKey(column.id)) : this.ageAt(rowNode(sh, x), vKey(column.id)))), stamp = this.stamp(), at = then && now ? new Map(rleExpand(now.rids).map((x, i) => [x, i])) : undefined
-        // (a change of type writes the same values otherwise; one that brings others is an edit of them)
-        const same_ = (i: number): boolean => { const j = at?.get(keep[i]); return j !== undefined && String(readCell(then!, j) ?? '') === String(vals[i]) }
-        const c = push<CellOp>({ ...stamp, op: 'cell', sh: sh, col: column.id, rids: keep, v: clone(vals), from: runsOf(was.map((x, i): Reg => (this.undoing || same_(i) ? x : [stamp.l, stamp.a]))) })
+        const was = keep.map((x) => (this.undoing && tableOf(this.doc, sh)?.data[column.id] ? this.beforeIt(rowNode(sh, x), vKey(column.id)) : this.ageAt(rowNode(sh, x), vKey(column.id)))), stamp = this.stamp()
+        const c = push<CellOp>({ ...stamp, op: 'cell', sh: sh, col: column.id, rids: keep, v: clone(vals), from: runsOf(was.map((x): Reg => (this.undoing ? x : [stamp.l, stamp.a]))) })
         said = [c.l, c.a]
         keep.forEach((rid) => this.setReg(rowNode(sh, rid), vKey(column.id), [c.l, c.a]))
-        // (another type is an edit, and what is typed meanwhile is lost to it: nobody makes that again here, `arrives`)
         this.replaced(c, was)
-        if (!this.undoing) keep.forEach((x, i) => { if (same_(i)) this.onlyType.set(`${rowNode(sh, x)} ${vKey(column.id)}`, { r: [c.l, c.a], o: was[i] }) })
       }
     }
     // (what somebody has written about it before it was deleted is as old as it was, and not as this insert)
@@ -2644,7 +2611,6 @@ export class DashSync {
       this.setReg(node, oPKey(col), [o.l, o.a])
     }
     this.replaced(o, was)
-    if (!this.undoing) places.forEach(([n, k], i) => this.onlyType.set(`${n} ${k}`, { r: [o.l, o.a], o: was[i] }))
   }
 
   /**
@@ -2652,50 +2618,50 @@ export class DashSync {
    * values (a change of type converts them, store.ts); null when it does not.
    * Throws when the store will: a value cannot be read as the new type.
    */
-  /** the patches of the step at hand */
-  private step: readonly Patch[] = []
   /**
    * A TYPE SAYS HOW A COLUMN IS READ, and writes nothing. Every window reads what was typed by the type that the column has, so the type goes out as that word alone,
    * and with it only the cells that nobody else would read as they are here (a day in the order of this person's language, a word in a guessed column). It went out as
    * all values of the column, newer than whatever a colleague had typed in it meanwhile, and that was gone. Null: the column has to go out whole.
    */
-  private readOnly_(doc: DashDoc, p: Extract<Patch, { op: 'setColumn' }>): Array<[number, unknown]> | null {
-    const sheet = tableOf(doc, p.sheet), was = sheet?.data[p.col], from = sheet?.columns.find((c) => c.id === p.col)
-    if (!sheet || !was || was.enc === 'pack' || !from || p.patch.type === undefined || 'kind' in p.patch || isList(from)) return null
-    const scratch = { sheets: [{ ...sheet, columns: [clone(from)], data: { [p.col]: clone(was) } }] } as unknown as DashDoc
-    applyPatch(scratch, clone(p))
-    const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], column = t.columns[0], odd: Array<[number, unknown]> = [], notes: Array<[string, Val]> = []
-    if (isList(column) || data.enc === 'pack') return null
-    const own = new Set(!p.bare ? [] : this.step.flatMap((q) => (q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col ? q.rids : [])))
+  private readOnly_(doc: DashDoc, sh: string, c: string, l: ReadonlyArray<Extract<Patch, { op: 'setColumn' | 'setCells' }>>): { column: Column; odd: Array<[number, unknown]> } | null {
+    const sheet = tableOf(doc, sh), was = sheet?.data[c], from = sheet?.columns.find((x) => x.id === c)
+    if (!sheet || !was || was.enc === 'pack' || !from) return null
+    const scratch = { sheets: [{ ...sheet, columns: [clone(from)], data: { [c]: clone(was) } }] } as unknown as DashDoc
+    for (const p of l) applyPatch(scratch, structuredClone(p)) // (a field that goes is one that is undefined)
+    const t = scratch.sheets[0] as TableSheet, data = t.data[c], column = t.columns[0], odd: Array<[number, unknown]> = [], notes: Array<[string, Val]> = []
+    if (data.enc === 'pack') return null
     rleExpand(sheet.rids).forEach((rid, i) => {
-      if (own.has(rid)) return // (written in this step by itself)
-      const n = rowNode(p.sheet, rid), now = readCell(data, i) ?? null, then = readCell(was, i) ?? null
+      const n = rowNode(sh, rid), now = readCell(data, i) ?? null, then = readCell(was, i) ?? null
       if (then === null && now === null) return
-      const x = this.standing(sheet, p.col, i, rid)
-      if ((this.readsAs(x, column) ?? null) !== now) odd.push([rid, now])
-      else if (now !== then && (this.readsAs(valOf(clone(now), x.r, {}), from) ?? null) !== then) notes.push([n, x]) // (`2` is 2 again by itself)
+      const x = this.standing(sheet, c, i, rid)
+      // (records that become text are written as they are called now: they may be deleted, or called something else, later)
+      if (!same(this.readsAs(x, column) ?? null, now) || (column.kind !== 'link' && recordsIn(x.v).length)) odd.push([rid, now])
+      else if (!same(now, then) && !same(this.readsAs(valOf(clone(now), x.r, {}), from) ?? null, then)) notes.push([n, x]) // (`2` is 2 again by itself)
     })
-    for (const [n, x] of notes) if (!this.typedOf(n, vKey(p.col), x.r)) (this.asTyped[n] ??= {})[vKey(p.col)] = clone(x)
-    return odd
+    for (const [n, x] of notes) if (!this.typedOf(n, vKey(c), x.r)) (this.asTyped[n] ??= {})[vKey(c)] = clone(x)
+    return { column, odd }
   }
-  private retyped(doc: DashDoc, p: Extract<Patch, { op: 'setColumn' }>): { column: Column; data: ColumnData } | null {
-    const sheet = tableOf(doc, p.sheet), was = sheet?.data[p.col]
-    if (!sheet || !was || was.enc === 'pack' || (p.data === undefined && p.patch.type === undefined)) return null
-    const scratch = { sheets: [{ ...sheet, columns: sheet.columns.map((c) => (c.id === p.col ? clone(c) : c)), data: { [p.col]: clone(was) } }] } as unknown as DashDoc
-    applyPatch(scratch, clone(p))
-    const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], n = rleCount(sheet.rids)
-    // (`bare`: what it changes is written as cells in the same step (store.ts `setColumnType`), which go along if the column is sent whole)
-    const cells = p.bare ? this.step.filter((q): q is Extract<Patch, { op: 'setCells' }> => q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col) : [], own = new Set(cells.flatMap((q) => q.rids))
-    if (cells.length) for (const q of cells) applyPatch(scratch, clone(q))
-    let same = data.enc === was.enc || !!p.bare
-    for (let i = 0; same && !p.bare && i < n; i++) same = (readCell(data, i) ?? null) === (readCell(was, i) ?? null)
-    const column = t.columns.find((c) => c.id === p.col)!, l = rleExpand(sheet.rids), type = typeIn(column)
-    // (a text that stood among the numbers of a file has no note of its own. Sent as the new type alone, it would be read by that everywhere else, and stands here as it is.)
-    const plain = (i: number): boolean => { const v = readCell(data, i), node = rowNode(p.sheet, l[i]); return own.has(l[i]) || !isOdd(v, type) || !!this.typedOf(node, vKey(p.col), this.cellAuth(p.sheet, l[i], vKey(p.col), this.rowNames(node, p.col))) }
-    for (let i = 0; same && i < n; i++) same = plain(i)
-    return same ? null : { column, data: t.data[p.col] }
+  /** …and it is sent: what the column is now, and those cells, each as old as what it was made from (what somebody typed there meanwhile is newer, and goes back in) */
+  private mintRead(sh: string, c: string, patch: Partial<Column>, odd: ReadonlyArray<readonly [number, unknown]>, push: <T extends Op>(o: T) => T): void {
+    const n = colNode(sh, c)
+    this.ends.set(n, { ...this.ends.get(n), ...patch })
+    for (const [k, v] of Object.entries(patch)) {
+      this.wrote.add(`${n} ${k}`)
+      const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
+      this.setReg(n, k, [o.l, o.a])
+    }
+    if (!odd.length) return
+    const was = odd.map(([rid]) => this.ageAt(rowNode(sh, rid), vKey(c)))
+    const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh, col: c, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), from: runsOf(was) })
+    for (const [rid] of odd) this.setReg(rowNode(sh, rid), vKey(c), [o.l, o.a])
+    this.dated(o)
   }
-
+  /** By column, the patches of the step at hand that make links or choices of it, or neither again: all of it is said at the first of them */
+  private kindly(doc: DashDoc, sh: string, c: string, l: readonly Patch[]): boolean {
+    const t = tableOf(doc, sh), d = t?.data[c]
+    return !!d && d.enc !== 'pack' && l.some((p) => p.op === 'setColumn' && 'kind' in p.patch )
+  }
+  private asKind = new Map<string, Array<Extract<Patch, { op: 'setColumn' | 'setCells' }>>>()
   /** One `setComment` as per-PART registers on a virtual thread node — see
    *  commentsync.ts. */
   private mintThread(doc: DashDoc, p: Extract<Patch, { op: 'setComment' }>, push: <T extends Op>(o: T) => T): void {
@@ -5578,7 +5544,6 @@ export class DashSync {
     for (const [k, x] of was.aged) if (!this.aged.has(k)) this.aged.set(k, x)
     this.was_ = was.was_
     this.wasSize = was.wasSize
-    this.onlyType = was.onlyType
     this.again = was.again
     this.putIn = was.putIn
     // The sheets that are deleted come with nobody's state: this window's undo needs them as it had them.
@@ -6524,19 +6489,38 @@ export class DashSync {
       const to = was.kind === 'link' && is.kind !== 'link' && was.to ? tableOf(doc, was.to) : undefined
       return l.map((v) => (to && Array.isArray(v) && v.length ? namesOf(to, recordsIn(v)) || null : Array.isArray(v) ? this.readsAs(valOf(v, [0, ''], {}), is) : typeIn(was as Column) === typeIn(is) && isList(was as Column) === isList(is) ? v : this.readsAs(valOf(v, [0, ''], {}), is)))
     }
-    // A type taken back: what somebody else has written in the column since is read by the type it had, and stays. The step only knows what stood there then.
-    const back = (p: Extract<Patch, { op: 'setColumn' }>): Patch => {
-      const t = tableOf(doc, p.sheet), c = t?.columns.find((x) => x.id === p.col), d = p.data
-      if (!t || !c || !d || d.enc === 'pack' || p.patch.type === undefined || out.some((q) => q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col) || rleCount(t.rids) !== (d.enc === 'dict' ? d.idx : d.v).length) return p
-      const to = { ...c, ...p.patch } as Column, rids = rleExpand(t.rids), l = rids.map((rid, i) => {
-        // (what stood there then, read by the type of now, is what it would show if nobody had written in it)
-        const then = readCell(d, i) ?? null, had = readCell(t.data[p.col], i) ?? null, was = this.readsAs(valOf(clone(then), [0, ''], isOdd(then, typeIn(to)) ? { in: typeIn(to) } : {}), c) ?? null
-        return String(was) === String(had) || (this.typedOf(rowNode(p.sheet, rid), vKey(p.col), this.cellAuth(p.sheet, rid, vKey(p.col), this.rowNames(rowNode(p.sheet, rid), p.col)))?.v ?? null) === then ? then : this.readsAs(this.standing(t, p.col, i, rid), to) ?? null
+    // A type or a kind taken back: what somebody else has written in the column since is read by what it was, and stays. The step only knows what stood there then.
+    const back = (sh: string, c: string): Patch[] => {
+      const l = out.flatMap((p) => ((p.op === 'setCells' || p.op === 'setColumn') && p.sheet === sh && p.col === c ? [p] : [])), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c), d = t?.data[c]
+      if (!t || !col || !d || d.enc === 'pack' || (l.length > 1 && !this.kindly(doc, sh, c, l))) return l
+      const scratch = { sheets: [{ ...t, columns: [clone(col)], data: { [c]: clone(d) } }] } as unknown as DashDoc
+      for (const p of l) { if (p.op === 'setColumn' && p.data && p.data.enc !== 'pack' && rleCount(t.rids) !== (p.data.enc === 'dict' ? p.data.idx : p.data.v).length) return l; applyPatch(scratch, structuredClone(p)) }
+      const to = (scratch.sheets[0] as TableSheet).columns[0], then = (scratch.sheets[0] as TableSheet).data[c]
+      const on = rleExpand(t.rids).flatMap((rid, i): Array<[number, unknown]> => {
+        const n = rowNode(sh, rid), r = this.cellAuth(sh, rid, vKey(c), this.rowNames(n, c)), v0 = readCell(then, i) ?? null, v = isList(to) && !Array.isArray(v0) ? this.readsAs(valOf(v0, [0, ''], {}), to) ?? null : v0
+        // (it is choices by now, and was none then)
+        if (!same(v, v0)) return [[rid, v]]
+        if ([m.actor, this.actor, ''].includes((this.ageOf(n, vKey(c)) ?? r ?? [0, ''])[1]) || (r && r[1] === m.actor && r[0] >= m.from && r[0] <= m.l)) return [] // (nobody else wrote it, or this step did)
+        const e = this.typedOf(n, vKey(c), r), x = this.readsAs(this.standing(t, c, i, rid), to) ?? null
+        // (what stood there then, read as the column is now, is what it would show if nobody had written in it)
+        const was = this.readsAs(valOf(clone(v), [0, ''], isOdd(v, typeIn(to)) ? { in: typeIn(to) } : {}), col) ?? null
+        return same(x, v) || same(e?.v ?? null, v) || plainly(was) === plainly(readCell(d, i)) || (isList(to) !== isList(col) && plainly(x) === plainly(v)) ? [] : [[rid, x]]
       })
-      return l.every((v, i) => v === (readCell(d, i) ?? null)) ? p : { ...p, data: { enc: 'raw', v: l as Array<string | number | boolean | null> } }
+      if (!on.length) return l
+      const p = l[0], data = l.length === 1 && p.op === 'setColumn' ? p.data : undefined, at = new Map(on)
+      return data && data.enc !== 'pack' ? [{ ...p, data: { enc: 'raw', v: rleExpand(t.rids).map((rid, i) => (at.has(rid) ? at.get(rid) : readCell(data, i)) ?? null) as Array<string | number | boolean | null> } } as Patch]
+        : l.length > 1 ? [...l, { op: 'setCells', sheet: sh, col: c, rids: on.map(([rid]) => rid), v: on.map(([, v]) => v) }] : l
     }
-    return out.map((p) => (p.op === 'setColumn' && p.data ? back(p) : p.op === 'setCells' ? { ...p, v: now(p.sheet, p.col, p.v) }
-      : p.op === 'insertRows' && p.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([c, l]) => [c, now(p.sheet, c, l)])) } : p))
+    const did = new Set<string>()
+    return out.flatMap((p): Patch[] => {
+      if ((p.op === 'setColumn' || p.op === 'setCells') && own.has(`${p.sheet} ${p.col}`) && out.some((q) => q.op === 'setColumn' && q.sheet === p.sheet && q.col === p.col && (q.data || 'kind' in q.patch))) {
+        if (did.has(`${p.sheet} ${p.col}`)) return []
+        did.add(`${p.sheet} ${p.col}`)
+        return back(p.sheet, p.col)
+      }
+      return [p.op === 'setCells' ? { ...p, v: now(p.sheet, p.col, p.v) }
+        : p.op === 'insertRows' && p.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([c, l]) => [c, now(p.sheet, c, l)])) } : p]
+    })
   }
   /**
    * …with what it puts back in its place among what is there now: a row between the rows it stood between, a
@@ -6750,8 +6734,6 @@ export class DashSync {
   private was_ = new Map<string, { op: Op; from: NonNullable<OpBase['from']>; n: number; gone: boolean }>()
   private wasSize = 0
   private tookAt: { k: string; at: Map<string, Reg> } | null = null // (of the edit last asked for: an undo asks for all of one)
-  /** values that a change of type wrote only otherwise */
-  private onlyType = new Map<string, { r: Reg; o: Reg }>()
   /** a delete that was made again: as old as the one it repeats */
   private buried(n: string, op: Op): void { const d = this.tombs[n]; if (d && cmpReg(d, [op.l, op.a]) === 0) this.aged.set(`${n} \u2020`, { r: d, o: writtenAt(op, 1)[0] }) }
   /** Is this column or row deleted only because an earlier edit than this one was made again? */
@@ -6778,7 +6760,7 @@ export class DashSync {
   private bothHalves(sh: string, k: string, c: CellOverride): CellOverride | null { const col = k.slice(0, k.indexOf(':')), n = rowNode(sh, Number(k.slice(col.length + 1))); return ovMerge(this.kept(n, oKey(col), c) as CellOverride, this.kept(n, oPKey(col), c) as CellOverride, 2) }
   private agesOut(): Pick<SyncStateJSON, 'ages'> {
     const by = new Map<string, { sh: string; k: string; r: Reg; l: Array<[number, Reg]> }>()
-    for (const [at, { r, o }] of [...this.aged, ...this.onlyType]) {
+    for (const [at, { r, o }] of this.aged) {
       const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), x = n[0] === 'r' && k[1] === NS ? this.reg(n, k) : undefined
       if (!x || cmpReg(x, r) !== 0) continue
       const sh = nodeSheet(n), key = `${sh} ${k} ${r[0]} ${r[1]}`, g = by.get(key) ?? { sh, k, r, l: [] }
@@ -6815,7 +6797,7 @@ export class DashSync {
   }
   private ageOf(n: string, k: string): Reg | undefined { const x = this.reg(n, k), a = x && this.aged.get(`${n} ${k}`); return a && cmpReg(a.r, x) === 0 ? a.o : undefined }
   /** how old the value in this register is (nobody wrote it: before everything) */
-  private ageAt(n: string, k: string): Reg { const x = this.reg(n, k), t = x && this.onlyType.get(`${n} ${k}`); return this.ageOf(n, k) ?? (t && cmpReg(t.r, x) === 0 ? t.o : x) ?? [0, ''] }
+  private ageAt(n: string, k: string): Reg { return this.ageOf(n, k) ?? this.reg(n, k) ?? [0, ''] }
   /** …and how old the one is that it took the place of, which an undo of that edit puts back */
   private beforeIt(n: string, k: string): Reg { const x = this.reg(n, k); return (x && this.took(x, n, k)) ?? this.ageAt(n, k) }
   private took(x: Reg, n: string, k: string): Reg | undefined {
@@ -7638,6 +7620,8 @@ const parsed = new WeakMap<object, Group[] | null>()
 const groupsOf = (v: unknown): Group[] | null => { if (!v || typeof v !== 'object') return null; let g = parsed.get(v); if (g === undefined) parsed.set(v, g = readGroups(v)); return g }
 const idsAt = (a1: string): [number, number] | null => idsOf(a1) as [number, number] | null
 /** the same content, however its keys are ordered */
+/** a value as its bare words: `Al, Bo`, `al,bo` and the list of the two are one */
+const plainly = (v: unknown): string => (Array.isArray(v) ? v.join(',') : v === null || v === undefined ? '' : String(v)).toLowerCase().replace(/\s*,\s*/g, ',').trim()
 const same = (x: unknown, y: unknown): boolean => {
   const s = (_k: string, v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v)
   return JSON.stringify(x, s) === JSON.stringify(y, s)

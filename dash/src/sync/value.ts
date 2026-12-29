@@ -10,7 +10,7 @@
  * So a `Val` is made only by `valOf`, which has to be told the note, and is read only by `readVal`. Nothing else in sync calls
  * `readBack`; `scripts/test-dash-one-value.ts` holds both.
  */
-import { mayRead, readBack, wordOf } from '../import.ts'
+import { mayRead, optionsIn, readBack, wordOf } from '../import.ts'
 import type { Column, ColumnData, ColumnType, TableSheet } from '../model.ts'
 import type { Reg } from './crdt.ts'
 
@@ -61,6 +61,9 @@ export function sheetAsWritten(t: Pick<TableSheet, 'columns' | 'data'>): void {
 /** Would a column of this type make something else of it, by its text, that somebody may have meant as it is? */
 export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayRead(v) && readBack(v, type) !== v && !(type && asWritten(v, { type }) !== v)
 
+/** A text among choices is the choices that it says. (Among links it stays the text it is: which record is meant, only who made them links has said) */
+const choices = (v: unknown): string[] | null => { const l = optionsIn(wordOf(v)); return l.length ? l : null }
+
 /** What stands in the column as it is now. `called`: what this record is called there, if it has a name (`DashSync.nameOf`). */
 export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, called: (to: string, rid: number) => string | undefined): unknown {
   if (x.v === null || x.v === undefined || !col) return x.v
@@ -71,8 +74,9 @@ export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, 
     const as = x.v.some((y) => typeof y === 'number') ? x.as : {}
     if (!as || col.kind === (as.to === undefined ? 'multi' : 'link')) return x.v
     const text = (as.to === undefined ? x.v : recordsIn(x.v).map((rid) => called(as.to!, rid)).filter(Boolean)).join(', ')
-    return text === '' ? null : readBack(text, type)
+    return text === '' ? null : col.kind === 'multi' ? choices(text) : readBack(text, type)
   }
+  if (col.kind === 'multi') return choices(x.v)
   if (isList(col) && typeof x.v !== 'string') return readBack(x.v, type) // (also one that was typed as a number)
   const own = asWritten(x.v, col); if (own !== x.v) return own
   return x.in === type || (isText(x.in) && isText(type)) || !mayRead(x.v) ? x.v : readBack(x.v, type)
