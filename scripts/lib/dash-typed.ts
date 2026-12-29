@@ -12,7 +12,7 @@ const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/i
 const { rowLabel } = await import('../../dash/src/links.ts') as any
 
 type Reg = [number, string]
-interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; told?: boolean }
+interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; told?: boolean; shut?: boolean }
 const newer = (x: Reg, y: Reg): boolean => x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
 const READ = ['number', 'percent', 'bool', 'date', 'text']
 
@@ -31,8 +31,15 @@ export class Typed {
     ;(SyncSession as any).prototype.remember = function (ops: any[], ...x: any[]) { for (const o of ops) if (!me.all.has(`${o.a}:${o.s}`)) me.all.set(`${o.a}:${o.s}`, { o, undo: me.undoing }); if (me.ops) me.ops.push(...ops.filter((o) => o.a === this.actor && !o.re)); return was.call(this, ops, ...x) }
   }
   forget(): void { this.said = []; this.all.clear() }
+  private here(w: any, x: Said): boolean {
+    const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table')
+    return !!t?.columns.some((c: any) => c.id === x.col) && t.rids.some(([a, n]: any) => x.rid >= a && x.rid < a + n)
+  }
+  /** this window closes: what its person typed, now or in an earlier window of the file, and that stands in something deleted at that moment, no file holds (docs/dash-release.md) */
+  closes(w: any): void { const own = new Set([w.session.actor, ...w.session.state.selves ?? [], ...w.was ?? []]); for (const x of this.said) if (own.has(x.r[1]) && !this.here(w, x)) x.shut = true }
   /** what came over it */
   why(x: Said): string {
+    if (x.shut) return 'it stood in something deleted when its writer closed'
     const c = `c\u001f${x.sheet}\u001f${x.col}`, by = [...this.all.values()].filter(({ o }) => newer([o.l, o.a], x.r) && (o.hv ? (o.hv[x.r[1]] ?? 0) < x.s : true)), other = (o: any): boolean => o.a !== x.r[1]
     const redone = by.some(({ o, undo }) => o.op === 'ins' && o.n === c && (undo || o.re))
     if (!redone && by.some(({ o }) => o.op === 'ins' && o.n === c)) return 'a type or a kind given meanwhile'
@@ -73,7 +80,14 @@ export class Typed {
     const to = w.doc.sheets.find((x: any) => x.id === col.to) ?? w.doc.sheets.find((x: any) => x.kind === 'table' && x.id !== t.id)
     return v.map((x) => (typeof x === 'number' && to ? rowLabel(to, x) ?? '' : String(x))).filter(Boolean).join(', ')
   }
-  private madeOf(x: Said, is: unknown): boolean {
+  /** read by one type (or as choices) and then by another, as a column that had both would, or as a whole column is read, by which `1,234` is 1234 and `1/2/2024` a day: the same digits. Nothing else is a reading of it. */
+  private reads(typed: string, shown: string): boolean {
+    const by = (s: string): string[] => [...READ.map((q) => String(readBack(s, q))), s.split(',').map((x) => x.trim()).filter(Boolean).join(', ')]
+    const parts = (s: string): string => (s.match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b).join(), digits = (s: string): string => s.replace(/\D/g, '')
+    return shown !== '' && (by(typed).some((s) => by(s).includes(shown)) || (/^[\d\s.,/-]+$/.test(typed) && (digits(typed) === digits(shown) || (/^\d{4}-\d\d-\d\d/.test(shown) && parts(typed) === parts(shown)))))
+  }
+  private madeOf(x: Said, is: unknown, typed: string, shown: string): boolean {
+    if (!(Array.isArray(x.v) || Array.isArray(is) ? is !== null || typed === '' : this.reads(typed, shown))) return false
     for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) {
       const i = o.rids.indexOf(x.rid), of = o.on.flatMap(([n, l, a]: any) => Array.from({ length: n }, () => [l, a]))[i]
       if (of && of[0] === x.r[0] && of[1].split('!')[0] === x.r[1] && JSON.stringify(o.v[i]) === JSON.stringify(is)) return true
@@ -96,9 +110,9 @@ export class Typed {
       const each = (s: string): string => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))].join()
       if (shown === typed || (col.kind === 'multi' && Array.isArray(is) && shown.split(', ').join() === each(typed)) || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed)) continue
       // (a change of type or kind that somebody made of this very value: its edit says of which stamp each value was made (`on`), and that is what is shown)
-      if (this.madeOf(x, is)) continue
+      if (this.madeOf(x, is, typed, shown)) continue
       // (a link whose records are all deleted has no name to show in a column that is none of links any more)
-      if (is === null && Array.isArray(x.v) && x.v.every((q: any) => typeof q === 'number') && !w.doc.sheets.some((y: any) => y.kind === 'table' && y.id !== t.id && x.v && (x.v as number[]).some((q) => y.rids.some(([p, n]: any) => q >= p && q < p + n)))) continue
+      if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.every((q: any) => typeof q === 'number') && !w.doc.sheets.some((y: any) => y.kind === 'table' && y.id !== t.id && x.v && (x.v as number[]).some((q) => y.rids.some(([p, n]: any) => q >= p && q < p + n)))) continue
       const said = told.get(x.by) ?? told.set(x.by, [...x.by.toldOf ?? []]).get(x.by)!, at = said.findIndex((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))
       if (at >= 0) { said.splice(at, 1); continue }
       const why = this.why(x); this.causes.push(why)

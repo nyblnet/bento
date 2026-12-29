@@ -747,7 +747,7 @@ console.log('\nrandom lives')
     ages.forget(); typed.forget(); unsound = ''
     let broke = ''
     /** a number that stands as a text among numbers, in the spelling that a change of type writes: in no sum (test-dash-number-texts.ts) */
-    const asText = (w: any): string | null => { for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) if (['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi') { const d = t.data[c.id], v = (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: any) => { if (typeof v !== 'string') return false; const x = reads(v, c.type); return typeof x !== 'string' && String(x) === v }); if (v !== undefined) return `${t.id} ${c.id}: ${JSON.stringify(v)} is a text in a column of the type ${c.type}` } return null }
+    const asText = (w: any): string | null => { for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) if (['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi') { const d = t.data[c.id], v = (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: any) => { if (typeof v !== 'string') return false; const x = reads(v, c.type); return typeof x === (c.type === 'bool' ? 'boolean' : 'number') && String(x) === v }); if (v !== undefined) return `${t.id} ${c.id}: ${JSON.stringify(v)} is a text in a column of the type ${c.type}` } return null }
     const look = (when: unknown, l: any[]): void => { if (!broke) for (const w of l) { const x = ages.wrong(w) ?? asText(w); if (x) { broke = x; if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}): at step ${when}, ${w.session.actor}, ${x}`); return } } }
     for (let i = 0; i < steps; i++) {
       step = i; if (skip?.has(i)) continue
@@ -758,12 +758,12 @@ console.log('\nrandom lives')
       else if (k < 0.8) pump(w, 1 + Math.floor(rnd() * 3))
       else if (k < 0.86) files.push(keep(w))
       else if (k < 0.92) { if (w.tr) { pump(w); w.leave() } else { say?.('connect', '', w); room.connect(w) } }
-      else if (k < 0.96) { files.push(keep(w)); w.close(); wins.splice(wins.indexOf(w), 1) } // saved, and closed
+      else if (k < 0.96) { files.push(keep(w)); typed.closes(w); w.close(); wins.splice(wins.indexOf(w), 1) } // saved, and closed
       else if (w.tr && !w.tr.box.length) { say?.('upload', '', w); room.upload(w) }
     }
     step = steps
     // everybody saves; every file there ever was is opened, and is live
-    for (const w of wins) { files.push(keep(w)); w.close() }
+    for (const w of wins) { files.push(keep(w)); typed.closes(w); w.close() }
     step++; const all = files.slice(-6).filter((_, i) => !skip?.has(LAST + i)).map((f) => open(f)); step++
     for (const w of all) room.connect(w)
     for (let i = 0; i < 6; i++) for (const w of all) pump(w)
@@ -818,7 +818,7 @@ console.log('\nrandom lives')
       if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
       if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
-    { const shownAgain = [...all, late].some((w) => typed.lost(w).some((x) => !lost_.includes(x))); if (shownAgain) typedLater++; if (lost_.length) { typedLost.push(`${seed} (${steps}): ${lost_.join('; ')}`); if (process.env.TYPED && lost_.some((x) => !x.startsWith('[who typed it has left'))) how ??= 'typed lost' } } // (TYPED=1: a life that loses something typed counts as one that ends apart, for `--shrink`)
+    { const shownAgain = [...all, late].some((w) => typed.lost(w).some((x) => !lost_.includes(x))); if (shownAgain) typedLater++; if (lost_.length) { typedLost.push(`${seed} (${steps}): ${lost_.join('; ')}`); if (process.env.TYPED && lost_.some((x) => !/^\[(?:who typed it has left|it stood in something deleted)/.test(x))) how ??= 'typed lost' } } // (TYPED=1: a life that loses something typed counts as one that ends apart, for `--shrink`)
     for (const w of [...all, late]) w.close()
   
     return how
@@ -849,8 +849,9 @@ console.log('\nrandom lives')
   for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
   console.log(`TYPED LOST in ${typedLost.length} of ${SEEDS}; and in ${typedLater} once this rig had shown every deleted dataset again`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
-  // (Two limits are left, docs/dash-release.md: its writer has left for good; or it stood in something that was deleted when its writer closed. The second is one life in some hundred.)
-  { const more = typedLost.filter((x) => !/^\S+ \(\d+\): \[who typed it has left for good\][^[]*$/.test(x)); ok(ONLY > 0 || more.length <= Math.max(3, SEEDS / 100), `what was typed last stands: ${more.length} of ${SEEDS} lives lose something whose writer has not left for good`, ) }
+  // (Two limits are left, docs/dash-release.md: nobody has opened its writer's file again; or it stood in something that was deleted when its writer closed. Nothing else may be lost, not once.)
+  { const of = (what: string): string[] => typedLost.filter((x) => (x.match(/\[[^\]]*\] \S+ \S+: /g) ?? []).some((y) => y.startsWith(what))), other = typedLost.filter((x) => (x.match(/\[[^\]]*\] \S+ \S+: /g) ?? []).some((y) => !/^\[(?:who typed it has left for good|it stood in something deleted when its writer closed)\]/.test(y)))
+    const shut = of('[it stood in something deleted'); ok(ONLY > 0 || !other.length, `what was typed last stands: ${other.length} of ${SEEDS} lives lose something in another way than the two that are known${other.length ? ` (${other.slice(0, 5).map((x) => x.slice(0, 200)).join(' | ')})` : ''}`); ok(ONLY > 0 || shut.length <= Math.max(3, SEEDS / 100), `…and ${shut.length} because it stood in something deleted when its writer closed`) }
   ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
   console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, or with the old and the new name of a record that was deleted for a while${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart (docs/dash-release.md)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)

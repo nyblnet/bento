@@ -48,7 +48,8 @@ const COUNTED = new Set<ColumnType | undefined>(['number', 'money', 'percent', '
 export function asWritten(v: unknown, col: Pick<Column, 'type' | 'kind'> | undefined): unknown {
   if (typeof v !== 'string' || !col || !COUNTED.has(col.type) || isList(col) || !mayRead(v)) return v
   const x = readBack(v, col.type)
-  return typeof x !== 'string' && wordOf(x) === v ? x : v
+  // (the column's own kind of value: a text `5` among checkboxes, or `true` among numbers, may be meant as the text)
+  return typeof x === (col.type === 'bool' ? 'boolean' : 'number') && wordOf(x) === v ? x : v
 }
 /** …for all that a column holds: the same object, if there is no such text in it */
 export function columnAsWritten(d: ColumnData, col: Pick<Column, 'type' | 'kind'> | undefined): ColumnData {

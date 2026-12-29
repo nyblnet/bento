@@ -459,14 +459,12 @@ export function readCell(data: ColumnData | undefined, row: number): unknown {
  * texts, and everybody hears of the numbers. It is asked of the end: in the middle a column can still be one of numbers that is one of links by the end.
  * (It was done unseen by each patch for half a day, and two windows differed after an undo and a redo.)
  */
-/** a value as every change of type and every colleague has it in this column (`asWritten`, `alien`) */
-const ownOf = (v: unknown, c: Column): unknown => { const x = asWritten(v, c); return isList(c) || c.type === 'text' || c.type === 'enum' || x === null || x === undefined ? x : alien(x, c.type) }
 export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
   const at = (sheet: string, col: string): string => `${sheet} ${col}`, turned = new Map<string, { sheet: string; col: string }>()
   for (const p of list) if (p.op === 'setColumn' && (p.data !== undefined || 'type' in p.patch || 'kind' in p.patch)) turned.set(at(p.sheet, p.col), { sheet: p.sheet, col: p.col })
   const colOf = (sheet: string, col: string): Column | undefined => (doc.sheets.find((s) => s.id === sheet && s.kind === 'table') as TableSheet | undefined)?.columns.find((c) => c.id === col)
   // (…and a text that is written among choices is those choices, as for everybody who hears of it)
-  const one = (v: unknown, c: Column): unknown => (c.kind === 'multi' && v !== null && v !== undefined && !Array.isArray(v) ? choices(v) : ownOf(v, c))
+  const one = (v: unknown, c: Column): unknown => (c.kind === 'multi' && v !== null && v !== undefined && !Array.isArray(v) ? choices(v) : asWritten(v, c))
   const read = (l: unknown[], c: Column | undefined): unknown[] => (c && l.some((v) => one(v, c) !== v) ? l.map((v) => one(v, c)) : l)
   let out = list.map((p): Patch => {
     if (p.op === 'setCells') { if (turned.has(at(p.sheet, p.col))) return p; const v = read(p.v, colOf(p.sheet, p.col)); return v === p.v ? p : { ...p, v } }
@@ -489,7 +487,7 @@ export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
     const one = { sheets: [{ ...s, cells: undefined, columns: s.columns.filter((c) => c.id === col).map((c) => ({ ...c })), data: { [col]: structuredClone(d) } }] } as unknown as DashDoc, t = one.sheets[0] as TableSheet
     try { for (const p of mine) applyPatch(one, structuredClone(p)) } catch { continue } // (the step is refused as a whole, where it is made)
     const c = t.columns[0], now = c && t.data[col]; if (!c || !now || now.enc === 'pack') continue
-    const rids = expandRids(t), l = rids.flatMap((rid, i) => { const v = readCell(now, i), x = ownOf(v, c); return x === v ? [] : [[rid, x] as const] })
+    const rids = expandRids(t), l = rids.flatMap((rid, i) => { const v = readCell(now, i), x = asWritten(v, c); return x === v ? [] : [[rid, x] as const] })
     if (l.length) out = [...out, { op: 'setCells', sheet: id, col, rids: l.map(([rid]) => rid), v: l.map(([, x]) => x) } as Patch]
   }
   return out

@@ -1669,7 +1669,7 @@ export class DashSync {
     s.partial = !!j.cut
     for (const o of Array.isArray(j.mvs) ? j.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && s.moved(o)) s.heardMoves.set(moveId(o), { seq: 0, l: -1 })
     s.undosIn(j.undos, s.vv)
-    s.takenBy(j.taken)
+    s.takenBy(j.taken, s.vv)
     s.mineDue = Array.isArray(j.mine) ? j.mine : null
     s.knewIn(j.knew)
     for (const id of Array.isArray(j.thin) ? j.thin : []) s.suspect(id)
@@ -4682,7 +4682,7 @@ export class DashSync {
     // (one that is in what is here already, though it is not kept any more, is no news: formulas written since know of it)
     for (const o of Array.isArray(rstate.mvs) ? rstate.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && o.s > (this.vv[o.a] ?? 0)) this.moved(o)
     this.undosIn(rstate.undos, rstate.vv ?? {})
-    this.takenBy(rstate.taken)
+    this.takenBy(rstate.taken, rstate.vv ?? {})
     this.knewIn(rstate.knew)
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
@@ -7031,14 +7031,12 @@ export class DashSync {
    */
   private undosOut(): Pick<SyncStateJSON, 'undos' | 'taken'> {
     const by = new Map<string, { base: Pick<CellOp, 'a' | 's' | 'l' | 'sh'>; col: string; l: Array<[number, Val]>; w: Map<number, Reg>; o: Map<number, Reg> }>(), bare = new Map<string, { h: [string, string, number, string]; l: number[] }>()
-    let left = 5000
+    let left = 5000 // (values. What is over that is said as taken back, and asked for)
     for (const [at, y] of [...this.withdrawn].reverse()) {
-      if (left <= 0) break
       const [n, k, w] = nodeAndKey(at), sh = nodeSheet(n), col = keyCol(k), rid = Number(nodeTail(n)), t = tableOf(this.doc, sh), x = this.ageOf(n, k) ?? this.reg(n, k), of: Reg = [Number(w.slice(0, w.indexOf(','))), w.slice(w.indexOf(',') + 1)]
       if (!t || !x || !t.columns.some((c) => c.id === col) || !rleHas(t.rids, rid)) continue
-      left--
       const e = this.instead(n, k, of)!
-      if (!e.x || regNewer(x, of)) { const h: [string, string, number, string] = [sh, col, ...of], id = JSON.stringify(h); (bare.get(id) ?? bare.set(id, { h, l: [] }).get(id)!).l.push(rid); continue }
+      if (!e.x || regNewer(x, of) || left-- <= 0) { const h: [string, string, number, string] = [sh, col, ...of], id = JSON.stringify(h); (bare.get(id) ?? bare.set(id, { h, l: [] }).get(id)!).l.push(rid); continue }
       const id = JSON.stringify([y.by, sh, col]), g = by.get(id) ?? by.set(id, { base: { a: y.by[0], s: y.by[1], l: y.by[2], sh }, col, l: [], w: new Map(), o: new Map() }).get(id)!
       if (g.w.has(rid)) continue
       g.l.push([rid, e.x]); g.w.set(rid, of); g.o.set(rid, e.o)
@@ -7046,19 +7044,19 @@ export class DashSync {
     const l = [...by.values()].reverse().flatMap((g) => cellOps(g.base, g.col, g.l).map((o): CellOp => this.unnamed({ ...o, from: runsOf(o.rids.map((x) => g.o.get(x)!)), back: runsOf(o.rids.map((x) => g.w.get(x)!)) }) as CellOp))
     return { ...(l.length ? { undos: l } : {}), ...(bare.size ? { taken: [...bare.values()].reverse().map(({ h, l }) => [...h, rleCompress(l.sort((p, q) => p - q))]) } : {}) }
   }
-  private takenBy(l: unknown): void {
-    let left = 5000
-    for (const e of Array.isArray(l) ? l.slice(-5000) as unknown[] : []) {
+  private takenBy(l: unknown, vv: Record<string, number>): void {
+    let left = UNDOS_KEPT // (as many as a copy keeps: a state says that it has heard the whole of an undo)
+    for (const e of Array.isArray(l) ? l.slice(-UNDOS_KEPT) as unknown[] : []) {
       const [sh, c, x, a, rids] = Array.isArray(e) ? e as unknown[] : []
-      if (typeof sh !== 'string' || typeof c !== 'string' || !isStamp([x, a], MAX_L) || (a as string).length > 200 || !Array.isArray(rids)) continue
+      if (typeof sh !== 'string' || typeof c !== 'string' || !isStamp([x, a], MAX_L) || (a as string).length > 200 || !(vv[a as string] > 0) || !Array.isArray(rids)) continue
       for (const run of rids as unknown[]) { const [p, k] = Array.isArray(run) ? run as unknown[] : []; if (Number.isSafeInteger(p) && Number.isSafeInteger(k)) for (let i = 0; i < (k as number) && left-- > 0; i++) { const at = `${rowNode(sh, (p as number) + i)} ${vKey(c)} ${x},${a}`; if (!this.withdrawn.has(at)) this.withdrawn.set(at, { o: [0, ''], by: ['', 0, 0] }) } }
     }
     if (this.withdrawn.size) this.sweep = true
   }
   /** (only of edits that whoever sends this has heard of) */
   private undosIn(l: unknown, vv: Record<string, number>): void { for (const o of Array.isArray(l) ? l.slice(-5000) : []) if (validOp(o) && o.op === 'cell' && !hasUnsafeKeys(o) && !isUnsafeOp(o) && o.s <= (vv[o.a] ?? 0)) this.takesBack(o); this.sweep = this.withdrawn.size > 0 }
-  /** …if it is newer than what an undo would put back there */
-  private without_(n: string, k: string): (Val & { o: Reg }) | undefined { if (this.again__(n, k)) return undefined; const e = this.beneath.get(`${n} ${k}`), x = this.ownAt(n, k), t = x && this.took(x, n, k); return e && t && regNewer(e.o, t) && !this.withdrawn.has(`${n} ${k} ${e.o}`) ? e : undefined }
+  /** …if it is newer than what an undo would put back there (or is that already: the undo before this one brought it, and the next one leaves it) */
+  private without_(n: string, k: string): (Val & { o: Reg }) | undefined { if (this.again__(n, k)) return undefined; const e = this.beneath.get(`${n} ${k}`), x = this.ownAt(n, k), t = x && this.took(x, n, k); return e && t && (regNewer(e.o, t) || (cmpReg(e.o, t) === 0 && !!this.was_.get(x.join(' '))?.undo)) && !this.withdrawn.has(`${n} ${k} ${e.o}`) ? e : undefined }
   private before_(n: string, k: string): Reg | undefined { const x = this.ownAt(n, k); return this.without_(n, k)?.o ?? (x && this.took(x, n, k)) }
   /** the edit of this person's that a value is of, also when somebody else has put it back in */
   private ownAt(n: string, k: string): Reg | undefined { const x = this.reg(n, k), o = this.ageOf(n, k); return x && o && o[1] === this.actor ? o : x }

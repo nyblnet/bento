@@ -12,7 +12,7 @@
 import { Win, copy, sharedBook } from './lib/dash-live-room.ts'
 import { Typed, later } from './lib/dash-typed.ts'
 const { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any
-const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any, { readBack } = await import('../dash/src/import.ts') as any
+const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any, { asWritten } = await import('../dash/src/sync/value.ts') as any
 const F: any = await sharedBook(); F.sheets = F.sheets.filter((s: any) => s.id === 't')
 F.sheets.push({ id: 'z', name: 'Z', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }], data: { n: { enc: 'raw', v: ['2', 'Bo', '007'] } } })
 const prng = (a: number) => (): number => { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
@@ -46,7 +46,7 @@ for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) {
   later(10); all(5)
   const l = W.map(text), c = C(W[0]), say = (): string => `${seed}: ${type}${c0.seen ? ', guessed,' : ''} ${JSON.stringify(v)}: ${acts.join(', ')} => ${l.join(' | ')}`
   if (l.some((x) => x !== l[0]) || W.some((w) => JSON.stringify(T(w).rids) !== JSON.stringify(T(W[0]).rids))) apart.push(say())
-  else if (c && ['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi' && JSON.parse(l[0].slice(l[0].indexOf('['))).some((x: any) => { if (typeof x !== 'string') return false; const y = readBack(x, c.type); return typeof y !== 'string' && String(y) === x })) texts.push(say())
+  else if (c && ['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi' && JSON.parse(l[0].slice(l[0].indexOf('['))).some((x: any) => asWritten(x, c) !== x)) texts.push(say())
   const lost = [...new Set(W.flatMap((w) => typed.lost(w)))]; if (lost.length) gone.push(`${say()} || ${lost.join('; ')}`)
   for (const w of W) w.close()
 }

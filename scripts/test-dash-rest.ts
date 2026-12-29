@@ -12,6 +12,7 @@
 
 import type { Any } from './lib/dash-people.ts'
 const { Person, dice, copy, canon, asked } = await import('./lib/dash-people.ts') as Any
+const { later } = await import('./lib/dash-typed.ts') as Any
 const { kindPatches } = await import('../dash/src/kinds.ts') as Any
 
 const RUNS = Number(process.env.RUNS ?? 1500), ONLY = Number(process.env.ONLY ?? 0), FROM = ONLY || Number(process.env.FROM ?? 1)
@@ -49,6 +50,7 @@ function life(seed: number): { most: number; why: string | null } {
     if (i === 6) old = { of: all[0], doc: copy(all[0].store.doc), state: copy({ ...all[0].sync.toJSON(), ...all[0].sync.mineOut?.() }), at: log.length, to: copy(box.get(all[0])) }
     // (one closes: what they have written has gone out, and what was on its way to them is heard by nobody)
     if (i === 12) { const q = all[1]; send(q); all.splice(1, 1); box.delete(q); say(q.name, 'closes') }
+    if (R() < 0.05) { say('ten minutes go by'); later(11) }
     const p = all[I(all.length)]; if (R() < 0.55) act(p); else hear(p)
     send(p)
   }
@@ -77,12 +79,15 @@ const ok = (c: boolean, m: string, more?: unknown): void => { if (!c) failed++; 
     const d = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [{ id: 't', name: 'T', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'c', name: 'C', type }], data: { k: { enc: 'raw', v: ['p', 'q', 'r'] }, c: { enc: 'raw', v: [...start] } } }] })
     const ps = [...'abc'].map((x) => new Person(x, d())), state = (): void => { for (const p of ps) for (const q of ps) if (p !== q) p.merge(new Person(q.name, copy(q.store.doc), copy(q.sync.toJSON()))) }
     const talk = (): void => { for (let i = 0; i < 30; i++) { const m = ps.map((p) => p.mail()); if (!m.some((l) => l.length)) { asked(ps); if (!ps.some((p) => p.out.length)) return; continue } ps.forEach((p, j) => m.forEach((l, k) => { if (k !== j && l.length) p.hear(copy(l)) })) } }
-    for (const x of acts.split(' ')) { const p = ps['abc'.indexOf(x[0])]; if (x === '|') talk(); else if (x === 'S') { state(); talk() } else if (x.endsWith('U')) p.store.undo(); else if (x.endsWith('away')) p.c({ op: 'removeColumn', sheet: 't', col: 'c' }); else p.c({ op: 'setCells', sheet: 't', col: 'c', rids: [Number(x[2])], v: [Number(x.slice(4)) || x.slice(4)] }) }
+    for (const x of acts.split(' ')) { const p = ps['abc'.indexOf(x[0])]; if (x === '|') talk(); else if (x === 'T') later(11); else if (x === 'S') { state(); talk() } else if (x[1] === '!') { const q = p, m = q.mail(); ps['abc'.indexOf(x[0])] = new Person(`${q.name}2`, copy(q.store.doc), copy({ ...q.sync.toJSON(), ...q.sync.mineOut?.() })); for (const o of ps) if (o.name[0] !== x[0] && m.length) o.hear(copy(m)) } else if (x.endsWith('U')) p.store.undo(); else if (x.endsWith(':R')) p.store.redo(); else if (x.endsWith('away')) p.c({ op: 'removeColumn', sheet: 't', col: 'c' }); else p.c({ op: 'setCells', sheet: 't', col: 'c', rids: [Number(x[2])], v: [Number(x.slice(4)) || x.slice(4)] }) }
     if (byState) state(); talk(); return ps.map((p) => p.sh('t').data.c.v)
   }
   for (const [start, type, acts, want, byState] of [
     [[2, '12%', 4], 'number', 'b:2=x | b:U a:2=y a:U', [2, '12%', 4]], [[true, false, true], 'bool', 'a:2=A | a:U b:2=B S b:U', [true, false, true]], [[2, 3, 4], 'number', 'b:3=x S b:U c:3=y c:U', [2, 3, 4], true],
     [[true, false, true], 'bool', 'a:1=x | b:1=y b:U a:U', [true, false, true], true], [[2, 3, 4], 'number', 'b:2=x | c:away c:U b:U', [2, 3, 4], true], [[2, 3, 4], 'number', 'b:1=9 b:U a:1=8 | a:U', [2, 3, 4]], [[2, 3, 4], 'number', 'a:1=x b:1=y | b:U', ['x', 3, 4]],
+    // what an undo said is known to a file and to a state, also long after; and an undo leaves what a colleague typed, however many there are, while what is done again is one's own
+    [['2', '3', '7'], 'text', 'a:2=x | a:U b:2=y | c! b:U', ['2', '3', '7']], [['2', '3', '7'], 'text', 'a:2=x | a:U b:2=y T S b:U', ['2', '3', '7']],
+    [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y a:1=z | b:U b:U', ['z', 3, 'p']], [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y b:1=w a:1=z | b:U | b:U | b:U', ['z', 3, 'p'], true], [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y a:1=z | b:U b:U b:R b:R', ['y', 3, 'p']],
   ] as Any) { const l = one(start, type, acts, byState); ok(l.every((v) => JSON.stringify(v) === JSON.stringify(want)), `${acts}${byState ? ', and in the end by state' : ''}: ${JSON.stringify(want)} for all three`, l) }
   // one person: a value in a column of another type is what it was after any other type or kind and back
   const { setColumnType } = await import('../dash/src/store.ts') as Any, { readAs } = await import('../dash/src/cellprops.ts') as Any
@@ -91,6 +96,15 @@ const ok = (c: boolean, m: string, more?: unknown): void => { if (!c) failed++; 
     if (['multi', 'url', 'link'].includes(to)) p.c(kindPatches(p.store.doc, p.sh('t'), p.sh('t').columns[0], to, { to: 'z' })); else setColumnType(p.store, 't', 'b', to, () => {}, readAs)
     const n = p.store.undoStack.length; if (n > 1) p.store.undo(); if (at() !== was) ok(false, `${JSON.stringify(v)} in a column of the type ${type}, made ${to} and undone: ${at()}, not ${was}`)
   }
+  // a text that somebody means as text (`'5` in a grid) stays it where the column is of another type, for everybody, after typing over it, and after another type and its undo
+  { const wrong: string[] = []; for (const [type, l] of [['date', ['5', 'true']], ['bool', ['5']], ['number', ['true']], ['percent', ['true']], ['money', ['true']]] as Any) for (const v of l) for (const to of ['text', 'date', 'bool', 'number'].filter((x) => x !== type)) {
+      const [p, q] = ['a', 'b'].map((x) => { const p = new Person(x, book()), c = p.sh('t').columns[0]; c.type = c.seen = type; p.sh('t').data.b.v = [null, null, null]; return p }), put = (x: Any): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [x] }), hear = (): void => q.hear(p.mail()), see = (when: string): void => { for (const w of [p, q]) if (w.sh('t').data.b.v[0] !== v) wrong.push(`${JSON.stringify(v)} in ${type}, ${when}: ${JSON.stringify(w.sh('t').data.b.v[0])}`) }
+      put(v); hear(); see('put in'); put('w'); p.store.undo(); hear(); see('typed over and undone'); setColumnType(p.store, 't', 'b', to, () => {}, readAs); hear(); p.store.undo(); hear(); see(`made ${to} and undone`) }
+    ok(!wrong.length, 'a text among days, checkboxes or numbers that is meant as text stays text', wrong) }
+  // …and an undo of many cells is known whole from a state
+  { const N = 6000, d = (): Any => { const x = book(); x.sheets[1].rids = [[1, N]]; x.sheets[1].nextRid = N + 1; for (const c of COLS) x.sheets[1].data[c] = { enc: 'raw', v: Array(N).fill(c === 'b' ? 1 : 'x') }; return x }, [a, b] = ['a', 'b'].map((x) => new Person(x, d())), all = Array.from({ length: N }, (_, i) => i + 1), fill = (p: Any, v: number): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: all, v: all.map(() => v) }), state = (p: Any): Any => new Person(p.name, copy(p.store.doc), copy(p.sync.toJSON()))
+    fill(a, 77); b.hear(a.mail()); a.store.undo(); fill(b, 88); b.merge(state(a)); a.merge(state(b)); a.mail(); b.mail(); b.store.undo(); for (let i = 0; i < 6; i++) { a.hear(b.mail()); b.hear(a.mail()); asked([a, b]) }
+    const n = [a, b].map((p) => { const x = p.sh('t').data.b; return all.filter((_, i) => (x.enc === 'dict' ? x.dict[x.idx[i]] : x.v[i]) !== 1).length }); ok(n.every((x) => !x), `6,000 cells filled and taken back by one, filled by the other meanwhile, exchanged by state, and taken back too: as before, for both`, n) }
   // what was taken back is in no state and in no file; nobody can take back what another person wrote; and many undos in a large dataset take no time
   { const p = new Person('a', book()), set = (v: Any): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [v] }); set('SECRET'); set('x'); p.store.undo(); p.store.undo(); ok(!JSON.stringify(p.sync.toJSON()).includes('SECRET'), 'a text typed over, and both taken back: it is in no state') }
   // …and where somebody has typed since, only that there was an undo is said, to a colleague, a file and whoever only reads, at once and for good; a colleague's undo asks for what stands instead
