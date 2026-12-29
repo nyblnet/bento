@@ -162,7 +162,9 @@ function check(name: string, names = ['p', 'q']): void {
   if (turn++ % OF === PART - 1) for (const ahead of ['', 'p', 'q']) for (first of names) { atOnce = again = false; if (!one(name, ahead)) return; if (again) { atOnce = true; one(name, ahead) } } }
 /** WHAT LEAVES A WINDOW says of a value no type but the one it was written by. Nothing here is typed that its column would have otherwise (but for `W`), so no edit has a type to say. */
 const falseNote = (l: any[]): string => { const o = l.find((x) => x.in); return o ? `an edit says of ${JSON.stringify(o.v ?? o.vals)} that it is of the type ${JSON.stringify(o.in)}` : '' }
-/** …and what is sent again is the value of the edit that it is sent for, and says of it what that said. (An age of 0 names no edit: it is of the file, or was handed back without a time.) */
+/** …and what is sent again is the value of the edit that it is sent for, and says of it what that said. (An age of 0 names no edit: it is of the file, or was handed back without a time.)
+ *  KEEP THIS, also when it looks as if nothing could break it: on 2026-12-29 it was nearly left out, as the first exchange of two people never does. It is the next one, after
+ *  somebody has heard a type and its undo, that sent a typed `1,200.5` on as `1200.5`. */
 function notAsSaid(l: any[]): string {
   const first = new Map<string, Set<string>>(), aged = (o: any): string[] => (o.from ?? []).flatMap(([n, x, who]: any) => Array.from({ length: n }, () => `${x} ${who}`)), each = (o: any, f: (at: string, says: string, i: number) => void): void => { if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => f(`${o.sh} ${o.col} ${rid}`, `${JSON.stringify(o.v[i] === null || Array.isArray(o.v[i]) ? o.v[i] : String(o.v[i]))} ${o.in?.[o.col] ?? ''}`, i)) }
   for (const o of l) if (!o.re) { const from = aged(o); each(o, (at, says, i) => { for (const x of [`${o.l} ${o.a}`, from[i]]) first.set(`${at} ${x}`, (first.get(`${at} ${x}`) ?? new Set()).add(says)) }) } // (a change of type writes a value as its column has it then, and that is as old as it was)
