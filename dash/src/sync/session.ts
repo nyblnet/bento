@@ -1471,7 +1471,7 @@ export class SyncSession {
       return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o) } // (who shows it again asks for what it was)
     }
     const log = (gone.size ? unsent.map(said) : unsent).map((o) => this.state.unnamed(o))
-    const state = this.state.toJSON(false, false)
+    const { undos: _u, ...rest } = this.state.toJSON(false, false), state = { ...rest, ...this.state.undosOut(true) }
     const whole: SavedSync = { ...state, ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)
     if (text.length > budget) {

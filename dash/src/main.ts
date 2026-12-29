@@ -3405,7 +3405,7 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
 interface Notice { message: string; action?: { label: string; run: () => void }; actions?: Array<{ label: string; run: () => void }> }
 
 function tell(host: HTMLElement, n: Notice): void {
-  untilSeen.set(host, [...untilSeen.get(host) ?? [], n].slice(-5))
+  untilSeen.set(host, [...untilSeen.get(host) ?? [], n])
   showFindings(host, [])
 }
 function showFindings(host: HTMLElement, given: Notice[]): void {

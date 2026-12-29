@@ -73,9 +73,17 @@ export class Typed {
     const to = w.doc.sheets.find((x: any) => x.id === col.to) ?? w.doc.sheets.find((x: any) => x.kind === 'table' && x.id !== t.id)
     return v.map((x) => (typeof x === 'number' && to ? rowLabel(to, x) ?? '' : String(x))).filter(Boolean).join(', ')
   }
+  private madeOf(x: Said, is: unknown): boolean {
+    for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) {
+      const i = o.rids.indexOf(x.rid), of = o.on.flatMap(([n, l, a]: any) => Array.from({ length: n }, () => [l, a]))[i]
+      if (of && of[0] === x.r[0] && of[1].split('!')[0] === x.r[1] && JSON.stringify(o.v[i]) === JSON.stringify(is)) return true
+    }
+    return false
+  }
   causes: string[] = []
   /** each cell of this window that does not show what was typed there last, though its writer was not told */
   lost(w: any): string[] {
+    const told = new Map<any, string[]>() // (one notice is about one value)
     const last = new Map<string, Said>(), out: string[] = []; this.causes = []
     // (what never reached this window, as its writer closed before anybody heard of it, is not lost by anybody here)
     for (const x of this.said) { if (x.gone || (w.session.state.vv[x.r[1]] ?? 0) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
@@ -87,7 +95,12 @@ export class Typed {
       // (a text among choices is the choices that it says, each of them once)
       const each = (s: string): string => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))].join()
       if (shown === typed || (col.kind === 'multi' && Array.isArray(is) && shown.split(', ').join() === each(typed)) || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed)) continue
-      if (x.by.toldOf?.some((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))) continue
+      // (a change of type or kind that somebody made of this very value: its edit says of which stamp each value was made (`on`), and that is what is shown)
+      if (this.madeOf(x, is)) continue
+      // (a link whose records are all deleted has no name to show in a column that is none of links any more)
+      if (is === null && Array.isArray(x.v) && x.v.every((q: any) => typeof q === 'number') && !w.doc.sheets.some((y: any) => y.kind === 'table' && y.id !== t.id && x.v && (x.v as number[]).some((q) => y.rids.some(([p, n]: any) => q >= p && q < p + n)))) continue
+      const said = told.get(x.by) ?? told.set(x.by, [...x.by.toldOf ?? []]).get(x.by)!, at = said.findIndex((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))
+      if (at >= 0) { said.splice(at, 1); continue }
       const why = this.why(x); this.causes.push(why)
       out.push(`[${why}] ${k}: ${JSON.stringify(x.v)} was typed last (${x.r.join('.')}), and ${JSON.stringify(is)} is shown; nobody was told`)
     }

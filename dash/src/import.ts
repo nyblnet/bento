@@ -558,8 +558,12 @@ export function optionsIn(v: unknown): string[] {
   return out
 }
 
-/** What a column of this type has for a value that is none of its own: its text (a 2 among days or checkboxes, a yes among numbers). So what is shown depends on what was typed, and not on what the column was in between. */
-export const alien = (v: unknown, type: ColumnType | undefined): unknown => (typeof v === (type === 'bool' ? 'number' : type === 'date' ? 'number' : 'boolean') || (type === 'date' && typeof v === 'boolean') ? wordOf(v) : v)
+/** What a column of this type has for a value that is none of its own: a 5 among days or checkboxes is the number, a yes among numbers is that, and a text in the very
+ *  spelling of one of them is it. So what is shown depends on what was typed, and not on what the column was in between. */
+export const alien = (v: unknown, type: ColumnType | undefined): unknown => {
+  if (typeof v !== 'string' || type === undefined || type === 'text' || type === 'enum') return v
+  return v === 'true' || v === 'false' ? v === 'true' : /^-?\d/.test(v) && wordOf(Number(v)) === v ? Number(v) : v
+}
 
 /**
  * Build a table sheet from delimited text.

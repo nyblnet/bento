@@ -245,7 +245,9 @@ function one(name: string, ahead: string): boolean {
     for (const [how, z] of [['edits', w], ['edits one by one', edits(fresh(), [...a, ...b, ...x.more])], ['edits, and that one’s echo by itself', once(once(fresh(), [...a, ...b]), x.more)], ['the file of the other, then edits', v]] as Array<[string, any]>) {
       ways++
       const got = told(z), kind = `when _ has closed: ${how}`
-      if (z === v && got !== x.told && own(v).length && !typed.lost(v).length) { wrote++; z.close(); continue }
+      if (z === v && got !== x.told && own(v).length && !typed.lost(v).length) { // (…and whoever hears what it wrote shows the same as it)
+        const y = once(fresh(), [...a, ...b, ...x.more, ...own(v)]); if (told(y, false) === told(v, false)) { wrote++; y.close(); z.close(); continue } y.close()
+      }
       if (got !== x.told && !z.session.state.wants.length) { failures++; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); if (kinds.get(kind)! <= 3) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], when ${'pq'[1 - i]} has closed, ${how}:\n        ${got}\n        ${x.told} (${'pq'[i]})`) }
       z.close()
     }

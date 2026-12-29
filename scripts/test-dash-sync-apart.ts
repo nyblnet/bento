@@ -706,7 +706,9 @@ console.log('\nrandom lives')
     // (from here on dash has guessed some of the types, and they are changed as the menu does it)
     if (seed >= GUESSED) for (const t of start.sheets) if (t.kind === 'table') for (const c of t.columns) if (!c.kind && (seed + c.id.charCodeAt(0)) % 3) c.seen = c.type
     const files: any[] = [start], wins: any[] = []
-    const open = (f: any) => { const w: any = new Win(copy(f)); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync); typed.watch(w); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
+    // (whose file it is: everybody who has written in it, one after the other)
+    const whose = new WeakMap<object, string[]>(), keep = (w: any): any => { const f = w.file(); whose.set(f, [w.session.actor, ...w.was]); return f }
+    const open = (f: any) => { const w: any = new Win(copy(f)); w.was = whose.get(f) ?? []; if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync); typed.watch(w); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
     const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
     const edit = (w: any) => {
       const d = w.doc, t = pick(d.sheets.filter((s: any) => s.kind === 'table') as any[]), g = pick(d.sheets.filter((s: any) => s.kind === 'canvas') as any[])
@@ -754,14 +756,14 @@ console.log('\nrandom lives')
       if (!w || k < 0.06) { if (wins.length < 4) open(pick(files)); continue }
       if (k < 0.62) edit(w)
       else if (k < 0.8) pump(w, 1 + Math.floor(rnd() * 3))
-      else if (k < 0.86) files.push(w.file())
+      else if (k < 0.86) files.push(keep(w))
       else if (k < 0.92) { if (w.tr) { pump(w); w.leave() } else { say?.('connect', '', w); room.connect(w) } }
-      else if (k < 0.96) { files.push(w.file()); w.close(); wins.splice(wins.indexOf(w), 1) } // saved, and closed
+      else if (k < 0.96) { files.push(keep(w)); w.close(); wins.splice(wins.indexOf(w), 1) } // saved, and closed
       else if (w.tr && !w.tr.box.length) { say?.('upload', '', w); room.upload(w) }
     }
     step = steps
     // everybody saves; every file there ever was is opened, and is live
-    for (const w of wins) { files.push(w.file()); w.close() }
+    for (const w of wins) { files.push(keep(w)); w.close() }
     step++; const all = files.slice(-6).filter((_, i) => !skip?.has(LAST + i)).map((f) => open(f)); step++
     for (const w of all) room.connect(w)
     for (let i = 0; i < 6; i++) for (const w of all) pump(w)
@@ -779,7 +781,7 @@ console.log('\nrandom lives')
     let apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
     // (What was typed is looked at before that: nobody but this rig shows a dataset again whose deleter has saved and closed, and a file leaves out what was in it)
     // (each window looks after what its own person typed, and a file says who that was. Whose file nobody has opened again has left for good: counted apart)
-    const here = new Set([...all, late].flatMap((w) => [...w.session.state.selves ?? []])), lost_ = [...new Set([...all, late].flatMap((w) => typed.lost(w)))].map((x) => (here.has(x.match(/typed last \(\d+\.([^)]*)\)/)?.[1] ?? '') ? x : x.replace(/^\[[^\]]*\]/, '[who typed it has left for good]')))
+    const here = new Set([...all, late].flatMap((w) => [w.session.actor, ...w.session.state.selves ?? [], ...w.was ?? []])), lost_ = [...new Set([...all, late].flatMap((w) => typed.lost(w)))].map((x) => (here.has(x.match(/typed last \(\d+\.([^)]*)\)/)?.[1] ?? '') ? x : x.replace(/^\[[^\]]*\]/, '[who typed it has left for good]')))
     // …and then all that was deleted is shown again: whoever has it, has all of it, and the others ask
     if (apart < 0) {
       const gone = [...new Set([...all, late].flatMap((w) => Object.keys(w.session.state.tombs).filter((n) => n[0] === 's' && w.session.state.hidden(n.split('\u001f')[1]))))].sort()
