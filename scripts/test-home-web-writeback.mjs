@@ -101,7 +101,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ENGINE = process.env.BENTO_BROWSER || 'chromium'
 const CHROMIUM = ENGINE === 'chromium'
 
-const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { startServers, holdPorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc, Histories, judge } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { RELEASE_KEY } = await import(path.join(ROOT, 'home/webext/src/release.js'))
 const { scanBlocks, executableScripts, sha256hex } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
@@ -229,7 +229,7 @@ const manifestFuture = await sign(JSON.stringify({ app: 'bento-slides', version:
 
 // --- builds ----------------------------------------------------------------------
 async function build(name, extra) {
-  const [pl, pf, pr] = await freePorts(3)
+  const [pl, pf, pr] = await holdPorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', o.library, '--frame-origin', o.frame,
