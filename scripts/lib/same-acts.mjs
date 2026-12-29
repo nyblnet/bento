@@ -123,10 +123,12 @@ export const readDoc = ({ known, turns }) => {
   for (const p of rest.pages ?? []) if (p.trashed) delete p.trashed.by
   // an empty list of files: after "Use template" in slides the others keep one, who did it has none
   if (turns && rest.assets && !Object.keys(rest.assets).length) delete rest.assets
-  return JSON.stringify(sorted(rest))
+  const text = JSON.stringify(sorted(rest))
     .replace(/toc-[0-9a-z]{4,8}(?![0-9a-z])|[A-Za-z]+-(?:[0-9a-f]{8}|[0-9a-z]{7,9}-[0-9a-z]{4,9})(?![0-9a-z])/g, (id) => { if (old.has(id)) return id; if (!names.has(id)) names.set(id, `new${names.size}`); return names.get(id) })
     .replace(/file:[^"<]*?(?=same\.bento\.html)/g, '')
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'TIME').replace(/\b1[789]\d{11}\b/g, '0')
+  // once more: where ids are the names (type's footnotes), they stood in the order of the random ones
+  return JSON.stringify(sorted(JSON.parse(text)))
 }
 
 /** In the page: where the keyboard and the selection are. Two screens on which these differ do not get "the same act". */
