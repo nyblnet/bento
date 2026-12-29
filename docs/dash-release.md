@@ -57,6 +57,10 @@ For after 0.3.0:
 - A percent or a duration made text should be what the cell showed (`12%`, `1:30`), by the reader's locale; it is `0.12` and the number of
   seconds now. Both together: text is read back the right way since 0.3.0, so nothing is lost by it.
 - `31/12/2024` typed in a date column stays text without a word. It should say so at the cell.
+- `1,200.50` made choices becomes two, `1` and `200.50`. A text that reads as one number should be one choice.
+- Numbers made stars stay as they are, also 1200.5 or -3, though stars go from 1 to 5. It should be refused, or said.
+- `1:30:00`, `90m` or `60` as text, made a duration, is refused (and it says why), though a duration column reads each of them when it is typed.
+- A CSV column with some percents among other numbers: a line in the list after the import that 12% came in as 0.12. (In the changelog until then.)
 - An undo that cannot be carried out says why and stays, and what was done before it cannot be undone either. After the second try it
   should be possible to go past it, saying so.
 
