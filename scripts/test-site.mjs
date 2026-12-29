@@ -128,10 +128,12 @@ console.log('\n── every app in every state')
     if (s.home !== 'out' && Object.values(b.pages).some((h) => h.includes('href="https://home.bento.page'))) wrong.push(`bento/home is offered: ${name}`)
     b.done(); return b.pages
   }
-  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash'].map((k) => [k, 'later'])); let n = 0
+  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup'].map((k) => [k, 'later'])); let n = 0
   for (const a of state) for (const b of state) for (const c of state) { await tryOut({ ...base, slides: 'out', spaces: a, dash: b, id: c, home: c }); n++ }
   await tryOut(Object.fromEntries(Object.keys(base).map((k) => [k, 'out']))); n++
   ok(!wrong.length, `${n} suites build, and none offers what is not out`, wrong)
+  const told = async (state) => { const b = await builtSite({ suite: { ...base, slides: 'out', id: 'out', id_backup: state } }), t = text(b.pages['id/index.html']); b.done(); return /second company/.test(t) }
+  ok(await told('out') && !(await told('next')) && !(await told('later')), 'the page of bento/id speaks of a second copy only while one is written')
   const seen = (sp, da) => SAY.seen({ id_in_spaces: sp, id_in_dash: da })
   ok(/bento\/spaces and bento\/dash do not show it yet/.test(seen('later', 'later')) && /in bento\/slides and bento\/spaces,.*bento\/dash does not show it yet/.test(seen('out', 'next')) && !/not show/.test(seen('out', 'out')), 'the page of bento/id says which apps show its ✓, and which do not yet')
   // the real tree: a line that says "out" is not enough, the release must be there

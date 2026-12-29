@@ -37,14 +37,14 @@
     <div><dt>You lose a passkey</dt><dd>Sign in with another one and take the lost one off. It is gone after 72 hours.</dd></div>
     <div><dt>You lose all of them</dt><dd>We mail a link to your address, and you make a new one. It counts after 72 hours, so that nobody can take your account overnight.</dd></div>
     <div><dt>Somebody else tries</dt><dd>A new passkey counts only after 72 hours. Until then you have an e-mail about it, with a link that stops it.</dd></div>
-    <div><dt>You have had enough</dt><dd>Delete the account on the sign-in page. After 72 hours your passkeys and your list are gone. A record that the account was deleted stays. <a href="/id/delete/">What exactly</a></dd></div>
+    <div><dt>You have had enough</dt><dd>Delete the account on the sign-in page. After 72 hours your passkeys and your list are gone<!--#if id_backup=out-->, and 30 days later from the encrypted copy too<!--#end-->. A record that the account was deleted stays. <a href="/id/delete/">What exactly</a></dd></div>
   </dl>
 </div></section>
 
 <section class="sec white" data-tone="light"><div class="in">
   <h2>What we keep, in short, and what we do not</h2>
   <div class="two">
-    <div><h3>We keep</h3><ul class="know"><li>Your address, and the public half of each passkey. Whoever knows your address can look these up. Nobody can browse the list. The records stay in the European Union, at Cloudflare.</li><li>Every change to them: when it was, and which web page asked for it. And which browsers are signed in.</li><li>A log that shows whether an account was ever changed unseen. It names nobody, and it stays for good.</li><li>For a day, how often a network has asked, under a fingerprint instead of its IP address.</li></ul></div>
+    <div><h3>We keep</h3><ul class="know"><li>Your address, and the public half of each passkey. Whoever knows your address can look these up. Nobody can browse the list. The records stay in the European Union, at Cloudflare.<!--#if id_backup=out--> An encrypted copy is kept with a second company, in the European Union as well.<!--#end--></li><li>Every change to them: when it was, and which web page asked for it. And which browsers are signed in.</li><li>A log that shows whether an account was ever changed unseen. It names nobody, and it stays for good.</li><li>For a day, how often a network has asked, under a fingerprint instead of its IP address.</li></ul></div>
     <div><h3>We never store</h3><ul class="know"><li>Your documents, or anything inside them.</li><li>Any private key, or a password. There isn’t one.</li><li>Who you share with, or a list of your contacts.</li><li>Who looked up which address.</li></ul></div>
   </div>
   <p class="fine" style="margin-top:36px">The whole list, and how long each part is kept: <a href="/id/privacy/">the privacy notice of bento/id</a>.</p>

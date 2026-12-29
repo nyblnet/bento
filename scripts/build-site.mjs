@@ -13,7 +13,8 @@
 //     --only <page>       one page of site-src/ and nothing else
 //
 // WHAT IS OUT is held in ONE place, site-src/suite.json: one line per app, "out",
-// "next" or "later" (id_in_spaces, id_in_dash: does that app show the ✓ of bento/id).
+// "next" or "later" (id_in_spaces, id_in_dash: does that app show the ✓ of bento/id;
+// id_backup: is the second copy of its directory being written).
 // Every page takes its words, its links and its buttons from
 // there, so an app is announced by changing its line and building again. In the real
 // tree an app is only shown as out once <dir>/releases/ holds its release: until then
@@ -75,7 +76,7 @@ export function sitemap(pages = PAGES) {
 
 export function readSuite(text = readFileSync(join(SRC, 'suite.json'), 'utf8')) {
   const suite = JSON.parse(text)
-  const known = [...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash']
+  const known = [...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup']
   for (const k of known) if (!(suite[k] in STATES)) throw new Error(`suite.json: ${k} must be one of ${Object.keys(STATES).join(', ')}`)
   for (const k of Object.keys(suite)) if (!known.includes(k)) throw new Error(`suite.json: unknown ${k}`)
   if (suite.slides !== 'out') throw new Error('suite.json: slides is released, and the pages offer its file')
