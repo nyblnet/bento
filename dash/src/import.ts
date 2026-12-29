@@ -482,6 +482,22 @@ export function coerce(raw: string, inf: Inference): unknown {
 }
 
 const NUMERIC = new Set<ColumnType | undefined>(['number', 'money', 'percent'])
+/**
+ * NO WAY IN EMPTIES A CELL THAT HOLDS SOMETHING. A column that is nine parts in ten numbers is one of numbers, and what is no number in it (a code,
+ * `n/a`, `#N/A`) came in blank, with a count of them in the list after the import: the text was gone. It comes in as the text it is, and is marked at its
+ * cell as one that is typed there. A file, an .xlsx, a range made a dataset, a split and a paste all go through here or do the same.
+ */
+export function coerceKept(raw: string, inf: Inference): unknown {
+  if (blank(raw)) return null
+  if (inf.type === 'date' && inf.parsed === 'iso' && !DATE_ISO.test(raw.trim())) return raw // (`coerce` takes the first ten letters of anything)
+  if (inf.type === 'bool' && !BOOLS.has(raw.trim().toLowerCase()) && !/^\s*[✓✗]\s*$/.test(raw)) return raw
+  return coerce(raw, inf) ?? raw
+}
+/** what the list after an import says of them */
+export const keptAsText = (column: string, type: ColumnType, n: number): string =>
+  t('Cells in “{column}” that could not be read as {type}: {n}. They came in as the text they are.', { column, type: t(TYPE_LABEL[type]), n })
+/** `Column.failed` of such a column: texts among numbers are counted where they stand (grid.ts `mistypedCount`), others are not */
+export const failedIn = (type: ColumnType, n: number): { failed?: number } => (n && !NUMERIC.has(type) ? { failed: n } : {})
 /** One text as a value of that type, or null when it cannot be read as one: what a change of a column's type does to each of its values. */
 export function readValue(w: string, type: ColumnType, inf: Inference): unknown {
   // (`coerce` calls every word that is no yes a no: Kim, Bo and Al were FALSE, FALSE, FALSE)
@@ -568,21 +584,19 @@ export function importDelimited(
       findings.push({
         code: 'coerce-failed',
         column: rawName || id,
-        message: inf.failed === 1
-          ? t('1 value in “{column}” couldn’t be read as {type} and was left blank; the original is kept in the import step.', { column: rawName || id, type: t(TYPE_LABEL[inf.type]) })
-          : t('{n} values in “{column}” couldn’t be read as {type} and were left blank; the originals are kept in the import step.', { n: inf.failed, column: rawName || id, type: t(TYPE_LABEL[inf.type]) }),
+        message: keptAsText(rawName || id, inf.type, inf.failed),
       })
     }
 
     const cut = inf.type === 'date' ? timesCut(raw, rawName || id) : ''
     if (cut) findings.push({ code: 'time-cut', column: rawName || id, message: cut })
-    const values = raw.map((v) => coerce(v, inf))
+    const values = raw.map((v) => coerceKept(v, inf))
     columns.push({
       id,
       name: header && !blank(rawName) ? rawName.trim() : `Column ${i + 1}`,
       type: inf.type,
       ...(inf.parsed ? { parsed: inf.parsed } : {}),
-      ...(inf.failed ? { failed: inf.failed } : {}),
+      ...failedIn(inf.type, inf.failed),
     })
     data[id] = encodeColumn(values, inf.type)
   })

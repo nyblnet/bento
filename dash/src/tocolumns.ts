@@ -46,9 +46,8 @@
 // steps.ts, and reduced to derives on the one arm where derives are honest.
 
 import { columnId } from './sync/safekey.ts'
-import { TYPE_LABEL } from './format.ts'
 import { t } from './i18n.ts'
-import { coerce, cutField, datesUnclear, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
+import { coerceKept, cutField, datesUnclear, encodeColumn, failedIn, inferColumn, keptAsText, splitField, type Inference } from './import.ts'
 import type { CanvasCell, CanvasSheet, Column, ColumnType, Step, TableSheet } from './model.ts'
 import { withoutContent } from './canvascell.ts'
 import { readCell, type Patch } from './store.ts'
@@ -205,7 +204,7 @@ export function planSplit(
     if (inf.failed) {
       findings.push({
         code: 'split-coerce-failed', column: c.name,
-        message: t('Values in “{name}” that could not be read as {type}: {n}. They are blank.', { name: c.name, type: t(TYPE_LABEL[inf.type]), n: inf.failed }),
+        message: keptAsText(c.name, inf.type, inf.failed),
       })
     }
     if (raw.every((s) => s.trim() === '')) {
@@ -217,9 +216,9 @@ export function planSplit(
     columns.push({
       id: c.id, name: c.name, type: inf.type as ColumnType,
       ...(inf.parsed ? { parsed: inf.parsed } : {}),
-      ...(inf.failed ? { failed: inf.failed } : {}),
+      ...failedIn(inf.type, inf.failed),
     } as Column)
-    out.push(raw.map((s) => coerce(s, inf)))
+    out.push(raw.map((s) => coerceKept(s, inf)))
   })
   return { fields, width, columns, values: out, findings }
 }

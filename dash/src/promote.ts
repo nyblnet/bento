@@ -72,9 +72,8 @@ import {
   canvasCellSource, cellKey, formulaBody, isFormula, recalcCells,
 } from './cellformula.ts'
 import { isErr } from './formula.ts'
-import { TYPE_LABEL } from './format.ts'
 import { t } from './i18n.ts'
-import { coerce, datesUnclear, encodeColumn, inferColumn, type Inference } from './import.ts'
+import { coerceKept, datesUnclear, encodeColumn, failedIn, inferColumn, keptAsText, type Inference } from './import.ts'
 import { optionsIn } from './kinds.ts'
 import { dressOfColumn } from './looks.ts'
 import { readCell } from './store.ts'
@@ -392,7 +391,7 @@ function valueUnder(raw: unknown, inf: Inference): unknown {
     return inf.type === 'text' ? String(raw) : Number.isFinite(raw) ? raw : null
   }
   if (typeof raw === 'boolean') return inf.type === 'bool' ? raw : String(raw)
-  return coerce(String(raw), inf)
+  return coerceKept(String(raw), inf)
 }
 
 // --- formulas ------------------------------------------------------------------
@@ -616,15 +615,15 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
 
     const shown: unknown[] = []
     const sources: Array<string | null> = []
+    const wrong = new Map<number, string>()
     let errors = 0
     for (let r = firstBody; r <= used.bottom; r++) {
       const cell = cellOf(v, r, c)
       const raw = shownAt(v, r, c)
-      // AN ERROR IS NOT A VALUE. `#DIV/0!` in a promoted cell becomes a blank
-      // and is reported: storing the error's TEXT would type the column as text
-      // and hide a broken formula inside a name; storing 0 would be a number
-      // nobody computed.
-      if (isErr(raw)) { errors++; shown.push(null) } else shown.push(raw)
+      // AN ERROR IS NOT A VALUE. `#DIV/0!` has no say in what the column is (its
+      // text would make it one of text, and 0 would be a number nobody computed),
+      // and comes in as what the cell says, and is reported: not as a blank.
+      if (isErr(raw)) { wrong.set(shown.length, raw.code); errors++; shown.push(null) } else shown.push(raw)
       sources.push(cell && isFormula(cell.f) ? (cell.f as string) : null)
     }
     if (errors) {
@@ -632,7 +631,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'formula-error',
         column: name,
-        message: t('Cells in “{name}” that compute an error on the spreadsheet: {n}. They are blank in the dataset; the error is still on the sheet they came from.', { name, n: errors }),
+        message: t('Cells in “{name}” that compute an error on the spreadsheet: {n}. The error comes along, and nothing is left blank for it.', { name, n: errors }),
       })
     }
 
@@ -650,7 +649,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         severity: 'suspicious',
         code: 'coerce-failed',
         column: name,
-        message: t('Values in “{name}” that could not be read as {type}: {n}. They are blank; the originals are still on the spreadsheet.', { name, type: t(TYPE_LABEL[inf.type]), n: inf.failed }),
+        message: keptAsText(name, inf.type, inf.failed),
       })
     }
     if (shown.every(blank)) {
@@ -669,7 +668,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
 
     const column: Column = { id, name, type: inf.type }
     if (inf.parsed) column.parsed = inf.parsed
-    if (inf.failed) column.failed = inf.failed
+    Object.assign(column, failedIn(inf.type, inf.failed))
     // ONE format mask, only when the whole column agrees on one. A mask taken
     // from the first cell would print half a column in a currency nobody chose.
     const mask = uniformFormat(v, c, firstBody, used.bottom)
@@ -714,7 +713,7 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         }
         dropped++
       }
-      values.push(valueUnder(shown[k], inf))
+      values.push(wrong.get(k) ?? valueUnder(shown[k], inf))
     }
     if (perCell) {
       findings.push({

@@ -415,6 +415,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-value-age.ts
 
+    - name: bento/dash no way in empties a cell that holds something
+      # A code, a word or an error among numbers, from an .xlsx, a .csv, a range
+      # made a dataset, a split and a paste: it comes in as the text it is.
+      shell: bento-step {0}
+      run: node scripts/test-dash-nothing-blank.ts
+
     - name: bento/dash numbers that a change of type made texts
       # Read by the type of their column as it is now: when a workbook is opened,
       # alone, by an edit, by a state, and whatever order two people's changes had.

@@ -75,7 +75,7 @@
 import { formatRef } from './a1.ts'
 import { holdsContent, withoutContent } from './canvascell.ts'
 import { translateCellFormula } from './cellformula.ts'
-import { coerce } from './import.ts'
+import { coerceKept } from './import.ts'
 import { APPEARANCE_FIELDS, type AppearanceField } from './model.ts'
 import type { CanvasCell, CellOverride, ColumnType } from './model.ts'
 import type { Patch } from './store.ts'
@@ -473,5 +473,5 @@ function coerceInto(v: unknown, col: TargetColumn): unknown {
   if (t === 'text' || t === 'enum') return typeof v === 'string' ? v : String(v)
   if (typeof v === 'number' && (t === 'number' || t === 'money' || t === 'percent')) return v
   if (typeof v === 'boolean' && t === 'bool') return v
-  return coerce(String(v), { type: t, ...(col.parsed ? { parsed: col.parsed } : {}), failed: 0 })
+  return coerceKept(String(v), { type: t, ...(col.parsed ? { parsed: col.parsed } : {}), failed: 0 })
 }
