@@ -154,6 +154,24 @@ try {
   const tabs = async (p) => p.evaluate(() => [...document.querySelectorAll('.dx-tab')].map((t) => t.textContent.trim()).join('|'))
   ok((await tabs(A)) === (await tabs(B)), `both tab strips show the same tabs in the same order (${await tabs(A)} / ${await tabs(B)})`)
   await A.click('.dx-tab[data-sheet="sheet-scratch"]') // (its formulas are looked at, at the end)
+  // What somebody typed and a colleague deleted is said until it is answered: the next notice stands beside it, and neither goes by itself.
+  {
+    for (const n of ['gone1', 'gone2']) await A.evaluate((id) => window.bento.commit({ op: 'setSheet', id, sheet: { id, name: id, kind: 'canvas', cells: {} } }), n)
+    await agree((s) => s.includes('gone2'))
+    for (const n of ['gone1', 'gone2']) await B.evaluate((id) => window.bento.commit({ op: 'setCanvasCells', sheet: id, cells: { A1: { v: `typed <b>in</b> ${id}` } } }), n)
+    await A.waitForTimeout(300)
+    for (const n of ['gone1', 'gone2']) await A.evaluate((id) => window.bento.commit({ op: 'setSheet', id }), n)
+    await agree((s) => !s.includes('gone'))
+    const said = () => B.evaluate(() => [...document.querySelectorAll('.dx-findings .dx-f')].map((e) => e.textContent.match(/typed <b>in<\/b> (gone\d)/)?.[1] ?? ''))
+    for (let i = 0; i < 40 && (await said()).length < 2; i++) await B.waitForTimeout(50)
+    ok((await said()).join() === 'gone1,gone2', `B is told of both, as text: ${await said()}`)
+    ok(await B.locator('.dx-findings .dx-f').first().isVisible(), 'and sees it')
+    await B.locator('.dx-findings .dx-f-act').first().click()
+    ok((await said()).join() === 'gone2', `OK takes away the one it stands at: ${await said()}`)
+    await B.locator('.dx-findings .dx-f-act').first().click()
+    ok((await said()).length === 0 && !(await B.locator('.dx-findings').isVisible()), 'and then the other')
+  }
+
   ok(!errors.length, `no page errors: ${errors.join(' | ')}`)
 } finally {
   await browser.close()

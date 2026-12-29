@@ -163,12 +163,14 @@ import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, ColumnT
  * taken its font away for everybody.
  * 7: nothing in it is new. A version 6 build that was away while a dataset was deleted, and shown
  * again, lost where its columns stand, and would hand that on.
- * What versions 3 to 6 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
+ * 8: a type and a kind go out as that word, with values that are just newer than what they were made of (`on`), and an undo says
+ * what it takes back (`back`). A version 7 build takes both for new values, and would write over what was typed meanwhile.
+ * What versions 3 to 7 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
  * that is otherwise now, and it holds edits that nobody else has yet.
  * dash's own number: the kernel's SYNC_V is a different format and stays at 2.
  */
-export const SYNC_V = 7
-export const READS_V: readonly unknown[] = [3, 4, 5, 6, SYNC_V]
+export const SYNC_V = 8
+export const READS_V: readonly unknown[] = [3, 4, 5, 6, 7, SYNC_V]
 
 export const DOC_NODE = '@doc'
 

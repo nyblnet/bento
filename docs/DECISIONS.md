@@ -25578,3 +25578,19 @@ Guarded by `scripts/test-dash-number-texts.ts` and `scripts/test-dash-short-step
 - **As before:** pasting the *values* of cells whose formula fails gives blanks, and says how many; the cells it was copied from are still there.
 
 Guarded by `scripts/test-dash-nothing-blank.ts`.
+
+## 2026-12-29 — dash: what was typed last stands
+
+- **A change that only says how something is read writes nothing.** A type, links, choices go out as that word. They went out as every value of the column, newer than what a colleague
+  typed there meanwhile, and that was gone: 642 of 1,600 random lives with all types lost something typed, 21 do now, most of them by reading (docs/dash-release.md).
+- **Three rules that any app here can use.** (1) A value that is derived from another gets a stamp JUST AFTER that one: it needs a stamp that sorts after one and before every other, here
+  the lamport of the first and, as actor, `first!when.who` (`!` sorts before every letter and digit that an actor's name has). (2) An undo is as old as what it puts back, and says which value it takes back. Every copy
+  then reads what stands without that, whoever is still there. (3) What I typed and an older state has covered, I write again: only mine, only into what is there by now, only over what had not heard
+  of it, never over what another person typed. It comes to rest after as many rounds as there are people.
+- **Not "only once per value".** A value may be covered twice.
+- **A delete stands against a type given meanwhile.** Whoever gave it is told.
+- **A notice lasts until it is seen,** and is given however long ago the value was typed, if the one who deleted had not heard of it.
+- **Tried and taken out:** a stamp just after the old one for the values of a row that is put back. Where a column is put back at the same moment it is newer than all of them, and the cells were blank.
+- Sync version 8: no dash has been published.
+
+Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives.

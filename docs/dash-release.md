@@ -22,13 +22,10 @@ list of August is done but for the points below; it is in this file's history.
 
 ## Known, and not in the way
 
-- **Sync, typing in a row that somebody else is just deleting: for the maintainer to decide whether 0.3.0 goes out with it.** Somebody
-  types in a row while another person deletes it and takes that back, neither having heard the other. While the one who brought the row
-  back is there, their window writes the typed text again and everybody has it. When they have left before it reaches them, the row
-  returns as it was, for everybody, and what was typed in it is gone, also when they come back later. The person who typed is told, with
-  what they had typed, if their window has been open since and hears of the delete as an edit. **They are told nothing** when they have
-  closed the workbook and opened it again since typing, and when their window hears of it only by a merged state. It is the same for a
-  value, a correction and a look.
+- **Sync, what is typed while somebody else, who has not heard of it, takes something back or puts something back.** It stays (docs/dash-collab.md §6.9g). Two cases are left. Its
+  writer closes the file before the others hear, somebody covers it, and that file is never opened again. Or it stood in a row or a column that was deleted when its writer closed. In
+  3,200 random lives, 7 lose a value because its writer never comes back, and about 5 by the second or by something rarer (642 of the 1,600 with all types did before).
+- **Links, undone in a large column:** making 100,000 rows links takes about two seconds, taking that back 1.4.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in
   what is shown.

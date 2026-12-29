@@ -567,8 +567,6 @@ as it is at the end of the step, and the numbers are an edit of the same step li
 middle of a step, where a column can still be one of numbers that is one of links by the end. Not in a column of text, choices or links,
 and not for another spelling (`007`, `1,200.5`), which may be meant and has its note. A file of a later dash is left as it is.
 
-**Its type is said once, when it is written, by the step that writes it.** An undo of a type writes the values from before that first, and gives
-the column its type back after them: those say nothing of a type (`turnsLater`), as the column may have got another one from a colleague by then.
 What is sent again (`returned`) goes out as it was written, with what it said, and never as the column shows it by now.
 
 The three are one record, `Val` (`value.ts`), wherever a value waits or comes from: `inOp` in an edit, `standing` in the document,
@@ -582,6 +580,30 @@ address) reads nothing again. A record has its name in every edit that was made 
 and in none while it is deleted (`nameless`, for what is shown and for what leaves the window). A file saved meanwhile lacks it: when the record is back it is
 called what it is called then (`nameOf`).
 What stands for a value that is missing (`notHere`) is read like the others, but no note is kept of it.
+
+### 6.9g What was typed last stands
+
+Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the end the newest of it is what the cell shows, or its writer was told. It runs in
+`test-dash-value-age.ts`, `test-dash-short-steps.ts` and the lives of `test-dash-sync-apart.ts`.
+
+1. **A type or a kind says how a column is read, and writes nothing** (`readOnly_`, `mintRead`). It goes out as that word. With it go only the cells that nobody else would read as
+   they are at their author: a day in the order of the author's language, and the records of links, which only the author can say. A text among choices is the choices that it says.
+2. **Such a value is just newer than what it was made of** (`on`; `just`): its stamp sorts after that one and before every other. So what somebody typed
+   meanwhile is newer than it, in every copy, and nobody has to come back to repair it. When it was written is still in the stamp (`whenOf`), for the names of records.
+3. **An undo is as old as what it puts back** (`from`) **and says what it takes back** (`back`). What a colleague typed under the value that is taken back shows again (`beneath`). Whoever hears
+   later of a value that was taken back, in somebody else's undo or in an old file, reads what stands instead (`withdrawn`, `takeOut`). Done again it is new.
+4. **What I typed, and what somebody who had not heard of it has covered with an older state, my window writes again** (`mine`, `mineAgain`): a row, a column or a dataset that is
+   put back, an undo. It says how far its author had heard (`hv`, in a state `knew`). It comes to rest by four rules: only what its own person typed; into what is there by now;
+   only over what had not heard of it; never over what another person typed. The file says which cells its person typed, by stamp and without the values, so it holds after closing and opening.
+5. **A delete stands against a type, a name or a value that somebody gives meanwhile.** They are told, and undoing the delete brings the column back with all of it.
+6. **It is told until it has been.** Every delete says how far its author had heard (`hv`): whoever typed something that they had not heard of is told, however long
+   ago that was, and the notice stays until it is answered (`tell`, main.ts). What they had heard of is told within two minutes only.
+   A state says no such thing of a delete: heard of by a state, the two minutes hold.
+
+What is left: who typed something and never opens their file again, when it was covered by somebody who had not heard; what stood in a row or a column that was deleted when its
+writer closed the file (a file holds nothing that is deleted). A name typed among links in another spelling than the record's comes back as the record's name when a colleague makes the column plain.
+The older repair (`returned`, `gave`, `handBack`) still carries columns and datasets that are put back, corrections and looks: to do without it, what is put
+back would have to stop counting as new, in about thirty places.
 
 ### 6.9b What is deleted keeps its text: the rules
 
@@ -702,9 +724,8 @@ relay. `test-dash-addresses.ts` holds the list. In the browser rigs `lib/dash-ex
 formula on screen with a calculation from nothing after every step.
 
 **Limits.** Undoing "convert to range" does not bring back that a colleague moved a column, changed a colour rule or renamed the tab at that
-moment; undoing the delete of a column not that they changed its type. When the undo is heard of only by a snapshot, what they typed meanwhile is
-gone too (they are told). Changing the type of a column writes its values anew: what a colleague types in it at that very moment is lost, and they are
-told what it was; undoing the new type does not bring it back. A defined name written in a cell of a dataset, while a colleague gives a
+moment; When the undo is heard of only by a snapshot, what they typed meanwhile is
+gone too (they are told, if they typed it within two minutes). A defined name written in a cell of a dataset, while a colleague gives a
 column that name, is read as the column by everybody.
 A formula that names a tab which a colleague makes, moves rows in or renames at that very
 moment keeps the text. By the words, and not by identity: a defined name in a formula (renaming one writes the formulas that say
