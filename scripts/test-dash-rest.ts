@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// SILENCE AFTER THE LAST ACT. A window writes again what its own person typed, where somebody who had not heard of it has covered it, and gives back
+// what an edit that came late says (docs/dash-collab.md §6.9g). Each of those is an edit that others answer. Once two windows wrote the same value on and on.
+//
+//   node scripts/test-dash-rest.ts            (RUNS=n FROM=n; ONLY=<seed> prints what is said)
+//
+// Three or four people edit one dataset, their clocks apart, and hear each other in any order; one closes in the middle, and one has an older file of
+// their own open twice. When nobody does anything any more, the edits that still go round are counted until there are none: at most three for each
+// person and each cell, row or column that anybody touched (a column that is deleted touches its cells). And then all show the same.
+
+import type { Any } from './lib/dash-people.ts'
+const { Person, dice, copy, canon, asked } = await import('./lib/dash-people.ts') as Any
+const { kindPatches } = await import('../dash/src/kinds.ts') as Any
+
+const RUNS = Number(process.env.RUNS ?? 1500), ONLY = Number(process.env.ONLY ?? 0), FROM = ONLY || Number(process.env.FROM ?? 1)
+const ROWS = [1, 2, 3], COLS = ['b', 'c']
+const book = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
+  { id: 'z', name: 'Z', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }], data: { n: { enc: 'raw', v: ['Kim', 'Bo'] } } },
+  { id: 't', name: 'T', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'b', name: 'B', type: 'number' }, { id: 'c', name: 'C', type: 'text' }], data: { b: { enc: 'raw', v: [1, 2, 3] }, c: { enc: 'raw', v: ['Kim', 'x', '7'] } } }] })
+const ACTS = 'type type type type undo undo undo redo row row col kind asText dataset fix'.split(' ')
+
+function life(seed: number): { most: number; why: string | null } {
+  const { R, I } = dice(seed), say = (...x: unknown[]): void => { if (ONLY) console.log(...x) }
+  const n = 3 + I(2), names = ['Ann', 'Bob', 'Cat', 'Dan'].slice(0, n), all: Any[] = [], box = new Map<Any, Any[]>(), log: Any[] = [], touched = new Set<string>()
+  const join = (p: Any): Any => { all.push(p); box.set(p, []); return p }
+  for (const x of names) { const p = join(new Person(x, book())); p.sync.lamport = I(4) * 5 }
+  const send = (p: Any): number => { const m = p.mail(); log.push(...m); for (const q of all) if (q !== p && m.length) box.get(q)!.push(copy(m)); if (m.length) say('   ', p.name, JSON.stringify(m).slice(0, 400)); return m.length }
+  const hear = (p: Any): boolean => { const m = box.get(p)!.shift(); if (m) p.hear(m); return !!m }
+  let k = 0
+  const act = (p: Any): void => {
+    const t = p.sh('t'), what = ACTS[I(ACTS.length)], c = COLS[I(2)], rid = ROWS[I(3)], col = t?.columns?.find((x: Any) => x.id === c), here = t?.rids?.flatMap(([a, m]: Any) => Array.from({ length: m }, (_, i) => a + i)).includes(rid)
+    say(p.name, what, c, rid)
+    try {
+      if (what === 'undo') p.store.undo(); else if (what === 'redo') p.store.redo()
+      else if (!t || t.kind !== 'table') return
+      else if (what === 'type' && col && here) { touched.add(`${c}${rid}`); p.c({ op: 'setCells', sheet: 't', col: c, rids: [rid], v: [col.kind === 'link' ? [1 + I(2)] : [`${p.name}${++k}`, col.type === 'text' ? String(++k) : ++k, null][I(3)]] }) }
+      else if (what === 'fix' && col && here) { touched.add(`${c}${rid}`); p.c({ op: 'setOverrides', sheet: 't', keys: [`${c}:${rid}`], v: [{ v: ++k, bold: true }] }) }
+      else if (what === 'row' && here) { COLS.forEach((x) => touched.add(`${x}${rid}`)), touched.add(`r${rid}`); p.c({ op: 'deleteRows', sheet: 't', rids: [rid] }); if (R() < 0.8) p.store.undo() }
+      else if (what === 'col' && col) { ROWS.forEach((x) => touched.add(`${c}${x}`)), touched.add(c); p.c({ op: 'removeColumn', sheet: 't', col: c }); if (R() < 0.8) p.store.undo() }
+      else if (what === 'kind' && col) { ROWS.forEach((x) => touched.add(`${c}${x}`)), touched.add(c); p.c(kindPatches(p.store.doc, t, col, col.kind ? null : R() < 0.5 ? 'multi' : 'link', { to: 'z' })) }
+      else if (what === 'asText' && col) { ROWS.forEach((x) => touched.add(`${c}${x}`)), touched.add(c); p.c({ op: 'setColumn', sheet: 't', col: c, patch: { type: 'text' } }) }
+      else if (what === 'dataset') { COLS.forEach((x) => ROWS.forEach((y) => touched.add(`${x}${y}`))), touched.add('t'); p.c({ op: 'setSheet', id: 't' }); p.store.undo() }
+    } catch (e) { if (!/cannot be read as/.test(String(e))) throw e }
+  }
+  let old: Any = null
+  for (let i = 0, steps = 10 + I(20); i < steps; i++) {
+    if (i === 6) old = { of: all[0], doc: copy(all[0].store.doc), state: copy({ ...all[0].sync.toJSON(), ...all[0].sync.mineOut?.() }), at: log.length, to: copy(box.get(all[0])) }
+    // (one closes: what they have written has gone out, and what was on its way to them is heard by nobody)
+    if (i === 12) { const q = all[1]; send(q); all.splice(1, 1); box.delete(q); say(q.name, 'closes') }
+    const p = all[I(all.length)]; if (R() < 0.55) act(p); else hear(p)
+    send(p)
+  }
+  // Ann's file of some time ago, opened twice: each of the two then hears everything since
+  for (const x of ['Ann2', 'Ann3']) { const p = join(new Person(x, copy(old.doc), copy(old.state))); say(x, 'opens'); for (const m of old.to) p.hear(copy(m)); p.hear(copy(log.slice(old.at))); send(p) }
+  for (const q of all) act(q)
+  let said = 0; for (const q of all) send(q)
+  // …and that was the last act of anybody
+  const before = log.length, most = 3 * all.length * Math.max(1, touched.size)
+  // (who lacks a deleted dataset that is back asks for it, as the session does)
+  for (let q = 0; ; q++) {
+    if (!all.some((p) => box.get(p)!.length)) { asked(all); for (const p of all) send(p); said = log.length - before; if (!all.some((p) => box.get(p)!.length)) break }
+     const p = all[q % all.length]; if (hear(p)) send(p); said = log.length - before; if (said > most * 3) return { most: said / most, why: `they do not stop: ${said} edits after the last act, ${all.length} people and ${touched.size} places` }
+  }
+  const show = (p: Any): string => canon(p.store.doc.sheets.map(({ lines: _l, ...s }: Any) => ({ ...s, data: s.data && Object.fromEntries(Object.entries(s.data).map(([c, d]: Any) => [c, d.enc === 'dict' ? d.idx.map((i: number | null) => (i === null ? null : d.dict[i])) : d.v])) })))
+  if (said > most) return { most: said / most, why: `${said} edits after the last act, and at most ${most} are expected (${all.length} people, ${touched.size} places)` }
+  const apart = all.find((p) => show(p) !== show(all[0]))
+  return { most: said / most, why: apart ? `silent, and not the same: ${apart.name} ${show(apart).slice(-700)} | ${all[0].name} ${show(all[0]).slice(-700)}` : null }
+}
+
+const bad: string[] = []; let most = 0
+for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) { const x = life(seed); most = Math.max(most, x.most); if (x.why) bad.push(`${seed}: ${x.why}`) }
+console.log(`  ${bad.length ? 'FAIL' : 'ok  '}  ${ONLY ? 1 : RUNS} lives of three and four people: silent after the last act, and the same for all (${bad.length} were not; the most that was said is ${Math.round(most * 100)}% of what is allowed)`)
+for (const x of bad.slice(0, 5)) console.log(`        ${x.slice(0, 1600)}`)
+console.log(`\n${bad.length ? 'FAILED' : 'ok'}`)
+process.exit(bad.length ? 1 : 0)

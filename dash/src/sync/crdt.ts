@@ -636,7 +636,7 @@ const rleHas = (rle: Rle, rid: number): boolean => rleIndex(rle, rid) >= 0
 export type Reg = [number, string] // [lamport, actor]
 
 /** so many places a move may name (a list with a filter is cut in many runs); a longer one is made and not told as one */
-const MOVES_MAX = 2000, MOVES_KEPT = 100, UNDOS_KEPT = 500
+const MOVES_MAX = 2000, MOVES_KEPT = 100, UNDOS_KEPT = 500, MINE_KEPT = 2000
 /** A stamp just newer than `r`, and older than any other that is: its actor goes on with who made it now, and when. */
 const just = (r: Reg, l: number, a: string): Reg => [Math.max(1, r[0]), `${r[1].split('!')[0]}!${String(l).padStart(16, '0')}.${a}`]
 /** who wrote it, and when, for a stamp like that too */
@@ -1628,7 +1628,6 @@ export class DashSync {
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
       ...(this.mvs.length ? { mvs: this.lastMoves() } : {}),
       ...this.undosOut(),
-      ...this.mineOut(),
       ...this.knewOut(),
       ...(this.aged.size ? this.agesOut() : {}),
       ...(this.thin.size || this.missing.length ? { thin: [...new Set([...this.thin, ...this.missing])] } : {}),
@@ -2131,7 +2130,7 @@ export class DashSync {
         delete p.dictLen
         delete p.dictWas
         // (an undo writes nothing new: each value is as old as it was before what is undone, and what somebody typed after that is newer. Done again it is new)
-        const k = vKey(p.col), fresh: Reg = [this.lamport + 1, this.actor], nodes = p.rids.map((rid) => rowNode(p.sheet, rid)), has = nodes.map((n, i): Reg => this.ageOf(n, k) ?? this.cellAuth(p.sheet, p.rids[i], k, this.rowNames(n, p.col)) ?? [0, ''])
+        const k = vKey(p.col), fresh: Reg = [this.lamport + 1, this.actor], nodes = p.rids.map((rid) => rowNode(p.sheet, rid)), has = nodes.map((n, i): Reg => this.ageHere(n, k, p.rids[i]))
         const was = !this.undoing ? null : nodes.map((n) => (this.again__(n, k) ? undefined : this.before_(n, k))), old = was?.some(Boolean) ? was.map((x) => x ?? fresh) : undefined
         const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: p.rids.slice(), v: clone(p.v), ...(this.remade?.has(`${p.sheet} ${p.col}`) ? this.heardOf() : {}), ...(old ? { from: runsOf(old), back: runsOf(has) } : {}) })
         nodes.forEach((n) => this.setReg(n, k, [o.l, o.a]))
@@ -6792,19 +6791,20 @@ export class DashSync {
       if (own && [rowNode(o.sh, rid), colNode(o.sh, col), shNode(o.sh)].some((n) => { const e = this.knew.get(n); return !!e && cmpReg(e.r, r) === 0 })) return
       if (this.selves.has(r[1]) || r[1] === this.actor) this.mine.set(at, { x: asOf(this.inOp(o, col, i), r), s: o.s })
     })
-    for (const k of this.mine.keys()) { if (this.mine.size <= 5000) break; this.mine.delete(k) }
+    for (const k of this.mine.keys()) { if (this.mine.size <= MINE_KEPT) break; this.mine.delete(k) }
   }
   /** who this person was when the file was open before */
   private selves = new Set<string>()
   private mineDue: unknown[] | null = null
   private isStill(at: string, m: { x: Val }): boolean { const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), t = tableOf(this.doc, nodeSheet(n)), r = this.cellAuth(nodeSheet(n), Number(nodeTail(n)), k, this.rowNames(n, keyCol(k))), o = this.ageOf(n, k) ?? r; return !!t && t.columns.some((c) => c.id === keyCol(k)) && rleHas(t.rids, Number(nodeTail(n))) && !!o && o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1] }
-  private mineOut(): { mine?: SyncStateJSON['mine'] } {
+  /** For this person's own file and nothing else (session.ts `stampInto`): not for a state that is sent, an invitation or any other copy. */
+  mineOut(): { mine?: SyncStateJSON['mine'] } {
     const by = new Map<string, { h: [string, string, number, string, number]; l: number[] }>()
     for (const [at, m] of this.mine) if (this.isStill(at, m)) { const i = at.indexOf(' '), n = at.slice(0, i), c = keyCol(at.slice(i + 1)), h: [string, string, number, string, number] = [nodeSheet(n), c, m.x.r[0], m.x.r[1], m.s], k = h.join(' '); (by.get(k) ?? by.set(k, { h, l: [] }).get(k)!).l.push(Number(nodeTail(n))) }
     return by.size ? { mine: [...by.values()].map(({ h, l }) => [...h, rleCompress(l.sort((p, q) => p - q))]) } : {}
   }
   private mineIn(doc: DashDoc): void {
-    let left = 5000
+    let left = MINE_KEPT
     for (const e of this.mineDue ?? []) {
       const [sh, c, l, a, s, rids] = Array.isArray(e) ? e as unknown[] : [], t = typeof sh === 'string' ? tableOf(doc, sh) : undefined
       if (!t || typeof c !== 'string' || !t.data[c] || !Number.isSafeInteger(l) || typeof a !== 'string' || !Number.isSafeInteger(s) || !Array.isArray(rids)) continue
@@ -6836,14 +6836,13 @@ export class DashSync {
       const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), sh = nodeSheet(n), rid = Number(nodeTail(n)), c = keyCol(k), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c)
       if (!t || !col || col.formula || !t.data[c] || !rleHas(t.rids, rid)) continue
       const x = this.reg(n, k), since = [n, colNode(sh, c), shNode(sh)], o = this.ageOf(n, k) ?? x
-      // (what somebody has put back may be as old as the row or the column that they had put back before)
-      const over = since.find((y) => o && this.births[y] && cmpReg(this.births[y], o) === 0) ?? since.filter((y) => (y !== n || this.rowNames(n, c)) && this.births[y] && regNewer(this.births[y], m.x.r)).sort((p, q) => cmpReg(this.births[q], this.births[p]))[0]
-      if (x && o && !(over && (cmpReg(this.births[over], o) === 0 || regNewer(this.births[over], x)))) {
+      const over = since.filter((y) => (y !== n || this.rowNames(n, c)) && this.births[y] && regNewer(this.births[y], m.x.r)).sort((p, q) => cmpReg(this.births[q], this.births[p]))[0]
+      if (x && o && !(over && regNewer(this.births[over], x))) {
         const same_ = o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1]
         if (same_) continue
         if (regNewer(o, m.x.r)) continue // (somebody has typed there since. They may take it back, and have not heard of this)
       } else if (!over || this.births[over][1] === this.actor || this.births[over][1] === m.x.r[1]) continue
-      else if (o && cmpReg(this.births[over], o) !== 0 && regNewer(o, m.x.r) && o[1].split('!')[0] !== m.x.r[1]) continue // (somebody typed there later, and it came back with the row)
+      else if (o && regNewer(o, m.x.r) && o[1].split('!')[0] !== m.x.r[1]) continue // (somebody typed there later, and it came back with the row)
       else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : undefined; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) continue }
       for (const op of cellOps({ a: m.x.r[1], s: m.s, l: m.x.r[0], sh }, c, [[rid, m.x]])) this.late.push({ op, g: { r: [0, ''], l: 0, hv: {}, mine: true } })
     }
@@ -6958,6 +6957,11 @@ export class DashSync {
   private ageOf(n: string, k: string): Reg | undefined { const x = this.reg(n, k), a = x && this.aged.get(`${n} ${k}`); return a && cmpReg(a.r, x) === 0 ? a.o : undefined }
   /** how old the value in this register is (nobody wrote it: before everything) */
   private ageAt(n: string, k: string): Reg { return this.ageOf(n, k) ?? this.reg(n, k) ?? [0, ''] }
+  /** …of a value in the document. (What came back with a row that somebody has put back is not as old as that, but as it was: or who typed there before would find it newer) */
+  private ageHere(n: string, k: string, rid: number): Reg {
+    const o = this.ageOf(n, k), r = o ?? this.cellAuth(nodeSheet(n), rid, k, this.rowNames(n, keyCol(k))), e = this.knew.get(n)
+    return r && e && cmpReg(e.r, r) === 0 ? this.reg(n, k) ?? [0, ''] : r ?? [0, '']
+  }
   /** …and how old the one is that it took the place of, which an undo of that edit puts back */
   private beforeIt(n: string, k: string): Reg { const x = this.reg(n, k); return (x && this.took(x, n, k)) ?? this.ageAt(n, k) }
   /** WHAT IS BENEATH A VALUE OF THIS PERSON'S: what somebody else typed who had not heard of it, and which is the older of the two. It is what stands there without theirs. */

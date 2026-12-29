@@ -1472,7 +1472,7 @@ export class SyncSession {
     }
     const log = (gone.size ? unsent.map(said) : unsent).map((o) => this.state.unnamed(o))
     const state = this.state.toJSON(false, false)
-    const whole: SavedSync = { ...state, h, ...(log.length ? { log } : {}) }
+    const whole: SavedSync = { ...state, ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)
     if (text.length > budget) {
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)

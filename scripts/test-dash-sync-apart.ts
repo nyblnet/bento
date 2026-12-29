@@ -567,7 +567,8 @@ console.log('\nwhat a file carries')
   const F = await sharedBook(); const A: any = new Win(F)
   A.set('B1', 'SECRET deleted cell'); A.set('B1', null)
   A.commit({ op: 'setCells', sheet: 't', col: 'c', rids: [2], v: ['SECRET deleted row'] }); A.commit({ op: 'deleteRows', sheet: 't', rids: [2] })
-  const own = A.file()
+  A.commit({ op: 'setCells', sheet: 't', col: 'c', rids: [1], v: ['typed here'] })
+  const own = A.file(), says = (d: any): boolean => /"mine"/.test(JSON.stringify(d))
   ok(own.collab.sync?.v === SYNC_V && typeof own.collab.sync.h === 'string', 'a shared workbook: its sync state')
   ok(A.doc.collab.sync === undefined, 'which is in the file only, not in the open workbook')
   // every write of the open file is one function
@@ -585,6 +586,10 @@ console.log('\nwhat a file carries')
     A.session.stampInto(d)
     ok(!JSON.stringify(d).includes('"sync"') && !JSON.stringify(d).includes('SECRET'), `${name} carries none, as in slides`)
   }
+  // which cells the person of a file has typed in is for that person's own file, and in no other copy, no state that is sent and no edit
+  { const l = own.collab.sync.mine; ok(JSON.stringify(l?.map((e: any) => [e[0], e[1], e[5]])) === '[["t","c",[[1,1]]]]' && !JSON.stringify(l).includes('typed'), 'a person’s own file says which cells they typed in, and not what', l) }
+  { const { duplicateWorkbook: dup } = await import('../dash/src/about.ts') as any, un = (d: any): any => { A.session.stampInto(d, { edits: false }); return d }, no: Array<[string, any]> = [['an invite', un(await inviteCopy(A.doc))], ['a view-only copy', (() => { const d = readerCopy(A.doc); A.session.stampInto(d); return d })()], ['a reading copy', (() => { const d = readingCopy(A.doc); A.session.stampInto(d); return d })()], ['a new workbook made of it', dup(A.doc)], ['the open workbook, which a template and every export are made of', A.doc], ['the state that is sent', A.session.snapshot()], ['the edits that are sent', A.session.log]]
+    for (const [name, d] of no) ok(!says(d), `${name} does not say it`) }
   const { duplicateWorkbook } = await import('../dash/src/about.ts') as any
   const { copyDocJson } = await import('../dash/src/about.ts') as any
   void copyDocJson

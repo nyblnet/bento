@@ -46,7 +46,7 @@ export class Person {
   c(p: Any): void { kept(this.store, p) }
   sh(id = 's'): Any { return this.store.doc.sheets?.find?.((s: Any) => s?.id === id) }
   mail(): Any[] { return this.out.splice(0) }
-  reopen(name: string): Person { return new Person(name, copy(this.store.doc), copy(this.sync.toJSON())) }
+  reopen(name: string): Person { return new Person(name, copy(this.store.doc), copy({ ...this.sync.toJSON(), ...this.sync.mineOut() })) }
 }
 /** Who shows a sheet again that they have not got, or not all of, asks, and everybody who has it sends it (session.ts `ask`). */
 export const asked = (ps: Any[]): void => { for (let i = 0; i < 3; i++) for (const p of ps) { const l: string[] = p.sync.lacking; if (l.length) for (const q of ps) if (q !== p && q.store.doc.sheets.some((s: Any) => l.includes(s.id))) p.told(p.sync.mergeSnapshot(p.store.doc, copy(q.store.doc), copy(q.sync.toJSON()))) } ; wanted(ps) }
