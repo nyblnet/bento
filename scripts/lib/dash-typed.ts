@@ -84,7 +84,9 @@ export class Typed {
       if (!t || !col || col.formula || !d) continue
       const i = t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(x.rid); if (i < 0) continue
       const is = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, shown = this.text(w, t, col, is), typed = this.text(w, t, col, x.v)
-      if (shown === typed || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed)) continue
+      // (a text among choices is the choices that it says, each of them once)
+      const each = (s: string): string => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))].join()
+      if (shown === typed || (col.kind === 'multi' && Array.isArray(is) && shown.split(', ').join() === each(typed)) || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed)) continue
       if (x.by.toldOf?.some((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))) continue
       const why = this.why(x); this.causes.push(why)
       out.push(`[${why}] ${k}: ${JSON.stringify(x.v)} was typed last (${x.r.join('.')}), and ${JSON.stringify(is)} is shown; nobody was told`)
