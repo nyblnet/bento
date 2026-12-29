@@ -681,7 +681,7 @@ console.log('\nrandom lives')
   /** `tape`: what was drawn at each step, so that a life can be lived again without some of them. */
   type Tape = Record<'a' | 'b', Record<number, number[]>>
   const LAST = 1e6
-  const typedLost: string[] = []
+  const typedLost: string[] = []; let typedLater = 0
   const unheld: string[] = [] // lives with a cell whose newest value nobody holds, which was not the same for all
   const life = (seed: number, steps: number, opts: any = {}): string | null => {
     const rnd = Math.random
@@ -772,6 +772,8 @@ console.log('\nrandom lives')
       for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) { const r = (j.regs[n] ??= {})[k]; /* (an older edit that came late: both are known, and the newer counts) */ if (!r || m[k][0] > r[0] || (m[k][0] === r[0] && m[k][1] > r[1])) j.regs[n][k] = m[k] } /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort(), w.doc.sheets.flatMap((s: any) => (s.kind === 'table' && !part.has(s.id) ? s.columns.map((c: any) => [s.id, c.id, w.session.state.pos[`c\u001f${s.id}\u001f${c.id}`]]) : []))]) }
     look('end, settled', [...all, late])
     let apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
+    // (What was typed is looked at before that: nobody but this rig shows a dataset again whose deleter has saved and closed, and a file leaves out what was in it)
+    const lost_ = [...new Set([...all, late].flatMap((w) => typed.lost(w)))]
     // …and then all that was deleted is shown again: whoever has it, has all of it, and the others ask
     if (apart < 0) {
       const gone = [...new Set([...all, late].flatMap((w) => Object.keys(w.session.state.tombs).filter((n) => n[0] === 's' && w.session.state.hidden(n.split('\u001f')[1]))))].sort()
@@ -808,7 +810,7 @@ console.log('\nrandom lives')
       if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
       if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
-    { const lost = [...new Set([...all, late].flatMap((w) => typed.lost(w)))]; if (lost.length) { typedLost.push(`${seed} (${steps}): ${lost.join('; ')}`) } }
+    { const shownAgain = [...all, late].some((w) => typed.lost(w).some((x) => !lost_.includes(x))); if (shownAgain) typedLater++; if (lost_.length) { typedLost.push(`${seed} (${steps}): ${lost_.join('; ')}`); if (process.env.TYPED) how ??= 'typed lost' } } // (TYPED=1: a life that loses something typed counts as one that ends apart, for `--shrink`)
     for (const w of [...all, late]) w.close()
   
     return how
@@ -838,7 +840,7 @@ console.log('\nrandom lives')
   if (!ONLY) { const again = ONCE.filter(([seed, steps]) => life(seed, steps, { tell: true })); ok(!again.length, `${ONCE.length} lives that ended apart once end the same${again.length ? ` (NOT ${again.join(' ')})` : ''}`); rebuilt = merged = 0 }
   for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
-  console.log(`TYPED LOST in ${typedLost.length} of ${SEEDS}`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
+  console.log(`TYPED LOST in ${typedLost.length} of ${SEEDS}; and in ${typedLater} once this rig had shown every deleted dataset again`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
   ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
   console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, or with the old and the new name of a record that was deleted for a while${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart (docs/dash-release.md)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)
