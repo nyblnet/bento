@@ -6861,7 +6861,9 @@ export class DashSync {
   /** who this person was when the file was open before */
   private selves = new Set<string>()
   private mineDue: unknown[] | null = null
-  private isStill(at: string, m: { x: Val }): boolean { const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), t = tableOf(this.doc, nodeSheet(n)), r = this.cellAuth(nodeSheet(n), Number(nodeTail(n)), k, this.rowNames(n, keyCol(k))), o = this.ageOf(n, k) ?? r; return !!t && t.columns.some((c) => c.id === keyCol(k)) && rleHas(t.rids, Number(nodeTail(n))) && !!o && o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1] }
+  private isStill(at: string, m: { x: Val }): boolean { const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), t = tableOf(this.doc, nodeSheet(n)), r = this.cellAuth(nodeSheet(n), Number(nodeTail(n)), k, this.rowNames(n, keyCol(k))), o = this.ageOf(n, k) ?? r; return !!t && t.columns.some((c) => c.id === keyCol(k)) && rleHas(t.rids, Number(nodeTail(n))) && !!o && ((o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1]) || this.cameBackWith(n, k, o, m.x)) }
+  /** (it is there with a row that this person's own undo has put back: it is as old as that now, and what they typed there still) */
+  private cameBackWith(n: string, k: string, o: Reg, x: Val): boolean { const b = this.births[n], t = tableOf(this.doc, nodeSheet(n)), c = keyCol(k); return !!b && cmpReg(b, o) === 0 && (b[1] === this.actor || this.selves.has(b[1])) && !!t?.data[c] && plainly(readCell(t.data[c], rleIndex(t.rids, Number(nodeTail(n))))) === plainly(this.readsAs(x, t.columns.find((y) => y.id === c))) }
   /** For this person's own file and nothing else (session.ts `stampInto`): not for a state that is sent, an invitation or any other copy. */
   mineOut(): { mine?: SyncStateJSON['mine'] } {
     const by = new Map<string, { h: [string, string, number, string, number]; l: number[] }>()
