@@ -119,9 +119,9 @@ const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) &
  * of another length kept two tabs from everybody. What says how the document hangs together (stamps, places,
  * lines) is taken whole or not at all, as before.
  */
-export function readState(given: unknown): SavedSync | null {
+export function readState(given: unknown, file = false): SavedSync | null {
   if (!obj(given)) return null
-  const whole = unfoldRows(given)
+  const whole = file || given.rows === undefined ? unfoldRows(given) : null // (runs are in files only)
   if (!whole) return null
   const before = leftOut.count, j: Bag = { ...whole }
   for (const [k, y] of Object.entries({

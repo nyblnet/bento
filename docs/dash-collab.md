@@ -439,7 +439,8 @@ whole SHEET, whose insert carries its rows wholesale for one op.
 
 What many rows have in common is said once in a FILE (`rows`, `runs.ts`, 2026-12-29): which edit stands in the cells of a
 column, and which one put rows in or took them out, as runs of rows. `foldRows` writes it, `readState` writes it out again, at
-most 2,000,000 cells. In the window, in a snapshot and between copies every cell says it by itself, as before. 10,000 rows
+most 1,000,000 cells. In the window, in a snapshot and between copies every cell says it by itself, as before, and a state
+that somebody sends with `rows` is refused. 10,000 rows
 of four columns brought back by an undo are 0.5 MB and were 2.3; 100,000 are 5 MB, and open in about two seconds.
 
 The session refuses to stamp a sync state larger than `SYNC_STAMP_BUDGET` (16 MB, and 2 MB before that) into the file. Then

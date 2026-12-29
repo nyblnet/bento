@@ -1056,8 +1056,16 @@ export class DashSync {
    * straight after the commit and these are replayed there.
    */
   private bringing = false
-  /** how far the count of each other person had come in what was heard of them edit by edit: what a state brought is not in it, as it does not say */
+  /** How far the count of each person has come in what was heard of them. It only ever rises from one edit of a person to the next, so whatever of theirs is not heard
+   *  yet is beyond it, however low it is beside the counts of others. */
   private upTo: Record<string, number> = {}
+  /** …by a state or a file: the highest that it shows of each */
+  private cameTo(j: SyncStateJSON): void {
+    const up = (l: unknown, a: unknown): void => { if (typeof l !== 'number' || typeof a !== 'string' || !a || !Number.isSafeInteger(l)) return; const i = a.indexOf('!'), who = i < 0 ? a : a.slice(0, i); if (who && !isUnsafeKey(who) && l > (this.upTo[who] ?? 0)) this.upTo[who] = l }
+    for (const m of [j.births, j.tombs]) for (const r of Object.values(m ?? {})) up(r?.[0], r?.[1])
+    for (const n in j.regs) if (n[0] === 'r') for (const r of Object.values(j.regs[n])) up(r[0], r[1])
+    for (const e of Array.isArray(j.ages) ? j.ages : []) for (const t of Array.isArray(e?.[5]) ? e[5] : []) up(t?.[1], t?.[2])
+  }
   /** …and what was in rows that are put back */
   private localBack: Array<{ sh: string; col: string; rids: number[]; vals: unknown[]; said: Reg }> = []
   private localRows: Array<{ sh: string; rid: number; birth: Reg; named: string[]; vals: Record<string, unknown> }> = []
@@ -1682,6 +1690,7 @@ export class DashSync {
     // (our own: where the steps have brought it, as long as there is room to go on)
     s.lamport = Number.isSafeInteger(j.lamport) && j.lamport >= 0 && j.lamport <= MAX_L - 2 ** 40 ? j.lamport : heard(j.lamport)
     s.vv = j.vv ?? {}
+    s.cameTo(j)
     s.seq = s.vv[actor] ?? 0
     s.regs = j.regs ?? {}
     s.pos = j.pos ?? {}
@@ -4729,6 +4738,7 @@ export class DashSync {
     for (const s of rdoc.sheets) if (!behind && !poor.has(s.id)) this.thin.delete(s.id); else if (this.tombs[shNode(s.id)] && !doc.sheets.some((x) => x.id === s.id)) this.thin.add(s.id)
     const knew = { ...this.vv }, had = new Map<string, Reg>()
     if (this.gave.size || this.aged.size) for (const [n, m] of Object.entries(this.regs)) if (n[0] === 'r') for (const k of Object.keys(m)) had.set(`${n} ${k}`, this.ageAt(n, k))
+    this.cameTo(rstate)
     const news = Object.entries(rstate.vv ?? {}).some(([a, n]) => typeof n === 'number' && n > (this.vv[a] ?? 0))
     // Every map in the state is keyed by a remote node id, actor or register
     // name, and the document's sheets and columns are inserted by their ids —
@@ -5679,6 +5689,7 @@ export class DashSync {
     this.look = this.mine.size > 0
     for (const [n, e] of was.knew) if (!this.knew.get(n) || regNewer(e.r, this.knew.get(n)!.r)) this.knew.set(n, e)
     this.withdrawn.join(was.withdrawn)
+    for (const [a, l] of Object.entries(was.upTo)) if (l > (this.upTo[a] ?? 0)) this.upTo[a] = l
     this.sweep = this.withdrawn.size > 0
     this.wasSize = was.wasSize
     this.again = was.again

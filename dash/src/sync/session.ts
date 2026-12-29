@@ -294,7 +294,7 @@ export class SyncSession {
     const c = collabOf(doc)
     if (!c?.sync || c.on === false) return null
     try {
-      const saved = readState(c.sync)
+      const saved = readState(c.sync, true)
       return saved && saved.h === contentHash(doc) ? saved : null
     } catch (err) {
       console.warn('[bento-sync] the file’s sync state cannot be read; opening without it:', String((err as Error)?.message ?? err))

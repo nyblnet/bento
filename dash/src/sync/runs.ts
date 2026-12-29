@@ -3,7 +3,8 @@
 /**
  * WHAT MANY ROWS HAVE IN COMMON IS SAID ONCE in a file (docs/dash-collab.md §6.6): which edit stands in each cell of a dataset, and which one put a row in or took it
  * out. A fill, a paste, or an undo that brings back rows is one stamp for thousands of cells, and each of them said it by itself: 10,000 rows of four columns were
- * 2.3 MB, and past the limit for files the state is not in the file at all. Only the file has it so (session.ts `stampInto`, origin.ts `readState`).
+ * 2.3 MB, and past the limit for files the state is not in the file at all. Only the file has it so (session.ts `stampInto`, origin.ts `readState`):
+ * a state that somebody sends is refused with it, or 38 bytes of a colleague's would cost ten seconds.
  */
 import { rleCompress, rleExpand } from './crdt.ts'
 import { rowCount } from './check.ts'
@@ -13,36 +14,35 @@ import type { Reg, SyncStateJSON } from './crdt.ts'
 export type RowRun = [string, string, number, string, Array<[number, number]>]
 const NS = '\u001f', FEW = 3
 /** so many cells are written out of runs at most: a short run of a hostile file can name millions. A state with more says the rest one by one */
-export const MOST_CELLS = 2_000_000
+export const MOST_CELLS = 1_000_000
 const nodeOf = (sh: string, rid: number): string => `r${NS}${sh}${NS}${rid}`
 
-/** `j` with its rows said in runs; `j` itself is not touched */
+/** `j` with its rows said in runs; `j` itself is not touched. (It is done at every save: one walk, and a text is made of a stamp only where it changes from one row to the next) */
 export function foldRows(j: SyncStateJSON): SyncStateJSON & { rows?: RowRun[] } {
-  const by = new Map<string, { sh: string; k: string; r: Reg; rids: number[] }>()
-  const take = (n: string, k: string, r: Reg): void => {
-    const i = n.indexOf(NS, 2), rid = Number(n.slice(i + 1))
-    if (r.length !== 2 || !Number.isSafeInteger(rid) || rid < 0 || nodeOf(n.slice(2, i), rid) !== n) return
-    const id = `${n.slice(2, i)}\u0000${k}\u0000${r[0]}\u0000${r[1]}`, g = by.get(id)
-    if (g) g.rids.push(rid); else by.set(id, { sh: n.slice(2, i), k, r, rids: [rid] })
+  type Run = { sh: string; k: string; r: Reg; rids: number[] }
+  const by = new Map<string, Run>(), last = new Map<string, Run>(), rest: Pick<SyncStateJSON, 'regs' | 'births' | 'tombs'> = { regs: {}, births: {}, tombs: {} }
+  const keep = (n: string, k: string, r: Reg): void => { if (k === '+') rest.births[n] = r; else if (k === '-') rest.tombs[n] = r; else (rest.regs[n] ??= {})[k] = r }
+  // (the dataset and the row of a node; of a row whose node is written in another way, none)
+  const rowOf = (n: string): [string, number] | null => { if (n[0] !== 'r' || n[1] !== NS) return null; const i = n.indexOf(NS, 2), t = n.slice(i + 1), rid = Number(t); return i > 2 && Number.isSafeInteger(rid) && rid >= 0 && `${rid}` === t ? [n.slice(2, i), rid] : null }
+  const take = (n: string, at: [string, number] | null, k: string, r: Reg): void => {
+    if (!at || r.length !== 2) { keep(n, k, r); return }
+    const [sh, rid] = at, was = last.get(k)
+    if (was && was.r[0] === r[0] && was.r[1] === r[1] && was.sh === sh) { was.rids.push(rid); return }
+    const id = JSON.stringify([sh, k, r[0], r[1]]), g = by.get(id) ?? { sh, k, r, rids: [] }
+    g.rids.push(rid); by.set(id, g); last.set(k, g)
   }
-  const isRow = (n: string): boolean => n[0] === 'r' && n[1] === NS && n.indexOf(NS, 2) > 2
-  for (const [n, m] of Object.entries(j.regs)) if (isRow(n)) for (const [k, r] of Object.entries(m)) if (/^[voq]\u001f/.test(k)) take(n, k, r)
-  for (const [k, of] of [['+', j.births], ['-', j.tombs]] as const) for (const [n, r] of Object.entries(of ?? {})) if (isRow(n)) take(n, k, r)
-  const rows: RowRun[] = [], out = { ...j, regs: { ...j.regs }, births: { ...j.births }, tombs: { ...j.tombs } }, copied = new Set<string>()
+  for (const [n, m] of Object.entries(j.regs)) { const at = rowOf(n); if (!at) rest.regs[n] = m; else for (const k in m) take(n, k[1] === NS && 'voq'.includes(k[0]) ? at : null, k, m[k]) }
+  for (const [n, r] of Object.entries(j.births ?? {})) take(n, rowOf(n), '+', r)
+  for (const [n, r] of Object.entries(j.tombs ?? {})) take(n, rowOf(n), '-', r)
+  const rows: RowRun[] = []
   let left = MOST_CELLS
   for (const { sh, k, r, rids } of by.values()) {
-    if (rids.length < FEW || rids.length > left) continue
+    if (rids.length < FEW || rids.length > left) { for (const rid of rids) keep(nodeOf(sh, rid), k, r); continue }
     left -= rids.length
-    rows.push([sh, k, r[0], r[1], rleCompress(rids.sort((p, q) => p - q)) as Array<[number, number]>])
-    for (const rid of rids) {
-      const n = nodeOf(sh, rid)
-      if (k === '+') delete out.births[n]
-      else if (k === '-') delete out.tombs[n]
-      else { if (!copied.has(n)) { copied.add(n); out.regs[n] = { ...out.regs[n] } } delete out.regs[n][k] }
-    }
+    if (rids.some((x, i) => i > 0 && rids[i - 1] >= x)) rids.sort((p, q) => p - q)
+    rows.push([sh, k, r[0], r[1], rleCompress(rids) as Array<[number, number]>])
   }
-  for (const n of copied) if (!Object.keys(out.regs[n]).length) delete out.regs[n]
-  return rows.length ? { ...out, rows } : j
+  return rows.length ? { ...j, ...rest, rows } : j
 }
 
 /** …and as it was; null when it is none. Whoever made the file: `MOST_CELLS` */
