@@ -12,7 +12,7 @@ const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/i
 const { rowLabel } = await import('../../dash/src/links.ts') as any
 
 type Reg = [number, string]
-interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; told?: boolean; shut?: boolean }
+interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
 const newer = (x: Reg, y: Reg): boolean => x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
 const READ = ['number', 'percent', 'bool', 'date', 'text']
 
@@ -88,7 +88,7 @@ export class Typed {
     s.undo = (): unknown => { const st = w.session.state, heard = st.onRefused; let refused = false; st.onRefused = (...x: any[]): void => { refused = true; heard?.(...x) }
       const n = long()[0], { ops, is } = during(() => this.taking(() => undo())); st.onRefused = heard
       if (refused && !ops.length) { if (long()[0] < n) steps.pop(); return is }
-      if (long()[0] < n) { const l = steps.pop() ?? []; for (const x of l) x.gone = true; back.push(l) } return is }
+      if (long()[0] < n) { const l = steps.pop() ?? [], at = Math.max(0, ...ops.map((o) => o.s)); for (const x of l) { x.gone = true; x.goneAt = at } back.push(l) } return is }
     s.redo = (): unknown => {
       // (one that dash refuses, and says so, brings nothing back)
       const st = w.session.state, heard = st.onRefused; let refused = false; st.onRefused = (...x: any[]): void => { refused = true; heard?.(...x) }
@@ -136,7 +136,8 @@ export class Typed {
     if (is === null) return false
     // (records that are called so in a column that is no link any more: nobody writes that, every copy reads it so)
     const oneOf = (l: unknown, y: string): boolean => Array.isArray(l) && l.length === 1 && [...this.called(w, x.sheet, l[0])].some((q) => q.trim().toLowerCase() === y.trim().toLowerCase())
-    if (recs && (alike || oneOf(recs, other!))) return true
+    const list = recs && Array.isArray(recs === x.v ? is : x.v) ? (recs === x.v ? is : x.v) as unknown[] : null // (a name with commas in it is several choices)
+    if (recs && (alike || oneOf(recs, other!) || (list && recs.length === 1 && [...this.called(w, x.sheet, recs[0])].some((q) => [...new Set(q.split(',').map((z) => z.trim()).filter(Boolean))].join() === list.join())))) return true
     if (typed !== '') for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) { const l = o.v[o.rids.indexOf(x.rid)]; if (oneOf(l, typed) && oneOf(l, shown)) return true }
     if (!(Array.isArray(x.v) || Array.isArray(is) ? alike || (names(typed) !== '' && this.reads(typed, shown)) : this.reads(typed, shown))) return false
     for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) {
@@ -151,7 +152,8 @@ export class Typed {
     const told = new Map<any, string[]>() // (one notice is about one value)
     const last = new Map<string, Said>(), out: string[] = []; this.causes = []
     // (what never reached this window, as its writer closed before anybody heard of it, is not lost by anybody here)
-    for (const x of this.said) { if (x.gone || (w.session.state.vv[x.r[1]] ?? 0) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
+    const heard = (a: string): number => w.session.state.vv[a] ?? 0
+    for (const x of this.said) { if ((x.gone && !(x.goneAt && heard(x.by.session.actor) < x.goneAt)) || heard(x.r[1]) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
     for (const [k, x] of last) {
       const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table'), col = t?.columns.find((c: any) => c.id === x.col), d = t?.data?.[x.col]
       if (!t || !col || col.formula || !d) continue
@@ -165,7 +167,9 @@ export class Typed {
       // (a change of type or kind that somebody made of this very value: its edit says of which stamp each value was made (`on`), and that is what is shown)
       if (this.madeOf(w, x, is, typed, shown)) continue
       // (a link whose records are all deleted has no name to show in a column that is none of links any more)
-      if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.every((q: any) => typeof q === 'number') && !w.doc.sheets.some((y: any) => y.kind === 'table' && y.id !== t.id && x.v && (x.v as number[]).some((q) => y.rids.some(([p, n]: any) => q >= p && q < p + n)))) continue
+      if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && this.dead(w, x, q))) continue
+      // (nor has one whose dataset has another column first by now, which gives the names and is empty there: docs/dash-release.md)
+      if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.length > 0 && [...this.all.values()].some(({ o }) => o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) && o.v[o.rids.indexOf(x.rid)] === null) && [...this.all.values()].some(({ o }) => (o.op === 'ord' || o.op === 'ins' || o.op === 'del') && o.n[0] === 'c' && o.n.split('\u001f')[1] !== x.sheet)) continue
       // (and a text that became a link to a record of that name, which was deleted then)
       if (is === null && col.kind !== 'link' && typed !== '' && [...this.all.values()].some(({ o }) => { const l = o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? o.v[o.rids.indexOf(x.rid)] : null; return Array.isArray(l) && l.length === 1 && typeof l[0] === 'number' && this.dead(w, x, l[0]) && [...this.called(w, x.sheet, l[0])].some((q) => q.trim().toLowerCase() === typed.trim().toLowerCase()) })) continue
       // (nor has a record that nobody ever gave a name)
