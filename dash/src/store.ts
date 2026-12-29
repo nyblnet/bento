@@ -40,8 +40,9 @@ import { moveRecords } from './sheetfilter.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
-import { encodeColumn, inferColumn, readValue, timesCut } from './import.ts'
+import { encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
+import { asWritten, columnAsWritten, sheetAsWritten } from './sync/value.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
 type Listener = () => void
@@ -524,13 +525,14 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         data = sheet.data[p.col] = { enc: 'raw', v: new Array(totalRows(sheet)).fill(null) }
       }
       const dict = data, dictLen = data.enc === 'dict' ? data.dict.length : undefined
-      data = sheet.data[p.col] = roomFor(data, p.v)
+      const col = sheet.columns.find((c) => c.id === p.col), now = p.v.map((v) => asWritten(v, col))
+      data = sheet.data[p.col] = roomFor(data, now)
       const was: unknown[] = []
       p.rids.forEach((rid, i) => {
         const row = ridIndex(sheet, rid)
         if (row < 0) { was.push(null); return }
         was.push(readCell(data, row))
-        writeCell(data, row, p.v[i])
+        writeCell(data, row, now[i])
       })
       if (p.dictLen !== undefined && data.enc === 'dict' && data.dict.length > p.dictLen) {
         data.dict.length = p.dictLen
@@ -669,7 +671,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
     case 'insertRows': {
       const sheet = table(doc, p.sheet)
       const flat = expandRids(sheet)
-      for (const [c, l] of Object.entries(p.values ?? {})) if (sheet.data[c]) sheet.data[c] = roomFor(sheet.data[c], l)
+      const vals: Record<string, unknown[]> = {}
+      for (const [c, l] of Object.entries(p.values ?? {})) { const col = sheet.columns.find((x) => x.id === c); vals[c] = l.map((v) => asWritten(v, col)); if (sheet.data[c]) sheet.data[c] = roomFor(sheet.data[c], vals[c]) }
       // ascending, so each splice index stays valid as earlier ones land.
       //
       // CLAMPED, and it has to be. `splice` past the end APPENDS, but the
@@ -698,12 +701,12 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       }
       for (const { rid, at, i } of order) {
         if (many) {
-          for (const [col, d] of Object.entries(sheet.data)) { const v = p.values?.[col]?.[i] ?? null; if (v !== null) writeCell(d, at, v) }
+          for (const [col, d] of Object.entries(sheet.data)) { const v = vals[col]?.[i] ?? null; if (v !== null) writeCell(d, at, v) }
           continue
         }
         flat.splice(at, 0, rid)
         for (const [col, d] of Object.entries(sheet.data)) {
-          const v = p.values?.[col]?.[i] ?? null
+          const v = vals[col]?.[i] ?? null
           if (d.enc === 'raw') d.v.splice(at, 0, null)
           else if (d.enc === 'dict') d.idx.splice(at, 0, null)
           // through writeCell, so a dict column re-interns rather than growing
@@ -795,7 +798,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const sheet = table(doc, p.sheet)
       const at = p.at ?? sheet.columns.length
       sheet.columns.splice(at, 0, p.column)
-      if (p.data) sheet.data[p.column.id] = p.data
+      if (p.data) sheet.data[p.column.id] = columnAsWritten(p.data, p.column)
       if (p.overrides) sheet.cells = { ...sheet.cells, ...p.overrides }
       return {
         inverse: { op: 'removeColumn', sheet: p.sheet, col: p.column.id },
@@ -868,8 +871,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       // prevent, pointing the other way.
       if (p.data !== undefined) {
         dataWas = sheet.data[p.col]
-        sheet.data[p.col] = p.data
         Object.assign(col, p.patch)
+        sheet.data[p.col] = columnAsWritten(p.data, col)
         return {
           inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, data: dataWas },
           touched: { sheet: p.sheet, cols: [p.col], structural: true },
@@ -878,6 +881,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
 
       if (p.bare) {
         Object.assign(col, p.patch)
+        if (sheet.data[p.col]) sheet.data[p.col] = columnAsWritten(sheet.data[p.col], col) // (a colleague has made texts of them meanwhile)
         return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, bare: true }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
       }
       const nextType = p.patch.type as ColumnType | undefined
@@ -888,7 +892,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         const rawText: string[] = []
         for (let i = 0; i < n; i++) {
           const v = readCell(src, i)
-          rawText.push(v == null ? '' : String(v))
+          rawText.push(v == null ? '' : wordOf(v))
         }
         const inf = { ...inferColumn(rawText), type: nextType }
         const out: unknown[] = []
@@ -973,6 +977,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
     case 'setSheet': {
       const at = doc.sheets.findIndex((sh) => sh.id === p.id)
       const was = at < 0 ? undefined : doc.sheets[at]
+      if (p.sheet?.kind === 'table') sheetAsWritten(p.sheet as TableSheet)
       if (p.sheet === undefined) { if (at >= 0) doc.sheets.splice(at, 1) }
       else if (at >= 0) doc.sheets[at] = p.sheet
       else if (typeof p.at === 'number' && p.at >= 0 && p.at <= doc.sheets.length) {

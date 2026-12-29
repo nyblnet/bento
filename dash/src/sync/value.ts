@@ -10,8 +10,8 @@
  * So a `Val` is made only by `valOf`, which has to be told the note, and is read only by `readVal`. Nothing else in sync calls
  * `readBack`; `scripts/test-dash-one-value.ts` holds both.
  */
-import { mayRead, readBack } from '../import.ts'
-import type { Column, ColumnType } from '../model.ts'
+import { mayRead, readBack, wordOf } from '../import.ts'
+import type { Column, ColumnData, ColumnType, TableSheet } from '../model.ts'
 import type { Reg } from './crdt.ts'
 
 /** what records of the table `to` are called; empty for a list of choices, which says it itself */
@@ -34,8 +34,32 @@ export const isText = (t: ColumnType | undefined): boolean => t === 'text' || t 
 export const isList = (c: { kind?: Column['kind'] } | undefined): boolean => c?.kind === 'link' || c?.kind === 'multi'
 /** By what type a column reads its values. Among links and choices all is text, whatever type it was given: a number there would be a record */
 export const typeIn = (c: Pick<Column, 'type' | 'kind'> | undefined): ColumnType | undefined => (isList(c) ? 'text' : c?.type)
-/** Would a column of this type make something else of it, by its text? */
-export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayRead(v) && readBack(v, type) !== v
+export { wordOf }
+const COUNTED = new Set<ColumnType | undefined>(['number', 'money', 'percent', 'bool'])
+/**
+ * A TEXT IN THE VERY SPELLING THAT A CHANGE OF TYPE WRITES IS THE VALUE that it was made of, wherever its column is one of numbers or checkboxes
+ * now, and whatever its note says. Who made 2 a text wrote `2`; when the type came back by another way than the values did (two people, an undo, a state)
+ * it stood there as a text, in no sum. It was found six times in three days, by another order of edits each time; so the order does not decide any more.
+ * Nobody loses by it: typed among numbers, `2` is the number too. Another spelling (`007`, `1,200.5`) may be meant, and is left to its note.
+ * The store holds to it for everything that comes into a column, and a workbook when it is opened: a sum is the same alone and with a colleague.
+ */
+export function asWritten(v: unknown, col: Pick<Column, 'type' | 'kind'> | undefined): unknown {
+  if (typeof v !== 'string' || !col || !COUNTED.has(col.type) || isList(col) || !mayRead(v)) return v
+  const x = readBack(v, col.type)
+  return typeof x !== 'string' && wordOf(x) === v ? x : v
+}
+/** …for all that a column holds: the same object, if there is no such text in it */
+export function columnAsWritten(d: ColumnData, col: Pick<Column, 'type' | 'kind'> | undefined): ColumnData {
+  if (!d || !col || !COUNTED.has(col.type) || isList(col) || (d.enc !== 'raw' && d.enc !== 'dict')) return d
+  const is = (v: unknown): boolean => asWritten(v, col) !== v
+  if (d.enc === 'raw') return Array.isArray(d.v) && d.v.some(is) ? { ...d, v: d.v.map((v) => asWritten(v, col)) as typeof d.v } : d
+  return Array.isArray(d.dict) && Array.isArray(d.idx) && d.dict.some(is) ? { enc: 'raw', v: d.idx.map((i) => (i === null ? null : asWritten(d.dict[i] ?? null, col))) as Array<string | number | boolean | null> } : d
+}
+export function sheetAsWritten(t: Pick<TableSheet, 'columns' | 'data'>): void {
+  if (Array.isArray(t.columns) && t.data) for (const c of t.columns) if (c && t.data[c.id]) t.data[c.id] = columnAsWritten(t.data[c.id], c)
+}
+/** Would a column of this type make something else of it, by its text, that somebody may have meant as it is? */
+export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayRead(v) && readBack(v, type) !== v && !(type && asWritten(v, { type }) !== v)
 
 /** What stands in the column as it is now. `called`: what this record is called there, if it has a name (`DashSync.nameOf`). */
 export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, called: (to: string, rid: number) => string | undefined): unknown {
@@ -50,6 +74,7 @@ export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, 
     return text === '' ? null : readBack(text, type)
   }
   if (isList(col) && typeof x.v !== 'string') return readBack(x.v, type) // (also one that was typed as a number)
+  const own = asWritten(x.v, col); if (own !== x.v) return own
   return x.in === type || (isText(x.in) && isText(type)) || !mayRead(x.v) ? x.v : readBack(x.v, type)
 }
 /** Does it have to be kept beside what is shown of it? */

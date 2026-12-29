@@ -132,13 +132,14 @@ console.log('\n4 · the validator catches a document that already arrived broken
   // store.ts can only stop this being CREATED. A file saved by the buggy build
   // has it on disk, and PLATFORM §7 makes hand-edited JSON a first-class way in.
   const f = (d: any) => validateDoc(d).findings.filter((x: any) => x.code === 'type-storage-mismatch')
-  ok(f(mk(['1', '2'], 'number')).length === 1, 'a number column holding strings is reported')
-  ok(/SUM 0/.test(f(mk(['1'], 'number'))[0].message),
+  ok(f(mk(['007', '0010'], 'number')).length === 1, 'a number column holding strings is reported')
+  ok(f(mk(['1', '2'], 'number')).length === 0, 'and one whose numbers are written as text is none by then: they are numbers when the file is opened (test-dash-number-texts.ts)')
+  ok(/SUM 0/.test(f(mk(['007'], 'number'))[0].message),
     'and the message names the symptom the reader actually saw, not just the shape')
   ok(f(mk([1, 2, 3], 'number')).length === 0, 'a number column holding numbers is silent')
   ok(f(mk([1, null, 3], 'number')).length === 0, 'and a blank is not a violation — null is a legitimate empty cell')
   ok(f(mk(['a', 'b'], 'text')).length === 0, 'a text column holding text is silent')
-  ok(f(mk(['1', '2'], 'money')).length === 1, 'money is checked too — it is a number with a format')
+  ok(f(mk(['007', '0010'], 'money')).length === 1, 'money is checked too — it is a number with a format')
 }
 
 console.log('\n5 · a refusal is REPORTED, and both call sites report it')

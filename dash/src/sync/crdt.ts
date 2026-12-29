@@ -129,7 +129,7 @@ import { judgePlacements } from '../placement.ts'
 import { columnWords, formulaNames, tableWord } from '../colnames.ts'
 import { applyCanvasShift, cutsOf, type CanvasShift } from '../gridshift.ts'
 import { applyPatch, readCell, type Patch } from '../store.ts'
-import { isKept, isList, isOdd, isText, noteIn, ofThese, readVal, recordsIn, typeIn, valOf, type Naming, type Note, type Val } from './value.ts'
+import { asWritten, isKept, isList, isOdd, isText, noteIn, ofThese, readVal, recordsIn, typeIn, valOf, type Naming, type Note, type Val } from './value.ts'
 export type { Naming } from './value.ts'
 import { namesOf, rowLabel } from '../links.ts'
 import { applyHide, outlineOf } from '../outline.ts'
@@ -1213,17 +1213,19 @@ export class DashSync {
    */
   private saysInto(doc: DashDoc, o: Op): Op {
     if ((o.op !== 'cell' && o.op !== 'rins') || o.in || o.names) return o
-    const into: Record<string, ColumnType> = {}, names: Record<string, Naming> = {}, t = tableOf(doc, o.sh)
+    const into: Record<string, ColumnType> = {}, names: Record<string, Naming> = {}, own: Record<string, unknown[]> = {}, t = tableOf(doc, o.sh)
     const note = (rid: number, c: string, e: Val): void => { (this.asTyped[rowNode(o.sh, rid)] ??= {})[vKey(c)] = e }
     for (const [c, l] of o.op === 'cell' ? [[o.col, o.v] as const] : Object.entries(o.vals ?? {})) {
       const was = t?.columns.find((x) => x.id === c), at = colNode(o.sh, c), mint = this.mints.get(at), had = mint ?? was, col = had && this.ends.has(at) ? { ...had, ...this.ends.get(at), ...(mint ? { type: mint.type } : {}) } : had, type = !mint && this.turnsLater(o.sh, c) ? undefined : typeIn(col)
+      // (what goes out is what the store writes here: a script's "2" among numbers is 2)
+      if (type && l.some((v) => asWritten(v, { type }) !== v)) own[c] = l.map((v) => asWritten(v, { type }))
       l.forEach((v, i) => { if (type && isOdd(v, type)) { into[c] = type; note(o.rids[i], c, valOf(clone(v), [o.l, o.a], { in: type })) } })
       const name = this.namingOf(doc, l, [col, was])
       if (!name) continue
       names[c] = name
       l.forEach((v, i) => { if (Array.isArray(v)) note(o.rids[i], c, valOf(clone(v), [o.l, o.a], { as: ofThese(name, v) })) })
     }
-    return { ...o, ...(Object.keys(into).length ? { in: into } : {}), ...(Object.keys(names).length ? { names } : {}) }
+    return { ...o, ...(Object.keys(own).length ? o.op === 'cell' ? { v: own[o.col] } : { vals: { ...o.vals, ...own } } : {}), ...(Object.keys(into).length ? { in: into } : {}), ...(Object.keys(names).length ? { names } : {}) } as Op
   }
   /** Is this column given back its type and its values further on in the step at hand? An undo writes first what stood there under the type
    *  that it takes back. What the column is here by now may be a colleague's change: `1` would be sent as a text among numbers, and stay one. */

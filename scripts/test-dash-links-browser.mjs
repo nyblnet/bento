@@ -49,7 +49,7 @@ const workbook = {
         stars: { enc: 'raw', v: [2, null, null] },
         site: { enc: 'raw', v: ['javascript:window.__pwned=2', 'https://example.com/a', 'mailto:x@y.z'] },
         price: { enc: 'raw', v: [['2'], ['3'], null] },
-        paid: { enc: 'raw', v: ['2', 5, 'x'] },
+        paid: { enc: 'raw', v: ['002', 5, 'x'] },
       },
     },
   ],

@@ -71,6 +71,8 @@ Good to know before you rely on it:
 - **Formulas are written in English in every language**: `SUM`, not `SUMME`, with commas
   between the parts and a point in numbers. In a cell by itself 12,5 is read as you
   write it.
+- **A number written as text, in a column of numbers, is that number.** `2` counts in the
+  sum there however it came in; `007` and whatever stands in a column of text stay text.
 - **Percents among other numbers, in a CSV file.** Where at most half of a column's
   numbers have a % sign, the column comes in as numbers and 12% as 0.12, beside a 14
   that stays 14. That is its value, but the list after the import does not say so.

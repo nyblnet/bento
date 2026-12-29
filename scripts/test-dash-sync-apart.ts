@@ -631,7 +631,7 @@ console.log('\nrandom lives')
   const prng = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
   const F0 = await sharedBook(), CONVERT = !!process.env.CONVERT, planToRange = CONVERT ? (await import('../dash/src/tableize.ts') as any).convertToRange : null
   /** Lives from this seed on also have columns of every type and kind, and values as people write them; the ones before it stay the lives they were. */
-  const RICH = 10_000_000, { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
+  const RICH = 10_000_000, GUESSED = 180_000_000, { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any, { readBack: reads } = await import('../dash/src/import.ts') as any, { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
   const F1 = copy(F0); F1.sheets.push({ id: 'z', name: 'People', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }, { id: 'l', name: 'L', type: 'text', kind: 'link', to: 't' }, { id: 'k', name: 'K', type: 'bool' }], data: { n: { enc: 'raw', v: ['Kim', 'Bo', 'Al', 'Bo'] }, l: { enc: 'raw', v: [[1], null, [2, 3], null] }, k: { enc: 'raw', v: [true, false, null, true] } } })
   const TYPED = ['Kim', 'Al, Kim', 'Bo', 'Zed', 'x, y', '2', '001', '1,200.5', '1,234', '$7.50', '12.5%', 'yes', 'no', '2024-05-06', '1/2/2024', '2024-03-01 14:00', 5, 0.12, 1200.5, true, false]
   /** NO WINDOW SENDS WHAT ITS OWN CHECK WOULD REFUSE: every edit, every state and every file is looked at as it leaves. */
@@ -696,6 +696,8 @@ console.log('\nrandom lives')
     const merges = merged
     const room = new Room(); let block = 1
     const start = copy(seed >= RICH ? F1 : F0); start.docId = `r${seed}`
+    // (from here on dash has guessed some of the types, and they are changed as the menu does it)
+    if (seed >= GUESSED) for (const t of start.sheets) if (t.kind === 'table') for (const c of t.columns) if (!c.kind && (seed + c.id.charCodeAt(0)) % 3) c.seen = c.type
     const files: any[] = [start], wins: any[] = []
     const open = (f: any) => { const w: any = new Win(copy(f)); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
     const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
@@ -706,6 +708,7 @@ console.log('\nrandom lives')
         const c = pick(t.columns as any[]), j = rnd(), others = d.sheets.filter((s: any) => s.kind === 'table' && s.id !== t.id)
         // (what cannot be read as the new type is refused, as in the app)
         const made = (l: any): void => { try { if (l.length) w.store.commit(l) } catch { /* refused */ } }
+        if (j < 0.25 && seed >= GUESSED) return c.kind || c.formula ? undefined : void setColumnType(w.store, t.id, c.id, pick(['text', 'number', 'money', 'percent', 'date', 'bool', 'enum']), () => {}, readAs)
         if (j < 0.25) return c.kind || c.formula ? undefined : made([{ op: 'setColumn', sheet: t.id, col: c.id, patch: { type: pick(['text', 'number', 'money', 'percent', 'date', 'bool', 'enum']) } }])
         if (j < 0.5) { const kind = c.kind ? null : pick(['link', 'link', 'multi']); return c.inverseOf || c.formula || (kind === 'link' && !others.length) ? undefined : made(kindPatches(d, t, c, kind, { to: kind === 'link' ? (pick(others) as any).id : undefined })) }
         if (flat.length) return made(gateKindWrites(d, [{ op: 'setCells', sheet: t.id, col: c.id, rids: [pick(flat)], v: [pick(TYPED)] }]))
@@ -734,7 +737,9 @@ console.log('\nrandom lives')
     open(start)
     ages.forget(); unsound = ''
     let broke = ''
-    const look = (when: unknown, l: any[]): void => { if (!broke) for (const w of l) { const x = ages.wrong(w); if (x) { broke = x; if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}): at step ${when}, ${w.session.actor}, ${x}`); return } } }
+    /** a number that stands as a text among numbers, in the spelling that a change of type writes: in no sum (test-dash-number-texts.ts) */
+    const asText = (w: any): string | null => { for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) if (['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi') { const d = t.data[c.id], v = (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: any) => { if (typeof v !== 'string') return false; const x = reads(v, c.type); return typeof x !== 'string' && String(x) === v }); if (v !== undefined) return `${t.id} ${c.id}: ${JSON.stringify(v)} is a text in a column of the type ${c.type}` } return null }
+    const look = (when: unknown, l: any[]): void => { if (!broke) for (const w of l) { const x = ages.wrong(w) ?? asText(w); if (x) { broke = x; if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}): at step ${when}, ${w.session.actor}, ${x}`); return } } }
     for (let i = 0; i < steps; i++) {
       step = i; if (skip?.has(i)) continue
       look(i, wins)

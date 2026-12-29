@@ -23,6 +23,7 @@
 import { validatePlacements } from './placement.ts'
 import { keyComments } from './commentparts.ts'
 import { makeSound, remember } from './sound.ts'
+import { sheetAsWritten } from './sync/value.ts'
 
 export const FORMAT = 'bento/dash'
 export const FORMAT_VERSION = 1
@@ -1150,6 +1151,8 @@ export function parseDoc(json: string): ParseResult {
       for (const x of keyComments(own)) repairs.push({ what: x.id ? 'duplicate-id' : 'missing-id', ...x })
     }
   }
+  // (a number that stands as a text among numbers is the number, from here on: no repair, nothing is said, and a file that is not changed keeps what it has)
+  if (!frozen) for (const s of sheets) if (s.kind === 'table') { const t = s as TableSheet; t.data = { ...t.data }; sheetAsWritten(t) }
   const doc = { ...raw, format: FORMAT, version, docId, sheets } as unknown as DashDoc
   // A placement that cannot be honoured is dropped, and the table fills its own
   // sheet — what an older build shows for it anyway. NOT for a frozen file: a

@@ -489,6 +489,8 @@ export function readValue(w: string, type: ColumnType, inf: Inference): unknown 
   // (0.0000001 is `1e-7` as text, and no file's numbers are written so)
   return coerce(w, { ...inf, type }) ?? (NUMERIC.has(type) && String(Number(w)) === w && Number.isFinite(Number(w)) ? Number(w) : null)
 }
+/** THE TEXT THAT A CHANGE OF TYPE MAKES OF A VALUE: `2`, `0.12`, `true`. One spelling for each, the same in every language (`asWritten` in sync/value.ts knows it again by that). */
+export const wordOf = (v: unknown): string => String(v)
 /** Could it be something else in some column at all? (Asked of every value that is typed, so of a text it only looks for a digit or a yes.) */
 export const mayRead = (v: unknown): v is string | number | boolean => typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' && /\d|^\s*(?:true|yes|y|t|false|no|n|f|✓|✗)\s*$/i.test(v)
 /**
@@ -499,7 +501,7 @@ export const mayRead = (v: unknown): v is string | number | boolean => typeof v 
  */
 export function readBack(v: unknown, type: ColumnType | undefined): unknown {
   if (!mayRead(v) || !type || (typeof v === 'number' && NUMERIC.has(type)) || (typeof v === 'boolean' && type === 'bool')) return v
-  const w = String(v)
+  const w = wordOf(v)
   if (type === 'text' || type === 'enum') return w
   if (type === 'date' && /^\s*\d{4}-\d\d-\d\d/.test(w)) return v // (kept as this text, and with its time)
   const inf = inferColumn([w]), dot = readNumber(w, '.'), comma = readNumber(w, ',')

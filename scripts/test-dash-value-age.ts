@@ -23,6 +23,7 @@ import { Win, copy, sharedBook } from './lib/dash-live-room.ts'
 import { Ages } from './lib/dash-ages.ts'
 const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
 const { linkCells } = await import('../dash/src/links.ts') as any
+const { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any
 
 const ACTS = Number(process.env.ACTS ?? 2), ONLY = process.env.ONLY, [PART, OF] = (process.env.PART ?? '1/1').split('/').map(Number)
 // (all of it: in four parts side by side)
@@ -60,9 +61,9 @@ const TYPES: Record<string, { v: unknown[]; put: unknown; says: string; is: unkn
 const KINDS = ['multi', 'link'], PEOPLE = ['', 'Kim', 'Bo', 'Al'], asWords = (v: any): string => v.map((x: any) => (typeof x === 'number' ? PEOPLE[x] : x)).join(', ')
 const Z = { id: 'z', name: 'Z', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }], data: { n: { enc: 'raw', v: PEOPLE.slice(1) } } }
 const ODD: Record<string, unknown> = { number: '001', money: '$3', percent: '5%', bool: 'yes', date: '31/12/2024' }
-let type = 'number', asText = false, odd = false, listed = false
+let type = 'number', asText = false, odd = false, listed = false, guessed = false
 function based(l: any): any {
-  if (type === 'number' && !asText && !listed) return l
+  if (type === 'number' && !asText && !listed && !guessed) return l
   const f = copy(l), t = f.sheets[0], v = TYPES[type].v.filter((_, i) => t.rids.length === 1 || i !== 1)
   if (KINDS.includes(type)) {
     f.sheets.push(copy(Z))
@@ -73,6 +74,7 @@ function based(l: any): any {
   }
   if (listed) f.sheets.push(copy(Z))
   t.columns[1].type = asText ? 'text' : type
+  if (guessed) t.columns[1].seen = t.columns[1].type
   t.data.b = { enc: 'raw', v: asText ? v.map(String) : v }
   return f
 }
@@ -109,6 +111,8 @@ function act(w: any, a: string, n: { x: number }): boolean {
   else if (a === 'T' && KINDS.includes(type) && typeOf(t, 'b')) w.store.commit(kindPatches(w.doc, t, t.columns.find((c: any) => c.id === 'b'), typeOf(t, 'b') === 'text' ? type : null, { to: 'z' }))
   else if (a === 'K' && listed && typeOf(t, 'b')) w.store.commit(kindPatches(w.doc, t, t.columns.find((c: any) => c.id === 'b'), typeOf(t, 'b') === 'link' ? null : 'link', { to: 'z' }))
   else if (a === 'T' && listed && typeOf(t, 'b') === 'link') return false
+  // (`G`: the same column, whose type dash took from its values: another type of numbers, and back and forth by the menu's own function)
+  else if ((a === 'G' || a === 'T') && guessed && typeOf(t, 'b')) { const is = typeOf(t, 'b'); if (!setColumnType(w.store, 't', 'b', a === 'G' ? (is === 'money' ? 'number' : 'money') : is === 'text' ? type : 'text', () => {}, readAs)) return false }
   else if (a === 'T' && t.columns.some((c: any) => c.id === 'b')) { try { w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: typeOf(t, 'b') === 'text' ? type : 'text' } }) } catch { return false } } // (refused: something in it cannot be read so)
   else if (a === 'C' && t.columns.length > 2) w.commit({ op: 'removeColumn', sheet: 't', col: (x ?? t.columns.at(-1)).id })
   else return false
@@ -176,7 +180,7 @@ function notAsSaid(l: any[]): string {
  *  time apart: all that the one has goes to the other, who sends back all of its own with what it wrote on hearing that, and so on */
 let atOnce = false, again = false
 function one(name: string, ahead: string): boolean {
-  ages.forget(); odd = name.includes('W'); listed = name.includes('K')
+  ages.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G')
   const two = live(name, ahead)
   if (!two) return false
   tried++
@@ -278,6 +282,8 @@ else {
   for (type of process.env.OF?.split(',') ?? Object.keys(TYPES)) for (asText of [false, true]) {
     for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U', 'WCU/', 'W/CU', 'WC/=U/', 'W/T=/U', 'W/TU', 'WDU/T', 'WD/T>U/U', 'WT/=U/', 'W/T>/TU', 'WC/T>U/U']) check(name, ['p', 'q'])
     if (!KINDS.includes(type) && type !== 'enum' && !asText) for (const name of ['TU/K</U', 'KU/T</U', 'TU/K>/U', 'KU/KU', 'VK/=U/', 'KU/K=/U', 'WKU/K=/U', 'W/=KU/K=/U']) check(name, ['p', 'q'])
+    if (['number', 'money', 'percent'].includes(type) && !asText) for (const name of ['G/>/T<U/', 'G/T=U/', 'G/=/T=U/U', '/T=G/=/U', 'G/>/TU<U/', 'GD/>/T<UU/', 'G/>/VT<U/']) check(name, ['p', 'q'])
+    if (['number', 'percent'].includes(type) && !asText) { count(2, 'GT'); if (ACTS > 2) count(3, 'GTU') }
     if (ACTS > 2) for (const l of KINDS.includes(type) ? ['DUVT'] : ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), l) // (four of these for each type would take days)
   }
 }

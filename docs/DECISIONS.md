@@ -25475,3 +25475,15 @@ can do to one row.
 - **Three rules after every act in the rigs:** no stamp without its value, for corrections too; no edit that says a type nobody typed
   against; nothing sent again that is not as it was written. The count runs with both orders of the names and of the clocks.
 - Still sync version 7: no dash with it has been published.
+
+## 2026-12-29 — dash: a number that a change of type made a text is the number again
+
+- **Decided where it is read, and no more by the order of the edits.** Six times in three days another order of two people's changes and undos of a type
+  left `"2"` among numbers, in no sum. A change of type writes one spelling (`wordOf`), and that spelling is the value wherever the column is one of numbers
+  or checkboxes (`asWritten`, `dash/src/sync/value.ts`).
+- **The same for everybody and from the beginning:** on opening, in what the store writes, by an edit, by a state. A sum does not change because somebody joins.
+- **Price:** a `"2"` that a file has as a text among numbers is the number 2. What is meant as text stands in a column of text, or has another spelling (`007`).
+- **Not done:** sending every change of a guessed type with all its values (1.4 MB for 100,000 rows instead of 0.2 KB, and no better).
+- The mends of the order before stay (`turnsLater`): a typed `1,200.5` is known only by its note.
+
+Guarded by `scripts/test-dash-number-texts.ts`; the count and the random lives (from seed 180,000,000) have types that dash guessed.
