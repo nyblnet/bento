@@ -1059,9 +1059,9 @@ export class DashSync {
   /** How far the count of each person has come in what was heard of them. It only ever rises from one edit of a person to the next, so whatever of theirs is not heard
    *  yet is beyond it, however low it is beside the counts of others. */
   private upTo: Record<string, number> = {}
-  /** …by a state or a file: the highest that it shows of each */
+  /** …by a state or a file: the highest that it shows of each (and none beyond its own clock) */
   private cameTo(j: SyncStateJSON): void {
-    const up = (l: unknown, a: unknown): void => { if (typeof l !== 'number' || typeof a !== 'string' || !a || !Number.isSafeInteger(l)) return; const i = a.indexOf('!'), who = i < 0 ? a : a.slice(0, i); if (who && !isUnsafeKey(who) && l > (this.upTo[who] ?? 0)) this.upTo[who] = l }
+    const up = (l: unknown, a: unknown): void => { if (typeof l !== 'number' || typeof a !== 'string' || !a || !Number.isSafeInteger(l) || l > (j.lamport ?? 0)) return; const i = a.indexOf('!'), who = i < 0 ? a : a.slice(0, i); if (who && !isUnsafeKey(who) && l > (this.upTo[who] ?? 0)) this.upTo[who] = l }
     for (const m of [j.births, j.tombs]) for (const r of Object.values(m ?? {})) up(r?.[0], r?.[1])
     for (const n in j.regs) if (n[0] === 'r') for (const r of Object.values(j.regs[n])) up(r[0], r[1])
     for (const e of Array.isArray(j.ages) ? j.ages : []) for (const t of Array.isArray(e?.[5]) ? e[5] : []) up(t?.[1], t?.[2])
@@ -4738,13 +4738,13 @@ export class DashSync {
     for (const s of rdoc.sheets) if (!behind && !poor.has(s.id)) this.thin.delete(s.id); else if (this.tombs[shNode(s.id)] && !doc.sheets.some((x) => x.id === s.id)) this.thin.add(s.id)
     const knew = { ...this.vv }, had = new Map<string, Reg>()
     if (this.gave.size || this.aged.size) for (const [n, m] of Object.entries(this.regs)) if (n[0] === 'r') for (const k of Object.keys(m)) had.set(`${n} ${k}`, this.ageAt(n, k))
-    this.cameTo(rstate)
     const news = Object.entries(rstate.vv ?? {}).some(([a, n]) => typeof n === 'number' && n > (this.vv[a] ?? 0))
     // Every map in the state is keyed by a remote node id, actor or register
     // name, and the document's sheets and columns are inserted by their ids —
     // one unsafe key anywhere and the WHOLE snapshot is refused. A snapshot is
     // an optimisation; ops still converge without it.
     if (hasUnsafeKeys(rstate)) return res
+    this.cameTo(rstate)
     rdoc.sheets.forEach((s) => keyComments(s))
     this.lamport = heard(rstate.lamport, this.lamport)
     if (rstate.cut) this.partial = true
