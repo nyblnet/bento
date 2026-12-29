@@ -11,7 +11,7 @@
 // act: columns, values, what a link, a lookup and a rollup show, and every formula's result. What each conversion SHOULD give is
 // written by hand in test-dash-conversions.ts: a store without sync can be wrong too.
 
-import { Person, Store, applyPatch, copy, dice, failed, numbers, type Any } from './lib/dash-people.ts'
+import { Person, Store, applyPatch, asked, copy, dice, failed, numbers, type Any } from './lib/dash-people.ts'
 const { kindPatches } = await import('../dash/src/kinds.ts') as Any
 const { setLinkPatches, linkCells, derivedVectors } = await import('../dash/src/links.ts') as Any
 const RUNS = Number(process.env.RUNS ?? (process.env.BENTO_RELEASE_APP ? 30_000 : 400)), SEED = Number(process.env.SEED ?? 1), ACTS = Number(process.env.ACTS ?? 7), ONLY = Number(process.env.ONLY ?? 0)
@@ -136,6 +136,27 @@ console.log('\nTwo at one moment: what it should be, not only the same')
   const again = (p: Any): void => { p.c({ op: 'deleteRows', sheet: 'cl', rids: [1, 2] }); p.store.undo(); p.c({ op: 'setSheet', id: 'cl' }); p.store.undo() }
   two('records deleted and back, then names made links and an address column at one moment: the names are kept', START[0](), (a, b, say) => { again(a); say(); late(b, 9); does(a, kind('link')); does(b, kind('url')) }, ['Ada', 'Bo, Cy', 'x', null])
   two('records deleted and back, a row that links to one deleted, the column made plain by a colleague, the row back: with its name', START[5](), (a, b, say) => { again(a); say(); a.c({ op: 'deleteRows', sheet: 'o', rids: [2] }); say(); does(b, kind(null)); say(); a.store.undo() }, ['Ada', 'Bo', 'Cy, Ada', null])
+}
+{ // links no more, the type changed by a colleague, and a row deleted and put back by a third, all heard at once
+  const start = book('number', [1, 2, 3, 4]), p = ['ann', 'bob', 'cat', 'dan'].map((n) => new Person(n, copy(start))), [a, b, c, d] = p, one = (x: Any, k: string | null): void => x.c(kindPatches(x.store.doc, x.sh('o'), col(x.store), k, { to: 'cl' }))
+  one(a, 'link'); const m = a.mail(); for (let i = 0; i < 20; i++) b.c({ op: 'setTitle', title: `t${i}` }); b.c({ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: 'percent' } }); const n = b.mail(); one(a, null); const o = a.mail(); c.c({ op: 'deleteRows', sheet: 'o', rids: [1] }); c.store.undo(); const r = c.mail()
+  // (whatever comes first, and whatever comes together with it)
+  const said: Any = { m, n, o, r }, orders = (l: string[]): string[][] => (l.length ? l.flatMap((x, i) => orders(l.filter((_, j) => j !== i)).map((y) => [x, ...y])) : [[]]), bad: string[] = []; void d
+  for (const l of orders(['m', 'n', 'o', 'r'])) if (l.indexOf('m') < l.indexOf('o')) for (const cut of [0, 1, 2, 3]) { const x = new Person('dan', copy(start)); for (const y of [l.slice(0, cut), l.slice(cut)]) x.hear(y.flatMap((z) => said[z])); const is = JSON.stringify(held(x.sh('o'), { id: 'c' })); if (is !== '[1,2,3,4]') bad.push(`${l.join('')} ${cut}: ${is}`) }
+  ok(!bad.length, 'links made plain, percent by a colleague, and a row deleted and back, heard in every order: numbers for everybody', bad)
+}
+{ // a record deleted, and linked to at that moment by somebody whose edit counts as the later one: no file and no answer has its name
+  for (const [what, gone] of [['a record', { op: 'deleteRows', sheet: 'cl', rids: [2] }], ['its table', { op: 'setSheet', id: 'cl' }]] as Array<[string, Any]>) {
+    const start = book('text', [[1], null, null, null], { kind: 'link', to: 'cl' }), a = new Person('ann', copy(start)), b = new Person('bob', copy(start))
+    for (let i = 0; i < 6; i++) b.c({ op: 'setTitle', title: `b${i}` })
+    b.c(setLinkPatches(b.store.doc, b.sh('o'), col(b.store), 2, [2])); a.c(gone); const m = a.mail(), n = b.mail(); a.hear(n); b.hear(m)
+    const has = [a, b].map((p) => /\bBo\b/.test(JSON.stringify([p.store.doc, p.sync.toJSON(), p.sync.give([['r\u001fo\u001f2', 'v\u001fc', [n.at(-1).l, 'bob']]])])))
+    // (somebody who has heard of none of it makes the column plain: each reads the link by its name, whether that comes before the record is back or after)
+    const z = b.reopen('zed'), y = b.reopen('yan'); a.store.undo(); const u = a.mail(); b.hear(u); z.hear(u); const c = new Person('cat', copy(start)); c.hear(m); c.hear(n); c.hear(u)
+    const e = new Person('eve', copy(start)); e.c(kindPatches(e.store.doc, e.sh('o'), col(e.store), null)); const v = e.mail(); y.hear(v); y.hear(u); for (const p of [a, b, z, c]) p.hear(v)
+    asked([a, b, z, y, c])
+    const l = [a, b, z, y, c].map((p) => held(p.sh('o'), { id: 'c' })![1]); ok(!has.includes(true) && l.every((x) => x === 'Bo'), `${what} deleted while somebody links to it: no file and no answer has its name, and it is there again when it is back`, [has, l])
+  }
 }
 { // (a real yes or no in a column of text; the later of the two edits is the one who deletes)
   const z = new Person('zed', START[0]()), b = new Person('bob', START[0]()); z.c({ op: 'setCells', sheet: 'o', col: 'c', rids: [2], v: [false] }); z.c({ op: 'deleteRows', sheet: 'o', rids: [2] }); const m = z.mail()

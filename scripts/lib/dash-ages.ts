@@ -10,6 +10,7 @@ import { SyncSession } from './dash-live-room.ts'
 
 // (a text that was written before the column's type was changed is read by the new one; a build from before that has no such function)
 const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/import.ts') as any
+const { rowLabel } = await import('../../dash/src/links.ts') as any
 const READ_AS = ['number', 'percent', 'bool', 'date']
 const NS = '\u001f'
 type Reg = [number, string]
@@ -19,12 +20,14 @@ export class Ages {
   private said = new Map<string, unknown>()
   /** …and what the records are called that it links to */
   private names = new Map<string, unknown>()
+  /** cells that show the name of such a record as text */
+  renamed = new Set<string>()
   private at = (sh: string, rid: number, col: string, r: Reg): string => `${sh}${NS}${rid}${NS}${col}${NS}${r[0]}${NS}${r[1]}`
   constructor() {
     const me = this, was = (SyncSession as any).prototype.remember
     ;(SyncSession as any).prototype.remember = function (ops: any[], ...x: any[]) { me.learn(ops); return was.call(this, ops, ...x) }
   }
-  forget(): void { this.said.clear(); this.names.clear() }
+  forget(): void { this.renamed.clear(); this.said.clear(); this.names.clear() }
   learn(ops: any[]): void {
     for (const o of ops) {
       const r: Reg = [o.l, o.a]
@@ -52,7 +55,11 @@ export class Ages {
           if (!this.said.has(id)) continue
           const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, want = this.said.get(id) ?? null
           // (a list in a column that is none by now: the choices, or what its records are called, without the ones that were deleted since)
-          const x: any = this.names.get(id), text = Array.isArray(want) && x ? (x.to === undefined ? want : want.flatMap((q: number) => (x.of?.[q] && ![`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`].some((m) => s.tombs[m] && newer(s.tombs[m], age)) ? [x.of[q]] : []))).join(', ') : undefined
+          // (an edit from a file that was saved while the record was deleted says no name: then it is called what it is called now)
+          const x: any = this.names.get(id), now = (q: number): string => { const z = w.doc.sheets.find((y: any) => y.id === x.to), at = z?.rids?.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(q) ?? -1; return at < 0 ? '' : rowLabel(z, q) }, called = (q: number): string => x.of?.[q] ?? now(q)
+          // (deleted at the moment it was linked to, back, and called something else since: docs/dash-release.md. Some say the one name, some the other.)
+          if (Array.isArray(want) && x?.to !== undefined && !Array.isArray(v) && want.some((q: number) => now(q) && now(q) !== x.of?.[q] && [`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`].some((m) => s.tombs[m]))) { this.renamed.add(`${t.id} ${c.id}:${rid}`); continue }
+          const text = Array.isArray(want) && x ? (x.to === undefined ? want : want.flatMap((q: number) => (called(q) && !(s.hidden(x.to) || [`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`].some((m) => s.dead(m) || (s.tombs[m] && newer(s.tombs[m], age)))) ? [called(q)] : []))).join(', ') : undefined
           const is = (y: unknown): boolean => String(v) === String(y) || READ_AS.some((q) => String(readBack(y, q)) === String(v))
           if (!is(want) && !(text !== undefined && (text === '' ? v === null : is(text)))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }

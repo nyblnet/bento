@@ -786,6 +786,7 @@ console.log('\nrandom lives')
         // (one value that is a number for one and its text for another is not this: somebody has not read it by the column's type)
         const kinds = new Set(was).size; if (kinds > 1 && new Set(was.map((v) => (v === undefined || v === 'null' ? '' : String(JSON.parse(v))))).size === kinds) aside.add(`${sh} ${c}:${rid}`); else if (kinds > 1) fault = true
       }
+      for (const at of ages.renamed) { const [sh, k] = at.split(' '), [c, rid] = k.split(':'), was = docs.map((d) => { const t = d.sheets.find((x: any) => x.id === sh), i = t?.rids?.indexOf(Number(rid)) ?? -1; if (i < 0 || !t.data?.[c]) return undefined; const v = JSON.stringify(t.data[c][i]); t.data[c][i] = null; return v }); if (new Set(was).size > 1) aside.add(`${at} (a name)`) }
       if (!fault && aside.size && docs.every((d) => JSON.stringify(d) === JSON.stringify(docs[0])) && l.every((w) => st(w) === st(l[0]))) { apart = -1; unheld.push(`${seed}: ${[...aside].join()}`) }
     }
     let how: string | null = unsound ? 'something that is not valid was sent' : broke ? 'an age without its value' : null
@@ -809,7 +810,7 @@ console.log('\nrandom lives')
     [20130003, 140], [20230548, 140], [20040071, 140], [20490242, 140], [20050378, 140], [20050576, 140], [20521155, 140], [20580048, 140], [20581138, 140], [20150290, 70], [20511214, 140], [20141212, 140],
     [30331724, 70], [30152451, 70], [30361321, 70],
     [40371086, 140], [40410695, 140], [40460918, 140], [40510986, 70], [40581201, 140], [40090198, 70], [40400006, 140],
-    [60011027, 140], [60011295, 140], [60030009, 140], [60030462, 140], [60031099, 140], [60031339, 140]]
+    [60011027, 140], [60011295, 140], [60030009, 140], [60030462, 140], [60031099, 140], [60031339, 140], [64020636, 70], [64040259, 70], [64031777, 140], [80060182, 70]]
   if (process.argv.includes('--shrink')) {
     const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
     const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }
@@ -829,7 +830,7 @@ console.log('\nrandom lives')
   for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
   ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
-  console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, and which is not the same for all${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart`)
+  console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, or with the old and the new name of a record that was deleted for a while${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart (docs/dash-release.md)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)
 }
 void RoomSocket; void online

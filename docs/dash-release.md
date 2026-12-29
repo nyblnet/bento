@@ -30,6 +30,10 @@ list of August is done but for the points below; it is in this file's history.
   fourth, who has not heard of the delete, puts the column in again (by giving it another type), one window can show the older of
   the two values in that cell and another none. It stays so until somebody writes in the cell, and that is what helps. One random
   life in 300,000; `test-dash-sync-apart.ts` knows it by its cause and counts it apart.
+- **Sync, a name in the place of a link.** A record is deleted at the very moment somebody links to it, brought back and renamed, and
+  meanwhile somebody else has made that link column a plain one. The cell then says the old name for some and the new one for others,
+  until somebody writes in it: a file that was saved while the record was deleted has not got the name, as nothing that is deleted is
+  in a file. And: names made links, the table they link to deleted, while a colleague makes the column plain: those names are gone.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside

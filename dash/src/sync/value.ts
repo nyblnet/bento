@@ -37,8 +37,8 @@ export const typeIn = (c: Pick<Column, 'type' | 'kind'> | undefined): ColumnType
 /** Would a column of this type make something else of it, by its text? */
 export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayRead(v) && readBack(v, type) !== v
 
-/** What stands in the column as it is now. `gone`: was this record deleted since the edit? Then it has no name. */
-export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, gone: (to: string, rid: number) => boolean): unknown {
+/** What stands in the column as it is now. `called`: what this record is called there, if it has a name (`DashSync.nameOf`). */
+export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, called: (to: string, rid: number) => string | undefined): unknown {
   if (x.v === null || x.v === undefined || !col) return x.v
   const type = typeIn(col)
   if (Array.isArray(x.v)) {
@@ -46,7 +46,7 @@ export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, 
     if (!x.v.length) return isList(col) ? x.v : null
     const as = x.v.some((y) => typeof y === 'number') ? x.as : {}
     if (!as || col.kind === (as.to === undefined ? 'multi' : 'link')) return x.v
-    const text = (as.to === undefined ? x.v : recordsIn(x.v).flatMap((rid) => (as.of?.[rid] && !gone(as.to!, rid) ? [as.of[rid]] : []))).join(', ')
+    const text = (as.to === undefined ? x.v : recordsIn(x.v).map((rid) => called(as.to!, rid)).filter(Boolean)).join(', ')
     return text === '' ? null : readBack(text, type)
   }
   if (isList(col) && typeof x.v !== 'string') return readBack(x.v, type) // (also one that was typed as a number)

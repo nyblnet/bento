@@ -1234,18 +1234,18 @@ export class DashSync {
     const col = cols.find((c) => c?.kind === 'link')
     if (!col) return undefined
     const to = col.inverseOf || !col.to ? undefined : tableOf(doc, col.to)
-    return { to: to?.id ?? col.to ?? '', of: Object.fromEntries((to ? [...new Set(lists.flatMap(recordsIn))] : []).flatMap((x) => { const name = rowLabel(to!, x); return name ? [[x, name] as const] : [] })) } // (its table may be deleted)
+    return { to: to?.id ?? col.to ?? '', of: Object.fromEntries((to ? [...new Set(lists.flatMap(recordsIn))] : []).flatMap((x) => { return [[x, rowLabel(to!, x) || ''] as const] })) } // (its table may be deleted. A record without a name says so: `nameOf`)
   }
-  /** …without the names of records that were deleted since, or that are in none of its rows: for what leaves this window */
-  private named_(x: Naming, v: readonly unknown[], at: Reg): Naming { const l = ofThese(x, v.flatMap(recordsIn)); return l.of ? { ...l, of: Object.fromEntries(Object.entries(l.of).filter(([rid]) => !this.goneSince(x.to!, Number(rid), at))) } : l }
+  /** …without the names of records that are deleted, or were since, or that are in none of its rows: for what leaves this window */
+  private named_(x: Naming, v: readonly unknown[], at: Reg): Naming { const l = ofThese(x, v.flatMap(recordsIn)); return l.of ? { ...l, of: Object.fromEntries(Object.entries(l.of).filter(([rid]) => !this.nameless(x.to!, Number(rid), at))) } : l }
   unnamed(o: Op): Op {
     if ((o.op !== 'cell' && o.op !== 'rins') || !o.names) return o
     const l = (c: string): readonly unknown[] => (o.op === 'cell' ? (c === o.col ? o.v : []) : o.vals?.[c] ?? [])
     return { ...o, names: Object.fromEntries(Object.entries(o.names).map(([c, x]) => [c, this.named_(x, l(c), [o.l, o.a])])) }
   }
-  /** Was this record deleted since the edit that names it? Then it has no name there, for good: also when it is back, or it would depend on
-   *  who still knew it. (One that was deleted before and is back had its name when that edit was made.) */
-  private goneSince(to: string, rid: number, at: Reg): boolean { return [shNode(to), rowNode(to, rid)].some((n) => !!this.tombs[n] && regNewer(this.tombs[n], at)) }
+  /** Has this record no name in an edit of that age? Not while it is deleted, and never again in an edit from before that: it would depend on who
+   *  still knew it. (One that was deleted before, and is back, had its name when that edit was made.) What is shown goes by it and what leaves this window. */
+  private nameless(to: string, rid: number, at: Reg): boolean { const l = [shNode(to), rowNode(to, rid)]; return this.hidden(to) || l.some((n) => this.dead(n) || (!!this.tombs[n] && regNewer(this.tombs[n], at))) }
   /** the columns that the edit at hand puts in, which the document has not got yet */
   private mints = new Map<string, Column>()
   /** …and what a column is at the end of the step at hand: a change of kind writes the values first, while it is still the other, and so does an undo */
@@ -1262,10 +1262,10 @@ export class DashSync {
 
   /** …in an edit */
   private inOp(o: CellOp | RinsOp, col: string, i: number): Val { const v = clone((o.op === 'cell' ? o.v : o.vals?.[col] ?? [])[i] ?? null); return valOf(v, [o.l, o.a], noteIn(o, col, v)) }
-  /** …in the document, in the row at `at`. (While its column has just got another type from elsewhere (`restored`), what stands there is still of the one before.) */
+  /** …in the document, in the row at `at`. (While its column has just got another type or kind from elsewhere (`restored`, `rekinded`), what stands there is still of the one before.) */
   private standing(t: TableSheet, col: string, at: number, rid = rleAt(t.rids, at)): Val {
     const n = rowNode(t.id, rid), k = vKey(col), r = this.cellAuth(t.id, rid, k, this.rowNames(n, col)), v = t.data[col] ? readCell(t.data[col], at) : undefined
-    const e = v === null || v === undefined ? undefined : this.typedOf(n, k, r), type = this.restored.has(colNode(t.id, col)) ? undefined : typeIn(t.columns.find((c) => c.id === col))
+    const e = v === null || v === undefined ? undefined : this.typedOf(n, k, r), type = this.restored.has(colNode(t.id, col)) || this.rekinded.has(colNode(t.id, col)) ? undefined : typeIn(t.columns.find((c) => c.id === col))
     return e ?? valOf(clone(v), r ?? [0, ''], isOdd(v, type) ? { in: type } : {})
   }
   /** …in the document, whose column has just been given another type or another storage: it is not said of what type it was, only what was typed */
@@ -1277,7 +1277,13 @@ export class DashSync {
   }
   /** …one of this window's own, as it was just written */
   private mine_(n: string, key: string, v: unknown, r: Reg): Val { return this.typedOf(n, key, r) ?? valOf(clone(v), r, {}) }
-  private readsAs(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined): unknown { return readVal(x, col, (to, rid) => this.goneSince(to, rid, x.r)) }
+  private readsAs(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined): unknown { return readVal(x, col, (to, rid) => this.nameOf(to, rid, x)) }
+  /** What a record is called in this value. (A file that was saved while it was deleted has left its name out, and it may be back: then as it is called now.) */
+  private nameOf(to: string, rid: number, x: Val): string | undefined {
+    if (this.nameless(to, rid, x.r)) return undefined
+    const had = x.as?.of?.[rid], t = had === undefined ? tableOf(this.doc, to) : undefined
+    return had ?? (t && rleHas(t.rids, rid) ? rowLabel(t, rid) : undefined)
+  }
   /** what is written into the document for it. What was typed is kept, where that is not the same */
   private valShown(t: TableSheet, rid: number, col: string, x: Val, now = t.columns.find((c) => c.id === col)): unknown {
     const n = rowNode(t.id, rid), k = vKey(col), had = this.asTyped[n]?.[k]
@@ -1311,6 +1317,7 @@ export class DashSync {
   private kindOf_(node: string, was: { kind?: Column['kind'] } | undefined, is: { kind?: Column['kind'] } | undefined): void { if (isList(was) || isList(is)) this.rekinded.add(node) }
   /** a column that is put in by somebody else, or again */
   private anew_(node: string, was: Column | undefined, is: Column | undefined): void { this.restored.add(node); this.kindOf_(node, was, is) }
+  /** a record or its table was deleted, or is back: what links to it is read again */
   private buriedNow = false
   private readAgain(doc: DashDoc, all = false, mine = false): void {
     if (this.buriedNow) { all = true; this.buriedNow = false } // (a record that is deleted has no name)
@@ -3681,6 +3688,7 @@ export class DashSync {
       // SEEDS=800 STEPS=300); it is not a fault of that split — the same hole
       // is reachable with the single register, it simply needed an
       // interleaving nobody had drawn yet.
+      if (this.tombs[node]) this.buriedNow = true // (a record that is back has its name again)
       this.supersedeOverrides(doc, sheet, sheet.columns.map((c) => `${c.id}:${rid}`), stamp)
       if (!fresh && rleHas(sheet.rids, rid)) {
         // ALREADY HERE — and the winning insert has just given the row a NEW
@@ -4290,6 +4298,7 @@ export class DashSync {
     if (older(op.l, op.a, this.backs[op.n])) return
     this.backs[op.n] = [op.l, op.a]
     if (!here) return
+    this.buriedNow = true // (its records have names again)
     res.changed = res.structure = true
   }
 
