@@ -5863,6 +5863,8 @@ export class DashSync {
         break
       }
       case 'cell': this.remember(o); break
+      // (rows that come with their values, a paste above all)
+      case 'rins': if (!this.undoing) for (const [col, v] of Object.entries(o.vals ?? {})) this.remember({ a: o.a, s: o.s, l: o.l, op: 'cell', sh: o.sh, col, rids: o.rids, v }); break
       case 'cvc': {
         const { sh, m, keys } = o
         this.remember(o)

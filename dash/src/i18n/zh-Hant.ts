@@ -114,6 +114,8 @@ export const zhHant: Catalog = {
   "That would delete the totals row of the table “{name}”. Turn the totals off, or leave that row out.": "這會刪除表格「{name}」的合計列。請關閉合計，或不要包含該列。",
   "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "其他人同時在同一位置輸入了內容，現在保留的是對方的內容：{theirs}。您輸入的是：{yours}。",
   "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "其他人同時在相同的位置輸入了內容，現在保留的是對方的內容。位置數：{n}。您輸入的是：{yours}。",
+  "That place is not there any more.": "該位置已不存在。",
+  "Not put back: {n}. The place is gone, is protected, or cannot take it. What you had written stays in the notice.": "未恢復：{n}。該位置已不存在、受保護或無法接受該內容。您輸入的內容仍保留在提示中。",
   "Put mine back": "恢復我的內容",
   "Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.": "其他人刪除了您剛剛輸入過的列：{what}。如果對方復原，內容會回來。",
   "Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.": "其他人刪除了您剛剛輸入過的欄：{what}。如果對方復原，內容會回來。",

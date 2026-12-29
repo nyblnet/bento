@@ -53,7 +53,7 @@ import { notThere, rleIndex } from './sync/crdt.ts'
 import { parseRef } from './a1.ts'
 import { gateKindWrites } from './kinds.ts'
 import type { CanvasCell } from './model.ts'
-import type { Clash } from './sync/clash.ts'
+import { text as textOf, type Clash } from './sync/clash.ts'
 import { mountPresence } from './presenceui.ts'
 import { mountCellHistory } from './cellhistoryui.ts'
 import { ShareUi } from './shareui.ts'
@@ -2157,12 +2157,12 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     return {
       message: l.length === 1 ? t('Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.', { theirs: one(first.theirs), yours: one(first.yours) })
         : t('Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.', { n: l.length, yours: l.slice(0, 3).map((c) => one(c.yours)).join(', ') + (l.length > 3 ? ' …' : '') }),
-      actions: [{ label: t('Show'), run: () => showPlace(first), stays: true }, ...(back.length === l.length ? [{ label: t('Put mine back'), run: () => putBack(back) }] : [])],
+      actions: [{ label: t('Show'), run: () => showPlace(first), stays: true }, ...(back.length === l.length ? [{ label: t('Put mine back'), run: () => putBack(l), stays: true as const }] : [])],
     }
   }
   const showPlace = (c: Clash): void => {
-    const s = store.doc.sheets.find((x) => x.id === c.sheet), at = sync.placeNow(c), ref = at ? parseRef(at) : null
-    if (!s) return
+    const s = store.doc.sheets.find((x) => x.id === c.sheet), now = sync.placeNow(c), ref = now?.at ? parseRef(now.at) : null
+    if (!s || !now) { toast(t('That place is not there any more.')); return }
     grid.setSheet(s.id)
     if (ref) { grid.goTo(ref.row, ref.col); return }
     if (s.kind !== 'table') return
@@ -2170,22 +2170,38 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     if (col < 0 || shown < 0) { toast(t('That row is hidden by the current filter.')); return }
     grid.goTo(shown, col)
   }
-  // (an edit like any other, which has seen theirs. A place that is gone by now is left out)
-  const putBack = (l: Clash[]): void => {
-    const out: Patch[] = [], cells = new Map<string, { rids: number[]; v: unknown[] }>(), sheets = new Map<string, Record<string, CanvasCell | null>>()
-    for (const c of l) {
-      const s = store.doc.sheets.find((x) => x.id === c.sheet)
-      if (s?.kind === 'canvas') { const at = sync.placeNow(c); if (at) { const { f: _f, ...had } = s.cells[at] ?? {} as CanvasCell; (sheets.get(s.id) ?? sheets.set(s.id, {}).get(s.id)!)[at] = { ...had, v: c.back as CanvasCell['v'] } } }
-      else if (s?.kind === 'table' && s.columns.some((x) => x.id === c.col)) {
-        if (c.rid === undefined) out.push({ op: 'setColumn', sheet: s.id, col: c.col!, patch: { name: c.back } })
-        else if (rleIndex(s.rids, c.rid) >= 0) { const k = `${s.id} ${c.col}`, g = cells.get(k) ?? cells.set(k, { rids: [], v: [] }).get(k)!; g.rids.push(c.rid); g.v.push(c.back) }
-      }
-    }
-    for (const [k, g] of cells) out.push({ op: 'setCells', sheet: k.slice(0, k.indexOf(' ')), col: k.slice(k.indexOf(' ') + 1), ...g })
-    for (const [sheet, c] of sheets) out.push({ op: 'setCanvasCells', sheet, cells: c })
-    if (out.length) store.commit(gateKindWrites(store.doc, out))
+  /** What they had written, as the place has it by now (a number among choices is its word); undefined where it cannot be there so */
+  const asThere = (c: Clash): { patches: Patch[]; text: string } | undefined => {
+    const s = store.doc.sheets.find((x) => x.id === c.sheet), now = sync.placeNow(c)
+    if (!s || !now) return undefined
+    if (s.kind === 'canvas') { const { f: _f, ...had } = s.cells[now.at!] ?? {} as CanvasCell; return { patches: [{ op: 'setCanvasCells', sheet: s.id, cells: { [now.at!]: { ...had, v: c.back as CanvasCell['v'] } } }], text: textOf(c.back) } }
+    if (s.kind !== 'table') return undefined
+    const col = s.columns.find((x) => x.id === c.col)!
+    if (c.rid === undefined) return { patches: [{ op: 'setColumn', sheet: s.id, col: col.id, patch: { name: c.back } }], text: textOf(c.back) }
+    const v = c.back === null || Array.isArray(c.back) || !(col.kind === 'multi' || col.type === 'text' || col.type === 'enum') ? c.back : String(c.back)
+    const patches = gateKindWrites(store.doc, [{ op: 'setCells', sheet: s.id, col: col.id, rids: [c.rid], v: [v] }]), put = patches.flatMap((p) => (p.op === 'setCells' && p.sheet === s.id && p.col === col.id && p.rids.includes(c.rid!) ? [p.v[p.rids.indexOf(c.rid!)]] : []))
+    // (a rating of 22 is no 5; a word that names no record stays the word)
+    return put.length && (col.kind === 'link' || textOf(put[0]) === textOf(v) || (Array.isArray(put[0]) && put[0].join() === String(v).split(',').map((x) => x.trim()).filter(Boolean).join())) ? { patches, text: textOf(put[0]) } : undefined
   }
-  clashing = () => sync.clashing
+  // (an edit like any other, which has seen theirs. What could not be put back stays in the notice)
+  const putBack = (l: Clash[]): void => {
+    const puts = l.flatMap((c) => { const x = asThere(c); return x ? [{ c, ...x }] : [] }), one = new Map<string, Patch>()
+    for (const p of puts.flatMap((x) => x.patches)) {
+      const k = p.op === 'setCells' ? `d ${p.sheet} ${p.col}` : p.op === 'setCanvasCells' ? `s ${p.sheet}` : `${one.size}`, had = one.get(k)
+      if (had?.op === 'setCells' && p.op === 'setCells') { had.rids.push(...p.rids); had.v.push(...p.v) } else if (had?.op === 'setCanvasCells' && p.op === 'setCanvasCells') Object.assign(had.cells, p.cells); else one.set(k, structuredClone(p))
+    }
+    if (one.size) store.commit([...one.values()])
+    const there = new Set(puts.filter((x) => sync.placeNow(x.c)?.text === x.text).map((x) => x.c)), left = l.filter((c) => !there.has(c))
+    retell(findingsEl, 'clash', () => left)
+    if (left.length) toast(t('Not put back: {n}. The place is gone, is protected, or cannot take it. What you had written stays in the notice.', { n: left.length }))
+  }
+  // (theirs may have changed since, and whoever has written there again themselves needs no notice)
+  const reclash = (): void => retell(findingsEl, 'clash', (lost) => {
+    let news = false
+    const left = (lost as Clash[]).flatMap((c, i) => { const now = i < 200 ? sync.placeNow(c) : undefined; if (now?.own) { news = true; return [] } if (now && now.text.slice(0, 80) !== c.theirs) { news = true; return [{ ...c, theirs: now.text.slice(0, 80) }] } return [c] })
+    return news ? left : null
+  })
+  store.on('doc', reclash)
   sync.onClash = (l) => tell(findingsEl, 'clash', l, clashed)
   grid.onSlowRule = () => { toast(t('A conditional format on this sheet takes too long to work out, so it paints nothing. Its rule says so in the Format panel.'), true); panels?.refresh?.() }
   if (grid.slowRule) setTimeout(() => grid.onSlowRule?.())
@@ -3452,6 +3468,12 @@ function tell<T>(host: HTMLElement, kind: string, lost: T[], make: (lost: T[]) =
   if (had) had.lost.push(...lost); else l.push({ kind, lost: [...lost], make: make as Told['make'] })
   untilSeen.set(host, l)
   showFindings(host, [])
+}
+/** …looked at again: what it was about may be settled by now (`still` leaves it out, or changes it) */
+function retell(host: HTMLElement, kind: string, still: (lost: unknown[]) => unknown[] | null): void {
+  const l = untilSeen.get(host) ?? [], x = l.find((y) => y.kind === kind), left = x && still(x.lost)
+  if (!x || !left) return
+  x.lost = left; untilSeen.set(host, left.length ? l : l.filter((y) => y !== x)); showFindings(host, [])
 }
 function showFindings(host: HTMLElement, given: Notice[]): void {
   delete host.dataset.of

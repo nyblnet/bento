@@ -24,7 +24,7 @@ export interface Seen {
 const idOf = (p: Place): string => JSON.stringify([p.sheet, p.key ?? null, p.col ?? null, p.rid ?? null])
 const same = (r: Reg | undefined, q: Reg): boolean => !!r && r[0] === q[0] && r[1].split('!')[0] === q[1].split('!')[0]
 const newer = (r: Reg, q: Reg): boolean => r[0] > q[0] || (r[0] === q[0] && r[1] > q[1])
-const text = (v: unknown): string => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v))
+export const text = (v: unknown): string => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v))
 const KEPT = 2000
 
 export class Clashes {
@@ -55,9 +55,12 @@ export class Clashes {
     if (!l.length) return false
     const all = this.all(); if (!all.size) return false
     for (const o of l) {
+      // (`saw` goes along with the cells, once: an edit may have any number of both)
+      const runs = o.saw ?? []; let run = 0, end = runs[0]?.[0] ?? 0
       const each = (p: Place, i: number): void => {
+        while (run < runs.length && i >= end) end += runs[++run]?.[0] ?? 0
+        const saw: Reg | undefined = run < runs.length ? [runs[run][1], runs[run][2]] : undefined
         const id = idOf(p), w = all.get(id); if (!w || !newer([o.l, o.a], w.r)) return
-        let n = i, saw: Reg | undefined; for (const [k, x, a] of (o as { saw?: Array<[number, number, string]> }).saw ?? []) { if (n < k) { saw = [x, a]; break } n -= k }
         if (same(saw, w.r)) { this.told.add(`${id} ${w.r}`); this.due.delete(id) } else if (!this.told.has(`${id} ${w.r}`)) this.due.set(id, w.r)
       }
       if (o.op === 'cell') o.rids.forEach((rid, i) => each({ sheet: o.sh, col: o.col, rid }, i))

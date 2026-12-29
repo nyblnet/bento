@@ -114,6 +114,8 @@ export const it: Catalog = {
   "That would delete the totals row of the table “{name}”. Turn the totals off, or leave that row out.": "Questo eliminerebbe la riga dei totali della tabella «{name}». Disattiva i totali o escludi quella riga.",
   "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "Qualcun altro ha scritto nello stesso momento nello stesso punto, e resta il suo valore: {theirs}. Avevi scritto: {yours}.",
   "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "Qualcun altro ha scritto nello stesso momento negli stessi punti, e restano i suoi valori. Punti: {n}. Avevi scritto: {yours}.",
+  "That place is not there any more.": "Quel punto non esiste più.",
+  "Not put back: {n}. The place is gone, is protected, or cannot take it. What you had written stays in the notice.": "Non rimesso: {n}. Il punto non esiste più, è protetto o non può accettarlo. Quello che avevi scritto resta nell’avviso.",
   "Put mine back": "Rimetti il mio",
   "Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.": "Qualcun altro ha eliminato una riga in cui avevi appena scritto: {what}. Se annulla, il testo ritorna.",
   "Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.": "Qualcun altro ha eliminato una colonna in cui avevi appena scritto: {what}. Se annulla, il testo ritorna.",

@@ -25,7 +25,7 @@ import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
-import { Clashes, type Clash } from './clash.ts'
+import { Clashes, text, type Clash } from './clash.ts'
 import { collabOf, copyCanWrite, mintCollab, switchOff, type CollabBlock } from './online.ts'
 import { offlineEnabled } from '../../../kernel/src/net.ts'
 import { cameFrom, hasOldKeys, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, ownCopy, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
@@ -860,8 +860,8 @@ export class SyncSession {
   /** …and is told in a moment: nothing else need say it */
   get clashing(): boolean { return this.clashTimer !== null }
   clashNow() { if (this.clashTimer) clearTimeout(this.clashTimer); this.clashTimer = null; const l = this.clash.take(); if (l.length) this.onClash?.(l) }
-  /** …where it is by now (a cell of a spreadsheet as `A1`) */
-  placeNow(c: Clash): string | undefined { return this.state.nowAt(c)?.at }
+  /** …how it is there by now (`at`: a cell of a spreadsheet as `A1`; `own`: this person has written there since), if the place is still there */
+  placeNow(c: Clash): { at?: string; text: string; own: boolean } | undefined { const x = this.state.nowAt(c); return x && { at: x.at, text: x.f ?? text(x.v), own: !!x.r && x.r[1].split('!')[0] === this.actor } }
 
   private want(again = false, due = false) {
     const l = this.state.wants, first = l.some(([n, k, r]) => !this.wantedFor.has(`${n} ${k} ${r}`))

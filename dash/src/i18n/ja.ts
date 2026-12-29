@@ -114,6 +114,8 @@ export const ja: Catalog = {
   "That would delete the totals row of the table “{name}”. Turn the totals off, or leave that row out.": "表「{name}」の集計行が削除されます。集計をオフにするか、その行を除いてください。",
   "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "ほかの人が同じ場所に同時に入力し、その内容が残っています: {theirs}。あなたの入力: {yours}。",
   "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "ほかの人が同じ場所に同時に入力し、その内容が残っています。箇所: {n}。あなたの入力: {yours}。",
+  "That place is not there any more.": "その場所はもうありません。",
+  "Not put back: {n}. The place is gone, is protected, or cannot take it. What you had written stays in the notice.": "戻せなかった数: {n}。場所がなくなっているか、保護されているか、受け付けられません。入力した内容は通知に残っています。",
   "Put mine back": "自分の入力に戻す",
   "Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.": "入力したばかりの行をほかの人が削除しました: {what}。その人が元に戻すと復元されます。",
   "Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.": "入力したばかりの列をほかの人が削除しました: {what}。その人が元に戻すと復元されます。",

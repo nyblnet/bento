@@ -127,6 +127,8 @@ export const pt: Catalog = {
   "That would delete the totals row of the table “{name}”. Turn the totals off, or leave that row out.": "Isso excluiria a linha de totais da tabela “{name}”. Desative os totais ou deixe essa linha de fora.",
   "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "Outra pessoa escreveu ao mesmo tempo no mesmo lugar, e ficou o que ela escreveu: {theirs}. Você tinha escrito: {yours}.",
   "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "Outra pessoa escreveu ao mesmo tempo nos mesmos lugares, e ficou o que ela escreveu. Lugares: {n}. Você tinha escrito: {yours}.",
+  "That place is not there any more.": "Esse lugar não existe mais.",
+  "Not put back: {n}. The place is gone, is protected, or cannot take it. What you had written stays in the notice.": "Não recolocado: {n}. O lugar não existe mais, está protegido ou não aceita o valor. O que você tinha escrito continua no aviso.",
   "Put mine back": "Recolocar o meu",
   "Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.": "Outra pessoa excluiu uma linha em que você tinha acabado de escrever: {what}. Se ela desfizer, o texto volta.",
   "Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.": "Outra pessoa excluiu uma coluna em que você tinha acabado de escrever: {what}. Se ela desfizer, o texto volta.",
