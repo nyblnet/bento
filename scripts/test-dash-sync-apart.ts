@@ -289,6 +289,14 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   for (const w of [B, C, D, E]) w.close()
 }
 {
+  // …and its formulas name their columns still, in every copy (they said `#REF!` in the one that had heard of the delete by a state)
+  const F: any = await sharedBook(); F.sheets.find((s: any) => s.id === 't').columns.push({ id: 'f', name: 'F', type: 'number', formula: 'B * 2' })
+  const said = (w: any): string => w.doc.sheets.find((s: any) => s.id === 't')?.columns.find((c: any) => c.id === 'f')?.formula ?? 'gone', kept = (w: any): string => (w.session.state.attic.t as any)?.columns.find((c: any) => c.id === 'f')?.formula ?? 'gone'
+  const A: any = new Win(F), B: any = new Win(F); A.commit({ op: 'setSheet', id: 't' }); const z = copy(A.session.snapshot()); for (const w of [A, B]) w.session.delivered(copy(w.session.log)); B.session.applySnapshot(z.doc, z.state); const away = [said(A), said(B), kept(A), kept(B)]
+  const m = A.session.log.length; A.store.undo(); B.session.applyRemote(copy(A.session.log.slice(m)))
+  ok(away.join() === 'gone,gone,B * 2,B * 2' && said(A) === 'B * 2' && said(B) === 'B * 2', `a dataset deleted, heard of by a state, and shown again: its formula is what it was, for both (${away}; ${said(A)}; ${said(B)})`); A.close(); B.close()
+}
+{
   // a dataset that is deleted, heard of by the room's state alone, and shown again: a copy that had it has all it knew of it
   const F: any = await sharedBook(), told = (...l: any[]): void => { for (const w of l) w.session.delivered(copy(w.session.log)) }, last = (w: any): any => { const m = w.session.log.length; w.store.undo(); return copy(w.session.log.slice(m)) }
   const over = (from: any, to: any): void => { const z = copy(from.session.snapshot()); told(from, to); to.session.applySnapshot(z.doc, z.state) }

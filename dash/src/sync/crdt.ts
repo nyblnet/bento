@@ -5636,7 +5636,10 @@ export class DashSync {
     const news = Object.entries(this.vv).some(([a, n]) => a !== this.actor && n > (was.vv[a] ?? 0))
     this.doc = doc
     // (their formulas say places as they were there: here others may have moved since)
+    // (…and the datasets among them are not here yet: without their columns a formula of their own would point to nothing, `#REF!`, in this copy alone)
+    this.coming = (kept?.doc.sheets ?? []).filter((s) => kept!.state.less?.includes(s.id) && !doc.sheets.some((x) => x.id === s.id)).map((s) => ({ ...tableIn(s), id: s.id, name: s.name, kind: s.kind }))
     const from = kept && new Theirs(kept.doc, kept.state), there = from?.inFrameOf(this, this.names())
+    this.coming = []
     for (const id of kept?.state.less ?? []) {
       const sheet = there?.sheets.find((s) => s.id === id)
       if (!from || !sheet) continue
