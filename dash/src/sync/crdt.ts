@@ -2381,6 +2381,7 @@ export class DashSync {
           const was = odd.map(([rid]) => this.ageAt(rowNode(p.sheet, rid), vKey(p.col)))
           const c = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), from: runsOf(was) })
           for (const [rid] of odd) this.setReg(rowNode(p.sheet, rid), vKey(p.col), [c.l, c.a])
+          this.dated(c) // (each is as old as what it was made from: what somebody typed there meanwhile is newer, and goes back in)
         }
         break
       }
