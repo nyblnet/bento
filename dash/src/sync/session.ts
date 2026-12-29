@@ -1263,7 +1263,7 @@ export class SyncSession {
    * merged register by register, as before.
    */
   private take(rdoc: DashDoc, rstate: SyncStateJSON, tail: Op[]) {
-    const state = readState(rstate)
+    const state = readState(rstate), there = this.state.typedThere(this.store.doc)
     this.applying = true
     try {
       if (!state || !isBook(rdoc, state)) { this.applyTail(tail); return } // not one: nothing in it can be believed
@@ -1303,6 +1303,8 @@ export class SyncSession {
     } finally {
       if (this.giveBack()) this.afterRemoteChange()
       this.applying = false
+      // (a state brings a delete without the edit that made it)
+      if (state) this.state.typedGone(this.store.doc, there, state.vv)
     }
   }
 

@@ -73,6 +73,8 @@ export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, 
   const type = typeIn(col)
   if (Array.isArray(x.v)) {
     // (once the column is no link, nobody can tell from the numbers which records they are: their names. A list of choices is text as it is)
+    // (attachments, or things that a later dash keeps in a list: neither records nor choices, and no text says them)
+    if (col.kind === 'attachment' || x.v.some((y) => y !== null && typeof y === 'object')) return x.v
     if (!x.v.length) return isList(col) ? x.v : null
     const as = x.v.some((y) => typeof y === 'number') ? x.as : {}
     if (!as || col.kind === (as.to === undefined ? 'multi' : 'link')) return x.v

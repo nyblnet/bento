@@ -20,6 +20,7 @@
 import { DashSync, RoomSocket, SYNC_V, Store, SyncSession, Win, parseDoc, content, copy, online, relayOf, settle, sharedBook, until, words } from './lib/dash-live-room.ts'
 import { Ages } from './lib/dash-ages.ts'
 import { Typed } from './lib/dash-typed.ts'
+import { ordinary } from './lib/dash-ordinary.ts'
 const saving = await import('../dash/src/saving.ts') as any
 const ages = new Ages(), typed = new Typed()
 const { setEncryptionPassword, encodeDocBody, parseEnvelope, decryptEnvelope } = await import('../kernel/src/save.ts') as any
@@ -637,7 +638,7 @@ console.log('\nrandom lives')
   const prng = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
   const F0 = await sharedBook(), CONVERT = !!process.env.CONVERT, planToRange = CONVERT ? (await import('../dash/src/tableize.ts') as any).convertToRange : null
   /** Lives from this seed on also have columns of every type and kind, and values as people write them; the ones before it stay the lives they were. */
-  const RICH = 10_000_000, GUESSED = 180_000_000, { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any, { readBack: reads } = await import('../dash/src/import.ts') as any, { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
+  const RICH = 10_000_000, GUESSED = 180_000_000, ORDINARY = 300_000_000, { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any, { readBack: reads } = await import('../dash/src/import.ts') as any, { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
   const F1 = copy(F0); F1.sheets.push({ id: 'z', name: 'People', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }, { id: 'l', name: 'L', type: 'text', kind: 'link', to: 't' }, { id: 'k', name: 'K', type: 'bool' }], data: { n: { enc: 'raw', v: ['Kim', 'Bo', 'Al', 'Bo'] }, l: { enc: 'raw', v: [[1], null, [2, 3], null] }, k: { enc: 'raw', v: [true, false, null, true] } } })
   const TYPED = ['Kim', 'Al, Kim', 'Bo', 'Zed', 'x, y', '2', '001', '1,200.5', '1,234', '$7.50', '12.5%', 'yes', 'no', '2024-05-06', '1/2/2024', '2024-03-01 14:00', 5, 0.12, 1200.5, true, false]
   /** NO WINDOW SENDS WHAT ITS OWN CHECK WOULD REFUSE: every edit, every state and every file is looked at as it leaves. */
@@ -705,6 +706,8 @@ console.log('\nrandom lives')
     const start = copy(seed >= RICH ? F1 : F0); start.docId = `r${seed}`
     // (from here on dash has guessed some of the types, and they are changed as the menu does it)
     if (seed >= GUESSED) for (const t of start.sheets) if (t.kind === 'table') for (const c of t.columns) if (!c.kind && (seed + c.id.charCodeAt(0)) % 3) c.seen = c.type
+    // (and from here on every workbook has some of what an ordinary one has)
+    if (seed >= ORDINARY) { const has = ordinary(start, prng(seed * 31)); if (say || opts.tell) console.log(`    starts with ${has.join(', ')}`) }
     const files: any[] = [start], wins: any[] = []
     // (whose file it is: everybody who has written in it, one after the other)
     const whose = new WeakMap<object, string[]>(), keep = (w: any): any => { const f = w.file(); whose.set(f, [w.session.actor, ...w.was]); return f }

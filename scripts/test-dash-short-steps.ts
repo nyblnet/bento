@@ -11,6 +11,7 @@
 
 import { Win, copy, sharedBook } from './lib/dash-live-room.ts'
 import { Typed, later } from './lib/dash-typed.ts'
+import { ordinary } from './lib/dash-ordinary.ts'
 const { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any
 const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any, { asWritten } = await import('../dash/src/sync/value.ts') as any
 const F: any = await sharedBook(); F.sheets = F.sheets.filter((s: any) => s.id === 't')
@@ -27,6 +28,8 @@ const apart: string[] = [], texts: string[] = [], gone: string[] = [], typed = n
 const text = (w: any): string => { const c = C(w), d = T(w).data.b; return c ? `${c.kind ?? c.type} ${JSON.stringify(d?.enc === 'dict' ? d.idx.map((i: any) => (i === null ? null : d.dict[i])) : d?.v)}` : 'no column' }
 for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) {
   const r = prng(seed), pick = <X>(l: X[]): X => l[Math.floor(r() * l.length)], f = copy(F), c0 = T({ doc: f }).columns[1], [type, v] = pick(V); c0.type = type; if (r() < 0.7) c0.seen = type; T({ doc: f }).data.b = { enc: 'raw', v }
+  // (every other one starts with what an ordinary workbook has)
+  const has = seed % 2 ? ordinary(f, r) : [], first = T({ doc: f }).rids, ROW = first.some(([a, l]: any) => a <= 2 && 2 < a + l) ? 2 : first[0][0]; if (ONLY) console.log('  starts with', has.join(', ') || 'full tables')
   typed.forget(); let k = 0; const mk = (i: number): any => { Math.random = () => (((i + seed) % PEOPLE) * 0.3 + 0.1 + (++k % 7) / 100); const w: any = new Win(copy(f)); Math.random = real; typed.watch(w); return w } // (whose name is the lesser)
   const W = Array.from({ length: PEOPLE }, (_, i) => mk(i)), at = W.map(() => W.map(() => 0)), acts: string[] = []
   const give = (i: number, to?: number): void => { const l = own(W[i]); W.forEach((w, j) => { if (j === i || (to !== undefined && j !== to)) return; const n = at[i][j]; at[i][j] = l.length; w.session.applyRemote(copy(l.slice(n))) }) }, all = (n: number): void => { while (n--) W.forEach((_, i) => give(i)) }
@@ -35,11 +38,11 @@ for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) {
     try {
       if (GONE && r() < 0.2) {
         if (r() < 0.5) { if (!c) continue; w.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); acts.push(`${who}: column away`) }
-        else { if (!T(w).rids.some(([a, l]: any) => a <= 2 && 2 < a + l)) continue; w.commit({ op: 'deleteRows', sheet: 't', rids: [2] }); acts.push(`${who}: row away`) }
+        else { if (!T(w).rids.some(([a, l]: any) => a <= ROW && ROW < a + l)) continue; w.commit({ op: 'deleteRows', sheet: 't', rids: [ROW] }); acts.push(`${who}: row away`) }
       } else if (x < 0.22) { const t = pick(TO); if (!c || c.kind) continue; setColumnType(w.store, 't', 'b', t, () => {}, readAs); acts.push(`${who}: ${t}`) }
       else if (x < 0.4) { const t = pick(KIND); if (!c || (c.kind ?? null) === t) continue; w.store.commit(kindPatches(w.doc, T(w), c, t, { to: 'z' })); acts.push(`${who}: ${t ?? 'plain'}`) }
       else if (x < 0.6) { w.store.undo(); acts.push(`${who} takes back`) } else if (x < 0.75) { w.store.redo(); acts.push(`${who} again`) }
-      else if (x < 0.82) { const y = pick(['007', '5', 7, 'x']); if (!c) continue; w.store.commit(gateKindWrites(w.doc, [{ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [y] }])); acts.push(`${who} writes ${JSON.stringify(y)}`) }
+      else if (x < 0.82) { const y = pick(['007', '5', 7, 'x']); if (!c) continue; w.store.commit(gateKindWrites(w.doc, [{ op: 'setCells', sheet: 't', col: 'b', rids: [ROW], v: [y] }])); acts.push(`${who} writes ${JSON.stringify(y)}`) }
       else if (x < 0.92) { const to = PEOPLE > 2 && r() < 0.5 ? (i + 1 + Math.floor(r() * (PEOPLE - 1))) % PEOPLE : undefined; give(i, to); acts.push(`${who} is heard${to === undefined ? '' : ` by ${'abc'[to]}`}`) } else { all(3); acts.push('all hear all') }
     } catch (e) { if (ONLY) console.log('refused:', String((e as Error).message).slice(0, 120)) }
     acted += acts.length - was

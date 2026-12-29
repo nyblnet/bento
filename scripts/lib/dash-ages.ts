@@ -25,7 +25,7 @@ export class Ages {
   private names = new Map<string, unknown>()
   /** how old a value was that an edit wrote, and what stands instead of one that was taken back, for whoever has heard of that */
   private from = new Map<string, string>()
-  private instead = new Map<string, { v: unknown; from: string; a: string; s: number }>()
+  private instead = new Map<string, { v: unknown; from: string; a: string; s: number; names?: any }>()
   /** cells that show the name of such a record as text */
   renamed = new Set<string>()
   private at = (sh: string, rid: number, col: string, r: Reg): string => `${sh}${NS}${rid}${NS}${col}${NS}${r[0]}${NS}${r[1]}`
@@ -40,7 +40,7 @@ export class Ages {
       for (const [c, x] of Object.entries(o.names ?? {}) as any) for (const rid of o.rids) this.names.set(this.at(o.sh, rid, c, r), x)
       if (o.op === 'cell' && o.from) {
         const each = (l: any[]): Reg[] => l.flatMap(([n, x, a]) => Array.from({ length: n }, (): Reg => [x, a])), old = each(o.from), back = each(o.back ?? [])
-        o.rids.forEach((rid: number, i: number) => { const at = (x: Reg): string => this.at(o.sh, rid, o.col, x); this.from.set(at(r), at(old[i])); if (back[i]) this.instead.set(at(back[i]), { v: o.v[i] ?? null, from: at(old[i]), a: o.a, s: o.s }) })
+        o.rids.forEach((rid: number, i: number) => { const at = (x: Reg): string => this.at(o.sh, rid, o.col, x); this.from.set(at(r), at(old[i])); if (back[i]) this.instead.set(at(back[i]), { v: o.v[i] ?? null, from: at(old[i]), a: o.a, s: o.s, names: o.names?.[o.col] }) })
       }
       if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, o.col, r), o.v[i] ?? null))
       else if (o.op === 'ovr') o.keys.forEach((k: string, i: number) => { const c = k.slice(0, k.indexOf(':')), rid = Number(k.slice(c.length + 1)); for (const [m, h] of [[1, 'o'], [2, 'q']] as const) if (o.m[i] & m) this.said.set(this.at(o.sh, rid, `${h}${NS}${c}`, r), half(o.v[i], h === 'q')) })
@@ -72,11 +72,11 @@ export class Ages {
           if (!d || !age || (gap && !newer(age, gap)) || (cb && !newer(age, cb)) || (sb && !newer(age, sb))) continue
           const id = this.at(t.id, rid, c.id, age)
           if (!this.said.has(id)) continue
-          const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null; let want = this.said.get(id) ?? null
-          for (let e = this.instead.get(this.from.get(id) ?? ''), k = 0; e && (s.vv[e.a] ?? 0) >= e.s && k < 50; e = this.instead.get(e.from), k++) want = e.v
+          const v = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null; let want = this.said.get(id) ?? null, named: any
+          for (let e = this.instead.get(this.from.get(id) ?? ''), k = 0; e && (s.vv[e.a] ?? 0) >= e.s && k < 50; e = this.instead.get(e.from), k++) { want = e.v; named = (e as any).names } // (with the names that the undo says)
           // (a list in a column that is none by now: the choices, or what its records are called, without the ones that were deleted since)
           // (an edit from a file that was saved while the record was deleted says no name: then it is called what it is called now)
-          const x: any = this.names.get(id), now = (q: number): string => { const z = w.doc.sheets.find((y: any) => y.id === x.to), at = z?.rids?.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(q) ?? -1; return at < 0 ? '' : rowLabel(z, q) }, called = (q: number): string => x.of?.[q] ?? now(q)
+          const x: any = named ?? this.names.get(id), now = (q: number): string => { const z = w.doc.sheets.find((y: any) => y.id === x.to), at = z?.rids?.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(q) ?? -1; return at < 0 ? '' : rowLabel(z, q) }, called = (q: number): string => x.of?.[q] ?? now(q)
           // (deleted at the moment it was linked to, back, and called something else since, or nothing (another column gives the names now): docs/dash-release.md. Some say the one name, some the other.)
           // (not one that was deleted after the edit: that has no name for anybody. And an empty cell only where there is no name now.)
           const back = (q: number): boolean => { const l = [`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`]; return w.doc.sheets.some((y: any) => y.id === x.to) && !l.some((m) => s.dead(m) || (s.tombs[m] && newer(s.tombs[m], age))) && l.some((m) => s.tombs[m]) && now(q) !== x.of?.[q] }
