@@ -28,9 +28,11 @@ export class Typed {
   private undoing = false
   constructor() {
     const me = this, was = (SyncSession as any).prototype.remember
-    ;(SyncSession as any).prototype.remember = function (ops: any[], ...x: any[]) { for (const o of ops) if (!me.all.has(`${o.a}:${o.s}`)) me.all.set(`${o.a}:${o.s}`, { o, undo: me.undoing }); if (me.ops) me.ops.push(...ops.filter((o) => o.a === this.actor && !o.re)); return was.call(this, ops, ...x) }
+    ;(SyncSession as any).prototype.remember = function (ops: any[], ...x: any[]) { for (const o of ops) if (!me.all.has(`${o.a}:${o.s}`)) me.all.set(`${o.a}:${o.s}`, { o, undo: me.undoing }); if (ops.some((o) => o.on || (o.op === 'set' && o.k === 'kind'))) me.look(this.store.doc); if (me.ops) me.ops.push(...ops.filter((o) => o.a === this.actor && !o.re)); return was.call(this, ops, ...x) }
   }
-  /** what each record was called when a window opened, by dataset and row */
+  /** what each record is called, as dash says it, at every moment where a column is made links or text of it: a link is read by these names and no others */
+  private look(doc: any): void { for (const t of doc.sheets) if (t.kind === 'table') for (const [a, n] of t.rids) for (let rid = a; rid < a + Math.min(n, 50); rid++) { const x = rowLabel(t, rid), k = `${t.id} ${rid}`, l = this.names.get(k) ?? this.names.set(k, new Set()).get(k)!; l.add(x ? String(x) : '') } }
+  /** what each record was called when a window opened or a kind was changed, by dataset and row (`''`: nothing) */
   private names = new Map<string, Set<string>>()
   /** cells of which a window has said that somebody else wrote there too, and that theirs stands (clash.ts) */
   private clashed = new Set<string>()
@@ -70,7 +72,7 @@ export class Typed {
   watch(w: any): void {
     const s = w.store, steps: Said[][] = [], back: Said[][] = [], long = (): [number, number] => [s.undoStack?.length ?? 0, s.redoStack?.length ?? 0]
     w.toldOf = []
-    for (const t of w.doc.sheets) if (t.kind === 'table') for (const [a, n] of t.rids) for (let rid = a; rid < a + n; rid++) { const x = rowLabel(t, rid), k = `${t.id} ${rid}`; if (x) (this.names.get(k) ?? this.names.set(k, new Set()).get(k)!).add(String(x)) }
+    this.look(w.doc)
     const taken = w.session.onTaken; w.session.onTaken = (x: any): void => { w.toldOf.push(...x.said); taken?.(x) }
     const clash = w.session.onClash; w.session.onClash = (l: any[]): void => { for (const c of l) if (c.rid !== undefined) this.clashed.add(`${c.sheet} ${c.col}:${c.rid} ${c.yours}`); clash?.(l) }
     const during = (f: () => unknown): { ops: any[]; is: unknown } => { const had = this.ops; this.ops = []; try { const is = f(); return { ops: this.ops, is } } finally { this.ops = had } }
@@ -135,14 +137,18 @@ export class Typed {
     const alike = recs && !(Array.isArray(x.v) && Array.isArray(is)) ? ((l: string[]): boolean => l.length > 0 && l.every((y) => recs.some((q) => this.called(w, x.sheet, q).has(y))) && recs.every((q) => (Array.isArray(x.v) && this.dead(w, x, q)) || l.some((y) => this.called(w, x.sheet, q).has(y))))(parts(other!)) : names(typed) === names(shown)
     if (is === null) return false
     // (records that are called so in a column that is no link any more: nobody writes that, every copy reads it so)
-    const oneOf = (l: unknown, y: string): boolean => Array.isArray(l) && l.length === 1 && [...this.called(w, x.sheet, l[0])].some((q) => q.trim().toLowerCase() === y.trim().toLowerCase())
+    const oneOf = (l: unknown, y: string): boolean => Array.isArray(l) && l.length === 1 && [...this.called(w, x.sheet, l[0])].some((q) => q !== '' && (q.trim().toLowerCase() === y.trim().toLowerCase() || this.reads(q, y)))
+    // (several names as dash joins them; a name may have commas in it)
+    const joined = (l: number[]): string[] => l.reduce<string[]>((out, q) => out.flatMap((h) => [...this.called(w, x.sheet, q), ...(this.dead(w, x, q) ? [''] : [])].slice(0, 12).map((n) => (h && n ? `${h}, ${n}` : h || n))).slice(0, 4000), [''])
+    if (recs && recs.length > 1 && other && joined(recs).includes(other)) return true
     const list = recs && Array.isArray(recs === x.v ? is : x.v) ? (recs === x.v ? is : x.v) as unknown[] : null // (a name with commas in it is several choices)
     if (recs && (alike || oneOf(recs, other!) || (list && recs.length === 1 && [...this.called(w, x.sheet, recs[0])].some((q) => [...new Set(q.split(',').map((z) => z.trim()).filter(Boolean))].join() === list.join())))) return true
     if (typed !== '') for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) { const l = o.v[o.rids.indexOf(x.rid)]; if (oneOf(l, typed) && oneOf(l, shown)) return true }
     if (!(Array.isArray(x.v) || Array.isArray(is) ? alike || (names(typed) !== '' && this.reads(typed, shown)) : this.reads(typed, shown))) return false
     for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) {
-      const i = o.rids.indexOf(x.rid), of = o.on.flatMap(([n, l, a]: any) => Array.from({ length: n }, () => [l, a]))[i]
-      if (of && of[0] === x.r[0] && of[1].split('!')[0] === x.r[1] && (JSON.stringify(o.v[i]) === JSON.stringify(is) || (!Array.isArray(o.v[i]) && this.reads(String(o.v[i]), shown)))) return true
+// (of this very value: by its stamp, or by its age where an undo has put it back)
+      const i = o.rids.indexOf(x.rid), each = (l?: any[]): any => (l ?? []).flatMap(([n, l_, a]: any) => Array.from({ length: n }, () => [l_, a]))[i], its = (r: any): boolean => !!r && r[0] === x.r[0] && r[1].split('!')[0] === x.r[1]
+      if ((its(each(o.on)) || its(each(o.from))) && (JSON.stringify(o.v[i]) === JSON.stringify(is) || (!Array.isArray(o.v[i]) && this.reads(String(o.v[i]), shown)))) return true
     }
     return false
   }
@@ -157,6 +163,8 @@ export class Typed {
     for (const [k, x] of last) {
       const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table'), col = t?.columns.find((c: any) => c.id === x.col), d = t?.data?.[x.col]
       if (!t || !col || col.formula || !d) continue
+      // (two windows of this rig have put in a column under one id, by chance: it is another column)
+      if ([...this.all.values()].some(({ o, undo }) => o.op === 'ins' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && !undo && !o.re && !o.hv && newer([o.l, o.a], x.r))) continue
       const i = t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(x.rid); if (i < 0) continue
       const is = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, shown = this.text(w, t, col, is), typed = this.text(w, t, col, x.v)
       // (a text among choices is the choices that it says, each of them once)
@@ -166,15 +174,15 @@ export class Typed {
       if (!bare && (shown === typed || (col.kind === 'multi' && Array.isArray(is) && shown.split(', ').join() === each(typed)) || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed))) continue
       // (a change of type or kind that somebody made of this very value: its edit says of which stamp each value was made (`on`), and that is what is shown)
       if (this.madeOf(w, x, is, typed, shown)) continue
+      const plain = col.kind !== 'link' || [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)) // (or it was none in between)
       // (a link whose records are all deleted has no name to show in a column that is none of links any more)
-      if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && this.dead(w, x, q))) continue
+      if (is === null && plain && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && this.dead(w, x, q))) continue
       // (nor has one whose dataset has another column first by now, which gives the names and is empty there: docs/dash-release.md)
       if (is === null && col.kind !== 'link' && Array.isArray(x.v) && x.v.length > 0 && [...this.all.values()].some(({ o }) => o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) && o.v[o.rids.indexOf(x.rid)] === null) && [...this.all.values()].some(({ o }) => (o.op === 'ord' || o.op === 'ins' || o.op === 'del') && o.n[0] === 'c' && o.n.split('\u001f')[1] !== x.sheet)) continue
       // (and a text that became a link to a record of that name, which was deleted then)
-      if (is === null && col.kind !== 'link' && typed !== '' && [...this.all.values()].some(({ o }) => { const l = o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? o.v[o.rids.indexOf(x.rid)] : null; return Array.isArray(l) && l.length === 1 && typeof l[0] === 'number' && this.dead(w, x, l[0]) && [...this.called(w, x.sheet, l[0])].some((q) => q.trim().toLowerCase() === typed.trim().toLowerCase()) })) continue
+      if (is === null && col.kind !== 'link' && typed !== '' && [...this.all.values()].some(({ o }) => { const l = o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? o.v[o.rids.indexOf(x.rid)] : null; return Array.isArray(l) && l.length > 0 && l.every((q: any) => typeof q === 'number' && (this.dead(w, x, q) || this.called(w, x.sheet, q, true).has('')) && typed.split(',').some((y) => [...this.called(w, x.sheet, q)].some((z) => z.trim().toLowerCase() === y.trim().toLowerCase()))) })) continue
       // (nor has a record that nobody ever gave a name)
-      const plain = col.kind !== 'link' || [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)) // (or it was none in between)
-      if (is === null && plain && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && (![...this.called(w, x.sheet, q, true)].some(Boolean) || Object.values(this.all.get(`${x.r[1]}:${x.s}`)?.o.names ?? {}).some((y: any) => y?.of?.[q] === '')))) continue
+      if (is === null && plain && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && (this.called(w, x.sheet, q, true).has('') || ![...this.called(w, x.sheet, q, true)].some(Boolean) || Object.values(this.all.get(`${x.r[1]}:${x.s}`)?.o.names ?? {}).some((y: any) => y?.of?.[q] === '')))) continue
       const said = told.get(x.by) ?? told.set(x.by, [...x.by.toldOf ?? []]).get(x.by)!, at = said.findIndex((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))
       if (at >= 0) { said.splice(at, 1); continue }
       const why = this.why(x); this.causes.push(why)

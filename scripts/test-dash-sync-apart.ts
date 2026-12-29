@@ -289,6 +289,12 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   for (const w of [B, C, D, E]) w.close()
 }
 {
+  // a column that is deleted, then the room's state taken over with what a colleague has typed in it, and the delete undone: that goes back with it
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F); B.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); A.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [4], v: ['theirs'] }); const z = copy(A.session.snapshot()); A.session.delivered(copy(A.session.log)); B.session.applySnapshot(z.doc, z.state)
+  const n = B.session.log.length, gone = !table(B).columns.some((c: any) => c.id === 'b'); B.store.undo(); A.session.applyRemote(copy(B.session.log.filter((o: any) => o.a === B.session.actor))); void n; const has = [A, B].map((w) => { const d = table(w).data.b; return d.enc === 'dict' ? d.dict[d.idx[3]] : d.v[3] })
+  ok(gone && has.join() === 'theirs,theirs', `a column deleted, a state taken over, and the delete undone: what a colleague typed there meanwhile is in it (${has})`); A.close(); B.close()
+}
+{
   // …and its formulas name their columns still, in every copy (they said `#REF!` in the one that had heard of the delete by a state)
   const F: any = await sharedBook(); F.sheets.find((s: any) => s.id === 't').columns.push({ id: 'f', name: 'F', type: 'number', formula: 'B * 2' })
   const said = (w: any): string => w.doc.sheets.find((s: any) => s.id === 't')?.columns.find((c: any) => c.id === 'f')?.formula ?? 'gone', kept = (w: any): string => (w.session.state.attic.t as any)?.columns.find((c: any) => c.id === 'f')?.formula ?? 'gone'
