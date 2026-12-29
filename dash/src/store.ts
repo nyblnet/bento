@@ -42,7 +42,7 @@ import { moveRecords } from './sheetfilter.ts'
 // type change, or the other way round.
 import { encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
-import { asWritten, columnAsWritten, sheetAsWritten } from './sync/value.ts'
+import { asWritten, columnAsWritten } from './sync/value.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
 type Listener = () => void
@@ -454,6 +454,43 @@ export function readCell(data: ColumnData | undefined, row: number): unknown {
   return null // `pack` is opaque until inflated
 }
 
+/**
+ * A STEP LEAVES NO NUMBER AS A TEXT among numbers (sync/value.ts `asWritten`): what it writes there is the number, and where it gives a column another
+ * type or kind, the texts that stand in it by the end of the step are made numbers by an edit of their own, in the same step. So an undo gives back the very
+ * texts, and everybody hears of the numbers. It is asked of the end: in the middle a column can still be one of numbers that is one of links by the end.
+ * (It was done unseen by each patch for half a day, and two windows differed after an undo and a redo.)
+ */
+export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
+  const at = (sheet: string, col: string): string => `${sheet} ${col}`, turned = new Map<string, { sheet: string; col: string }>()
+  for (const p of list) if (p.op === 'setColumn' && (p.data !== undefined || 'type' in p.patch || 'kind' in p.patch)) turned.set(at(p.sheet, p.col), { sheet: p.sheet, col: p.col })
+  const colOf = (sheet: string, col: string): Column | undefined => (doc.sheets.find((s) => s.id === sheet && s.kind === 'table') as TableSheet | undefined)?.columns.find((c) => c.id === col)
+  const read = (l: unknown[], c: Column | undefined): unknown[] => (c && l.some((v) => asWritten(v, c) !== v) ? l.map((v) => asWritten(v, c)) : l)
+  let out = list.map((p): Patch => {
+    if (p.op === 'setCells') { if (turned.has(at(p.sheet, p.col))) return p; const v = read(p.v, colOf(p.sheet, p.col)); return v === p.v ? p : { ...p, v } }
+    if (p.op === 'insertRows' && p.values) {
+      const l = Object.entries(p.values).map(([c, v]) => [c, turned.has(at(p.sheet, c)) ? v : read(v, colOf(p.sheet, c))] as const)
+      return l.every(([c, v]) => v === p.values![c]) ? p : { ...p, values: Object.fromEntries(l) }
+    }
+    if (p.op === 'addColumn' && p.data && !turned.has(at(p.sheet, p.column.id))) { const data = columnAsWritten(p.data, p.column); return data === p.data ? p : { ...p, data } }
+    if (p.op === 'setSheet' && p.sheet?.kind === 'table') {
+      const t = p.sheet as TableSheet, l = (t.columns ?? []).flatMap((c) => { const d = c && t.data?.[c.id], now = d && columnAsWritten(d, c); return now !== d ? [[c.id, now] as const] : [] })
+      return l.length ? { ...p, sheet: { ...t, data: { ...t.data, ...Object.fromEntries(l) } } as TableSheet } : p
+    }
+    return p
+  })
+  for (const { sheet: id, col } of turned.values()) {
+    const s = doc.sheets.find((x) => x.id === id && x.kind === 'table') as TableSheet | undefined, d = s?.data[col]
+    if (!s || !d) continue
+    // (the column by itself, through the step)
+    const mine = out.filter((p) => ((p.op === 'setCells' || p.op === 'setColumn') && p.sheet === id && p.col === col) || ((p.op === 'insertRows' || p.op === 'deleteRows') && p.sheet === id))
+    const one = { sheets: [{ ...s, cells: undefined, columns: s.columns.filter((c) => c.id === col).map((c) => ({ ...c })), data: { [col]: structuredClone(d) } }] } as unknown as DashDoc, t = one.sheets[0] as TableSheet
+    try { for (const p of mine) applyPatch(one, structuredClone(p)) } catch { continue } // (the step is refused as a whole, where it is made)
+    const c = t.columns[0], now = c && t.data[col]; if (!c || !now || columnAsWritten(now, c) === now) continue
+    const rids = expandRids(t), l = rids.flatMap((rid, i) => { const v = readCell(now, i), x = asWritten(v, c); return x === v ? [] : [[rid, x] as const] })
+    if (l.length) out = [...out, { op: 'setCells', sheet: id, col, rids: l.map(([rid]) => rid), v: l.map(([, x]) => x) } as Patch]
+  }
+  return out
+}
 function writeCell(data: ColumnData, row: number, v: unknown): void {
   if (data.enc === 'raw') {
     data.v[row] = v as never
@@ -525,14 +562,13 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         data = sheet.data[p.col] = { enc: 'raw', v: new Array(totalRows(sheet)).fill(null) }
       }
       const dict = data, dictLen = data.enc === 'dict' ? data.dict.length : undefined
-      const col = sheet.columns.find((c) => c.id === p.col), now = p.v.map((v) => asWritten(v, col))
-      data = sheet.data[p.col] = roomFor(data, now)
+      data = sheet.data[p.col] = roomFor(data, p.v)
       const was: unknown[] = []
       p.rids.forEach((rid, i) => {
         const row = ridIndex(sheet, rid)
         if (row < 0) { was.push(null); return }
         was.push(readCell(data, row))
-        writeCell(data, row, now[i])
+        writeCell(data, row, p.v[i])
       })
       if (p.dictLen !== undefined && data.enc === 'dict' && data.dict.length > p.dictLen) {
         data.dict.length = p.dictLen
@@ -671,8 +707,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
     case 'insertRows': {
       const sheet = table(doc, p.sheet)
       const flat = expandRids(sheet)
-      const vals: Record<string, unknown[]> = {}
-      for (const [c, l] of Object.entries(p.values ?? {})) { const col = sheet.columns.find((x) => x.id === c); vals[c] = l.map((v) => asWritten(v, col)); if (sheet.data[c]) sheet.data[c] = roomFor(sheet.data[c], vals[c]) }
+      for (const [c, l] of Object.entries(p.values ?? {})) if (sheet.data[c]) sheet.data[c] = roomFor(sheet.data[c], l)
       // ascending, so each splice index stays valid as earlier ones land.
       //
       // CLAMPED, and it has to be. `splice` past the end APPENDS, but the
@@ -701,12 +736,12 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       }
       for (const { rid, at, i } of order) {
         if (many) {
-          for (const [col, d] of Object.entries(sheet.data)) { const v = vals[col]?.[i] ?? null; if (v !== null) writeCell(d, at, v) }
+          for (const [col, d] of Object.entries(sheet.data)) { const v = p.values?.[col]?.[i] ?? null; if (v !== null) writeCell(d, at, v) }
           continue
         }
         flat.splice(at, 0, rid)
         for (const [col, d] of Object.entries(sheet.data)) {
-          const v = vals[col]?.[i] ?? null
+          const v = p.values?.[col]?.[i] ?? null
           if (d.enc === 'raw') d.v.splice(at, 0, null)
           else if (d.enc === 'dict') d.idx.splice(at, 0, null)
           // through writeCell, so a dict column re-interns rather than growing
@@ -798,7 +833,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const sheet = table(doc, p.sheet)
       const at = p.at ?? sheet.columns.length
       sheet.columns.splice(at, 0, p.column)
-      if (p.data) sheet.data[p.column.id] = columnAsWritten(p.data, p.column)
+      if (p.data) sheet.data[p.column.id] = p.data
       if (p.overrides) sheet.cells = { ...sheet.cells, ...p.overrides }
       return {
         inverse: { op: 'removeColumn', sheet: p.sheet, col: p.column.id },
@@ -871,8 +906,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       // prevent, pointing the other way.
       if (p.data !== undefined) {
         dataWas = sheet.data[p.col]
+        sheet.data[p.col] = p.data
         Object.assign(col, p.patch)
-        sheet.data[p.col] = columnAsWritten(p.data, col)
         return {
           inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, data: dataWas },
           touched: { sheet: p.sheet, cols: [p.col], structural: true },
@@ -881,10 +916,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
 
       if (p.bare) {
         Object.assign(col, p.patch)
-        // (a colleague has made texts of them meanwhile: they are numbers again, and the way back has the very texts, or two windows would differ after it)
-        const texts = sheet.data[p.col], now = texts && columnAsWritten(texts, col)
-        if (texts) sheet.data[p.col] = now
-        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, ...(now !== texts ? { data: texts } : { bare: true as const }) }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
+        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, bare: true }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
       }
       const nextType = p.patch.type as ColumnType | undefined
       // (a computed column has no values to convert, and is given none)
@@ -979,7 +1011,6 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
     case 'setSheet': {
       const at = doc.sheets.findIndex((sh) => sh.id === p.id)
       const was = at < 0 ? undefined : doc.sheets[at]
-      if (p.sheet?.kind === 'table') sheetAsWritten(p.sheet as TableSheet)
       if (p.sheet === undefined) { if (at >= 0) doc.sheets.splice(at, 1) }
       else if (at >= 0) doc.sheets[at] = p.sheet
       else if (typeof p.at === 'number' && p.at >= 0 && p.at <= doc.sheets.length) {
@@ -1260,7 +1291,7 @@ export class Store {
   lineKeeper: { mark(run?: unknown): unknown; now(patches: Patch[], mark: unknown): Patch[] } | null = null
 
   private runBefore(list: Patch[], substitute = true): Patch[] {
-    let out = list
+    let out = withNumbers(this.doc, list)
     for (const fn of this.patchHooks) {
       const next = fn(out)
       if ((substitute || this.undoHooks.has(fn)) && Array.isArray(next)) out = next

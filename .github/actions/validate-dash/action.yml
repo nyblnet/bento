@@ -415,6 +415,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-value-age.ts
 
+    - name: bento/dash short steps of two people on one column
+      # Types, kinds, undo and redo in every order that chance finds: the same for
+      # both, and no number left as a text.
+      shell: bento-step {0}
+      run: node scripts/test-dash-short-steps.ts
+
     - name: bento/dash no way in empties a cell that holds something
       # A code, a word or an error among numbers, from an .xlsx, a .csv, a range
       # made a dataset, a split and a paste: it comes in as the text it is.

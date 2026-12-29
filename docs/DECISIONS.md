@@ -25482,11 +25482,13 @@ can do to one row.
   left `"2"` among numbers, in no sum. A change of type writes one spelling (`wordOf`), and that spelling is the value wherever the column is one of numbers
   or checkboxes (`asWritten`, `dash/src/sync/value.ts`).
 - **The same for everybody and from the beginning:** on opening, in what the store writes, by an edit, by a state. A sum does not change because somebody joins.
+- **In a step it is an edit of its own** (`withNumbers`, `dash/src/store.ts`), by how the column is at the end of the step: undone with it and heard by everybody. For half a day each
+  patch did it unseen, and two copies differed after an undo and a redo, twice in different ways.
 - **Price:** a `"2"` that a file has as a text among numbers is the number 2. What is meant as text stands in a column of text, or has another spelling (`007`).
 - **Not done:** sending every change of a guessed type with all its values (1.4 MB for 100,000 rows instead of 0.2 KB, and no better).
 - The mends of the order before stay (`turnsLater`): a typed `1,200.5` is known only by its note.
 
-Guarded by `scripts/test-dash-number-texts.ts`; the count and the random lives (from seed 180,000,000) have types that dash guessed.
+Guarded by `scripts/test-dash-number-texts.ts` and `scripts/test-dash-short-steps.ts` (6,000 random short sequences on one column, 60,000 a minute by hand); the count and the random lives (from seed 180,000,000) have types that dash guessed.
 
 ## 2026-12-29 — dash: no way in empties a cell that holds something
 

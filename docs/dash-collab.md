@@ -562,7 +562,9 @@ keeps that by cell, with the stamp of the edit, and counts as long as the cell i
 not have so (`001` among numbers) says so (`in`: the type), and stays as it is there.
 **A text in the very spelling that a change of type writes is the value that it was made of** (`asWritten` in `value.ts`): `2`, `0.12`, `true`, in a column that is one of
 numbers or checkboxes now, whatever its note says. So it does not matter in what order two people's changes of a type and their undos came, and a note that is wrong
-does no harm. It holds from the beginning and without sync: when a workbook is opened (`parseDoc`), and for all that the store writes into a column. Not in a column of text, choices or links,
+does no harm. It holds from the beginning and without sync: when a workbook is opened (`parseDoc`), and for every step that is made here (`withNumbers`, store.ts). That one looks at the column
+as it is at the end of the step, and the numbers are an edit of the same step like any other: undone with it, and heard by everybody. Never made unseen by a patch, and never in the
+middle of a step, where a column can still be one of numbers that is one of links by the end. Not in a column of text, choices or links,
 and not for another spelling (`007`, `1,200.5`), which may be meant and has its note. A file of a later dash is left as it is.
 
 **Its type is said once, when it is written, by the step that writes it.** An undo of a type writes the values from before that first, and gives
