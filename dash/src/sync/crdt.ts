@@ -4308,8 +4308,8 @@ export class DashSync {
     if (!here && !this.pending[op.n]?.some((o) => o.op === 'und' && o.a === op.a && o.s === op.s)) this.pend(op.n, op)
     if (older(op.l, op.a, this.backs[op.n])) return
     this.backs[op.n] = [op.l, op.a]
+    this.buriedNow = true // (its records have names again, also before it is here)
     if (!here) return
-    this.buriedNow = true // (its records have names again)
     res.changed = res.structure = true
   }
 

@@ -775,7 +775,8 @@ console.log('\nrandom lives')
         const again = all[0].see(); apart = [...all, late].findIndex((w) => w.see() !== again || st(w) !== st(all[0]))
       }
     }
-    look('end, all shown', [...all, late])
+    ages.renamed.clear() // (by what is so in the end)
+    look('end, all shown', [...all, late]); for (const w of [...all, late]) ages.wrong(w)
     // A cell whose newest value nobody holds any more (docs/dash-release.md): everybody knows of the same value that it is missing,
     // and nobody can give it. What stands in its place is not the same for all. Such cells are set aside, and everything else has to be the same.
     if (apart >= 0) {
@@ -810,7 +811,7 @@ console.log('\nrandom lives')
     [20130003, 140], [20230548, 140], [20040071, 140], [20490242, 140], [20050378, 140], [20050576, 140], [20521155, 140], [20580048, 140], [20581138, 140], [20150290, 70], [20511214, 140], [20141212, 140],
     [30331724, 70], [30152451, 70], [30361321, 70],
     [40371086, 140], [40410695, 140], [40460918, 140], [40510986, 70], [40581201, 140], [40090198, 70], [40400006, 140],
-    [60011027, 140], [60011295, 140], [60030009, 140], [60030462, 140], [60031099, 140], [60031339, 140], [64020636, 70], [64040259, 70], [64031777, 140], [80060182, 70], [90070735, 140]]
+    [60011027, 140], [60011295, 140], [60030009, 140], [60030462, 140], [60031099, 140], [60031339, 140], [64020636, 70], [64040259, 70], [64031777, 140], [80060182, 70], [90070735, 140], [110171157, 140]]
   if (process.argv.includes('--shrink')) {
     const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
     const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }
