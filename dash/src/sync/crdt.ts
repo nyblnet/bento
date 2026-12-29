@@ -2672,7 +2672,7 @@ export class DashSync {
       if (then === null && now === null) return
       const x = this.standing(sheet, p.col, i, rid)
       if ((this.readsAs(x, column) ?? null) !== now) odd.push([rid, now])
-      else if (now !== then) notes.push([n, x])
+      else if (now !== then && (this.readsAs(valOf(clone(now), x.r, {}), from) ?? null) !== then) notes.push([n, x]) // (`2` is 2 again by itself)
     })
     for (const [n, x] of notes) if (!this.typedOf(n, vKey(p.col), x.r)) (this.asTyped[n] ??= {})[vKey(p.col)] = clone(x)
     return odd
@@ -6523,7 +6523,18 @@ export class DashSync {
       const to = was.kind === 'link' && is.kind !== 'link' && was.to ? tableOf(doc, was.to) : undefined
       return l.map((v) => (to && Array.isArray(v) && v.length ? namesOf(to, recordsIn(v)) || null : Array.isArray(v) ? this.readsAs(valOf(v, [0, ''], {}), is) : typeIn(was as Column) === typeIn(is) && isList(was as Column) === isList(is) ? v : this.readsAs(valOf(v, [0, ''], {}), is)))
     }
-    return out.map((p) => (p.op === 'setCells' ? { ...p, v: now(p.sheet, p.col, p.v) }
+    // A type taken back: what somebody else has written in the column since is read by the type it had, and stays. The step only knows what stood there then.
+    const back = (p: Extract<Patch, { op: 'setColumn' }>): Patch => {
+      const t = tableOf(doc, p.sheet), c = t?.columns.find((x) => x.id === p.col), d = p.data
+      if (!t || !c || !d || d.enc === 'pack' || p.patch.type === undefined || out.some((q) => q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col) || rleCount(t.rids) !== (d.enc === 'dict' ? d.idx : d.v).length) return p
+      const to = { ...c, ...p.patch } as Column, rids = rleExpand(t.rids), l = rids.map((rid, i) => {
+        // (what stood there then, read by the type of now, is what it would show if nobody had written in it)
+        const then = readCell(d, i) ?? null, had = readCell(t.data[p.col], i) ?? null, was = this.readsAs(valOf(clone(then), [0, ''], isOdd(then, typeIn(to)) ? { in: typeIn(to) } : {}), c) ?? null
+        return String(was) === String(had) || (this.typedOf(rowNode(p.sheet, rid), vKey(p.col), this.cellAuth(p.sheet, rid, vKey(p.col), this.rowNames(rowNode(p.sheet, rid), p.col)))?.v ?? null) === then ? then : this.readsAs(this.standing(t, p.col, i, rid), to) ?? null
+      })
+      return l.every((v, i) => v === (readCell(d, i) ?? null)) ? p : { ...p, data: { enc: 'raw', v: l as Array<string | number | boolean | null> } }
+    }
+    return out.map((p) => (p.op === 'setColumn' && p.data ? back(p) : p.op === 'setCells' ? { ...p, v: now(p.sheet, p.col, p.v) }
       : p.op === 'insertRows' && p.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([c, l]) => [c, now(p.sheet, c, l)])) } : p))
   }
   /**

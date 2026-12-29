@@ -634,7 +634,8 @@ export function readAs(type: ColumnType, values: readonly unknown[]): { v: unkno
   const v = values.map((x) => {
     if (typeof x !== 'string' || !x.trim()) return x
     let is: unknown
-    if (type === 'bool') is = /^(?:y|yes|true|1|✓)$/i.test(x.trim()) ? true : /^(?:n|no|false|0|✗)$/i.test(x.trim()) ? false : undefined
+    if (type === 'enum' || type === 'text') is = x // (a choice is a text: `2` was a number there)
+    else if (type === 'bool') is = /^(?:y|yes|true|1|✓)$/i.test(x.trim()) ? true : /^(?:n|no|false|0|✗)$/i.test(x.trim()) ? false : undefined
     else if (type === 'date') {
       const p = slash(x), c = p ? null : coerceInput(undefined, x)
       if (p) { const [a, b, y] = p, own = a > 12 ? true : b > 12 ? false : first; is = iso(y, own ? b : a, own ? a : b) ?? undefined; if (is && a <= 12 && b <= 12 && a !== b && day === month) guessed = true } else if (typeof c?.v === 'string' && c.format) is = c.v

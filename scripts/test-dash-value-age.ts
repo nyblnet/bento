@@ -136,7 +136,7 @@ function asKept(w: any): string | null {
     return no === undefined ? null : `${JSON.stringify(no)} in a column of the kind ${as}`
   }
   const good = (v: unknown): boolean => v === null || typeof v === (as === 'bool' ? 'boolean' : ['number', 'money', 'percent'].includes(as) ? 'number' : 'string') && (as !== 'date' || /^\d{4}-\d\d-\d\d$/.test(v as string))
-  const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v) && !(odd && (v === 1 || v === ODD[type])))
+  const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v) && !(odd && (v === 1 || v === '1' || v === ODD[type])))
   return bad === undefined ? null : `${JSON.stringify(bad)} in a column of the type ${as}`
 }
 /** lives the acts; null when one of them cannot be done */

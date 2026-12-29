@@ -429,11 +429,9 @@ export function setColumnType(
     const col = kinded?.columns.find((c) => c.id === colId), old = kinded?.data[colId]
     const cut = next === 'date' && col && old && !col.formula && next !== col.type ? timesCut(expandRids(kinded!).map((_, i) => readCell(old, i)), col.name) : ''
     if (read && kinded && typeof col?.seen === 'string' && !col.formula && next !== col.type && next !== 'text' && kinded.data[colId] && kinded.data[colId].enc !== 'pack') {
-      const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was), on = rids.map((_, i) => i).filter((i) => (v[i] ?? null) !== (was[i] ?? null))
-      // Only what reads otherwise is written: what a colleague types meanwhile in the other cells stays.
-      // (a column of repeated texts is kept as a list of them, which holds no numbers: that one is written whole)
-      if (kinded.data[colId].enc === 'raw') store.commit([...(on.length ? [{ op: 'setCells', sheet: sheetId, col: colId, rids: on.map((i) => rids[i]), v: on.map((i) => v[i] ?? null) } as Patch] : []), { op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, bare: true }])
-      else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
+      const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was)
+      // (what goes out is the type, and the cells that nobody else would read so: sync/crdt.ts `readOnly_`)
+      store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
       if (said.length) report(said.join(' '))
     } else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
     if (cut) report(cut)
