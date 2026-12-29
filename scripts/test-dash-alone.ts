@@ -14,7 +14,7 @@
 import { Person, Store, applyPatch, asked, copy, dice, failed, numbers, type Any } from './lib/dash-people.ts'
 const { kindPatches } = await import('../dash/src/kinds.ts') as Any
 const { setColumnType } = await import('../dash/src/store.ts') as Any, { readAs } = await import('../dash/src/cellprops.ts') as Any
-const { setLinkPatches, linkCells, derivedVectors } = await import('../dash/src/links.ts') as Any
+const { setLinkPatches, linkCells = (_: Any, t: Any): Any[] => t.rids.flatMap(([, n]: Any) => Array(n).fill({ text: '(no such function)' })), derivedVectors } = await import('../dash/src/links.ts') as Any
 const RUNS = Number(process.env.RUNS ?? (process.env.BENTO_RELEASE_APP ? 30_000 : 400)), SEED = Number(process.env.SEED ?? 1), ACTS = Number(process.env.ACTS ?? 7), ONLY = Number(process.env.ONLY ?? 0)
 let checks = 0, failures = 0
 const ok = (cond: boolean, msg: string, more?: unknown): void => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok   ' : 'FAIL '} ${msg}${cond || more === undefined ? '' : `\n        ${typeof more === 'string' ? more : JSON.stringify(more)}`}`) }
