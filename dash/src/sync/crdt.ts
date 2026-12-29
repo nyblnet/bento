@@ -933,6 +933,8 @@ export interface SyncStateJSON {
   ages?: Array<[string, string, number, string, Rle, NonNullable<OpBase['from']>]>
   /** which cells the person of this file has typed in: dataset, column, stamp and number of the edit, rows (`DashSync.mine`; the values are in the document) */
   mine?: Array<[string, string, number, string, number, Rle]>
+  /** rows, columns and datasets that were put back, by the stamp of that, and how far whoever did it had heard */
+  knew?: Array<[number, string, Record<string, number>, string[]]>
   /** it was begun from a file whose state had been left out: that nothing is known here of a
    *  cell does not say that nobody cleared it */
   cut?: 1
@@ -1624,6 +1626,7 @@ export class DashSync {
       ...(this.mvs.length ? { mvs: this.lastMoves() } : {}),
       ...this.undosOut(),
       ...this.mineOut(),
+      ...this.knewOut(),
       ...(this.aged.size ? this.agesOut() : {}),
       ...(this.thin.size || this.missing.length ? { thin: [...new Set([...this.thin, ...this.missing])] } : {}),
       ...(this.partial ? { cut: 1 } : {}),
@@ -1661,6 +1664,7 @@ export class DashSync {
     for (const o of Array.isArray(j.mvs) ? j.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && s.moved(o)) s.heardMoves.set(moveId(o), { seq: 0, l: -1 })
     s.undosIn(j.undos)
     s.mineDue = Array.isArray(j.mine) ? j.mine : null
+    s.knewIn(j.knew)
     for (const id of Array.isArray(j.thin) ? j.thin : []) s.suspect(id)
     s.origin = j.o
     s.pending = j.pending ?? {}
@@ -2331,6 +2335,7 @@ export class DashSync {
           const n = rowNode(p.sheet, rid)
           dbg(n, `local rins@${o.l} vals=${Object.keys(p.values ?? {})}`)
           this.bornAgain(n, [o.l, o.a], Object.keys(p.values ?? {}))
+          this.putBack(n, o)
           if (p.rids.length <= 5000) this.gives_(n, [o.l, o.a])
           // NOT `delete this.stash[n]`: values parked for columns this insert
           // does not carry still belong to the row, and settle() is what puts
@@ -2615,6 +2620,7 @@ export class DashSync {
       this.dated(x)
     }
     this.births[n] = [o.l, o.a]
+    this.putBack(n, o)
     this.gives_(n, [o.l, o.a])
     this.pos[n] = { p: shNode(sh), o: ord, r: [o.l, o.a] }
     delete this.stash[n]
@@ -2769,6 +2775,7 @@ export class DashSync {
     this.version(sheet.id)
     this.wrote.add(n)
     this.births[n] = [o.l, o.a]
+    this.putBack(n, o)
     if (sheet.kind === 'canvas' && tableOf(this.doc, sheet.id)) { const rows = rowNode(sheet.id, 0).slice(0, -1); this.keyed.set(sheet.id, { base: clone(this.base[sheet.id]), rpos: Object.fromEntries(Object.entries(this.rpos).filter(([x]) => x.startsWith(rows))) }) }
     if (sheet.kind === 'table') this.gives_(n, [o.l, o.a])
     this.bear(sheet, [o.l, o.a])
@@ -4660,6 +4667,7 @@ export class DashSync {
     // (one that is in what is here already, though it is not kept any more, is no news: formulas written since know of it)
     for (const o of Array.isArray(rstate.mvs) ? rstate.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && o.s > (this.vv[o.a] ?? 0)) this.moved(o)
     this.undosIn(rstate.undos)
+    this.knewIn(rstate.knew)
     this.unsaid = [...this.undos]
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
@@ -4925,7 +4933,7 @@ export class DashSync {
     this.checkGaps(doc)
     this.agesIn(rstate.ages)
     if (this.gave.size || this.aged.size) this.cameWith(rdoc, rstate, knew, had)
-    if (this.mine.size) this.mineAgain(doc, rstate.vv ?? {})
+    if (this.mine.size) this.mineAgain(doc)
     return res
   }
 
@@ -5588,8 +5596,9 @@ export class DashSync {
     this.was_ = was.was_
     this.beneath = was.beneath
     this.mine = was.mine
-    this.knew = was.knew
     this.selves = was.selves
+    this.look = this.mine.size > 0
+    for (const [n, e] of was.knew) if (!this.knew.get(n) || regNewer(e.r, this.knew.get(n)!.r)) this.knew.set(n, e)
     for (const o of was.undos) this.takesBack(o)
     this.wasSize = was.wasSize
     this.again = was.again
@@ -6783,9 +6792,21 @@ export class DashSync {
     }
     this.mineDue = null
   }
-  private putBack(n: string, op: InsOp | RinsOp): void { if (op.a !== this.actor && this.mine.size) { this.knew.set(n, { r: [op.l, op.a], hv: op.hv ?? {} }); this.look = true } }
-  /** (`vv`: how far who sent a state had heard) */
-  private mineAgain(doc: DashDoc, vv?: Record<string, number>): void {
+  private putBack(n: string, op: InsOp | RinsOp): void { if (op.hv && !(this.knew.get(n) && regNewer(this.knew.get(n)!.r, [op.l, op.a]))) this.knew.set(n, { r: [op.l, op.a], hv: op.hv }); if (op.a !== this.actor && this.mine.size) this.look = true }
+  /** (of what is there by that very insert) */
+  private knewOut(): { knew?: SyncStateJSON['knew'] } {
+    const by = new Map<string, [number, string, Record<string, number>, string[]]>()
+    for (const [n, e] of this.knew) { const b = this.births[n]; if (!b || cmpReg(b, e.r) !== 0) { this.knew.delete(n); continue } const k = e.r.join(' '); (by.get(k) ?? by.set(k, [e.r[0], e.r[1], e.hv, []]).get(k)!)[3].push(n) }
+    return by.size ? { knew: [...by.values()].slice(-500) } : {}
+  }
+  private knewIn(l: unknown): void {
+    for (const e of Array.isArray(l) ? l.slice(-500) as unknown[] : []) {
+      const [l_, a, hv, nodes] = Array.isArray(e) ? e as unknown[] : []
+      if (!isStamp([l_, a], MAX_L) || !isHeard(hv) || !Array.isArray(nodes)) continue
+      for (const n of nodes as unknown[]) if (typeof n === 'string' && !isUnsafeKey(n) && !(this.knew.get(n) && !regNewer([l_ as number, a as string], this.knew.get(n)!.r))) this.knew.set(n, { r: [l_ as number, a as string], hv: hv as Record<string, number> })
+    }
+  }
+  private mineAgain(doc: DashDoc): void {
     this.look = false
     for (const [at, m] of this.mine) {
       const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), sh = nodeSheet(n), rid = Number(nodeTail(n)), c = keyCol(k), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c)
@@ -6796,7 +6817,7 @@ export class DashSync {
         if (same_) continue
         if (regNewer(o, m.x.r)) { this.mine.delete(at); continue } // (somebody has typed there since)
       } else if (!over || this.births[over][1] === this.actor || this.births[over][1] === m.x.r[1]) continue
-      else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : vv; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) { if (hv) this.mine.delete(at); continue } }
+      else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : undefined; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) { if (hv) this.mine.delete(at); continue } }
       for (const op of cellOps({ a: m.x.r[1], s: m.s, l: m.x.r[0], sh }, c, [[rid, m.x]])) this.late.push({ op, g: { r: [0, ''], l: 0, hv: {} } })
     }
   }
@@ -7667,7 +7688,7 @@ function opOf(n: string, k: string, v: unknown, r: Reg, note: Note = {}): Op | n
  */
 const KINDS: Record<keyof SyncStateJSON, 'inside' | 'sheet' | 'stays'> = {
   regs: 'inside', births: 'inside', tombs: 'inside', pos: 'inside', rpos: 'inside', rnamed: 'inside', stash: 'inside', gaps: 'inside', asTyped: 'inside', pending: 'inside',
-  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', ages: 'sheet', mine: 'sheet', thin: 'sheet', less: 'sheet',
+  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', ages: 'sheet', mine: 'sheet', knew: 'sheet', thin: 'sheet', less: 'sheet',
   v: 'stays', lamport: 'stays', vv: 'stays', o: 'stays', cut: 'stays', want: 'stays', backs: 'stays', hid: 'stays',
 }
 type Inside = 'regs' | 'births' | 'tombs' | 'pos' | 'rpos' | 'rnamed' | 'stash' | 'gaps' | 'asTyped' | 'pending'
@@ -7700,7 +7721,7 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (a column's id may be made from its name: where it stood, and that it is deleted, go too)
   const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, parted(f, s[f] as Record<string, unknown>, (id) => gone.has(id)).rest]))
   return { ...rest, ...inside, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), base: not(s.base, same),
-    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.mine ? { mine: s.mine.filter(([sh]) => !gone.has(sh)) } : {}) } as unknown as T
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.mine ? { mine: s.mine.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.knew ? { knew: s.knew.flatMap(([l, a, hv, n]): Array<[number, string, Record<string, number>, string[]]> => { const on = n.filter((x) => !gone.has(nodeSheet(x))); return on.length ? [[l, a, hv, on]] : [] }) } : {}) } as unknown as T
 }
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.
