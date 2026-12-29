@@ -105,6 +105,7 @@ async function post(route, body) {
   }
   let j = null
   try { j = await r.json() } catch { j = null }
+  if (r.status === 503 && j?.error === 'closed') throw new Refused('closed') // closed: whatever was asked, nothing happened
   return { status: r.status, body: j && typeof j === 'object' && !Array.isArray(j) ? j : {} }
 }
 
@@ -273,8 +274,8 @@ export function vrsText({ address, resetHash, nonce }) {
  * acted, so only its own refusal means that nothing changed: a lost or broken
  * answer is `no-answer` (refusalOf), never "nothing changed".
  */
-const send = (route, body) => post(route, body).catch(() => ({ status: 0, body: {} }))
-const refusalOf = (r) => new Refused(r.status === 429 ? named(r, 'busy') : r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'mail-timeout', 'incident'].includes(r.body.error) ? named(r, 'refused') : 'no-answer')
+const send = (route, body) => post(route, body).catch((e) => { if (e.reason === 'closed') throw e; return { status: 0, body: {} } })
+const refusalOf = (r) => new Refused(r.status === 429 ? named(r, 'busy') : r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'mail-timeout', 'incident', 'backup'].includes(r.body.error) ? named(r, 'refused') : 'no-answer')
 
 const named = (r, fallback) => (typeof r.body.error === 'string' && /^[a-z-]{1,40}$/.test(r.body.error) ? r.body.error : fallback)
 

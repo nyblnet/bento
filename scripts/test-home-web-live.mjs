@@ -100,7 +100,7 @@ const CHROME = process.argv.includes('--chrome')
 const RELAY = 'wss://sync.bento.page'
 const RELAY_HTTP = 'https://sync.bento.page'
 
-const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { startServers, holdPorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc, extractDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { scanBlocks, executableScripts } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
 const { relayWorld } = await import(path.join(ROOT, 'scripts/lib/relay-route.mjs'))
@@ -189,7 +189,7 @@ fs.writeFileSync(F('probe'), spliceDoc(probeShell, docJson))
 // ---- builds -----------------------------------------------------------------------------
 const BUILD = path.join(ROOT, 'home/web/build.mjs')
 async function build(name, extra) {
-  const [pl, pf, pr] = await freePorts(3)
+  const [pl, pf, pr] = await holdPorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   const env = { ...process.env }

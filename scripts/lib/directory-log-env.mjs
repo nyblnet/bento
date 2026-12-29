@@ -22,6 +22,9 @@
 //   .afterAppend    a function awaited after an append is taken, before its answer (it may throw: a stop after the
 //                   append; or wait: an append still in flight)
 //
+// The backup is "off" there: every change is only noted as owed, in
+// `env.BACKUPS.owed` (storage names).
+//
 // A rig that models the input gate passes its `outgoing` (run I/O with the
 // current object's gate open) as the second argument: the log is another
 // object, so a call to it opens the caller's gate, as on the platform, unless
@@ -41,9 +44,25 @@ export function directoryLogEnv(RosterLog, outgoing = (f) => f()) {
   const env = {
     MIN_COUNTERSIGN_AT: String(TEST_MIN_COUNTERSIGN_AT),
     LOG_ORIGIN: TEST_LOG_ORIGIN, LOG_KEY_NAME: TEST_LOG_ORIGIN, LOG_KEY_JWK, VRF_KEY, LOG_WITNESSES: '[]',
+    BACKUP: 'off', // nothing is written; the backup itself is test-directory-backup.ts's
   }
   if (RosterLog) env.ROSTER_LOG = logNamespace(RosterLog, { ...env }, outgoing)
+  env.BACKUPS = owedList(outgoing)
   return env
+}
+
+/** The Backup object as far as a rig that is not about the backup needs it: it takes what is owed (`.owed`, a Set), or not (`.down`). */
+function owedList(outgoing) {
+  const ns = {
+    owed: new Set(), down: false,
+    jurisdiction() { return this }, idFromName: (n) => n,
+    get: () => ({ fetch: (_u, init) => outgoing(async () => {
+      if (ns.down) throw new TypeError('the owed list is down (rig)')
+      ns.owed.add(JSON.parse(String(init.body)).key)
+      return Response.json({ ok: true })
+    }) }),
+  }
+  return ns
 }
 
 function logNamespace(RosterLog, logEnv, outgoing) {

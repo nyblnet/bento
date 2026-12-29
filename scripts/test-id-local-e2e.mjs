@@ -52,6 +52,10 @@ import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { addressKey } from '../server/directory/src/address.js'
+import { openObject, openingKey } from '../server/directory/src/backupseal.js'
+import { main as backupTool, mintBackupKeys } from '../server/directory/backup.mjs'
+import { s3Mock } from './lib/s3-mock.mjs'
 import { mintLogKeys } from '../server/directory/logkeys.mjs'
 import { siteHandler } from '../server/signin/local.mjs'
 import { parseHeaders } from '../home/web/serve.mjs'
@@ -129,16 +133,31 @@ const relKeyFile = join(work, 'release-pub.json')
 writeFileSync(relKeyFile, JSON.stringify((({ kty, crv, x, y }) => ({ kty, crv, x, y }))(await crypto.subtle.exportKey('jwk', relKp.publicKey))))
 const signEnvelope = async (payload) => JSON.stringify({ payload, sig: Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, relKp.privateKey, new TextEncoder().encode(payload))).toString('base64') })
 
+// the directory's backup (server/directory/src/backup.js), ON, into a stand-in bucket on this machine
+const backupKeys = await mintBackupKeys()
+const bucket = s3Mock(), bucketHttp = await bucket.listen()
+const BACKUP_VARS = { ...backupKeys.vars, ...backupKeys.online, BACKUP: 'on', BACKUP_ENDPOINT: bucketHttp.url, BACKUP_REGION: bucket.region, BACKUP_BUCKET: bucket.bucket, BACKUP_ACCESS_KEY_ID: bucket.write.keyId, BACKUP_SECRET_ACCESS_KEY: bucket.write.secret }
+/** Every account in the bucket, as its newest object has it: storage state by storage key. */
+async function savedAccounts() {
+  const priv = await openingKey(backupKeys.offline.open), out = new Map()
+  for (const [k, versions] of bucket.objects) for (const v of versions) {
+    const o = await openObject(v.bytes, backupKeys.offline.signers[0].pub, k.slice(3), priv)
+    if (o.value.kind === 'account' && !(out.get(o.value.key)?.n > o.n)) out.set(o.value.key, o)
+  }
+  return new Map([...out].map(([k, o]) => [k, o.value.state]))
+}
+
 // ---- the directory under wrangler dev ------------------------------------------------------------
 const mails = []
 const dir = { port: 0, child: null, skew: 0, log: [] }
-async function startDirectory(skew = 0) {
+async function startDirectory(skew = 0, { state = 'directory-state', vars = {} } = {}) {
   dir.port = await freePort()
   dir.skew = skew
   dir.log = []
-  const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, 'directory-state'),
+  const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, state),
     '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `DIR_PQ_KEY:${DIR_PQ_KEY}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
     '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', 'LOG_WITNESSES:[]', '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
+    ...Object.entries({ ...BACKUP_VARS, ...vars }).flatMap(([k, v]) => ['--var', `${k}:${v}`]),
     ...(skew ? ['--var', `DEV_CLOCK_SKEW_MS:${skew}`] : [])]
   const child = spawn(wranglerBin(), args, { cwd: join(ROOT, 'server/directory'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } })
   children.add(child)
@@ -727,6 +746,44 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       ok(bb?.state === 'signed-in', `[bob] is still signed in (${bb?.state}: ${bb?.text})`)
     }
 
+    section('the backup, written by the real runtime')
+    {
+      const status = async () => (await fetch(`http://127.0.0.1:${dir.port}/v1/backup/status`)).json()
+      const st = await until(async () => { const x = await status(); return x.owedSince === null && x.written && x }, 150_000)
+      ok(st?.backup === 'on' && st.failedAt === null, `everything is written and nothing failed (${JSON.stringify(st || await status())})`)
+      const saved = await savedAccounts(), of = async (e) => saved.get(await addressKey(e))
+      const al = await of(PEOPLE.alice), bo = await of(PEOPLE.bob)
+      ok(saved.size === 2 && al?.rdel && !al.head && bo?.head?.members.length === 1, `it holds bob's account, and of alice's only the deletion record (${saved.size} accounts; ${Object.keys(al ?? {})})`)
+      ok(bucket.requests.every((q) => q.who === 'write' && q.method === 'PUT'), `the directory only ever wrote to the bucket (${bucket.requests.length} writes)`)
+    }
+
+    section('the directory is lost, and restored from the backup into an empty one')
+    {
+      const before = { bob: await (await fetch(`http://127.0.0.1:${dir.port}/v1/roster?e=${encodeURIComponent(PEOPLE.bob)}`)).json(), cp: await (await fetch(`http://127.0.0.1:${dir.port}/v1/log/checkpoint`)).text() }
+      const skew = dir.skew, off = join(work, 'backup-offline.json'), read = join(work, 'read-key.json'), no = 'restore-e2e-1'
+      writeFileSync(off, JSON.stringify(backupKeys.offline)); writeFileSync(read, JSON.stringify(bucket.read))
+      await stopDirectory()
+      await startDirectory(skew, { state: 'restored-state', vars: { CLOSED: no } })
+      const shut = await (await fetch(`http://127.0.0.1:${dir.port}/v1/log/info`)).json()
+      ok(shut.error === 'closed', `the empty directory is closed (${JSON.stringify(shut)})`)
+      const said = [], run = (...more) => backupTool(['restore', '--offline', off, '--read', read, '--number', no, '--unseen', '--to', `http://127.0.0.1:${dir.port}`, ...more], (x) => said.push(x), { vars: { ...BACKUP_VARS, DEV: '1', MAILER: 'log' } })
+      const dry = await run(), gone = await run('--go')
+      note(said.join(' / '))
+      ok(dry === 0 && gone === 0, `the restore was tried, then written (${dry}, ${gone})`)
+      await stopDirectory()
+      await startDirectory(skew, { state: 'restored-state' })
+      const after = { bob: await (await fetch(`http://127.0.0.1:${dir.port}/v1/roster?e=${encodeURIComponent(PEOPLE.bob)}`)).json(), alice: await fetch(`http://127.0.0.1:${dir.port}/v1/roster?e=${encodeURIComponent(PEOPLE.alice)}`), info: await (await fetch(`http://127.0.0.1:${dir.port}/v1/log/info`)).json() }
+      ok(after.bob.ros === before.bob.ros && after.info.origin === 'id.bento.page/roster-log/v1', "bob's account is the one it was")
+      ok(after.alice.status === 410 || after.alice.status === 404, `alice's account is still deleted (${after.alice.status})`)
+      const cp = await until(async () => { const r = await fetch(`http://127.0.0.1:${dir.port}/v1/log/checkpoint`); return r.status === 200 && r.text() }, 5000)
+      ok(!!cp && Number(cp.split('\n')[1]) >= Number(before.cp.split('\n')[1] || 0), `the log goes on from ${before.cp.split('\n')[1]} lines (${String(cp).split('\n')[1]})`)
+      const page = await newPage(bob, `${S}/account`)
+      await settledState(page, ['loading'])
+      const steps = [await click(page, '#passkeys-ask', ['loading', 'signed-in']), await click(page, '#pk-dates-go', ['passkeys']), await click(page, '#prove-go', ['prove', 'working'])]
+      ok(steps.join() === 'passkeys,prove,passkeys' && /Added/.test(await page.locator('#pk-list').textContent()), `[bob] his passkey works at the restored directory (${steps})`)
+      await page.close()
+    }
+
     section('isolation')
     ok(sockets.length === 0, `no socket went anywhere but the relay (${JSON.stringify(sockets.slice(0, 3))})`)
     const stray = refused.filter((u) => !u.startsWith('https://fonts.') && !u.startsWith('data:'))
@@ -737,6 +794,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
 } finally {
   await browser.close().catch(() => {})
   await stopDirectory()
+  await bucketHttp.close()
 }
 if (TRY) process.exit(0)
 console.log(`\n${checks - failures}/${checks} checks passed${knownBreaks.length ? `; ${knownBreaks.length} known break(s), listed as KNOWN above (not counted as passes)` : ''}`)

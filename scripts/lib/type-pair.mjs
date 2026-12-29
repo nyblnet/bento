@@ -47,8 +47,8 @@ export async function openPair(blocks, more = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await context.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ann') })
   // `window.__eat = 'mouseup'` loses that event before the app hears it, as happens when
-  // the button is let go outside the window
-  await context.addInitScript(() => { for (const k of ['mouseup', 'compositionend']) addEventListener(k, (e) => { if (window.__eat === k) e.stopImmediatePropagation() }, true) })
+  // the button is let go outside the window. A busy page hears `selectionchange` late: held back altogether here
+  await context.addInitScript(() => { for (const k of ['mouseup', 'compositionend', 'selectionchange']) addEventListener(k, (e) => { if (window.__eat === k) e.stopImmediatePropagation() }, true) })
   // hold(p): what others send waits outside this window; release(p): it all comes at once
   await context.addInitScript(() => {
     const Real = window.BroadcastChannel, queue = []
