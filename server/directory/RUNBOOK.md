@@ -261,7 +261,10 @@ mail. The code itself has no list of testers.
   owner's computer, `backup.mjs probe` with the real bucket; then `BACKUP = "on"`
   and its values in `[vars]` (a CLOUD pull request), the writing key with `npx
   wrangler secret put BACKUP_ACCESS_KEY_ID` and `… BACKUP_SECRET_ACCESS_KEY`,
-  and `npx wrangler deploy`. *Shows:* after some minutes `where.mjs` says that
+  and `npx wrangler deploy`. If C12b is done, the privacy notice comes **before
+  that deploy**: from the merged checkout, with the facts `BACKUP` = `"on"` and
+  `BACKUP_PROVIDER`, built and published as there; it promises to change first.
+  *Shows:* after some minutes `where.mjs` says that
   everything made before is in it and nothing is owed, and `backup.mjs check`
   says `the backup is whole`. *Undo:* `"off"` again, before D3 only.
 - [ ] **C5 · LOCAL · Look at it.** README, step 6, and `where.mjs --log`,
@@ -339,17 +342,18 @@ mail. The code itself has no list of testers.
   *Shows:* exit 0 from both; `where.mjs` counts a witness only when each one
   in `[vars]` has signed. The zone's export stays out of the repository.
 - [ ] **C12b · OWNER · ⛔ STOP: the privacy notice, before anybody else's
-  address is kept.** *Needs:* A8. It speaks of the backup: if that is still
-  `"off"` (C4b), the fact `BACKUP_PROVIDER` has to say so. The facts go into a file outside the
-  repository; the page is built into the site and published with it. The build
-  refuses while a blank is left:
+  address is kept.** *Needs:* A8. The facts go into a file outside the
+  repository; the page is built into the site and published with it. The fact
+  `BACKUP` is `"on"` or `"off"`, as C4b left it: while it is `"off"` the notice
+  calls the backup planned and says that there is no copy yet. The build refuses
+  while a blank is left, and when that fact is not what `[vars]` says:
 
   ```sh
   node scripts/build-id-pages.mjs --facts <facts.json> --out <site>
   ```
 
   *Shows:* `https://bento.page/id/privacy` and `/id/delete`, read once as a
-  tester would. *Undo:* publish a corrected one.
+  tester would, "The backup" above all. *Undo:* publish a corrected one.
 - [ ] **C13 · OWNER · The testers.** Verify each address in the sandboxed
   region (AWS mails each one a link), then send them the page. As B7, for two
   weeks or more, one deletion and one reset among them. *Undo:* take an address
