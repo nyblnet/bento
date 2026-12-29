@@ -114,6 +114,8 @@ export const ja: Catalog = {
   "That would delete the totals row of the table “{name}”. Turn the totals off, or leave that row out.": "表「{name}」の集計行が削除されます。集計をオフにするか、その行を除いてください。",
   "Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.": "入力したばかりの行をほかの人が削除しました: {what}。その人が元に戻すと復元されます。",
   "Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.": "入力したばかりの列をほかの人が削除しました: {what}。その人が元に戻すと復元されます。",
+  "Somebody else deleted a column whose type you had changed: {what}. If they undo that, it comes back with your type.": "型を変更した列をほかの人が削除しました: {what}。その人が元に戻すと、変更した型で復元されます。",
+  "That was not undone: somebody else has given the column “{column}” the type {type} since, and it keeps that.": "元に戻せませんでした。その後ほかの人が列「{column}」の型を{type}に変更したため、その型のままになります。",
   "Somebody else deleted the row you were typing in. You had typed: {what}": "入力中の行をほかの人が削除しました。入力していた内容: {what}",
   "Somebody else deleted the column you were typing in. You had typed: {what}": "入力中の列をほかの人が削除しました。入力していた内容: {what}",
   "Rows or columns were moved in this copy without a record of it, so it cannot be merged safely with the shared one. Your version is a tab of its own: {names}": "このコピーでは記録なしに行または列が移動されているため、共有版と安全に統合できません。あなたの版は独自のタブになりました: {names}",

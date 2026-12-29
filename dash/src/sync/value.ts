@@ -27,7 +27,7 @@ export const valOf = (v: unknown, r: Reg, { in: was, as }: Note): Val => ({ ...(
 export const asOf = (x: Val, r: Reg): Val => ({ ...x, r })
 /** the records in one value of a link */
 export const recordsIn = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : typeof v === 'number' ? [v] : [])
-export const ofThese = (x: Naming, v: readonly unknown[]): Naming => (x.of ? { ...x, of: Object.fromEntries(Object.entries(x.of).filter(([rid]) => v.includes(Number(rid)))) } : x)
+export const ofThese = (x: Naming, v: readonly unknown[]): Naming => { if (!x.of) return x; const of: Record<string, string> = {}; for (const rid of v) if (typeof rid === 'number' && Object.hasOwn(x.of, rid)) of[rid] = x.of[rid]; return { ...x, of } }
 /** the note of one value in an edit, which has it by column */
 export const noteIn = (o: { in?: Record<string, ColumnType>; names?: Record<string, Naming> }, col: string, v: unknown): Note => ({ in: o.in?.[col], as: Array.isArray(v) && o.names?.[col] ? ofThese(o.names[col], recordsIn(v)) : undefined })
 

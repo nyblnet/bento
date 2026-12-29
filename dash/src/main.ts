@@ -168,6 +168,9 @@ import { mountRecordCard, type RecordCard } from './recordcard.ts'
 import { attachFormulaAssist } from './fnassist.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
 
+/** What somebody has lost to a colleague is said until they have seen it: no other notice takes its place, and it goes when they say so (`tell`). */
+const untilSeen = new WeakMap<HTMLElement, Notice[]>()
+
 // --- topbar icons -----------------------------------------------------------
 //
 // Every top-bar control carries an icon AND a <span> label, because that is the
@@ -2142,7 +2145,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     // (what the other window gives back when it hears of it is not lost: asked again in a moment)
     setTimeout(() => { const said = notThere(store.doc, s); if (said.length) taken({ ...s, said }) }, 2_000)
   }
-  const taken = (s: Parameters<NonNullable<typeof sync.onTaken>>[0]): void => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
+  const taken = (s: Parameters<NonNullable<typeof sync.onTaken>>[0]): void => tell(findingsEl, { message: (s.retyped ? t('Somebody else deleted a column whose type you had changed: {what}. If they undo that, it comes back with your type.') : s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) })
   grid.onSlowRule = () => { toast(t('A conditional format on this sheet takes too long to work out, so it paints nothing. Its rule says so in the Format panel.'), true); panels?.refresh?.() }
   if (grid.slowRule) setTimeout(() => grid.onSlowRule?.())
   grid.onEditLost = (axis, text) => {
@@ -2156,7 +2159,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     if (typed) queueMicrotask(() => grid.onEditLost?.('sheet', text))
   }
   sync.onKept = (s) => toast((s.axis === 'cell' ? t('Cells kept because somebody else has changed them: {n}') : s.axis === 'row' ? t('Rows kept because somebody else has filled them in: {n}') : t('Columns kept because somebody else has filled them in: {n}')).replace('{n}', String(s.count)))
-  sync.onRefused = () => toast(t('That was not undone: what it was about has been changed, replaced or deleted since.'))
+  sync.onRefused = (x) => toast(x ? t('That was not undone: somebody else has given the column “{column}” the type {type} since, and it keeps that.', { column: x.column, type: t(TYPE_LABEL[x.type]) }) : t('That was not undone: what it was about has been changed, replaced or deleted since.'))
   sync.onApart = (names) => showFindings(findingsEl, [{ message: t('Rows or columns were moved in this copy without a record of it, so it cannot be merged safely with the shared one. Your version is a tab of its own: {names}').replace('{names}', () => quoted(names)) }])
   ;(window as unknown as Record<string, unknown>).__sync = sync
   // Cell history + Show changes: read the version timeline and these registers.
@@ -3401,8 +3404,13 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
  */
 interface Notice { message: string; action?: { label: string; run: () => void }; actions?: Array<{ label: string; run: () => void }> }
 
-function showFindings(host: HTMLElement, findings: Notice[]): void {
+function tell(host: HTMLElement, n: Notice): void {
+  untilSeen.set(host, [...untilSeen.get(host) ?? [], n].slice(-5))
+  showFindings(host, [])
+}
+function showFindings(host: HTMLElement, given: Notice[]): void {
   delete host.dataset.of
+  const kept = (untilSeen.get(host) ?? []).map((n): Notice => ({ ...n, action: { label: t('OK'), run: () => { untilSeen.set(host, (untilSeen.get(host) ?? []).filter((x) => x !== n)); showFindings(host, []) } } })), findings = [...kept, ...given]
   if (!findings.length) { host.hidden = true; host.innerHTML = ''; return }
   host.hidden = false
   host.innerHTML = findings.map((f) =>

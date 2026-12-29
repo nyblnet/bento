@@ -114,6 +114,8 @@ export const zhHant: Catalog = {
   "That would delete the totals row of the table “{name}”. Turn the totals off, or leave that row out.": "這會刪除表格「{name}」的合計列。請關閉合計，或不要包含該列。",
   "Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.": "其他人刪除了您剛剛輸入過的列：{what}。如果對方復原，內容會回來。",
   "Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.": "其他人刪除了您剛剛輸入過的欄：{what}。如果對方復原，內容會回來。",
+  "Somebody else deleted a column whose type you had changed: {what}. If they undo that, it comes back with your type.": "其他人刪除了您變更過類型的欄：{what}。如果對方復原，該欄會以您設定的類型回來。",
+  "That was not undone: somebody else has given the column “{column}” the type {type} since, and it keeps that.": "未復原：其他人後來將欄「{column}」的類型設為{type}，該欄保持此類型。",
   "Somebody else deleted the row you were typing in. You had typed: {what}": "其他人刪除了您正在輸入的列。您已輸入：{what}",
   "Somebody else deleted the column you were typing in. You had typed: {what}": "其他人刪除了您正在輸入的欄。您已輸入：{what}",
   "Rows or columns were moved in this copy without a record of it, so it cannot be merged safely with the shared one. Your version is a tab of its own: {names}": "此副本中的列或欄曾被移動但沒有記錄，因此無法安全地與共用版本合併。您的版本現在是單獨的分頁：{names}",

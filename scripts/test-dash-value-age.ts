@@ -341,11 +341,9 @@ if (!ONLY && !process.env.OF && !process.env.LETTERS && PART === 1) {
   is('a link whose one record is deleted, while the other makes the column plain', all(F2, (w) => { pick(w, [3, 1]); less(w) }, (w) => kind(w, null), cell), '"Bo"')
   is('…and is put back by an undo', all(F2, (w) => { pick(w, [3, 1]); less(w); w.store.undo() }, (w) => kind(w, null), cell), '"Bo"')
   is('…and deleted by the other, who made the column plain before', all(F2, () => {}, (w) => { kind(w, null); less(w) }, cell), '"Kim, Bo"')
-  // an undo that cannot be: it says so, and stays
-  { type = 'number'; const [A, B] = people(based(F)); type = 'link'; const told: string[] = []; A.store.say = (m: string) => told.push(m); typed(A, 'number'); B.session.state.lamport = 5; typed(B, 'text'); put(B, 'ten'); A.session.applyRemote(copy(own(B)))
-    let threw = ''; const press = (): void => { try { A.store.undo() } catch (e) { threw = String(e).slice(0, 60) } }; press()
-    const after = `${threw} ${told.length} ${/ten/.test(told[0] ?? '')} ${A.store.canUndo} ${JSON.stringify(cell(A))}`; put(B, '10'); A.session.applyRemote(copy(own(B).slice(-1))); press()
-    is('the type that a column has is chosen again, while a colleague makes the column text and types a word in it: undoing that says why it cannot be, and works once the word is gone', [`${after} ${table(A).columns[1].type} ${JSON.stringify(cell(A))}`], ' 1 true true "ten" number 10'); A.close(); B.close() }
+  // an undo that cannot be says what stands: the colleague's type, and what they typed under it
+  { type = 'number'; const [A, B] = people(based(F)); type = 'link'; const told: string[] = []; A.session.onRefused = (x: any) => told.push(`${x?.column} ${x?.type}`); typed(A, 'number'); B.session.state.lamport = 5; typed(B, 'text'); put(B, 'ten'); A.session.applyRemote(copy(own(B)))
+    A.store.undo(); is('the type that a column has is chosen again, while a colleague makes the column text and types a word in it: undoing that is refused, says which type stands, and changes nothing', [`${told.join()} | ${table(A).columns[1].type} ${JSON.stringify(cell(A))}`], `${table(A).columns[1].name} text | text "ten"`); A.close(); B.close() }
   // (an edit that nobody has got yet is in the file as it was made; the name of a record of a deleted table is not even there; a room’s random keys may spell a name)
   for (const [what, gone, of] of [['record', { op: 'deleteRows', sheet: 'z', rids: [1] }, (f: any) => f.collab.sync.asTyped], ['table', { op: 'setSheet', id: 'z' }, (f: any) => ({ ...f, collab: f.collab.sync })]] as Array<[string, any, (f: any) => any]>) {
     const [A] = people(F2); pick(A, [3, 1])
