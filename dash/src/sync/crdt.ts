@@ -269,7 +269,7 @@ export function validOp(x: unknown): x is Op {
   switch (o.op) {
     case 'set': return str(o.k) && (o.of === undefined || (str(o.of) && !isUnsafeKey(o.of as string))) && (o.n === undefined || str(o.n)) && maySet(o.n === DOC_NODE ? undefined : o.n, o.k, o.v)
     case 'cell': return str(o.sh) && str(o.col) && rids && list(o.v, o.rids.length)
-      && (o.on === undefined || (list(o.on) && o.on.every((r) => list(r, 3) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && Number.isSafeInteger(r[1]) && (r[1] as number) >= 0 && (r[1] as number) <= o.l && str(r[2]) && (r[2] as string).length <= 200)))
+      && [o.on, o.back].every((l) => l === undefined || (list(l) && l.every((r) => list(r, 3) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && Number.isSafeInteger(r[1]) && (r[1] as number) >= 0 && (r[1] as number) <= o.l && str(r[2]) && (r[2] as string).length <= 200)))
     case 'ovr': case 'cvc': return str(o.sh) && keys && list(o.v, o.keys.length) && list(o.m, o.keys.length)
       && o.v.every((c) => c === null || isCell(c))
       && (o.op === 'ovr' || ((o.at === undefined || (list(o.at, o.keys.length) && o.at.every((r) => list(r, 2) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && (r[0] as number) <= Math.max(1, o.l as number) && str(r[1]) && (r[1] as string).endsWith(`!${String(o.l).padStart(16, '0')}.${o.a}`) && (r[1] as string).length <= 200 && (r[1] as string).split('!').length === 2 && !isUnsafeKey(r[1]))))
@@ -634,7 +634,7 @@ const rleHas = (rle: Rle, rid: number): boolean => rleIndex(rle, rid) >= 0
 export type Reg = [number, string] // [lamport, actor]
 
 /** so many places a move may name (a list with a filter is cut in many runs); a longer one is made and not told as one */
-const MOVES_MAX = 2000, MOVES_KEPT = 100
+const MOVES_MAX = 2000, MOVES_KEPT = 100, UNDOS_KEPT = 500
 /** A stamp just newer than `r`, and older than any other that is: its actor goes on with who made it now, and when. */
 const just = (r: Reg, l: number, a: string): Reg => [Math.max(1, r[0]), `${r[1].split('!')[0]}!${String(l).padStart(16, '0')}.${a}`]
 /** who wrote it, and when, for a stamp like that too */
@@ -683,7 +683,7 @@ const stampAt = (o: CellOp, i: number): Reg => (o.on ? stampsOf(o)[i] : [o.l, o.
 /** …and it with these of its values alone */
 function some(o: CellOp, on: readonly number[]): CellOp {
   const runs = (l: CellOp['on']): { r?: Array<[number, number, string]> } => { if (!l) return {}; const w = writtenAt({ l: o.l, a: o.a, from: l } as Op, o.rids.length); return { r: runsOf(on.map((i) => w[i])) } }
-  return { ...o, rids: on.map((i) => o.rids[i]), v: on.map((i) => o.v[i]), ...(o.on ? { on: runs(o.on).r } : {}), ...(o.from ? { from: runs(o.from).r } : {}) }
+  return { ...o, rids: on.map((i) => o.rids[i]), v: on.map((i) => o.v[i]), ...(o.back ? { back: runs(o.back).r } : {}), ...(o.on ? { on: runs(o.on).r } : {}), ...(o.from ? { from: runs(o.from).r } : {}) }
 }
 
 export interface OpBase {
@@ -717,8 +717,9 @@ export interface SetOp extends OpBase { op: 'set'; n?: string; k: string; v?: un
  *  a paste or a fill-down is one gesture and must be one undo step, one op. */
 /** `hv`: how far its author had heard, when the step made choices, a link … of the column, or undid that: whoever typed in it meanwhile is told */
 /** `on`: it writes nothing of its own, but what is there as the column has it now (records for names, names for records), and this is the stamp of what each was made
- *  of, as `[how many, lamport, actor]`: it is just newer than that (`just`). So what somebody typed meanwhile is newer than it, in every copy and whoever is there. */
-export interface CellOp extends OpBase { op: 'cell'; sh: string; col: string; rids: number[]; v: unknown[]; hv?: Record<string, number>; on?: Array<[number, number, string]> }
+ *  of, as `[how many, lamport, actor]`: it is just newer than that (`just`). So what somebody typed meanwhile is newer than it, in every copy and whoever is there.
+ *  `back`: it takes these values back (an undo): who has put one of them back in, as it was newer than what stood there, takes it out again. */
+export interface CellOp extends OpBase { op: 'cell'; sh: string; col: string; rids: number[]; v: unknown[]; hv?: Record<string, number>; on?: Array<[number, number, string]>; back?: Array<[number, number, string]> }
 
 /** cell OVERRIDES (the `cells` overlay), keys `<colId>:<rid>` exactly as the
  *  document stores them. `null` deletes (and is what survives JSON). */
@@ -877,6 +878,8 @@ export interface SyncStateJSON {
   tombs: Record<string, Reg>
   /** the last moves of cells (`CvCellOp.mv`), for who hears of them with a state and not as edits */
   mvs?: CvCellOp[]
+  /** the last values of datasets that somebody took back, for the same reason: an edit from before that may bring one of them in again */
+  undos?: CellOp[]
   /** inserted row node → its fractional order key. Baseline rows are absent
    *  and derive theirs from `base`, which is the whole scaling trick. */
   rpos: Record<string, string>
@@ -1336,6 +1339,7 @@ export class DashSync {
   /** a record or its table was deleted, or is back: what links to it is read again */
   private buriedNow = false
   private readAgain(doc: DashDoc, all = false, mine = false): void {
+    if (this.unsaid.length) this.takeOut(doc)
     if (this.buriedNow) { all = true; this.buriedNow = false } // (a record that is deleted has no name)
     if (all || this.rekinded.size) for (const [n, m] of Object.entries(this.asTyped)) for (const [k, e] of Object.entries(m)) {
       const sh = nodeSheet(n), c = keyCol(k), rid = Number(nodeTail(n))
@@ -1614,6 +1618,7 @@ export class DashSync {
       ...(Object.keys(this.attic).length ? { attic: this.attic } : {}),
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
       ...(this.mvs.length ? { mvs: this.lastMoves() } : {}),
+      ...this.undosOut(),
       ...(this.aged.size ? this.agesOut() : {}),
       ...(this.thin.size || this.missing.length ? { thin: [...new Set([...this.thin, ...this.missing])] } : {}),
       ...(this.partial ? { cut: 1 } : {}),
@@ -1649,6 +1654,7 @@ export class DashSync {
     s.backs = j.backs ?? {}
     s.partial = !!j.cut
     for (const o of Array.isArray(j.mvs) ? j.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && s.moved(o)) s.heardMoves.set(moveId(o), { seq: 0, l: -1 })
+    s.undosIn(j.undos)
     for (const id of Array.isArray(j.thin) ? j.thin : []) s.suspect(id)
     s.origin = j.o
     s.pending = j.pending ?? {}
@@ -1867,8 +1873,8 @@ export class DashSync {
       this.gives.clear()
       if (this.giving) for (const g of this.gave.values()) if (g.hv === this.giving.hv) g.l = this.lamport
       this.giving = null
-      this.undone ||= this.undoing
-      this.undoing = false
+      this.undone ||= !!this.undoing
+      this.undoing = null
     }
     return ops
   }
@@ -2110,8 +2116,13 @@ export class DashSync {
         // compares materialized values, not encodings.
         delete p.dictLen
         delete p.dictWas
-        const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: p.rids.slice(), v: clone(p.v), ...(this.remade?.has(`${p.sheet} ${p.col}`) ? this.heardOf() : {}) })
-        p.rids.forEach((rid) => this.setReg(rowNode(p.sheet, rid), vKey(p.col), [o.l, o.a]))
+        // (an undo writes nothing new: each value is as old as it was before what is undone, and what somebody typed after that is newer. Done again it is new)
+        const k = vKey(p.col), fresh: Reg = [this.lamport + 1, this.actor], nodes = p.rids.map((rid) => rowNode(p.sheet, rid)), has = nodes.map((n, i): Reg => this.ageOf(n, k) ?? this.cellAuth(p.sheet, p.rids[i], k, this.rowNames(n, p.col)) ?? [0, ''])
+        const was = !this.undoing ? null : nodes.map((n) => (this.again__(n, k) ? undefined : this.before_(n, k))), old = was?.some(Boolean) ? was.map((x) => x ?? fresh) : undefined
+        const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: p.rids.slice(), v: clone(p.v), ...(this.remade?.has(`${p.sheet} ${p.col}`) ? this.heardOf() : {}), ...(old ? { from: runsOf(old), back: runsOf(has) } : {}) })
+        nodes.forEach((n) => this.setReg(n, k, [o.l, o.a]))
+        this.takesBack(o)
+        this.replaced(o, old ?? has, false, !!old)
         break
       }
       case 'setOverrides': {
@@ -3198,6 +3209,7 @@ export class DashSync {
   // --- cells ----------------------------------------------------------------
 
   private applyCell(doc: DashDoc, op: CellOp, res: ApplyResult): void {
+    this.takesBack(op)
     const sheet = tableOf(doc, op.sh)
     // A missing sheet is two different situations and they must not be
     // conflated: DEAD means every replica will agree it is gone, so the op is
@@ -3234,12 +3246,12 @@ export class DashSync {
     const sheetBirth = this.births[shNode(op.sh)]
     const sheetDead = !sheet && this.dead(shNode(op.sh))
     const live: Array<readonly [number, Val]> = []
-    const at_ = stampsOf(op)
+    const at_ = stampsOf(op); let ages: Reg[] | undefined
     for (let i = 0; i < op.rids.length; i++) {
       const rid = op.rids[i], at = at_[i], superseded = colBirth !== undefined && !regNewer(at, colBirth)
       const node = rowNode(op.sh, rid)
       const key = vKey(op.col)
-      if (older(at[0], at[1], this.reg(node, key))) continue
+      if (older(at[0], at[1], this.reg(node, key))) { this.under_(node, key, this.inOp(op, op.col, i, at), (ages ??= writtenAt(op, op.rids.length))[i]); continue }
       // (a dataset that is put in again says nothing of a row that was deleted then: what is in the row waits for it, or is there)
       if (sheetBirth && !regNewer(at, sheetBirth) && this.withSheet(node)) { this.setReg(node, key, at); continue }
       if (sheetDead) {
@@ -4635,6 +4647,8 @@ export class DashSync {
     if (rstate.cut) this.partial = true
     // (one that is in what is here already, though it is not kept any more, is no news: formulas written since know of it)
     for (const o of Array.isArray(rstate.mvs) ? rstate.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && o.s > (this.vv[o.a] ?? 0)) this.moved(o)
+    this.undosIn(rstate.undos)
+    this.unsaid = [...this.undos]
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
         this.vv[a] = s
@@ -5292,7 +5306,7 @@ export class DashSync {
     if (back.length < patches.length) this.nowOf(back.length ? patches.filter((p) => !back.includes(p)) : patches, patches, false)
     if (back.length) this.nowOf(back, patches, true)
   }
-  private undoing = false
+  private undoing: Mark | null = null
   /** what the sheets were called when somebody here began to type what they are typing */
   private typing: SheetNames | null = null
   private spent = false
@@ -5559,6 +5573,8 @@ export class DashSync {
     this.echo = was.echo
     for (const [k, x] of was.aged) if (!this.aged.has(k)) this.aged.set(k, x)
     this.was_ = was.was_
+    this.beneath = was.beneath
+    for (const o of was.undos) this.takesBack(o)
     this.wasSize = was.wasSize
     this.again = was.again
     this.putIn = was.putIn
@@ -6471,7 +6487,7 @@ export class DashSync {
     const m = (mark ?? { of: this, actor: this.actor, from: 0, l: 0, before: {}, roots: {}, n: 0, sheets: 0 }) as Mark // (from before the workbook was shared)
     this.keptNow = []
     this.halved = 0
-    this.undoing = true
+    this.undoing = m
     // Plain values and looks: each cell is a thing of its own, and one that somebody else has written in stays.
     const each = patches.length > 0 && patches.every((p) => (p.op === 'setCanvasCells' || p.op === 'setCells' || p.op === 'setOverrides') && !p.whole && !('moved' in p))
     let out: Patch[] | null = patches.length && this.possible(doc, patches, m) ? this.remapped(doc, patches, m) : null
@@ -6492,7 +6508,7 @@ export class DashSync {
       this.others = this.done.length
       this.onRefused?.()
     } else for (const k of this.keptNow) this.onKept?.(k)
-    if (!out?.length) { this.prior = null; this.undoing = false }
+    if (!out?.length) { this.prior = null; this.undoing = null }
     return out ?? []
   }
   /** …and with its values as the columns hold them now, where somebody has changed the type of one since: they are from before that. */
@@ -6540,7 +6556,7 @@ export class DashSync {
         did.add(`${p.sheet} ${p.col}`)
         return back(p.sheet, p.col)
       }
-      return [p.op === 'setCells' ? { ...p, v: now(p.sheet, p.col, p.v) }
+      return [p.op === 'setCells' ? { ...p, v: now(p.sheet, p.col, p.v).map((v, i) => { const e = this.without_(rowNode(p.sheet, p.rids[i]), vKey(p.col)); return e ? this.readsAs(e, tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col)) ?? null : v }) }
         : p.op === 'insertRows' && p.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([c, l]) => [c, now(p.sheet, c, l)])) } : p]
     })
   }
@@ -6754,7 +6770,7 @@ export class DashSync {
     l.forEach(([n, k], i) => { const x = this.reg(n, k); if (x && cmpReg(x, own ? own[i] : [op.l, op.a]) === 0) this.aged.set(`${n} ${k}`, { r: x, o: at[i] }) })
   }
   /** by stamp, for this person's own edits: how old the values were that they took the place of */
-  private was_ = new Map<string, { op: Op; from: NonNullable<OpBase['from']>; n: number; gone: boolean }>()
+  private was_ = new Map<string, { op: Op; from: NonNullable<OpBase['from']>; n: number; gone: boolean; undo: boolean }>()
   private wasSize = 0
   private tookAt: { k: string; at: Map<string, Reg> } | null = null // (of the edit last asked for: an undo asks for all of one)
   /** a delete that was made again: as old as the one it repeats */
@@ -6823,6 +6839,61 @@ export class DashSync {
   private ageAt(n: string, k: string): Reg { return this.ageOf(n, k) ?? this.reg(n, k) ?? [0, ''] }
   /** …and how old the one is that it took the place of, which an undo of that edit puts back */
   private beforeIt(n: string, k: string): Reg { const x = this.reg(n, k); return (x && this.took(x, n, k)) ?? this.ageAt(n, k) }
+  /** WHAT IS BENEATH A VALUE OF THIS PERSON'S: what somebody else typed who had not heard of it, and which is the older of the two. It is what stands there without theirs. */
+  private beneath = new Map<string, Val & { o: Reg }>()
+  private under_(n: string, k: string, x: Val, o: Reg): void {
+    const at = `${n} ${k}`, r = this.reg(n, k), had = this.beneath.get(at)
+    if (r && byOf(r) === this.actor && !(had && regNewer(had.r, x.r))) this.beneath.set(at, { ...clone(x), o })
+  }
+  /** Is it an undo that is taken back at the moment? */
+  private again__(n: string, k: string): boolean { const x = this.reg(n, k), m = this.undoing; return !!x && !!m && !!this.was_.get(x.join(' '))?.undo && x[0] >= m.from && x[0] <= m.l }
+  /**
+   * WHAT WAS TAKEN BACK BY WHO WROTE IT, by cell and stamp, and what stands there instead. Somebody who had not heard of that may bring it in again, as
+   * a value of that age (a column given back with all that was in it): every copy that has heard of the undo reads what stands instead, so nobody has to write it.
+   */
+  private undos: CellOp[] = []
+  private withdrawn = new Map<string, { x: Val; o: Reg }>()
+  /** …and those edits whose cells are still to be looked at */
+  private unsaid: CellOp[] = []
+  private takesBack(op: CellOp): void {
+    if (op.from && (op.back || this.withdrawn.size)) this.unsaid.push(op)
+    if (!op.back || !op.from || this.undos.some((o) => o.a === op.a && o.s === op.s)) return
+    this.undos.push(clone({ ...op, hv: undefined }))
+    const w = writtenAt({ l: op.l, a: op.a, from: op.back } as Op, op.rids.length), o = writtenAt(op, op.rids.length)
+    op.rids.forEach((rid, i) => this.withdrawn.set(`${rowNode(op.sh, rid)} ${vKey(op.col)} ${w[i]}`, { x: this.inOp(op, op.col, i), o: o[i] }))
+    if (this.undos.length > UNDOS_KEPT) for (const x of this.undos.splice(0, this.undos.length - UNDOS_KEPT)) for (const [i, t] of writtenAt({ l: x.l, a: x.a, from: x.back } as Op, x.rids.length).entries()) this.withdrawn.delete(`${rowNode(x.sh, x.rids[i])} ${vKey(x.col)} ${t}`)
+  }
+  private instead(n: string, k: string, o: Reg): { x: Val; o: Reg } | undefined { let e: { x: Val; o: Reg } | undefined; for (let i = 0; i < 50; i++) { const y = this.withdrawn.get(`${n} ${k} ${e?.o ?? o}`); if (!y) break; e = y } return e }
+  private takeOut(doc: DashDoc): void {
+    for (const op of this.unsaid.splice(0)) {
+      const t = tableOf(doc, op.sh), k = vKey(op.col), put: Array<[number, Val]> = [], at = t && new Map(rleExpand(t.rids).map((x, i) => [x, i]))
+      for (const rid of new Set(op.rids)) {
+        const n = rowNode(op.sh, rid), r = this.reg(n, k), o = this.ageOf(n, k), e = o && this.instead(n, k, o); if (!r || !e) continue
+        this.aged.set(`${n} ${k}`, { r, o: e.o })
+        const x = { ...clone(e.x), r } as Val, had = this.stash[n]?.[k]
+        if (this.typedOf(n, k, r)) delete this.asTyped[n][k]
+        if (had && cmpReg(had.r, r) === 0) this.parkVal(n, op.col, x)
+        else if (t && at!.has(rid) && room(t, op.col) && cmpReg(this.cellAuth(op.sh, rid, k, this.rowNames(n, op.col)) ?? r, r) === 0 && ![colNode(op.sh, op.col), shNode(op.sh)].some((b) => this.births[b] && !regNewer(r, this.births[b]))) put.push([rid, x])
+      }
+      if (put.length) this.putVals(doc, t!, op.col, put)
+    }
+  }
+  /** (only what may still matter, and is not of something that is deleted: not where somebody has typed since) */
+  private undosOut(): { undos?: CellOp[] } {
+    let left = 5000
+    const l = this.undos.slice().reverse().flatMap((o) => {
+      if (o.rids.length > left) return []
+      const t = tableOf(this.doc, o.sh), w = writtenAt({ l: o.l, a: o.a, from: o.back } as Op, o.rids.length)
+      const on = !t?.columns.some((c) => c.id === o.col) ? [] : o.rids.flatMap((rid, i) => { const n = rowNode(o.sh, rid), k = vKey(o.col), x = this.ageOf(n, k) ?? this.reg(n, k); return rleHas(t.rids, rid) && x && !regNewer(x, w[i]) ? [i] : [] })
+      left -= on.length
+      return on.length ? [this.unnamed(some(o, on)) as CellOp] : []
+    })
+    return l.length ? { undos: l.reverse() } : {}
+  }
+  private undosIn(l: unknown): void { for (const o of Array.isArray(l) ? l.slice(-UNDOS_KEPT) : []) if (validOp(o) && o.op === 'cell' && !hasUnsafeKeys(o) && !isUnsafeOp(o)) this.takesBack(o) }
+  /** …if it is newer than what an undo would put back there */
+  private without_(n: string, k: string): (Val & { o: Reg }) | undefined { if (this.again__(n, k)) return undefined; const e = this.beneath.get(`${n} ${k}`), x = this.reg(n, k), t = x && this.took(x, n, k); return e && t && regNewer(e.o, t) && !this.withdrawn.has(`${n} ${k} ${e.o}`) ? e : undefined }
+  private before_(n: string, k: string): Reg | undefined { const x = this.reg(n, k); return this.without_(n, k)?.o ?? (x && this.took(x, n, k)) }
   private took(x: Reg, n: string, k: string): Reg | undefined {
     const id = x.join(' '), e = this.was_.get(id)
     if (!e) return undefined
@@ -6830,13 +6901,13 @@ export class DashSync {
     return this.tookAt.at.get(`${n} ${k}`)
   }
   /** this person's own edit took the place of values that were so old */
-  private replaced(op: Op, was: Reg[], gone = false): void {
-    const places = placesIn(op), then = this.undoing ? places.map(([n, k], i) => this.took(was[i], n, k) ?? was[i]) : was
+  private replaced(op: Op, was: Reg[], gone = false, undo = !!this.undoing): void {
+    const places = placesIn(op), then = undo ? places.map(([n, k], i) => this.took(was[i], n, k) ?? was[i]) : was
     const light = (op.op === 'cell' ? { op: 'cell', sh: op.sh, col: op.col, rids: op.rids } : { op: 'ovr', sh: (op as OvrOp).sh, keys: (op as OvrOp).keys }) as unknown as Op
-    this.was_.set(`${op.l} ${op.a}`, { op: light, from: runsOf(then), n: places.length, gone })
+    this.was_.set(`${op.l} ${op.a}`, { op: light, from: runsOf(then), n: places.length, gone, undo })
     this.wasSize += places.length
     for (const [k, e] of this.was_) { if (this.was_.size <= 2000 && (this.wasSize <= 1e6 || this.was_.size < 2)) break; this.was_.delete(k); this.wasSize -= e.n }
-    if (this.undoing) this.dated(op)
+    if (undo) this.dated(op)
   }
   private arrives(op: Op): void {
     const sh = sheetOf(op)
@@ -7022,6 +7093,7 @@ export class DashSync {
         const free = (n: string, k: string): boolean => {
           const x = this.reg(n, k)
           if (!x || cmpReg(x, [op.l, op.a]) === 0) return true
+          if (this.withdrawn.has(`${n} ${k} ${when.get(`${n} ${k}`)}`)) return false
           // (never over what is newer than it; one without a time, `again_`: over what is older than what was put back)
           return op.l ? !regNewer(this.ageOf(n, k) ?? x, when.get(`${n} ${k}`) ?? [op.l, op.a]) : !regNewer(x, [g.l, this.actor])
         }
@@ -7030,7 +7102,7 @@ export class DashSync {
         if (op.op === 'rdel') { // (whoever deleted rows and put them in again has not deleted them)
           const l = op.rids.filter((x) => !late.some(({ op: q }) => q.op === 'rins' && q.a === op.a && q.s > op.s && q.sh === op.sh && q.rids.includes(x)))
           o = l.length ? { ...op, rids: l } : null
-        } else if (op.op === 'cell') { const on = op.rids.flatMap((x, i) => (rleHas(t.rids, x) && free(rowNode(sh, x), vKey(op.col)) ? [i] : [])); o = on.length ? { ...some(op, on), on: undefined } : null }
+        } else if (op.op === 'cell') { const on = op.rids.flatMap((x, i) => (rleHas(t.rids, x) && free(rowNode(sh, x), vKey(op.col)) ? [i] : [])); o = on.length ? { ...some(op, on), on: undefined, back: undefined } : null }
         else if (op.op === 'ovr') {
           const m = op.keys.map((k, i) => { const c = k.slice(0, k.indexOf(':')), n = rowNode(sh, Number(k.slice(c.length + 1))); return (op.m[i] & 1 && free(n, oKey(c)) ? 1 : 0) | (op.m[i] & 2 && free(n, oPKey(c)) ? 2 : 0) }), on = m.flatMap((x, i) => (x ? [i] : []))
           o = on.length ? { ...op, keys: on.map((i) => op.keys[i]), v: on.map((i) => op.v[i]), m: on.map((i) => m[i]) } : null
@@ -7521,7 +7593,7 @@ function opOf(n: string, k: string, v: unknown, r: Reg, note: Note = {}): Op | n
  */
 const KINDS: Record<keyof SyncStateJSON, 'inside' | 'sheet' | 'stays'> = {
   regs: 'inside', births: 'inside', tombs: 'inside', pos: 'inside', rpos: 'inside', rnamed: 'inside', stash: 'inside', gaps: 'inside', asTyped: 'inside', pending: 'inside',
-  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', ages: 'sheet', thin: 'sheet', less: 'sheet',
+  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', ages: 'sheet', thin: 'sheet', less: 'sheet',
   v: 'stays', lamport: 'stays', vv: 'stays', o: 'stays', cut: 'stays', want: 'stays', backs: 'stays', hid: 'stays',
 }
 type Inside = 'regs' | 'births' | 'tombs' | 'pos' | 'rpos' | 'rnamed' | 'stash' | 'gaps' | 'asTyped' | 'pending'
@@ -7554,7 +7626,7 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (a column's id may be made from its name: where it stood, and that it is deleted, go too)
   const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, parted(f, s[f] as Record<string, unknown>, (id) => gone.has(id)).rest]))
   return { ...rest, ...inside, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), base: not(s.base, same),
-    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}) } as unknown as T
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}) } as unknown as T
 }
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.

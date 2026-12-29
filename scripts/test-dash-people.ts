@@ -995,10 +995,14 @@ const takenBack = (name: string): Part => {
   const bk = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', modified: '2026-01-01T00:00:00Z', sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: {} }, { id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }, { id: 'n', name: 'N', type: 'number' }], rids: [[1, 6]], nextRid: 7, steps: [], cells: copy(over), data: { k: { enc: 'raw', v: [...'abcdef'] }, m: { enc: 'raw', v: [...first.m] }, n: { enc: 'raw', v: [...first.n] } } }] })
   const play = (acts: Any[]): string | null => says(() => {
     const ps = NAMES.slice(0, 3).map((n) => new Person(n, bk())), box: Any[][][] = [[], [], []], last = new Map<string, { l: number; a: string; v: Any }>(), retyped = new Set<string>(); let u = 100
-    const say = (at: string, o: Any, v: Any): void => { const x = last.get(at); if (!x || o.l > x.l || (o.l === x.l && o.a > x.a)) last.set(at, { l: o.l, a: o.a, v }) }
+    const all = new Map<string, Array<{ l: number; a: string; v: Any }>>()
+    const say = (at: string, o: Any, v: Any): void => { (all.get(at) ?? all.set(at, []).get(at)!).push({ l: o.l, a: o.a, v }); newest(at) }
+    // (what its writer has taken back does not count, and what was there before it does again)
+    const unsay = (at: string, l: number, a: string): void => { const x = all.get(at), i = x?.findIndex((e) => e.l === l && e.a === a) ?? -1; if (i >= 0) x!.splice(i, 1); newest(at) }
+    const newest = (at: string): void => { const x = all.get(at)!.slice().sort((p, q) => q.l - p.l || (p.a < q.a ? 1 : -1))[0]; if (x) last.set(at, x); else last.delete(at) }
     const send = (i: number, own = false): void => {
       const m = ps[i].mail()
-      if (own) for (const o of m) if (!o.from && !o.re && !o.with) { if (o.op === 'cell') o.rids.forEach((r: number, j: number) => say(`${o.col}:${r}`, o, o.v[j])); else if (o.op === 'ovr') o.keys.forEach((k: string, j: number) => { if (o.m[j] & 1) say(`${k} content`, o, o.v[j]); if (o.m[j] & 2) say(`${k} look`, o, o.v[j]) }); else if (o.op === 'set' && o.k === 'name') say(`${o.n.slice(-1)} name`, o, o.v) }
+      if (own) for (const o of m) if (o.op === 'cell' && o.back) { let j = 0; for (const [k, l, a] of o.back) for (let q = 0; q < k; q++) { const at = `${o.col}:${o.rids[j++]}`; if (all.has(at)) unsay(at, l, a) } } else if (!o.from && !o.re && !o.with) { if (o.op === 'cell') o.rids.forEach((r: number, j: number) => say(`${o.col}:${r}`, o, o.v[j])); else if (o.op === 'ovr') o.keys.forEach((k: string, j: number) => { if (o.m[j] & 1) say(`${k} content`, o, o.v[j]); if (o.m[j] & 2) say(`${k} look`, o, o.v[j]) }); else if (o.op === 'set' && o.k === 'name') say(`${o.n.slice(-1)} name`, o, o.v) }
       if (m.length) box.forEach((b, j) => { if (j !== i) b.push(m) })
     }, hear = (i: number): void => { const m = box[i].shift(); if (m) { ps[i].hear(m); send(i) } }
     for (const { k, i, x, y, z } of acts) {
