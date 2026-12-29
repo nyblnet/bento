@@ -202,7 +202,13 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
   st.release = () => { for (const r of st.held.splice(0)) r.fulfill({ status: 404, body: '' }).catch(() => {}) }
   await ctx.clock.install({ time: T0 })
   st.now = () => st.base + (Date.now() - st.setAt)
-  st.setTime = async (t) => { st.base = t; st.setAt = Date.now(); await ctx.clock.setSystemTime(t) }
+  // The clock is moved in EVERY open window, and Playwright throws when one closes meanwhile. A sign-in window closes
+  // itself 1.5 s after it is done (server/signin/public/signin.js), so one that is on its way out is let go first.
+  st.windowsGone = async () => {
+    for (const p of ctx.pages()) if (p !== st.page && p.url().startsWith(S + '/') && ['working', 'done', 'cancelled', 'closed'].includes(await popState(p)) && !p.isClosed()) await p.waitForEvent('close', { timeout: 5000 }).catch(() => {})
+  }
+  st.setTime = async (t) => { await st.windowsGone(); st.base = t; st.setAt = Date.now(); await ctx.clock.setSystemTime(t) }
+  st.forward = async (ms) => { await st.windowsGone(); await ctx.clock.fastForward(ms) }
   st.dir = directoryStub({ accounts, credentials, key: { kid: 'test-1', key: K.dir1.key }, now: st.now, pq: { env: PQ_ENV } })
   const s = await signinSite(sEdit)
   // the library build served; a row may switch it (st.serve) to load what another build left behind
@@ -971,7 +977,7 @@ const ROWS = {
       const oneStatus = await st.page.evaluate(() => [document.documentElement.getAttribute('data-bento-status'), document.body.classList.contains('stopped')])
       await sleep(300)
       const n = checkins()
-      await st.ctx.clock.fastForward(HOUR + 60_000)
+      await st.forward(HOUR + 60_000)
       await sleep(1500)
       const hourly = checkins() - n
       const twoStatus = await two.evaluate(() => document.documentElement.getAttribute('data-bento-status')).catch((e) => e.message.slice(0, 60))
@@ -999,7 +1005,7 @@ const ROWS = {
     await sleep(500)
     const after = await st.page.evaluate(() => ({ status: document.documentElement.getAttribute('data-bento-status'), stopped: document.body.classList.contains('stopped'), hidden: document.getElementById('id-box').hidden, gone: localStorage.getItem('bento-home-withdrawn') }))
     const n = checkins()
-    await st.ctx.clock.fastForward(HOUR + 60_000)
+    await st.forward(HOUR + 60_000)
     const hourly = await until(async () => checkins() - n >= 1 && checkins() - n, 3000)
     // positive control: the same message naming THIS build stops it, and records it withdrawn
     await post({ t: 'stop', build, status: 'withdrawn' })
@@ -1044,14 +1050,14 @@ const ROWS = {
       await sleep(300)
       // positive control: an hour with the status answering as at load, both tabs check in, each asking the status first
       let n = checkins(), a = asked()
-      await st.ctx.clock.fastForward(HOUR + 60_000)
+      await st.forward(HOUR + 60_000)
       const control = await until(async () => checkins() - n >= 2 && checkins() - n, 3000)
       const controlAsked = asked() - a
       // the status turns while both tabs stay open (no reload, no new tab)
       st.status = turn === 'withdrawn' ? await signedStatus([build]) : turn === 'refused' ? 'not a signed envelope' : 'abort'
       await sleep(300)
       n = checkins(); a = asked()
-      await st.ctx.clock.fastForward(HOUR)
+      await st.forward(HOUR)
       await sleep(1500)
       const hourly = checkins() - n
       const turnAsked = asked() - a
@@ -1060,7 +1066,7 @@ const ROWS = {
         // the release channel answers again: the next hour checks in again (the block skips, it never ends the sign-in)
         st.status = null
         n = checkins()
-        await st.ctx.clock.fastForward(HOUR)
+        await st.forward(HOUR)
         const back = await until(async () => checkins() - n >= 1 && checkins() - n, 3000)
         // a load while the release channel gives no answer: bento/id shows what it holds but checks in with no one
         st.status = 'abort'
@@ -1163,10 +1169,10 @@ const ROWS = {
     const checkins = () => st.dirHits.filter((p) => p === '/v1/home/checkin').length
     await sleep(300)
     const n = checkins()
-    await st.ctx.clock.fastForward(HOUR + 60_000)
+    await st.forward(HOUR + 60_000)
     const one = await until(async () => checkins() - n >= 1 && checkins() - n, 3000)
     await sleep(300)
-    await st.ctx.clock.fastForward(HOUR)
+    await st.forward(HOUR)
     const two = await until(async () => checkins() - n >= 2 && checkins() - n, 3000)
     const s = await box(st)
     await close(st)
@@ -1461,7 +1467,7 @@ const ROWS = {
     const fromB = st.dirFrom.slice(n).filter((pg) => pg === b).length
     const h = await held(st)
     const n2 = st.dirHits.length
-    await st.ctx.clock.fastForward(2 * HOUR + 60_000)
+    await st.forward(2 * HOUR + 60_000)
     await sleep(500)
     const later = st.dirHits.slice(n2)
     const hits = st.dirHits.slice(n, n2)

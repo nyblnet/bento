@@ -66,7 +66,7 @@ const { only: ONLY, unknown } = parseOnly(process.env.BENTO_HW_ONLY, SECTIONS)
 if (unknown.length) { console.log(`  FAIL  BENTO_HW_ONLY names no section of this rig: ${unknown.join(', ')} (it has ${SECTIONS.join(', ')})`); process.exit(1) }
 const runs = (k) => !ONLY.length || ONLY.includes(k)
 const ran = new Set()
-const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { startServers, holdPorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { scanBlocks, executableScripts } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
 const { HOME_WEB_BUDGET } = await import(path.join(ROOT, 'scripts/lib/home-web-budget.mjs'))
@@ -150,7 +150,7 @@ const manifestMarked = await sign(JSON.stringify({ app: 'bento-slides', version:
 
 // --- builds ------------------------------------------------------------------
 async function build(name, extra) {
-  const [pl, pf, pr] = await freePorts(3)
+  const [pl, pf, pr] = await holdPorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', o.library, '--frame-origin', o.frame,

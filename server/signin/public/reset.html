@@ -28,6 +28,7 @@
   <section data-for="working" hidden>
     <h1>Working…</h1>
     <p>Follow your browser’s passkey prompt.</p>
+    <p>Saving afterwards can take a few seconds. Keep this page open.</p>
   </section>
 
   <section data-for="waiting" hidden>
@@ -40,6 +41,7 @@
   <section data-for="failed" hidden>
     <h1>Not reset</h1>
     <p>Nothing changed. If this link was used already or is more than a day old, ask for a new one.</p>
+    <p id="why-backup" hidden>bento/id cannot save changes safely right now, so it refused the reset. Your link still works: try again in a few minutes. The passkey you just made does nothing, and you can delete it from your password manager.</p>
     <div class="actions">
       <button id="retry" type="button">Try again</button>
       <button type="button" data-close>Close</button>

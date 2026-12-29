@@ -20,21 +20,36 @@
 /** Where every object lives. Another value is another, empty directory. */
 export const JURISDICTION = 'eu'
 /** Every binding, and the class behind it (wrangler.toml). */
-export const STORES = Object.freeze({ LEDGER: 'Ledger', ROSTER: 'Roster', OBINDEX: 'ObIndex', ROSTER_LOG: 'RosterLog' })
+export const STORES = Object.freeze({ LEDGER: 'Ledger', ROSTER: 'Roster', OBINDEX: 'ObIndex', ROSTER_LOG: 'RosterLog', BACKUPS: 'Backup' })
 
 const NOT_HERE = 'Jurisdiction restrictions are not implemented in workerd.'
 
-/** The object `name` behind the binding `store`. Throws when it is not bound, or cannot be had in the jurisdiction. */
-export function objectIn(env, store, name) {
+/** The binding's namespace in the jurisdiction. Throws when it is not bound, or cannot be had there. */
+function namespaceIn(env, store) {
   if (!Object.hasOwn(STORES, store)) throw new Error('no such store')
   const ns = env && env[store]
   if (!ns || typeof ns.idFromName !== 'function') throw new Error(`${store} is not bound`)
-  if (typeof name !== 'string' || !name) throw new Error(`${store} needs a name`)
   if (typeof ns.jurisdiction !== 'function') throw new Error(`${store} cannot be kept in a jurisdiction here`)
-  let there
-  try { there = ns.jurisdiction(JURISDICTION) } catch (e) {
+  try { return ns.jurisdiction(JURISDICTION) } catch (e) {
     if (e?.message !== NOT_HERE || env.DEV !== '1' || env.MAILER !== 'log') throw e
-    there = ns
+    return ns
   }
+}
+
+/** The object `name` behind the binding `store`. Throws when it is not bound, or cannot be had in the jurisdiction. */
+export function objectIn(env, store, name) {
+  if (typeof name !== 'string' || !name) throw new Error(`${store} needs a name`)
+  const there = namespaceIn(env, store)
   return there.get(there.idFromName(name))
+}
+
+/**
+ * The object with the platform's own `id` (its state.id as text), which one of
+ * ours gave: it finds an object without its name (backup.js). The platform
+ * refuses an id that is not of this binding and jurisdiction.
+ */
+export function objectById(env, store, id) {
+  if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw new Error(`${store} needs an id`)
+  const there = namespaceIn(env, store)
+  return there.get(there.idFromString(id))
 }

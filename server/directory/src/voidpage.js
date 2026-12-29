@@ -233,6 +233,7 @@ export const VOID_JS = `(() => {
     if (!r) return again('Could not reach bento/id, or its answer was lost. Press the button again: if it already worked, this page will say so.')
     if (j.error === 'busy') return again('This link is being used in another tab or window right now. Wait a moment, then press the button again.')
     // C8: the mailer did not answer in time, so its mail may still arrive and say something that did not happen
+    if (r.status === 503 && j.error === 'closed') return again('bento/id is closed for a while, to repair something. Nothing changed, and what is waiting does not go on meanwhile: once it is open again you have at least a day to stop it, and an email tells you.')
     if (r.status === 503 && j.error === 'mail-timeout') return again('Sending the email that confirms this took too long, so nothing changed. The email may still arrive. If it says a passkey was suspended, it was not: this page is right. Try again in a few minutes, or choose Cancel.')
     if (r.status === 503) return again('We could not send the email that confirms this, so nothing changed. Try again in a few minutes, or choose Cancel.')
     if (r.status === 429) return again('Too many tries from this network. Try again later. Nothing changed.')

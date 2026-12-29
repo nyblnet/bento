@@ -101,13 +101,17 @@
 // peers read; route D (a phone approving a browser), which waits on its kernel
 // layout.
 
+import { COUNT_ONLY, oweFirst, saveAhead, settle, settleOwed, tracked, writeAccount } from './backup.js'
+import { BackupError } from './backupstore.js'
+import { lockedMail, restoreAccount } from './restore.js'
+import { currentLink, heldUp, isClosed, tryAgainIn, wakeFor, whileClosed } from './closed.js'
 import { mailEnv, putMailStop } from './mail.js' // the address's stop list (SES bounces and complaints)
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { buildRip, buildRos, parseRos, verifyResetStop, verifyRosterChain, ROSTER_WAIT_MS } from '../../../kernel/src/roster.ts'
 import { HOME_ORIGIN, PASSKEY, passkeyOrigins, verifyMemberAssertion, verifyRegistration } from './passkey.js'
 import { BROWSER_OPS, browserOp } from './browsers.js'
 import { deliver, MAIL_TIMEOUT_MS } from './mail.js'
-import { DELETION_OPS, DELETION_VOID_KINDS, deletionOp, deletionRecord, executeDeletion } from './deletion.js'
+import { DELETION_OPS, DELETION_VOID_KINDS, deletionOp, deletionRecord, executeDeletion, signRdel } from './deletion.js'
 import { resetLink, setupLink, voidLink } from './links.js'
 import { addressKey } from './address.js'
 import { devClock } from './devclock.js'
@@ -362,8 +366,11 @@ async function mailResetLink(env, to, token, now, until) {
 
 // --- the object ------------------------------------------------------------------
 
+/** What a locked account refuses: everything a passkey can do, the stop of a reset too, for a removed one could be on it again. */
+const LOCKED_OPS = Object.freeze(['request', 'resetVoid', 'deleteRequest', 'browserEnrol', 'browserSignin', 'browserSignout'])
+
 export class Roster {
-  constructor(state, env) { devClock(env); this.state = state; this.env = mailEnv(env, state.storage) } // mail.js reads this address's stop record through it
+  constructor(state, env) { devClock(env); this.unsaved = false; this.state = tracked(state, this); this.env = mailEnv(env, state.storage) } // mail.js reads this address's stop record through it
 
   /**
    * One alarm, three users: a waiting change's ripening, sweeping spent
@@ -377,19 +384,40 @@ export class Roster {
   async alarm() {
     const s = this.state.storage
     const now = Date.now()
+    if (isClosed(this.env)) return whileClosed(this, now) // nothing takes effect before the directory is open again (closed.js)
+    if (await s.get('rst')) await s.delete('rst')
+    await settleOwed(this)
     await this.ripen(now, true)
     await this.sweepSpent(now)
     const next = []
     const kept = await this.purge(now)
     if (kept !== null) next.push(kept)
+    const lock = await s.get('locked')
+    if (lock && !lock.told) {
+      const [subject, lines] = lockedMail(lock, when)
+      if (now < (lock.tellAt ?? 0)) next.push(lock.tellAt)
+      else if (await notify(this.env, (await parseRos((await s.get('head')).ros)).value.address, subject, lines)) await s.put('locked', { ...lock, told: true })
+      else {
+        const tellAt = now + tryAgainIn(lock.tries ?? 0)
+        await s.put('locked', { ...lock, tries: (lock.tries ?? 0) + 1, tellAt })
+        next.push(tellAt)
+      }
+    }
     const p = await s.get('pend')
     // a held change comes due again once the hold is off (released early, a later run of ripen does it)
     const h = await this.held(now)
     // while a deletion run is under way its hold has no end: keep the run's own retry instead, a minute on
-    if (p && p.mailed === true) next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))
+    if (p && p.mailed === true) {
+      await s.put('seen', now) // the directory is open: closed.js
+      next.push(this.deleting ? now + 60_000 : p.left !== undefined ? Math.max(p.tellAt ?? 0, now + 60_000) : wakeFor(Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0), now))
+    }
     for (const k of (await s.list({ prefix: 'spent:', limit: 1 })).keys()) next.push(spentUntil(k))
     if (next.length) await s.setAlarm(Math.max(Math.min(...next), now + 1000)) // never a past time: it would fire in a loop
+    await settle(this)
   }
+
+  /** The alarm for a waiting change due at `t`; it wakes at least every hour (closed.js). */
+  async waitFor(t) { return this.schedule(wakeFor(t, Date.now())) }
 
   /** Bring the alarm forward to `t` if it is set later or not at all; never push it back. */
   async schedule(t) {
@@ -450,21 +478,31 @@ export class Roster {
       if (now - p.requestedAt >= ROSTER_LIMITS.unsentDropMs) await s.delete('pend')
       return
     }
-    if (now < p.ripensAt) return
+    if (await heldUp(this, p, now, fromAlarm, { notify, when, voidLines, parseRos, mintToken })) return
+    if (now < (await s.get('pend')).ripensAt) return // a deletion whose mail was refused for two weeks is due now (closed.js)
     // F1: a Remove or a reset pressed before the deadline holds the change while
     // its mail goes; the change must not take effect under it
     if (await this.held(now)) return
-    // The roster log takes the ripening leaf before its countersign (link). A
+    // The backup first, then the roster log (backup.js). The roster log takes the ripening leaf before its countersign (link). A
     // log outage leaves the change WAITING (not in effect: a void still stops
     // it) and must not take down the op that ripened on its way: the change is
-    // tried again a minute on, and only the alarm says so.
+    // tried again a minute on, and only the alarm says so. The backup's
+    // outage the same, but not asked again within that minute: every op on this
+    // account comes through here, a sign-in too, and would wait for it.
+    if (now < (this.saveRetry ?? 0)) return
     try {
+      if ((p.kind ?? 'member') !== 'deletion') { // a deletion saves its record itself (deletion.js)
+        await saveAhead(this, (o) => o.apply(p, now, 'ripen', true))
+        const q = await s.get('pend')
+        if (!q || q.ros !== p.ros || q.requestedAt !== p.requestedAt || (await this.held(now))) return
+      }
       await this.apply(p, now, 'ripen')
     } catch (e) {
-      if (!(e instanceof LogError)) throw e
+      if (!(e instanceof LogError) && !(e instanceof BackupError)) throw e
       this.logRetry = now + 60_000
+      if (e instanceof BackupError) this.saveRetry = this.logRetry
       await this.schedule(this.logRetry)
-      if (fromAlarm) console.log(`roster: a due change waits on the roster log: ${e.message}`)
+      if (fromAlarm) console.log(`roster: a due change waits on ${e instanceof BackupError ? 'the backup' : 'the roster log'}: ${e.message}`)
     }
   }
 
@@ -505,8 +543,11 @@ export class Roster {
     if (typeof h !== 'string') return
     const s = this.state.storage
     await s.delete('logged') // the change is over, so the ripening time kept for its retry (link) is too
-    const list = ((await s.get('ended')) || []).filter((e) => e.h !== h)
-    list.push({ h, why, at, ...(by ? { by } : {}) })
+    // the links a longer wait replaced end with it (closed.js)
+    const old = await s.get('voidOld'), all = old?.to === h ? [...old.old, h] : [h]
+    if (old?.to === h) await s.delete('voidOld')
+    const list = ((await s.get('ended')) || []).filter((e) => !all.includes(e.h))
+    for (const x of all) list.push({ h: x, why, at, ...(by ? { by } : {}) })
     await s.put('ended', list.slice(-ROSTER_LIMITS.endedKeep))
     await this.schedule(at + ROSTER_LIMITS.endedKeepMs) // retention: purge deletes it then
   }
@@ -581,7 +622,7 @@ export class Roster {
     const back = p.parked ?? null
     if (back) {
       await s.put('pend', back)
-      await this.schedule(back.ripensAt)
+      await this.waitFor(back.ripensAt)
     }
     await this.ended(p.voidTok, why, now)
     return back
@@ -630,13 +671,15 @@ export class Roster {
     await s.put('logged', { hash, ripenedAt })
     // the link that starts a chain names the account's generation (vrf.js accountAlpha) by its own hash
     const first = (await s.get('head')) ? null : hash
+    await oweFirst(this)
     try {
-      await accountLeaf(this.env, this.state, h.value.address, 'r', requestedAt, ripenedAt, rip, first)
+      await accountLeaf(this.env, this.state, h.value.address, 'r', requestedAt, ripenedAt, rip, first, this.dry)
     } catch (e) {
       if (e instanceof LogError && !e.unreachable) await s.delete('logged')
       throw e
     }
-    const ripSig = await countersign(this.env, rip)
+    // a copy on its way to the backup has no countersign: nothing is signed that the log lacks
+    const ripSig = this.dry ? null : await countersign(this.env, rip)
     const prev = await s.get('head')
     const head = { ros, hash, seq: h.value.seq, members: h.value.members, ripenedAt, createdAt: prev?.createdAt ?? ripenedAt }
     await s.put(`link:${String(head.seq).padStart(8, '0')}`, { ros, rip, ripSig, kind, requestedAt, ripenedAt, ...extra })
@@ -646,7 +689,7 @@ export class Roster {
   }
 
   /** A per-account leaf (rosterlog.js accountLeaf) for this account; throws LogError. */
-  async logLeaf(T, address, t1, t2, payload) { return accountLeaf(this.env, this.state, address, T, t1, t2, payload) }
+  async logLeaf(T, address, t1, t2, payload) { await oweFirst(this); return accountLeaf(this.env, this.state, address, T, t1, t2, payload) }
   /** The same, best effort: for a stop, which must never wait on the log. False (and a line) when it failed. */
   async tryLogLeaf(T, address, t1, t2, payload) {
     try { await this.logLeaf(T, address, t1, t2, payload); return true } catch (e) { console.log(`roster: a ${T} leaf was not logged: ${e && e.message}`); return false }
@@ -670,6 +713,7 @@ export class Roster {
       }
       await s.put(`pk:${p.change.pub}`, { credId: p.reg.credId, signCount: p.reg.signCount, addedAt: now, how: p.how })
       await s.put(`cid:${p.reg.credId}`, p.change.pub)
+      if (await s.get('locked')) await s.delete('locked')
     } else if (kind === 'removal') {
       head = await this.link(p.ros, { auth: 'x', cause: p.cause, requestedAt: p.requestedAt, now, kind: 'removal' })
       const r = await s.get(`pk:${p.change.pub}`)
@@ -714,9 +758,32 @@ export class Roster {
 
   async fetch(req) {
     const a = await req.json()
+    const out = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    if (a.op === 'backupWrite') {
+      try { return out(200, await writeAccount(this, { last: a.last === true })) } catch (e) {
+        if (!(e instanceof BackupError)) throw e
+        return out(503, { error: 'backup', why: e.message })
+      }
+    }
+    if (a.op === 'restore' && a.kind === 'account') {
+      this.unsaved = false
+      const [status, body] = await restoreAccount(this, a, Date.now(), { sign: (rip) => countersign(this.env, rip), signRdel: (text) => signRdel(this.env, text) })
+      await settle(this, a.id)
+      return out(status, body)
+    }
+    const hint = typeof a.key === 'string' ? a.key : null
+    await settleOwed(this)
+    try { return await this.op(req, a, out) } catch (e) {
+      // a change that waits for the backup and did not get it: nothing changed
+      if (!(e instanceof BackupError)) throw e
+      console.log(`roster: ${a.op}: ${e.message}`)
+      return out(503, { error: 'backup' })
+    } finally { await settle(this, hint) } // whatever it stored, a thrown error included, is owed
+  }
+
+  async op(req, a, out) {
     const now = Date.now()
     const s = this.state.storage
-    const out = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
     // SES said this address bounces for good or complained (sns.js, signature-verified): mail.js refuses it from now on
     if (a.op === 'mailStop') { const r = await putMailStop(s, a, now); return out(r.status, r.body) }
 
@@ -744,6 +811,8 @@ export class Roster {
     }
     // the incident lever (lever.js) reaches this object on its own path, which the worker's generic call never uses
     if (new URL(req.url).pathname === '/lever') return a.op === 'lever' || a.op === 'leverPlan' ? leverOp(this, a, now) : out(400, { error: 'bad-op' })
+    // restored from a copy older than the log knows: only a reset by mailed link goes on (restore.js)
+    if (LOCKED_OPS.includes(a.op) && (await s.get('locked'))) return out(403, { error: 'locked' })
     const origin = typeof a.os === 'string' ? a.os.slice(0, ROSTER_LIMITS.originMax) : ''
     // the browser certificates (browsers.js): the same object, its own ops
     // a deleted account (or certificate) answers "deleted" with the record, never "unknown" (D-A4): browsers.js
@@ -767,7 +836,7 @@ export class Roster {
       const createdAt = await this.createdAt(head)
       return out(200, {
         ros: head.ros, seq: head.seq, createdAt, newAccount: now - createdAt < ROSTER_LIMITS.newAccountMs,
-        pending: p && p.mailed === true ? { kind: p.kind ?? 'member', ros: p.ros, requestedAt: p.requestedAt, ripensAt: p.ripensAt } : null,
+        pending: p && p.mailed === true ? { kind: p.kind ?? 'member', ros: p.ros, requestedAt: p.requestedAt, ripensAt: p.left !== undefined ? now + p.left : p.ripensAt } : null,
         ...(deleted ? { deleted } : {}),
       })
     }
@@ -825,12 +894,18 @@ export class Roster {
       if (!parsed.ok || parsed.value.address !== a.address) return out(400, { error: parsed.ok ? 'address' : parsed.reason })
       const how = 'setup'
       // the setup head's countersign is issued at once (auth m): there is nothing yet to protect
-      await this.link(ros, { auth: 'm', requestedAt: now, now, kind: 'setup' })
-      await s.put(`pk:${reg.value.pub}`, { credId: reg.value.credId, signCount: reg.value.signCount, addedAt: now, how })
-      await s.put(`cid:${reg.value.credId}`, reg.value.pub)
-      await s.delete('setupTok')
-      await this.log({ k: 'reg', at: now, seq: 0, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
-      await this.log({ k: 'setup', at: now, seq: 0, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
+      const setUp = async (o) => {
+        const t = o.state.storage
+        await o.link(ros, { auth: 'm', requestedAt: now, now, kind: 'setup' })
+        await t.put(`pk:${reg.value.pub}`, { credId: reg.value.credId, signCount: reg.value.signCount, addedAt: now, how })
+        await t.put(`cid:${reg.value.credId}`, reg.value.pub)
+        await t.delete('setupTok')
+        await o.log({ k: 'reg', at: now, seq: 0, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
+        await o.log({ k: 'setup', at: now, seq: 0, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
+      }
+      await saveAhead(this, setUp, await addressKey(a.address)) // the backup has the account before it exists here
+      if (await s.get('head')) return out(409, { error: 'exists' })
+      await setUp(this)
       // the setup notice never spends the address's mail budget, and nothing can hold it back
       await notify(this.env, a.address, 'Your bento/id account was set up', [
         `At ${when(now)} a bento/id account was set up for this address ${HOW[hostClass(reg.value.origin)]}.`,
@@ -885,7 +960,7 @@ export class Roster {
         const rec = await s.get(`pk:${signer.pub}`)
         v = await verifyMemberAssertion(a.assertion, { publicKey: signer.pub, text: a.ros, storedSignCount: rec.signCount })
         if (!v.ok) return out(400, { error: `assertion-${v.reason}` })
-        await s.put(`pk:${signer.pub}`, { ...rec, signCount: v.value.signCount }) // in order, per credential
+        await s.put(`pk:${signer.pub}`, { ...rec, signCount: v.value.signCount }, COUNT_ONLY) // in order, per credential
       }
 
       // exactly one change; quarantine marks are the directory's, never the requester's
@@ -951,6 +1026,8 @@ export class Roster {
       const selfRemoval = change.op === 'remove' && change.pub === signer.pub &&
         next.members.some((m) => m.kind === 'pk' && !m.quarantined)
       if (selfRemoval) {
+        await saveAhead(this, (o) => o.apply({ ...p, requestedAt: now }, now, 'remove-self', true))
+        if ((await s.get('head')).hash !== cur.hash || (await s.get('pend'))) return out(409, { error: 'superseded' })
         await this.apply({ ...p, requestedAt: now }, now, 'remove-self')
         return out(200, { ros: a.ros, inForce: true })
       }
@@ -962,6 +1039,7 @@ export class Roster {
       const noun = (pub) => (cur.members.find((m) => m.pub === pub)?.kind === 'ck' ? 'app key' : 'passkey')
       if (waived) {
         const hold = await this.takeHold(now, 'consent')
+        try { await saveAhead(this, (o) => o.apply(p, now, 'consent', true)) } catch (e) { await this.dropHold(hold); throw e }
         const records = await this.records(cur.members)
         const fp = await fingerprint(change.pub)
         const what = change.op === 'add' ? `the ${change.kind === 'ck' ? 'app key' : 'passkey'} ${fp} was added`
@@ -1002,14 +1080,16 @@ export class Roster {
       // mailer accepted lets the change wait to take effect. If the mailer
       // refuses, nothing is queued and the request fails (security's D1).
       await s.put('pend', { ...p, mailed: false })
-      // the roster log takes the request (q) before its notice goes: a refusal queues nothing, as a mailer outage does
+      // the backup has the change, then the roster log takes the request (q), before its notice goes: a refusal of
+      // either queues nothing, as a mailer outage does
       try {
+        await saveAhead(this, (o) => o.state.storage.put('pend', { ...p, mailed: false })) // no notice went yet: a restore of this copy drops it
         await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)
       } catch (e) {
-        if (!(e instanceof LogError)) throw e
+        if (!(e instanceof LogError) && !(e instanceof BackupError)) throw e
         const q = await s.get('pend')
         if (q && q.mailed === false && q.ros === p.ros && q.requestedAt === p.requestedAt) await s.delete('pend')
-        return out(503, { error: 'mail' })
+        return out(503, { error: e instanceof BackupError ? 'backup' : 'mail' })
       }
       // The notice can take a while (up to the mailer's timeout), and the slot
       // is not held against the rest of the world meanwhile: a send that outlives
@@ -1043,7 +1123,7 @@ export class Roster {
       // person got a notice for a change that will not happen: the safe side)
       if (!(await ours())) return out(409, { error: 'superseded' })
       await s.put('pend', { ...p, mailed: true })
-      await this.schedule(p.ripensAt)
+      await this.waitFor(p.ripensAt)
       if (reg) await this.log({ k: 'reg', at: now, seq: next.seq, pub: change.pub, by: signer.pub, os: origin, rq: p.rq, co: reg.origin })
       await this.log({ k: 'request', at: now, seq: next.seq, op: change.op, pub: change.pub, by: signer.pub, os: origin, rq: p.rq, co: p.co, ...consentLog(p) })
       return out(202, { ros: a.ros, requestedAt: now, ripensAt: p.ripensAt })
@@ -1057,7 +1137,7 @@ export class Roster {
       if (typeof a.token !== 'string' || !['cancel', 'remove', 'undo', 'revert'].includes(a.choice)) return out(400, { error: 'invalid' })
       await this.ripen(now) // a change already in effect can no longer be stopped
       const p = await s.get('pend')
-      const th = await tokenHash('void', a.token)
+      const th = await currentLink(s, await tokenHash('void', a.token))
       // the account was deleted: any link minted before it says so (the deletion's own link by its ended entry)
       if (!(await s.get('head'))) {
         const gone = await s.get('rdel')
@@ -1093,7 +1173,7 @@ export class Roster {
         const back = kind === 'reset' && p.parked ? p.parked : null
         if (back) {
           await s.put('pend', back)
-          await this.schedule(back.ripensAt)
+          await this.waitFor(back.ripensAt)
         }
         await this.ended(p.voidTok, 'used', now)
         // G4b; for a deletion whatever the asker's kind (D-A1)
@@ -1151,8 +1231,8 @@ export class Roster {
           resetAt = again.resetAt
           const { parked: _set, ...reset } = p
           // C4′: the re-ask keeps the reset's FIRST request time, which a member's stop judges the account's age by
-          await s.put('pend', { ...reset, ros: again.ros, hash: again.hash, requestedAt: now, ripensAt: resetAt, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
-          await this.schedule(resetAt)
+          await s.put('pend', { ...reset, ros: again.ros, hash: again.hash, requestedAt: now, ripensAt: resetAt, left: undefined, asked: undefined, tellAt: undefined, mailFrom: undefined, tries: undefined, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
+          await this.waitFor(resetAt)
         } else {
           await s.delete('pend')
         }
@@ -1224,7 +1304,7 @@ export class Roster {
       })
       await this.ended(p.voidTok, 'used', now)
       await this.dropHold(hold)
-      await this.schedule(removesAt)
+      await this.waitFor(removesAt)
       await this.log({ k: 'void', at: now, seq: cur.seq + 1, op: p.change.op, pub: p.change.pub, by: target, choice: 'remove', os: origin })
       await this.log({ k: 'quarantine', at: now, seq: cur.seq + 1, pub: target, os: origin })
       return out(200, { done: 'suspended', removesAt })
@@ -1289,13 +1369,20 @@ export class Roster {
       const setAside = waiting && waiting.kind === 'removal' ? waiting : null
       // F1: the roster is held while the notice goes, so what it says stays true
       const hold = await this.takeHold(now, 'reset')
-      // the roster log takes the request (q) before its notice goes: a refusal queues nothing
+      const queued = {
+        kind: 'reset', ros, hash: await sha256b64u(ros), change: { op: 'reset', pub: reg.value.pub },
+        reg: { credId: reg.value.credId, signCount: reg.value.signCount, origin: reg.value.origin },
+        requestedAt: now, firstRequestedAt: now, ripensAt: resetAt, mailed: true, voidTok: vt.h, voidKind: 'r', os: origin, rq: '', co: reg.value.origin, how,
+        ...(setAside ? { parked: setAside } : waiting ? { preempted: { requestedAt: waiting.requestedAt } } : {}),
+      }
+      // the backup, then the roster log (q), before its notice goes: a refusal of either queues nothing
       try {
-        await this.logLeaf('q', a.address, now, resetAt, `reset.${await sha256b64u(ros)}`)
+        await saveAhead(this, (o) => o.state.storage.put('pend', { ...queued, mailed: false }))
+        await this.logLeaf('q', a.address, now, resetAt, `reset.${queued.hash}`)
       } catch (e) {
-        if (!(e instanceof LogError)) throw e
+        if (!(e instanceof LogError) && !(e instanceof BackupError)) throw e
         await this.dropHold(hold)
-        return out(503, { error: 'mail' })
+        return out(503, { error: e instanceof BackupError ? 'backup' : 'mail' })
       }
       const sent = await notify(this.env, a.address, 'A reset of your bento/id account is waiting', [
         `At ${when(now)} a reset of this bento/id account was asked for ${HOW[how]}, with a link mailed to this address.`,
@@ -1327,15 +1414,10 @@ export class Roster {
         await this.ended(there.voidTok, 'preempted', now)
       }
       if (setAside) await this.log({ k: 'set-aside', at: now, seq: cur.seq + 1, op: 'remove', pub: setAside.change.pub, os: origin })
-      await s.put('pend', {
-        kind: 'reset', ros, hash: await sha256b64u(ros), change: { op: 'reset', pub: reg.value.pub },
-        reg: { credId: reg.value.credId, signCount: reg.value.signCount, origin: reg.value.origin },
-        requestedAt: now, firstRequestedAt: now, ripensAt: resetAt, mailed: true, voidTok: vt.h, voidKind: 'r', os: origin, rq: '', co: reg.value.origin, how,
-        ...(setAside ? { parked: setAside } : there ? { preempted: { requestedAt: there.requestedAt } } : {}),
-      })
+      await s.put('pend', queued) // `there` is still `waiting` (compared above)
       await s.delete('resetTok') // a reset under way ends every reset link: each is single use
       await this.dropHold(hold)
-      await this.schedule(resetAt)
+      await this.waitFor(resetAt)
       await this.log({ k: 'reg', at: now, seq: cur.seq + 1, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
       await this.log({ k: 'reset-request', at: now, seq: cur.seq + 1, pub: reg.value.pub, os: origin, rq: '', co: reg.value.origin })
       return out(202, { ros, requestedAt: now, ripensAt: resetAt })

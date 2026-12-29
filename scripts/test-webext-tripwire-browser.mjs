@@ -49,7 +49,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const { freePorts, parseHeaders } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { holdPorts, letGo, parseHeaders } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { describeBuild, nextServed, buildScriptTexts } = await import(path.join(ROOT, 'scripts/lib/home-web-served.mjs'))
 const { describeSignin, nextSignin } = await import(path.join(ROOT, 'scripts/lib/signin-served.mjs'))
@@ -65,7 +65,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bento-tripwire-'))
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }))
 
 // --- origins and builds -------------------------------------------------------
-const [pl, pf, pr] = await freePorts(3)
+const [pl, pf, pr] = await holdPorts(3)
 const H2 = !!process.env.TW_H2
 const LIB = `${H2 ? 'https' : 'http'}://127.0.0.1:${pl}`, FRM = `http://localhost:${pf}`, CHAN = `http://127.0.0.1:${pr}`
 const LIST_PATH = '/releases/home-web/served.json'
@@ -216,6 +216,7 @@ const serve = (key) => ((H2 && key === 'lib') ? (h) => http2.createSecureServer(
   if (f.split) { const [i, ms] = f.split; res.write(f.body.subarray(0, i)); setTimeout(() => { try { if (f.hold) { res.write(f.body.subarray(i)); HELD.push(res) } else res.end(f.body.subarray(i)) } catch {} }, ms) } else if (f.hold) { res.write(f.body); HELD.push(res) } else res.end(f.body)
 })
 const servers = [[serve('lib'), pl], [serve('frame'), pf], [serve('chan'), pr]]
+await letGo(pl, pf, pr)
 for (const [s, port] of servers) await new Promise((r) => s.listen(port, '127.0.0.1', r))
 // localhost must answer on both families
 const frame6 = serve('frame'); await new Promise((r) => frame6.listen(pf, '::1', r)).catch(() => {})
