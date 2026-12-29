@@ -109,7 +109,7 @@ export interface PromoteFinding {
   severity: 'suspicious' | 'note'
   code:
     | 'pivot-from-table' | 'blank-trimmed' | 'header-guessed' | 'duplicate-header' | 'empty-header'
-    | 'empty-column' | 'blank-rows' | 'date-ambiguous' | 'coerce-failed'
+    | 'empty-column' | 'blank-rows' | 'date-ambiguous' | 'coerce-failed' | 'mixed-types'
     | 'formula-lifted' | 'formula-per-cell' | 'formula-dropped' | 'formula-error'
     | 'copy-not-move' | 'column-formula-flattened' | 'overrides-flattened'
     | 'hidden-cells-replaced' | 'formula-valued' | 'values-kept' | 'chart-unsummed'
