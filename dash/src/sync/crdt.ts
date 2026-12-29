@@ -286,7 +286,7 @@ export function validOp(x: unknown): x is Op {
         && !!e[1] && typeof e[1] === 'object' && Object.entries(e[1] as object).every(([k, v]) => isCvKey(k) && (k[0] === 'w' || k[0] === 'h' ? typeof v === 'number' : isCell(v))))))
     case 'srt': return str(o.sh) && groupsOf(o.v) !== null && (o.on === undefined || isStamp(o.on, o.l))
     case 'hid': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && [o.hide ?? [], o.show ?? []].every((l) => isRuns(l) && l.length <= HID_RUNS && !overlap(l))
-    case 'rins': return str(o.sh) && rids && list(o.ord, o.rids.length) && o.ord.every(str)
+    case 'rins': return str(o.sh) && rids && (o.hv === undefined || isHeard(o.hv)) && list(o.ord, o.rids.length) && o.ord.every(str)
       && (o.vals === undefined || (!!o.vals && typeof o.vals === 'object' && Object.values(o.vals).every((v) => list(v, o.rids.length))))
     case 'rdel': return str(o.sh) && rids
     case 'ins': return node && str(o.ord) && (o.n[0] === 's' ? isSheet(o.node) && o.n === shNode(o.node.id)
@@ -784,6 +784,8 @@ const moveId = (o: { a: string; s: number }): string => `${o.a}:${o.s}`
 export interface RinsOp extends OpBase {
   op: 'rins'; sh: string; rids: number[]; ord: string[]
   vals?: Record<string, unknown[]>
+  /** how far its author had heard, when it puts rows back: what somebody typed in them that they had not heard is not in it */
+  hv?: Record<string, number>
 }
 
 /** Row delete. Carries nothing but the rids: a fractional key needs no
@@ -929,6 +931,8 @@ export interface SyncStateJSON {
   backs?: Record<string, Reg>
   /** Values of datasets that are older than their stamp (`from`): dataset, register, stamp, its rows, and since when. */
   ages?: Array<[string, string, number, string, Rle, NonNullable<OpBase['from']>]>
+  /** which cells the person of this file has typed in: dataset, column, stamp and number of the edit, rows (`DashSync.mine`; the values are in the document) */
+  mine?: Array<[string, string, number, string, number, Rle]>
   /** it was begun from a file whose state had been left out: that nothing is known here of a
    *  cell does not say that nobody cleared it */
   cut?: 1
@@ -1619,6 +1623,7 @@ export class DashSync {
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
       ...(this.mvs.length ? { mvs: this.lastMoves() } : {}),
       ...this.undosOut(),
+      ...this.mineOut(),
       ...(this.aged.size ? this.agesOut() : {}),
       ...(this.thin.size || this.missing.length ? { thin: [...new Set([...this.thin, ...this.missing])] } : {}),
       ...(this.partial ? { cut: 1 } : {}),
@@ -1655,6 +1660,7 @@ export class DashSync {
     s.partial = !!j.cut
     for (const o of Array.isArray(j.mvs) ? j.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && s.moved(o)) s.heardMoves.set(moveId(o), { seq: 0, l: -1 })
     s.undosIn(j.undos)
+    s.mineDue = Array.isArray(j.mine) ? j.mine : null
     for (const id of Array.isArray(j.thin) ? j.thin : []) s.suspect(id)
     s.origin = j.o
     s.pending = j.pending ?? {}
@@ -1712,6 +1718,7 @@ export class DashSync {
       this.base[s.id] ??= clone(s.rids)
       this.seedColumnPos(s)
     })
+    this.mineIn(doc)
     this.snapRids(doc)
     // (a file made by hand may have two of one name; its formulas read the first tab)
     const seen = doc.sheets.filter((s) => !this.hidden(s.id))
@@ -2122,6 +2129,7 @@ export class DashSync {
         const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: p.rids.slice(), v: clone(p.v), ...(this.remade?.has(`${p.sheet} ${p.col}`) ? this.heardOf() : {}), ...(old ? { from: runsOf(old), back: runsOf(has) } : {}) })
         nodes.forEach((n) => this.setReg(n, k, [o.l, o.a]))
         this.takesBack(o)
+        this.isMine(o, p.col)
         this.replaced(o, old ?? has, false, !!old)
         break
       }
@@ -2315,8 +2323,9 @@ export class DashSync {
         }
         const o = push<RinsOp>({
           ...this.stamp(), op: 'rins', sh: p.sheet, rids: p.rids.slice(), ord,
-          ...(p.values ? { vals: clone(p.values) } : {}),
+          ...(p.values ? { vals: clone(p.values) } : {}), ...(p.rids.some((x) => this.tombs[rowNode(p.sheet, x)]) ? this.heardOf() : {}),
         })
+        if (!this.undoing) for (const c of Object.keys(p.values ?? {})) this.isMine(o, c)
         if (p.values && Object.keys(p.values).length) this.putIn.push({ sh: p.sheet, rids: p.rids.slice(), s: o.s })
         p.rids.forEach((rid, at) => {
           const n = rowNode(p.sheet, rid)
@@ -2967,6 +2976,8 @@ export class DashSync {
     if (op.op === 'rins' || op.op === 'ins' || op.op === 'und' || op.op === 'lst') {
       this.gapsDue = true
       // (whoever puts it back may not have heard all of it)
+      if (op.op === 'rins') for (const rid of op.rids) this.putBack(rowNode(op.sh, rid), op)
+      else if (op.op === 'ins') this.putBack(op.n, op)
       if (op.op === 'rins') for (const rid of op.rids) this.passes(rowNode(op.sh, rid))
       else if (op.op === 'ins' && op.n[0] === 'c') { const c = nodeTail(op.n); this.passes(op.n); for (const n of Object.keys(this.stash)) if (n[0] === 'r' && nodeSheet(n) === nodeSheet(op.n)) this.passes(n, c) }
     }
@@ -3210,6 +3221,7 @@ export class DashSync {
 
   private applyCell(doc: DashDoc, op: CellOp, res: ApplyResult): void {
     this.takesBack(op)
+    if (op.from && op.a !== this.actor && this.mine.size) this.look = true
     const sheet = tableOf(doc, op.sh)
     // A missing sheet is two different situations and they must not be
     // conflated: DEAD means every replica will agree it is gone, so the op is
@@ -4913,6 +4925,7 @@ export class DashSync {
     this.checkGaps(doc)
     this.agesIn(rstate.ages)
     if (this.gave.size || this.aged.size) this.cameWith(rdoc, rstate, knew, had)
+    if (this.mine.size) this.mineAgain(doc, rstate.vv ?? {})
     return res
   }
 
@@ -5574,6 +5587,9 @@ export class DashSync {
     for (const [k, x] of was.aged) if (!this.aged.has(k)) this.aged.set(k, x)
     this.was_ = was.was_
     this.beneath = was.beneath
+    this.mine = was.mine
+    this.knew = was.knew
+    this.selves = was.selves
     for (const o of was.undos) this.takesBack(o)
     this.wasSize = was.wasSize
     this.again = was.again
@@ -6727,6 +6743,63 @@ export class DashSync {
   private giving: Gave | null = null
   private gives_(n: string, r: Reg): void { if (this.undoing) this.gave.set(n, this.giving = { r, l: r[0], hv: this.giving?.hv ?? this.heardOf().hv }) }
   private late: Array<{ op: Op; g: Gave }> = []
+  /**
+   * WHAT I TYPED, AND WHAT SOMEBODY WHO HAD NOT HEARD OF IT HAS COVERED, I WRITE AGAIN. A row, a column or a dataset that is put back comes with what was in it when it
+   * went, and is newer than what was typed meanwhile. Each window looks after what its own person typed, and only there: as an edit as old as it was, into what is there by now, and
+   * never over what somebody else has typed. So it comes to rest. What they had heard of, they have put there on purpose.
+   */
+  private mine = new Map<string, { x: Val; s: number }>()
+  /** by row, column or dataset: who put it in last, and how far they had heard */
+  private knew = new Map<string, { r: Reg; hv: Record<string, number> }>()
+  private look = false
+  private isMine(o: CellOp | RinsOp, col: string): void {
+    const own = o.op === 'cell' && o.from ? writtenAt(o, o.rids.length) : null
+    o.rids.forEach((rid, i) => {
+      const at = `${rowNode(o.sh, rid)} ${vKey(col)}`, r = own?.[i] ?? [o.l, o.a] as Reg
+      this.mine.delete(at)
+      if (this.selves.has(r[1]) || r[1] === this.actor) this.mine.set(at, { x: { ...this.inOp(o, col, i), r } as Val, s: o.s })
+    })
+    for (const k of this.mine.keys()) { if (this.mine.size <= 5000) break; this.mine.delete(k) }
+  }
+  /** who this person was when the file was open before */
+  private selves = new Set<string>()
+  private mineDue: unknown[] | null = null
+  private isStill(at: string, m: { x: Val }): boolean { const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), t = tableOf(this.doc, nodeSheet(n)), r = this.cellAuth(nodeSheet(n), Number(nodeTail(n)), k, this.rowNames(n, keyCol(k))), o = this.ageOf(n, k) ?? r; return !!t && t.columns.some((c) => c.id === keyCol(k)) && rleHas(t.rids, Number(nodeTail(n))) && !!o && o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1] }
+  private mineOut(): { mine?: SyncStateJSON['mine'] } {
+    const by = new Map<string, { h: [string, string, number, string, number]; l: number[] }>()
+    for (const [at, m] of this.mine) if (this.isStill(at, m)) { const i = at.indexOf(' '), n = at.slice(0, i), c = keyCol(at.slice(i + 1)), h: [string, string, number, string, number] = [nodeSheet(n), c, m.x.r[0], m.x.r[1], m.s], k = h.join(' '); (by.get(k) ?? by.set(k, { h, l: [] }).get(k)!).l.push(Number(nodeTail(n))) }
+    return by.size ? { mine: [...by.values()].map(({ h, l }) => [...h, rleCompress(l.sort((p, q) => p - q))]) } : {}
+  }
+  private mineIn(doc: DashDoc): void {
+    let left = 5000
+    for (const e of this.mineDue ?? []) {
+      const [sh, c, l, a, s, rids] = Array.isArray(e) ? e as unknown[] : [], t = typeof sh === 'string' ? tableOf(doc, sh) : undefined
+      if (!t || typeof c !== 'string' || !t.data[c] || !Number.isSafeInteger(l) || typeof a !== 'string' || !Number.isSafeInteger(s) || !Array.isArray(rids)) continue
+      this.selves.add(a)
+      for (const run of rids as unknown[]) { const [x, k] = Array.isArray(run) ? run as unknown[] : []; if (Number.isSafeInteger(x) && Number.isSafeInteger(k)) for (let j = 0; j < (k as number) && left-- > 0; j++) {
+        const rid = (x as number) + j, i = rleIndex(t.rids, rid), at = `${rowNode(t.id, rid)} ${vKey(c)}`, m = i < 0 ? null : { x: { ...this.standing(t, c, i, rid), r: [l as number, a] } as Val, s: s as number }
+        if (m && this.isStill(at, m)) this.mine.set(at, m)
+      } }
+    }
+    this.mineDue = null
+  }
+  private putBack(n: string, op: InsOp | RinsOp): void { if (op.a !== this.actor && this.mine.size) { this.knew.set(n, { r: [op.l, op.a], hv: op.hv ?? {} }); this.look = true } }
+  /** (`vv`: how far who sent a state had heard) */
+  private mineAgain(doc: DashDoc, vv?: Record<string, number>): void {
+    this.look = false
+    for (const [at, m] of this.mine) {
+      const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), sh = nodeSheet(n), rid = Number(nodeTail(n)), c = keyCol(k), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c)
+      if (!t || !col || col.formula || !t.data[c] || !rleHas(t.rids, rid)) continue
+      const x = this.reg(n, k), over = [this.rowNames(n, c) ? n : '', colNode(sh, c), shNode(sh)].flatMap((y) => (this.births[y] && regNewer(this.births[y], m.x.r) ? [y] : [])).sort((p, q) => cmpReg(this.births[q], this.births[p]))[0]
+      if (x && !(over && regNewer(this.births[over], x))) {
+        const o = this.ageOf(n, k) ?? x, same_ = o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1]
+        if (same_) continue
+        if (regNewer(o, m.x.r)) { this.mine.delete(at); continue } // (somebody has typed there since)
+      } else if (!over || this.births[over][1] === this.actor || this.births[over][1] === m.x.r[1]) continue
+      else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : vv; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) { if (hv) this.mine.delete(at); continue } }
+      for (const op of cellOps({ a: m.x.r[1], s: m.s, l: m.x.r[0], sh }, c, [[rid, m.x]])) this.late.push({ op, g: { r: [0, ''], l: 0, hv: {} } })
+    }
+  }
   /** Rows that this person put in with values (an undo of a delete, above all), and the number of the edit. */
   private putIn: Array<{ sh: string; rids: number[]; s: number }> = []
   /** …and rows that came after a column which was put in without them, by this person or into this person's copy */
@@ -7064,6 +7137,7 @@ export class DashSync {
   }
   returned(doc: DashDoc): Op[] {
     // (a new name after the inserts, which say the old one)
+    if (this.look) this.mineAgain(doc)
     const all = this.late.splice(0), late = [...all.filter(({ op }) => op.op !== 'set'), ...all.filter(({ op }) => op.op === 'set')], rows = this.rowsBack(doc)
     if (!late.length) return rows
     return [...rows, ...this.whole(doc, () => {
@@ -7593,7 +7667,7 @@ function opOf(n: string, k: string, v: unknown, r: Reg, note: Note = {}): Op | n
  */
 const KINDS: Record<keyof SyncStateJSON, 'inside' | 'sheet' | 'stays'> = {
   regs: 'inside', births: 'inside', tombs: 'inside', pos: 'inside', rpos: 'inside', rnamed: 'inside', stash: 'inside', gaps: 'inside', asTyped: 'inside', pending: 'inside',
-  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', ages: 'sheet', thin: 'sheet', less: 'sheet',
+  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', ages: 'sheet', mine: 'sheet', thin: 'sheet', less: 'sheet',
   v: 'stays', lamport: 'stays', vv: 'stays', o: 'stays', cut: 'stays', want: 'stays', backs: 'stays', hid: 'stays',
 }
 type Inside = 'regs' | 'births' | 'tombs' | 'pos' | 'rpos' | 'rnamed' | 'stash' | 'gaps' | 'asTyped' | 'pending'
@@ -7626,7 +7700,7 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (a column's id may be made from its name: where it stood, and that it is deleted, go too)
   const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, parted(f, s[f] as Record<string, unknown>, (id) => gone.has(id)).rest]))
   return { ...rest, ...inside, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), base: not(s.base, same),
-    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}) } as unknown as T
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.mine ? { mine: s.mine.filter(([sh]) => !gone.has(sh)) } : {}) } as unknown as T
 }
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.
