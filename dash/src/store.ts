@@ -42,7 +42,7 @@ import { moveRecords } from './sheetfilter.ts'
 // type change, or the other way round.
 import { alien, encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
-import { asWritten, columnAsWritten, isList } from './sync/value.ts'
+import { asWritten, choices, columnAsWritten, isList } from './sync/value.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
 type Listener = () => void
@@ -461,7 +461,9 @@ export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
   const at = (sheet: string, col: string): string => `${sheet} ${col}`, turned = new Map<string, { sheet: string; col: string }>()
   for (const p of list) if (p.op === 'setColumn' && (p.data !== undefined || 'type' in p.patch || 'kind' in p.patch)) turned.set(at(p.sheet, p.col), { sheet: p.sheet, col: p.col })
   const colOf = (sheet: string, col: string): Column | undefined => (doc.sheets.find((s) => s.id === sheet && s.kind === 'table') as TableSheet | undefined)?.columns.find((c) => c.id === col)
-  const read = (l: unknown[], c: Column | undefined): unknown[] => (c && l.some((v) => asWritten(v, c) !== v) ? l.map((v) => asWritten(v, c)) : l)
+  // (…and a text that is written among choices is those choices, as for everybody who hears of it)
+  const one = (v: unknown, c: Column): unknown => (c.kind === 'multi' && v !== null && v !== undefined && !Array.isArray(v) ? choices(v) : asWritten(v, c))
+  const read = (l: unknown[], c: Column | undefined): unknown[] => (c && l.some((v) => one(v, c) !== v) ? l.map((v) => one(v, c)) : l)
   let out = list.map((p): Patch => {
     if (p.op === 'setCells') { if (turned.has(at(p.sheet, p.col))) return p; const v = read(p.v, colOf(p.sheet, p.col)); return v === p.v ? p : { ...p, v } }
     if (p.op === 'insertRows' && p.values) {

@@ -10,7 +10,7 @@
 import { SyncSession } from './dash-live-room.ts'
 
 // (a text that was written before the column's type was changed is read by the new one; a build from before that has no such function)
-const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/import.ts') as any
+const { readBack = (v: unknown): unknown => v, optionsIn = (): string[] => [] } = await import('../../dash/src/import.ts') as any
 const { rowLabel } = await import('../../dash/src/links.ts') as any
 const { APPEARANCE_FIELDS = [] } = await import('../../dash/src/model.ts') as any, LOOKS = new Set(['format', 'note', ...APPEARANCE_FIELDS])
 const half = (x: any, looks: boolean): string => JSON.stringify(Object.entries(x ?? {}).filter(([k, v]) => v !== undefined && LOOKS.has(k) === looks).sort())
@@ -74,7 +74,8 @@ export class Ages {
           const back = (q: number): boolean => { const l = [`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`]; return w.doc.sheets.some((y: any) => y.id === x.to) && !l.some((m) => s.dead(m) || (s.tombs[m] && newer(s.tombs[m], age))) && l.some((m) => s.tombs[m]) && now(q) !== x.of?.[q] }
           if (Array.isArray(want) && x?.to !== undefined && !Array.isArray(v) && want.some(back) && (v !== null || want.every((q: number) => !now(q)))) { this.renamed.add(`${t.id} ${c.id}:${rid}`); continue }
           const text = Array.isArray(want) && x ? (x.to === undefined ? want : want.flatMap((q: number) => (called(q) && !(s.hidden(x.to) || [`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`].some((m) => s.dead(m) || (s.tombs[m] && newer(s.tombs[m], age)))) ? [called(q)] : []))).join(', ') : undefined
-          const is = (y: unknown): boolean => String(v) === String(y) || READ_AS.some((q) => String(readBack(y, q)) === String(v))
+          // (a text among choices is the choices that it says)
+          const is = (y: unknown): boolean => String(v) === String(y) || (c.kind === 'multi' && Array.isArray(v) && String(v) === String(optionsIn(y))) || READ_AS.some((q) => String(readBack(y, q)) === String(v))
           if (!is(want) && !(text !== undefined && (text === '' ? v === null : is(text)))) return `row ${rid}, ${c.id}: ${JSON.stringify(v)}, though what is noted is of ${age.join('.')}, and that is ${JSON.stringify(want)}`
         }
       }

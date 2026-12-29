@@ -2635,7 +2635,7 @@ export class DashSync {
       if (then === null && now === null) return
       const x = this.standing(sheet, c, i, rid)
       // (records that become text are written as they are called now: they may be deleted, or called something else, later)
-      if (!same(this.readsAs(x, column) ?? null, now) || (column.kind !== 'link' && recordsIn(x.v).length)) odd.push([rid, now])
+      if (!same(this.readsAs(x, column) ?? null, now) || (column.kind !== 'link' && Array.isArray(x.v) && recordsIn(x.v).length)) odd.push([rid, now])
       else if (!same(now, then) && !same(this.readsAs(valOf(clone(now), x.r, {}), from) ?? null, then)) notes.push([n, x]) // (`2` is 2 again by itself)
     })
     for (const [n, x] of notes) if (!this.typedOf(n, vKey(c), x.r)) (this.asTyped[n] ??= {})[vKey(c)] = clone(x)
@@ -2651,7 +2651,7 @@ export class DashSync {
       this.setReg(n, k, [o.l, o.a])
     }
     if (!odd.length) return
-    const was = odd.map(([rid]) => this.ageAt(rowNode(sh, rid), vKey(c)))
+    const was = odd.map(([rid]): Reg => { const at = rowNode(sh, rid); return this.ageOf(at, vKey(c)) ?? this.cellAuth(sh, rid, vKey(c), this.rowNames(at, c)) ?? [0, ''] })
     const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh, col: c, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), from: runsOf(was) })
     for (const [rid] of odd) this.setReg(rowNode(sh, rid), vKey(c), [o.l, o.a])
     this.dated(o)
@@ -6491,15 +6491,20 @@ export class DashSync {
     }
     // A type or a kind taken back: what somebody else has written in the column since is read by what it was, and stays. The step only knows what stood there then.
     const back = (sh: string, c: string): Patch[] => {
-      const l = out.flatMap((p) => ((p.op === 'setCells' || p.op === 'setColumn') && p.sheet === sh && p.col === c ? [p] : [])), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c), d = t?.data[c]
+      // (how the store kept it is no matter of a shared workbook: `localOne`)
+      const l = out.flatMap((p): Array<Extract<Patch, { op: 'setColumn' | 'setCells' }>> => (p.op === 'setCells' && p.sheet === sh && p.col === c ? [{ ...p, dictLen: undefined, dictWas: undefined }] : p.op === 'setColumn' && p.sheet === sh && p.col === c ? [p] : [])), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c), d = t?.data[c]
       if (!t || !col || !d || d.enc === 'pack' || (l.length > 1 && !this.kindly(doc, sh, c, l))) return l
       const scratch = { sheets: [{ ...t, columns: [clone(col)], data: { [c]: clone(d) } }] } as unknown as DashDoc
-      for (const p of l) { if (p.op === 'setColumn' && p.data && p.data.enc !== 'pack' && rleCount(t.rids) !== (p.data.enc === 'dict' ? p.data.idx : p.data.v).length) return l; applyPatch(scratch, structuredClone(p)) }
+      // (rows have come or gone since, and the values of the step are by position: then what is there now is read)
+      const moved = l.some((p) => p.op === 'setColumn' && p.data && p.data.enc !== 'pack' && rleCount(t.rids) !== (p.data.enc === 'dict' ? p.data.idx : p.data.v).length)
+      if (moved && l.length === 1) return l
+      try { for (const p of l) applyPatch(scratch, structuredClone(moved ? { ...p, data: undefined } : p)) } catch { return l }
       const to = (scratch.sheets[0] as TableSheet).columns[0], then = (scratch.sheets[0] as TableSheet).data[c]
       const on = rleExpand(t.rids).flatMap((rid, i): Array<[number, unknown]> => {
         const n = rowNode(sh, rid), r = this.cellAuth(sh, rid, vKey(c), this.rowNames(n, c)), v0 = readCell(then, i) ?? null, v = isList(to) && !Array.isArray(v0) ? this.readsAs(valOf(v0, [0, ''], {}), to) ?? null : v0
         // (it is choices by now, and was none then)
         if (!same(v, v0)) return [[rid, v]]
+        if (moved || (Array.isArray(v) && !isList(to))) return [[rid, this.readsAs(this.standing(t, c, i, rid), to) ?? null]]
         if ([m.actor, this.actor, ''].includes((this.ageOf(n, vKey(c)) ?? r ?? [0, ''])[1]) || (r && r[1] === m.actor && r[0] >= m.from && r[0] <= m.l)) return [] // (nobody else wrote it, or this step did)
         const e = this.typedOf(n, vKey(c), r), x = this.readsAs(this.standing(t, c, i, rid), to) ?? null
         // (what stood there then, read as the column is now, is what it would show if nobody had written in it)
@@ -6509,7 +6514,7 @@ export class DashSync {
       if (!on.length) return l
       const p = l[0], data = l.length === 1 && p.op === 'setColumn' ? p.data : undefined, at = new Map(on)
       return data && data.enc !== 'pack' ? [{ ...p, data: { enc: 'raw', v: rleExpand(t.rids).map((rid, i) => (at.has(rid) ? at.get(rid) : readCell(data, i)) ?? null) as Array<string | number | boolean | null> } } as Patch]
-        : l.length > 1 ? [...l, { op: 'setCells', sheet: sh, col: c, rids: on.map(([rid]) => rid), v: on.map(([, v]) => v) }] : l
+        : l.length > 1 ? [...l.map((p) => (moved && p.op === 'setColumn' ? { ...p, data: undefined } : p)), { op: 'setCells', sheet: sh, col: c, rids: on.map(([rid]) => rid), v: on.map(([, v]) => v) }] : l
     }
     const did = new Set<string>()
     return out.flatMap((p): Patch[] => {

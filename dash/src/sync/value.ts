@@ -62,7 +62,7 @@ export function sheetAsWritten(t: Pick<TableSheet, 'columns' | 'data'>): void {
 export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayRead(v) && readBack(v, type) !== v && !(type && asWritten(v, { type }) !== v)
 
 /** A text among choices is the choices that it says. (Among links it stays the text it is: which record is meant, only who made them links has said) */
-const choices = (v: unknown): string[] | null => { const l = optionsIn(wordOf(v)); return l.length ? l : null }
+export const choices = (v: unknown): string[] | null => { const l = optionsIn(wordOf(v)); return l.length ? l : null }
 
 /** What stands in the column as it is now. `called`: what this record is called there, if it has a name (`DashSync.nameOf`). */
 export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, called: (to: string, rid: number) => string | undefined): unknown {
