@@ -303,6 +303,13 @@ jobs:
         # away and working on, a file closed and opened. Every letter is a
         # character of its own, so a row says whose is gone.
         run: node --no-warnings scripts/test-spaces-live-random.ts --batched
+      - name: What somebody typed stands (spaces, node, one order)
+        # Two people apart: one types a word, the other does something to the same
+        # place without having seen it, and they meet. The cases known to lose
+        # the word are named in the rig; any other loss is red.
+        run: node --no-warnings scripts/test-spaces-typed-stands.ts --few
+      - name: What somebody typed stands (spaces, node, all eight orders)
+        run: node --no-warnings scripts/test-spaces-typed-stands.ts
       - name: Which words somebody may not have seen (spaces, node)
         # What a file remembers of its writers: how much, for how long, and
         # that anything else in its place is dropped.
@@ -313,6 +320,10 @@ jobs:
         # a table, undo, a file closed and opened before the connection is
         # back. The writer is shown the words and puts them back.
         run: node scripts/test-spaces-lost-words-browser.mjs
+      - name: What somebody typed stands, or they are told (spaces, Chromium)
+        # The same by hand in the built shell, on clocks eleven minutes on, with
+        # every sentence the app shows. The silent cases are named in the rig.
+        run: node scripts/test-spaces-typed-stands-browser.mjs
       - name: Two people at random with real keys, one offline now and then (spaces, Chromium)
         # The built shell in two browsers over the real relay code: typing, ⏎,
         # ⌫, ⌘Z; the same on both sides and on the screen, no letter lost.
