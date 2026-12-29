@@ -19,7 +19,8 @@ type Runs = ReadonlyArray<readonly [number, number]>
 export interface Told { sh: string; col: string; w: Reg; runs: Runs }
 /** the rows of one undo that were of one stamp (`w`), ascending; `i`: where each of them is in the edit; `o`: how old what stands there is */
 export interface Undo { sh: string; col: string; w: Reg; rids: readonly number[]; op: CellOp; i: readonly number[]; o: readonly Reg[] }
-const keyOf = (sh: string, col: string, w: Reg): string => `${sh}\u001f${col}\u001f${w[0]},${w[1]}`
+/** (what a type or a kind made of a value is that value, `on`: its stamp is the first one with something behind it) */
+const keyOf = (sh: string, col: string, w: Reg): string => `${sh}\u001f${col}\u001f${w[0]},${w[1].split('!')[0]}`
 const place = (l: readonly number[], x: number): number => { let a = 0, b = l.length - 1; while (a <= b) { const m = (a + b) >> 1; if (l[m] === x) return m; if (l[m] < x) a = m + 1; else b = m - 1 } return -1 }
 
 const within = (l: Runs, x: number): boolean => { let a = 0, b = l.length - 1; while (a <= b) { const m = (a + b) >> 1; if (x < l[m][0]) b = m - 1; else if (x >= l[m][0] + l[m][1]) a = m + 1; else return true } return false }
@@ -69,7 +70,7 @@ export class Undone {
     const by = new Map<string, Array<[number, number]>>(), own = structuredClone(op); let was: Reg | undefined
     const age = o.map((r) => (was && was[0] === r[0] && was[1] === r[1] ? was : (was = r)))
     // (nobody takes back what another person wrote)
-    op.rids.forEach((rid, i) => { if (w[i][1] === op.a) { const k = `${w[i]}`; (by.get(k) ?? by.set(k, []).get(k)!).push([rid, i]) } })
+    op.rids.forEach((rid, i) => { if (w[i][1].split('!')[0] === op.a) { const k = `${w[i]}`; (by.get(k) ?? by.set(k, []).get(k)!).push([rid, i]) } })
     for (const l of by.values()) { l.sort((x, y) => x[0] - y[0]); this.add({ sh: op.sh, col: op.col, w: w[l[0][1]], rids: l.map((x) => x[0]), op: own, i: l.map((x) => x[1]), o: l.map((x) => age[x[1]]) }) }
   }
   /** …of which only that it was is known */

@@ -96,7 +96,7 @@ export class Typed {
       const st = w.session.state, heard = st.onRefused; let refused = false; st.onRefused = (...x: any[]): void => { refused = true; heard?.(...x) }
       const n = long()[1], { ops, is } = during(() => redo()); st.onRefused = heard
       if (refused && !ops.length) { if (long()[1] < n) steps.push(back.pop() ?? []); return is }
-      if (long()[1] < n) { const l = back.pop() ?? [], r: Reg = [Math.max(0, ...ops.map((o) => o.l)), w.session.actor], again = ops.length ? l.map((x) => ({ ...x, r, s: Math.max(...ops.map((o) => o.s)), gone: false })) : l; if (!ops.length) for (const x of l) x.gone = false; else this.said.push(...again); steps.push(again) }
+      if (long()[1] < n) { const l = back.pop() ?? [], r: Reg = [Math.max(0, ...ops.map((o) => o.l)), w.session.actor], again = ops.length ? l.map((x) => ({ ...x, r: ops.some((o) => o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? x.r : r /* (a row that is put in again brings what was in it, as old as it was) */, s: Math.max(...ops.map((o) => o.s)), gone: false })) : l; if (!ops.length) for (const x of l) x.gone = false; else this.said.push(...again); steps.push(again) }
       return is
     }
   }
@@ -141,6 +141,15 @@ export class Typed {
     // (several names as dash joins them; a name may have commas in it)
     const joined = (l: number[]): string[] => l.reduce<string[]>((out, q) => out.flatMap((h) => [...this.called(w, x.sheet, q), ...(this.dead(w, x, q) ? [''] : [])].slice(0, 12).map((n) => (h && n ? `${h}, ${n}` : h || n))).slice(0, 4000), [''])
     if (recs && recs.length > 1 && other && joined(recs).includes(other)) return true
+    // (…or other records that are called just the same in the edits that made them links: by the name alone nobody can tell them apart)
+    if (Array.isArray(x.v) && Array.isArray(is) && [x.v, is].every((l) => l.length > 0 && l.every((q) => typeof q === 'number'))) { const said = (l: number[]): string[] => l.map((q) => [...new Set([...this.all.values()].flatMap(({ o }) => (o.op === 'cell' && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? [o.names?.[o.col]?.of?.[q]] : [])).filter(Boolean))].sort().join('|')).sort(); const a = said(x.v), b = said(is); if (a.every(Boolean) && a.join('\u001f') === b.join('\u001f') && [...this.all.values()].some(({ o }) => o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) && JSON.stringify(o.v[o.rids.indexOf(x.rid)]) === JSON.stringify(is))) return true }
+    // (…as choices, each name with its commas)
+    if (Array.isArray(x.v) && Array.isArray(is) && x.v.length > 0 && x.v.every((q) => typeof q === 'number') && is.every((q) => typeof q === 'string') && joined(x.v as number[]).some((y) => parts(y).join() === is.join())) return true
+    // (a text that was made links to the records it names, and a text again: what they are called by then, without those that were deleted)
+    if (typeof x.v === 'string' && typeof is === 'string') for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) {
+      const l = o.v[o.rids.indexOf(x.rid)]
+      if (Array.isArray(l) && l.length > 1 && l.every((q) => typeof q === 'number') && parts(typed).length > 0 && parts(typed).every((y) => l.some((q) => this.called(w, x.sheet, q).has(y))) && joined(l).includes(shown)) return true
+    }
     const list = recs && Array.isArray(recs === x.v ? is : x.v) ? (recs === x.v ? is : x.v) as unknown[] : null // (a name with commas in it is several choices)
     if (recs && (alike || oneOf(recs, other!) || (list && recs.length === 1 && [...this.called(w, x.sheet, recs[0])].some((q) => [...new Set(q.split(',').map((z) => z.trim()).filter(Boolean))].join() === list.join())))) return true
     if (typed !== '') for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) { const l = o.v[o.rids.indexOf(x.rid)]; if (oneOf(l, typed) && oneOf(l, shown)) return true }

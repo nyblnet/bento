@@ -80,7 +80,7 @@ export class Ages {
           // (deleted at the moment it was linked to, back, and called something else since, or nothing (another column gives the names now): docs/dash-release.md. Some say the one name, some the other.)
           // (not one that was deleted after the edit: that has no name for anybody. And an empty cell only where there is no name now.)
           const back = (q: number): boolean => { const l = [`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`]; return w.doc.sheets.some((y: any) => y.id === x.to) && !l.some((m) => s.dead(m) || (s.tombs[m] && newer(s.tombs[m], age))) && l.some((m) => s.tombs[m]) && now(q) !== x.of?.[q] }
-          if (Array.isArray(want) && x?.to !== undefined && !Array.isArray(v) && want.some(back) && (v !== null || want.every((q: number) => !now(q)))) { this.renamed.add(`${t.id} ${c.id}:${rid}`); continue }
+          if (Array.isArray(want) && x?.to !== undefined && !(Array.isArray(v) && typeof v[0] === 'number') && want.some(back) && (v !== null || want.every((q: number) => !now(q)))) { this.renamed.add(`${t.id} ${c.id}:${rid}`); continue }
           const text = Array.isArray(want) && (x || want.every((q) => typeof q === 'string')) ? (x?.to === undefined ? want : want.flatMap((q: number) => (called(q) && !(s.hidden(x.to) || [`s${NS}${x.to}`, `r${NS}${x.to}${NS}${q}`].some((m) => s.dead(m) || (s.tombs[m] && newer(s.tombs[m], age)))) ? [called(q)] : []))).join(', ') : undefined
           // (a text among choices is the choices that it says)
           const is = (y: unknown): boolean => String(v) === String(y) || (c.kind === 'multi' && Array.isArray(v) && String(v) === String(optionsIn(y))) || READ_AS.some((q) => String(readBack(y, q)) === String(v))

@@ -129,6 +129,8 @@ const tabActor = (): string => Math.random().toString(36).slice(2, 10)
 
 const HEARTBEAT_MS = 5000
 const ASK_AGAIN_MS = 10_000
+/** …how often for an edit that somebody's later ones wait for, and that nobody may have */
+const EDIT_ASKS = 6
 /** …how often for a sheet, and how long one who has not all of it leaves the answer to others */
 const ASKS = 2, LEND_AFTER_MS = 1000, WANT_MS = 2500, GIVE_MAX = 20_000_000
 const TELL_AGAIN_MS = 60_000
@@ -808,12 +810,15 @@ export class SyncSession {
     if (first || again) this.asks = 0
     this.askedFor = at
     const more = lack.length > 0 && this.asks < ASKS
-    if (!more && !this.state.gappedActors.length) return
+    const gap = this.state.gappedActors.map((a) => `${a} ${this.state.vv[a] ?? 0}`).sort().join()
+    if (gap !== this.gapFor) { this.gapFor = gap; this.gapAsks = 0 }
+    if (!more && (!gap || this.gapAsks >= EDIT_ASKS)) return
     const wait = first ? 0 : this.askedAt + ASK_AGAIN_MS - Date.now()
     if (wait <= 0) {
       this.askedAt = Date.now()
       this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(more ? { lack, has: this.hashes(lack) } : {}) })
       if (more) this.asks++
+      if (gap) this.gapAsks++
     }
     if (more || wait > 0) this.askLater(wait > 0 ? wait : ASK_AGAIN_MS)
   }
@@ -832,6 +837,9 @@ export class SyncSession {
     }, ms)
   }
   private asks = 0
+  /** the edits that are waited for, and how often they were asked for */
+  private gapFor = ''
+  private gapAsks = 0
   /** who said to have a sheet that is not here, and which */
   private heardHas = new Set<string>()
   /** …and nobody had the rest */
@@ -980,7 +988,7 @@ export class SyncSession {
       case 'hello': {
         // (somebody else is here, who may have what nobody had)
         if (!this.peersMap.has(f.a) && this.state.lacking.length) this.askLater(LEND_AFTER_MS * (1 + Math.random()), true)
-        if (!this.peersMap.has(f.a)) this.want(true)
+        if (!this.peersMap.has(f.a)) { this.gapAsks = 0; this.want(true) }
         this.touchPeer(f.a, f.p)
         // answer so the newcomer learns us, catch them up from our log, AND
         // tell them our vv so ops they minted before connecting flow back

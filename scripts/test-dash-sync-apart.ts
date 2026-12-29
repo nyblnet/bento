@@ -289,10 +289,35 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   for (const w of [B, C, D, E]) w.close()
 }
 {
+  // WHAT NOBODY HAS IS NOT ASKED FOR WITHOUT END: a value, a dataset and an edit that no copy holds. Three windows, their own timers, half an hour of the clock, and every kind of message is counted
+  const { mock } = await import('node:test'), F: any = await sharedBook(), D: any = new Win(F); D.commit({ op: 'setSheet', id: 't' }); const gone = copy(D.file()), said: Record<string, string> = {}, bad: string[] = []; D.close()
+  for (const [what, file, act] of [
+    ['a value', F, (w: any): void => { w.session.state.gaps['r\u001ft\u001f2'] = { 'v\u001fb': [1, 'x'] }; w.session.state.gapsDue = true; w.session.applyRemote([{ a: 'w', s: 1, l: 50, op: 'set', k: 'title', v: 'now' }]) }],
+    ['a dataset', gone, (w: any): void => w.session.applyRemote([{ a: 'w', s: 1, l: 50, op: 'und', n: 's\u001ft' }])],
+    ['an edit', F, (w: any): void => w.session.applyRemote([{ a: 'w', s: 3, l: 50, op: 'set', k: 'title', v: 'later' }])]] as Array<[string, any, (w: any) => void]>) {
+    const wins: any[] = [new Win(copy(file)), new Win(copy(file)), new Win(copy(file))], frames: Array<[number, string]> = [], box: Array<[any, any]> = []; mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() }); const from = Date.now()
+    try {
+      for (const w of wins) w.session.addTransport((_d: string, onFrame: any) => { w.on = onFrame; return { kind: 'local', send: (f: any) => { frames.push([Date.now() - from, f.t]); for (const o of wins) if (o !== w) box.push([o, copy(f)]) }, close() {} } })
+      const deliver = (): void => { for (let k = 0; box.length && k < 5000; k++) { const [w, f] = box.shift()!; w.on(f) } if (box.length) { bad.push(`${what}: they answer each other without end`); box.length = 0 } }
+      for (const w of wins) { w.session.hello(); deliver() } for (const w of wins) { act(w); deliver() }
+      for (let t = 0; t < 1800; t++) { mock.timers.tick(1000); deliver() }
+    } finally { mock.timers.reset() }
+    const n = (a: number, b: number): Record<string, number> => frames.reduce<Record<string, number>>((o, [t, k]) => (t >= a * 60_000 && t < b * 60_000 && /^(need|want|give|snap|ops)$/.test(k) ? { ...o, [k]: (o[k] ?? 0) + 1 } : o), {})
+    said[what] = `${JSON.stringify(n(0, 2))} in two minutes, ${JSON.stringify(n(2, 30))} after`; if (Object.values(n(0, 2)).some((x) => x > 40) || Object.keys(n(2, 30)).length) bad.push(what); for (const w of wins) w.close()
+  }
+  ok(!bad.length, `what nobody has is asked for a few times, and then no more (${Object.entries(said).map(([k, v]) => `${k}: ${v}`).join('; ')})${bad.length ? `: ${bad.join()}` : ''}`)
+}
+{
   // a column that is deleted, then the room's state taken over with what a colleague has typed in it, and the delete undone: that goes back with it
   const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F); B.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); A.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [4], v: ['theirs'] }); const z = copy(A.session.snapshot()); A.session.delivered(copy(A.session.log)); B.session.applySnapshot(z.doc, z.state)
   const n = B.session.log.length, gone = !table(B).columns.some((c: any) => c.id === 'b'); B.store.undo(); A.session.applyRemote(copy(B.session.log.filter((o: any) => o.a === B.session.actor))); void n; const has = [A, B].map((w) => { const d = table(w).data.b; return d.enc === 'dict' ? d.dict[d.idx[3]] : d.v[3] })
   ok(gone && has.join() === 'theirs,theirs', `a column deleted, a state taken over, and the delete undone: what a colleague typed there meanwhile is in it (${has})`); A.close(); B.close()
+  // …and each value is in its own row, also when a colleague has put in as many rows as they deleted
+  { const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), all = (w: any): any[] => { const d = table(w).data.b; return rids(w).map((_: number, i: number) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v[i]) ?? null) }, had = new Map(rids(A).map((r, i) => [r, all(A)[i]])); B.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); A.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [77] }); A.commit({ op: 'deleteRows', sheet: 't', rids: [3] }); A.commit({ op: 'insertRows', sheet: 't', rids: [900], at: [0], values: { a: ['new'] } }); const z = copy(A.session.snapshot()); A.session.delivered(copy(A.session.log)); B.session.applySnapshot(z.doc, z.state); B.store.undo(); A.session.applyRemote(copy(B.session.log.filter((o: any) => o.a === B.session.actor)))
+    const want = rids(A).map((r) => (r === 2 ? 77 : r === 900 ? null : had.get(r))); ok(JSON.stringify([all(A), all(B)]) === JSON.stringify([want, want]), `…as many rows put in as were deleted meanwhile: each value is in its own row (${JSON.stringify(all(B))}, and it should be ${JSON.stringify(want)})`); A.close(); B.close() }
+  // a dataset that was deleted and shown again, of which the room's state has nothing: the copy that takes that state over may be the only one that has it
+  { const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F); A.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [2], v: ['only here'] }); A.session.delivered(copy(A.session.log)); B.commit({ op: 'setSheet', id: 't' }); const G = copy(B.file()); B.close(); const C: any = new Win(G); C.session.applyRemote(copy(A.session.log)); const z = copy(C.session.snapshot()); A.session.announce(); A.session.applySnapshot(z.doc, z.state, true); A.session.applyRemote([{ a: 'w', s: 1, l: 99, op: 'und', n: 's\u001ft' }]); A.session.onRelayReady(new Set(), true); const lacks = !z.doc.sheets.some((s: any) => s.id === 't')
+    const t = table(A), d = t?.data.a, is = d && (d.enc === 'dict' ? d.dict[d.idx[1]] : d.v[1]); ok(lacks && is === 'only here', `a dataset that was deleted and shown again, and that the room has nothing of: who has it keeps it (${lacks}; ${is})`); A.close(); C.close() }
 }
 {
   // …and its formulas name their columns still, in every copy (they said `#REF!` in the one that had heard of the delete by a state)
