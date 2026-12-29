@@ -76,6 +76,7 @@ import { formatRef } from './a1.ts'
 import { holdsContent, withoutContent } from './canvascell.ts'
 import { translateCellFormula } from './cellformula.ts'
 import { coerceKept } from './import.ts'
+import { tooLong } from './cellprops.ts'
 import { slashDay } from './typeddays.ts'
 import { APPEARANCE_FIELDS, type AppearanceField } from './model.ts'
 import type { CanvasCell, CellOverride, ColumnType } from './model.ts'
@@ -480,6 +481,7 @@ function coerceInto(v: unknown, col: TargetColumn): unknown {
   if (t === 'text' || t === 'enum') return typeof v === 'string' ? v : String(v)
   if (typeof v === 'number' && (t === 'number' || t === 'money' || t === 'percent')) return v
   if (typeof v === 'boolean' && t === 'bool') return v
+  if (tooLong(v)) return v
   if (t === 'date') {
     // (a day that is one only in one order is that day; one that can be two is what the column was read by, or it stays the text it is: no guess)
     const d = slashDay(String(v)), own = d && (d.dmy === d.mdy || !d.mdy ? d.dmy : !d.dmy ? d.mdy : col.parsed === 'dmy' || col.parsed === 'mdy' ? d[col.parsed] : null)

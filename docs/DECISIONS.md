@@ -25497,7 +25497,7 @@ Guarded by `scripts/test-dash-number-texts.ts` and `scripts/test-dash-short-step
 - **Digits that begin with a nought (`02134`, `007`) are a code and no number** (`guessColumn`). In a .csv and in a split, one of them makes its column one of text,
   and the list after the import says so: Excel reads 2134, and the nought is gone for good. In a range and in an .xlsx each cell says itself what it is.
   Typed or pasted into a column that is one of numbers already, `007` is 7, as before.
-- **So are digits that a number cannot hold** (`123456789012345678` came in as `123456789012345680`) and **a plus with seven digits or more** (`+41446333830` lost its plus).
+- **So are digits that a number cannot hold,** imported, typed or pasted, in a dataset and in a cell (`123456789012345678` came in as `123456789012345680`; in a formula they are a number), and **a plus with seven digits or more** (`+41446333830` lost its plus).
 - **Two digits are a year as in Excel:** 00 to 29 of this century, 30 to 99 of the last; typed, pasted and imported by one function (`fullYear`). 31/12/99 came in as 2099.
 - **A pasted day that can be two stays the text it is,** and it is said; it was taken as day and month (31/12/2024 became `2024-31-12`, no day at all).
 - **An error value (`#N/A`) comes in as its text.** It still has no say in the type of the column.

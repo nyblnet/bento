@@ -92,6 +92,16 @@ for (const [w, code] of [['123456789012345678', true], ['12345678901234567', tru
 }
 holds('a range with a long code in it', range([...N, '123456789012345678']), 'number', [...N, '123456789012345678'])
 
+{
+  const { coerceForColumn } = await import('../dash/src/grid.ts') as any, { coerceInput } = await import('../dash/src/cellprops.ts') as any, { recalcCells } = await import('../dash/src/cellformula.ts') as any
+  const LONG = ['41111111111111111', '12345678901234567890', '-12345678901234567', '+41111111111111111', '00012345678901234'], HELD: Array<[string, number]> = [['4111111111111111', 4111111111111111], ['1234567890123456', 1234567890123456], ['12345678901234567000', 12345678901234567000], ['-5', -5], ['1.5', 1.5]]
+  for (const [how, f] of [['typed among numbers', (w: string) => coerceForColumn(w, 'number')], ['typed among amounts', (w: string) => coerceForColumn(w, 'money')], ['pasted as values among numbers', (w: string) => paste('number', [w]).v[0]], ['typed in a cell of a spreadsheet', (w: string) => coerceInput(undefined, w).v], ['…in one with a format for numbers', (w: string) => coerceInput({ format: '#,##0' }, w).v]] as Array<[string, (w: string) => unknown]>)
+    ok(LONG.every((w) => f(w) === w) && HELD.every(([w, n]) => f(w) === n), `${how}: digits that a number cannot hold stay as they are written, others are numbers`, [LONG.map(f), HELD.map(([w]) => f(w))])
+  ok(LONG.slice(0, 2).every((w) => /^Not a number/.test(mistypedWhy({ id: 'c', name: 'C', type: 'number' }, w) ?? '')), '…marked as what a sum leaves out, and nobody is told to type it again')
+  const f = coerceInput(undefined, '=12345678901234567890*2'), v = [...recalcCells({ rows: 1, cols: 1, valueAt: () => null, formulaAt: () => f.f }).values.values()][0]
+  ok(f.f === '=12345678901234567890*2' && v === 12345678901234567890 * 2, 'in a formula they are a number', [f, v])
+}
+
 console.log('\ndays')
 ok(js(csv(['31/12/99', '30/12/98', '29/1/29', '28/1/30', '1/2/00']).v) === js(['1999-12-31', '1998-12-30', '2029-01-29', '1930-01-28', '2000-02-01']), '.csv: two digits are a year as in Excel: 00 to 29 are 20.., 30 to 99 are 19..', csv(['31/12/99', '30/12/98', '29/1/29', '28/1/30', '1/2/00']).v)
 { const { typedDay } = await import('../dash/src/typeddays.ts') as any; ok(typedDay('31/12/99', 'dmy') === '1999-12-31' && typedDay('29/1/29', 'dmy') === '2029-01-29' && js(paste('date', ['31/12/99', '29/1/29']).v) === js(['1999-12-31', '2029-01-29']), 'typed and pasted: the same') }

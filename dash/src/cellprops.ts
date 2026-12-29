@@ -105,7 +105,7 @@ import './cellprops.css'
 import { t } from './i18n.ts'
 import { monthNamed } from './datetime.ts'
 import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, isSystemDate, readHours, readSystemDate, showsHours, typedHours, SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL } from './format.ts'
-import { fullYear, readEntryNumber, type EntryNumber } from './import.ts'
+import { fullYear, isCode, readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
 import { isFormula } from './cellformula.ts'
 import {
@@ -266,6 +266,10 @@ export const isCustomPattern = (fmt: string | undefined): boolean => {
  */
 export type TypedNumber = EntryNumber
 
+/** Plain digits that a number cannot hold: `41111111111111111` was 41111111111111110 as soon as it was typed. An account or a parcel, and it stays as it was written. (In a
+ *  formula it is a number: a calculation is meant there.) */
+export const tooLong = (text: unknown): boolean => isCode(text) && (text as string).replace(/\D/g, '').length > 15
+
 /**
  * Read a typed field as a number, or answer null.
  *
@@ -278,6 +282,7 @@ export type TypedNumber = EntryNumber
  * reads 3.5 to everybody, as it does on import. See `readEntryNumber`.
  */
 export function readTypedNumber(text: string, opts: { strict?: boolean } = {}): TypedNumber | null {
+  if (tooLong(text)) return null
   const flat = spacedNumber(text), n = readEntryNumber(flat ?? text, { strict: opts.strict, prefer: viewerDecimal() })
   return n && flat !== null ? { ...n, group: true } : n
 }

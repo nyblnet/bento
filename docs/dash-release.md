@@ -57,6 +57,10 @@ list of August is done but for the points below; it is in this file's history.
   text in it, it is a number when the file is opened, the state of the room that the file keeps no longer fits it, and edits that were not sent yet are lost.
 - **A range of numbers with a few texts in it** (`02134` between 2 and 3), made a dataset: with fewer than nine numbers in ten the column is one of text, and a
   sum that said 5 on the spreadsheet has nothing to add in the dataset. The list says that the column came in as text.
+- **More digits than a number holds,** about 16: plain ones stay the text they are, but written as an amount (`12,345,678,901,234,567,890`, `$…`, in brackets) or with that many decimals
+  they are rounded without a word, as in Excel, and so are plain ones in a column of text that somebody makes one of numbers (an undo gives them back).
+- **`+41446333830` typed or pasted into a column that is one of numbers** is 41446333830, as `007` there is 7.
+- **`2024-13-45` in a .csv** comes in among dates as it is written, and nothing is said.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside
@@ -74,6 +78,8 @@ list of August is done but for the points below; it is in this file's history.
 
 For after 0.3.0:
 
+- First: ONE step that puts in or deletes rows and changes the type of a column of the same table gives values to the wrong rows (`retyped` in `sync/crdt.ts` takes the rows from
+  before the step, it seems). No place in the app makes such a step; a script could.
 - First: when two copies are merged by their states alone, a new name and a new type of a column can be lost to a colleague's change of type that was
   taken back (above, “merged without their edits”). It is something a person did that is gone without a word.
 - Also first: what somebody typed in a row that was deleted and brought back meanwhile (the first of the known limits above). To begin with the

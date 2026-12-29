@@ -72,8 +72,10 @@ Good to know before you rely on it:
   between the parts and a point in numbers. In a cell by itself 12,5 is read as you
   write it.
 - **Codes stay as they are.** A CSV column with a value like `02134`, `+41446333830` or a
-  card number of 17 digits in it comes in as text, and the list after the import says so. Whatever is no number in a column of numbers
-  comes in as the text it is, marked at its cell, and never as a blank.
+  card number of 17 digits in it comes in as text, and the list after the import says so.
+  Digits that a number cannot hold also stay as they are when you type or paste them.
+  Whatever is no number in a column of numbers comes in as the text it is, marked at its
+  cell, and never as a blank.
 - **A number written as text, in a column of numbers, is that number.** `2` counts in the
   sum there however it came in; `007` and whatever stands in a column of text stay text.
 - **Percents among other numbers, in a CSV file.** Where at most half of a column's

@@ -60,7 +60,7 @@ import {
   cellKey, isFormula, spillExtent, translateCellFormula,
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
-import { classifyFormat, coerceInput, datasetEntered, enteredForm, isTextFormat, DATE_PATTERN } from './cellprops.ts'
+import { classifyFormat, coerceInput, datasetEntered, enteredForm, isTextFormat, tooLong, DATE_PATTERN } from './cellprops.ts'
 export { datasetEntered } from './cellprops.ts'
 import { slashDay, typedDay, type DayOrder } from './typeddays.ts'
 import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
@@ -414,7 +414,7 @@ const isNumericType = (ty: string): boolean => ty === 'number' || ty === 'money'
 export function mistypedWhy(c: Column, v: unknown): string | null {
   if (!isNumericType(c.type) || c.formula) return null
   if (typeof v !== 'string' || v.trim() === '' || c.kind === 'link' || c.kind === 'multi') return null
-  if (Number.isFinite(Number(v))) return t('Text here, so a sum leaves it out. Type it again to make it a number.')
+  if (Number.isFinite(Number(v)) && !tooLong(v)) return t('Text here, so a sum leaves it out. Type it again to make it a number.')
   return t('Not a number — left out of totals, and a formula that reads it gives #VALUE!')
 }
 
@@ -6872,6 +6872,7 @@ export function coerceForColumn(text: string, type: ColumnType): unknown {
   const s = text.trim()
   if (s === '') return null
   if (type === 'number' || type === 'money' || type === 'percent') {
+    if (tooLong(s)) return s
     // import.ts's reader, as the spreadsheet kind uses: `£1,234.50`, `(5)`,
     // and `12,5 %` to a German reader all mean what they say, and text that is
     // not a whole number (`12abc`) is kept rather than read as its digits.
