@@ -347,10 +347,9 @@ mail. The code itself has no list of testers.
   repository; the page is built into the site and published with it. The fact
   `BACKUP` is `"on"` or `"off"`, as C4b left it: while it is `"off"` the notice
   calls the backup planned and says that there is no copy yet. The build refuses
-  while a blank is left, and when that fact is not what `[vars]` says. **The new
+  while a blank is left, and when that fact is not what `[vars]` says. **The
   website has a second switch for the same thing:** `id_backup` in
-  `site-src/suite.json` (not there before that website is in `main`),
-  `"later"` while the backup is off and `"out"` once it is on. Nothing compares
+  `site-src/suite.json`, `"later"` while the backup is off and `"out"` once it is on. Nothing compares
   the two, so set both:
 
   ```sh

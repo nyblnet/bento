@@ -932,6 +932,16 @@ try {
       if (kind === 'setup') {
         const x2 = (await q3.locator('[data-for=failed]').innerText()).replace(/\s+/g, ' ')
         ok((await state(q3))[1] === 'exists' && /^Already set up .*sign in on your account/.test(x2) && !/Nothing was set up|ask for a new one/.test(x2), `${page} for an address that has an account: it says so, and to sign in (${await state(q3)})`)
+        const link = () => q3.locator('[data-why=exists] a').evaluate((a) => {
+          a.focus({ focusVisible: true })
+          const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+          const s = getComputedStyle(a), card = getComputedStyle(a.closest('section')).backgroundColor, ratio = (c) => { const [x, y] = [lum(c), lum(card)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+          return { ink: s.color === getComputedStyle(a.parentElement).color, line: s.textDecorationLine, text: ratio(s.color), ring: s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 2 ? ratio(s.outlineColor) : 0 }
+        })
+        const looks = []
+        for (const m of [{ colorScheme: 'light' }, { colorScheme: 'dark' }, { colorScheme: 'light', forcedColors: 'active' }]) { await q3.emulateMedia(m); looks.push(await link()) }
+        await q3.emulateMedia({ colorScheme: null, forcedColors: null })
+        ok(looks.every((l) => l.line === 'underline' && l.text >= 7 && l.ring >= 3) && looks[0].ink && looks[1].ink, `a link inside a text: its ink, underlined, with the focus ring, in light, dark and forced colours (contrast ${looks.map((l) => `${l.text.toFixed(1)}, ring ${l.ring.toFixed(1)}`).join('; ')})`)
         await q3.goto('about:blank'); await q3.goto(`${S}/setup#v=1&e=${encodeURIComponent(addr('nolink'))}&t=${'A'.repeat(43)}`); await settled(q3); await click(q3, '#make', ['loading', 'ready', 'working'])
       }
       const u = [await state(q3), (await q3.locator('[data-for=failed]').innerText()).replace(/\s+/g, ' ')]
