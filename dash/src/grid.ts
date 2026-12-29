@@ -2013,9 +2013,9 @@ export class Grid {
    * How many stored values in a numeric column are not numbers — a cache,
    * cleared on every `doc` event, because the header is repainted on every
    * scroll and a full-column scan per scroll is the wrong cost model.
-   * `Column.failed` is the import-time count of values that were BLANKED and
-   * whose originals live in the import step; this is the live count of values
-   * that are still there and still not numbers. The badge shows their sum.
+   * `Column.failed` is the count that an import took: of texts among days or yes and
+   * no, and in a file from before 0.3.0 of what came in blank; this is the live count
+   * of values that are there and are not numbers. The badge shows their sum.
    */
   private mistyped = new Map<string, number>()
   private mistypedCount(c: Column): number {

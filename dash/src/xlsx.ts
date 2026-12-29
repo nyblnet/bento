@@ -94,7 +94,9 @@ import { hasProtection, mayFilter, protectedRanges, sheetProtection } from './pr
 import { t } from './i18n.ts'
 import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart, type HiddenCells } from './xlsxchart.ts'
 import { ROW_PX, USUAL, fitted, fontName, fontSize } from './fonts.ts'
-import { SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL, formatValue, readPattern, shownCode } from './format.ts'
+import { failedIn, keptAsText } from './import.ts'
+import { asWritten } from './sync/value.ts'
+import { SYSTEM_DATE, SYSTEM_DATE_TIME, formatValue, readPattern, shownCode } from './format.ts'
 import { readCell, type Patch } from './store.ts'
 import type {
   CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, ColumnType, DashDoc,
@@ -2529,7 +2531,8 @@ function readOneSheet(
       // A TIME OF DAY, not "any string with a T in it" — which is what this
       // was, and `Financials` set the flag on a sheet with no dates at all.
       if (plan.type === 'date' && typeof out.v === 'string' && out.v.includes('T')) timeSeen = true
-      values.push(out.v)
+      // (nor does it go blank: import.ts `coerceKept`. What is no number, day or yes here comes in as a column of text would have it)
+      values.push(out.lost ? asWritten(coerceCell(cell, { ...plan, type: 'text' }, styles, epoch1904).v, plan) : out.v)
 
       // APPEARANCE. Written through the same overlay as a hand correction and
       // deliberately WITHOUT a value: every reader of the overlay asks
@@ -2583,9 +2586,7 @@ function readOneSheet(
     if (lostHere) {
       findings.push({
         code: 'coerce-failed', sheet: name, column: rawName || colId,
-        message: lostHere === 1
-          ? t('1 value in “{column}” couldn’t be read as {type} and was left blank.', { column: rawName || colId, type: t(TYPE_LABEL[plan.type]) })
-          : t('{n} values in “{column}” couldn’t be read as {type} and were left blank.', { n: lostHere, column: rawName || colId, type: t(TYPE_LABEL[plan.type]) }),
+        message: keptAsText(rawName || colId, plan.type, lostHere),
       })
     }
 
@@ -2597,7 +2598,7 @@ function readOneSheet(
       type: offers.has(ci) && plan.type === 'text' ? 'enum' : plan.type,
       ...(offers.has(ci) && (plan.type === 'text' || plan.type === 'enum') && dvByCol.get(ci)?.list ? { options: dvByCol.get(ci)!.list } : {}),
       ...(plan.format ? { format: plan.format } : timed ? { format: 'hh:mm:ss' } : {}),
-      ...(plan.failed || lostHere ? { failed: lostHere } : {}),
+      ...failedIn(plan.type, lostHere),
       ...(widths.has(ci) ? { w: widths.get(ci) } : {}),
       // (a list that only offers is a category here, and that is how one goes out)
       ...(dvByCol.has(ci) && !(offers.has(ci) && (plan.type === 'text' || plan.type === 'enum')) ? { validate: dvByCol.get(ci) } : {}),

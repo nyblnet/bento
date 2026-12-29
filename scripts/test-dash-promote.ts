@@ -151,8 +151,8 @@ console.log('the inference is import.ts\'s, refusals included')
 {
   const s = sheetOf([['n'], [1], [2], ['oops'], [4], [5], [6], [7], [8], [9], [10]])
   const r = promoteRange(view(s), box(0, 0, 10, 0), { sheetId: 'ds', name: 'D', at: '' })
-  ok(r.ok && r.sheet.columns[0].type === 'number' && r.sheet.columns[0].failed === 1,
-    'a column that is 90% numbers is a number column, and what would not coerce is COUNTED on the column')
+  ok(r.ok && r.sheet.columns[0].type === 'number' && (r.sheet.data[r.sheet.columns[0].id] as any).v[2] === 'oops',
+    'a column that is 90% numbers is a number column, and what would not coerce is there as the text it is')
   ok(r.ok && codes(r.findings).includes('coerce-failed'),
     'and said out loud rather than left as a silent blank')
 }

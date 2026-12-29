@@ -88,8 +88,6 @@ For after 0.3.0:
 - An undo that cannot be carried out says why and stays, and what was done before it cannot be undone either. After the second try it
   should be possible to go past it, saying so.
 - A column of percents that dash guessed, made checkboxes: 1 stays the number 1 beside 0.12 and 0.5, which cannot be yes or no. It should be refused, or said.
-- An .xlsx column that is nine parts in ten numbers loses the text cells in it (a code stored as text): they come in blank, and the list after the import says how many.
-  They should come in as the text they are.
 - In sync, a step that the document refuses at its very start leaves the marks of an undo behind (`local`, the trial before its `try`). Nobody has
   a sequence of acts that gets there; the marks should go there too.
 

@@ -25487,3 +25487,15 @@ can do to one row.
 - The mends of the order before stay (`turnsLater`): a typed `1,200.5` is known only by its note.
 
 Guarded by `scripts/test-dash-number-texts.ts`; the count and the random lives (from seed 180,000,000) have types that dash guessed.
+
+## 2026-12-29 — dash: no way in empties a cell that holds something
+
+- **What is no number in a column of numbers comes in as the text it is** (`coerceKept`, `dash/src/import.ts`), and is marked at its cell: from an .xlsx, a .csv,
+  a range made a dataset, a split and a paste. It came in blank, with a count in the list after the import. The same among days and among yes and no.
+- **Digits that begin with a nought (`02134`, `007`) are a code and no number** (`guessColumn`). In a .csv and in a split, one of them makes its column one of text,
+  and the list after the import says so: Excel reads 2134, and the nought is gone for good. In a range and in an .xlsx each cell says itself what it is.
+  Typed or pasted into a column that is one of numbers already, `007` is 7, as before.
+- **An error value (`#N/A`) comes in as its text.** It still has no say in the type of the column.
+- **As before:** pasting the *values* of cells whose formula fails gives blanks, and says how many; the cells it was copied from are still there.
+
+Guarded by `scripts/test-dash-nothing-blank.ts`.
