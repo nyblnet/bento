@@ -64,6 +64,8 @@ For after 0.3.0:
 - A CSV column with some percents among other numbers: a line in the list after the import that 12% came in as 0.12. (In the changelog until then.)
 - An undo that cannot be carried out says why and stays, and what was done before it cannot be undone either. After the second try it
   should be possible to go past it, saying so.
+- In sync, a step that the document refuses at its very start leaves the marks of an undo behind (`local`, the trial before its `try`). Nobody has
+  a sequence of acts that gets there; the marks should go there too.
 
 The limits of everyday use are in the changelog; the long list is in the
 description of #1391.
