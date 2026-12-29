@@ -6826,6 +6826,7 @@ export class DashSync {
         if (same_) continue
         if (regNewer(o, m.x.r)) continue // (somebody has typed there since. They may take it back, and have not heard of this)
       } else if (!over || this.births[over][1] === this.actor || this.births[over][1] === m.x.r[1]) continue
+      else if (o && cmpReg(this.births[over], o) !== 0 && regNewer(o, m.x.r) && o[1].split('!')[0] !== m.x.r[1]) continue // (somebody typed there later, and it came back with the row)
       else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : undefined; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) continue }
       for (const op of cellOps({ a: m.x.r[1], s: m.s, l: m.x.r[0], sh }, c, [[rid, m.x]])) this.late.push({ op, g: { r: [0, ''], l: 0, hv: {}, mine: true } })
     }
