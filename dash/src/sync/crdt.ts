@@ -1787,6 +1787,7 @@ export class DashSync {
       for (const p of patches) applyPatch(trial, structuredClone(p))
     }
     this.free(doc, patches)
+    this.step = patches
     this.ends = new Map()
     for (const p of patches) if (p.op === 'setColumn') { const n = colNode(p.sheet, p.col); if ('kind' in p.patch) this.kindOf_(n, { ...tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col), ...this.ends.get(n) }, p.patch as Partial<Column>); this.ends.set(n, { ...this.ends.get(n), ...p.patch as Partial<Column> }) }
     const ops: Op[] = []
@@ -2629,19 +2630,24 @@ export class DashSync {
    * values (a change of type converts them, store.ts); null when it does not.
    * Throws when the store will: a value cannot be read as the new type.
    */
+  /** the patches of the step at hand */
+  private step: readonly Patch[] = []
   private retyped(doc: DashDoc, p: Extract<Patch, { op: 'setColumn' }>): { column: Column; data: ColumnData } | null {
     const sheet = tableOf(doc, p.sheet), was = sheet?.data[p.col]
-    if (!sheet || !was || was.enc === 'pack' || p.bare || (p.data === undefined && p.patch.type === undefined)) return null
+    if (!sheet || !was || was.enc === 'pack' || (p.data === undefined && p.patch.type === undefined)) return null
     const scratch = { sheets: [{ ...sheet, columns: sheet.columns.map((c) => (c.id === p.col ? clone(c) : c)), data: { [p.col]: clone(was) } }] } as unknown as DashDoc
     applyPatch(scratch, clone(p))
     const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], n = rleCount(sheet.rids)
-    let same = data.enc === was.enc
-    for (let i = 0; same && i < n; i++) same = (readCell(data, i) ?? null) === (readCell(was, i) ?? null)
+    // (`bare`: what it changes is written as cells in the same step (store.ts `setColumnType`), which go along if the column is sent whole)
+    const cells = p.bare ? this.step.filter((q): q is Extract<Patch, { op: 'setCells' }> => q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col) : [], own = new Set(cells.flatMap((q) => q.rids))
+    if (cells.length) for (const q of cells) applyPatch(scratch, clone(q))
+    let same = data.enc === was.enc || !!p.bare
+    for (let i = 0; same && !p.bare && i < n; i++) same = (readCell(data, i) ?? null) === (readCell(was, i) ?? null)
     const column = t.columns.find((c) => c.id === p.col)!, l = rleExpand(sheet.rids), type = typeIn(column)
     // (a text that stood among the numbers of a file has no note of its own. Sent as the new type alone, it would be read by that everywhere else, and stands here as it is.)
-    const plain = (i: number): boolean => { const v = readCell(data, i), node = rowNode(p.sheet, l[i]); return !isOdd(v, type) || !!this.typedOf(node, vKey(p.col), this.cellAuth(p.sheet, l[i], vKey(p.col), this.rowNames(node, p.col))) }
+    const plain = (i: number): boolean => { const v = readCell(data, i), node = rowNode(p.sheet, l[i]); return own.has(l[i]) || !isOdd(v, type) || !!this.typedOf(node, vKey(p.col), this.cellAuth(p.sheet, l[i], vKey(p.col), this.rowNames(node, p.col))) }
     for (let i = 0; same && i < n; i++) same = plain(i)
-    return same ? null : { column, data }
+    return same ? null : { column, data: t.data[p.col] }
   }
 
   /** One `setComment` as per-PART registers on a virtual thread node — see

@@ -13,6 +13,7 @@
 
 import { Person, Store, applyPatch, asked, copy, dice, failed, numbers, type Any } from './lib/dash-people.ts'
 const { kindPatches } = await import('../dash/src/kinds.ts') as Any
+const { setColumnType } = await import('../dash/src/store.ts') as Any, { readAs } = await import('../dash/src/cellprops.ts') as Any
 const { setLinkPatches, linkCells, derivedVectors } = await import('../dash/src/links.ts') as Any
 const RUNS = Number(process.env.RUNS ?? (process.env.BENTO_RELEASE_APP ? 30_000 : 400)), SEED = Number(process.env.SEED ?? 1), ACTS = Number(process.env.ACTS ?? 7), ONLY = Number(process.env.ONLY ?? 0)
 let checks = 0, failures = 0
@@ -32,6 +33,8 @@ const START: Array<() => Any> = [
   () => book('text', [[1], [2], [3, 1], null], { kind: 'link', to: 'cl' }), () => book('text', [['Ada'], ['Ada', 'Bo'], ['x'], null], { kind: 'multi', options: ['Ada', 'Bo', 'x'] }),
   // (a text that stood among numbers when the file was opened: nobody knows any more how it was typed)
   () => book('number', [2, '007', 5, 'x']), () => book('money', ['1,200.5', 4, '12%', null]), () => book('text', [5, true, 'Ada', '2024-05-06']), () => book('bool', ['maybe', true, false, 3]),
+  // (…and in a column whose type dash has guessed)
+  () => book('number', [2, '12%', 4, 'x'], { seen: 'number' }), () => book('text', [2, 'x', '007', true], { seen: 'text' }), () => book('money', ['1,200.5', 9.5, '2024-05-06', null], { seen: 'money' }),
 ]
 const TYPED = ['Ada', 'Bo, Cy', '007', '1,200.5', '12%', '✓', 'yes', '2024-05-06', '1/2/2024', 'x', 5, 0.12, true, false, null, '7e1', '$7.50']
 /** what everybody sees: the columns, the values, and what a link names */
@@ -45,7 +48,9 @@ const sheet = (s: Any, id: string): Any => s.doc.sheets.find((x: Any) => x.id ==
 const rids = (t: Any): number[] => t.rids.flatMap(([a, n]: number[]) => Array.from({ length: n }, (_, i) => a + i))
 const VIA: Any = { to: 'cl', via: 'w', field: 'a', agg: 'sum' }
 const kind = (k: string | null): Act => ({ say: `kind ${k}`, do: (s) => (col(s) ? kindPatches(s.doc, sheet(s, 'o'), col(s), k, VIA) : null) })
-const type = (t: string): Act => ({ say: `type ${t}`, do: (s) => (!col(s) || (!col(s).kind && col(s).type === t) ? null : [...(col(s).kind ? kindPatches(s.doc, sheet(s, 'o'), col(s), null) : []), ...(col(s).type === t ? [] : [{ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: t } }])]) })
+/** what the menu commits for a type (a column whose type dash has guessed goes another way: store.ts `setColumnType`) */
+const retype = (s: Any, t: string): Any[] => { const l: Any[] = []; setColumnType({ doc: s.doc, commit: (p: Any) => l.push(...[p].flat()) }, 'o', 'c', t, () => {}, readAs); return l }
+const type = (t: string): Act => ({ say: `type ${t}`, do: (s) => (!col(s) || (!col(s).kind && col(s).type === t) ? null : [...(col(s).kind ? kindPatches(s.doc, sheet(s, 'o'), col(s), null) : []), ...(col(s).type === t ? [] : retype(s, t))]) })
 const row = (s: Any, i: number, id = 'o'): number => { const l = rids(sheet(s, id)); return l[i % l.length] }
 const type_ = (at: number, v: Any, pick: number): Act => ({ say: `cell ${at} ${JSON.stringify(v)} ${pick}`, do: (s) => { const t = sheet(s, 'o'), c = col(s); if (!c || c.formula || c.kind === 'lookup' || c.kind === 'rollup') return null; const cl = rids(sheet(s, 'cl'))
   return c.kind === 'link' ? setLinkPatches(s.doc, t, c, row(s, at), cl.filter((_, i) => pick >> i & 1)) : [{ op: 'setCells', sheet: 'o', col: 'c', rids: [row(s, at)], v: [c.kind === 'multi' ? ['Ada', 'B', 'x'].filter((_, i) => pick >> i & 1) : v] }] } })
@@ -110,12 +115,12 @@ const run = (start: Any, acts: readonly Act[], turns = false): string | null => 
 console.log('One act after the other, by hand')
 const U: Act = { say: 'undo' }, RE: Act = { say: 'redo' }, OPEN: Act = { say: 'reopen' }
 const kinds = [null, 'link', 'multi', 'url', 'rating', 'lookup'] as const
-for (const [i, name] of ['text', 'numbers', 'checkboxes', 'percents', 'dates', 'links', 'choices', 'numbers with a text among them', 'money with texts among it', 'text with real numbers in it', 'checkboxes with a word among them'].entries()) {
+for (const [i, name] of ['text', 'numbers', 'checkboxes', 'percents', 'dates', 'links', 'choices', 'numbers with a text among them', 'money with texts among it', 'text with real numbers in it', 'checkboxes with a word among them', 'numbers, guessed', 'text, guessed', 'money, guessed'].entries()) {
   const bad: string[] = []
   for (const k of kinds) for (const m of kinds) for (const l of [[kind(k), U, RE], [kind(k), OPEN, kind(m)], [kind(k), kind(m), U, U]]) { const how = run(START[i](), l); if (how) bad.push(how) }
   ok(!bad.length, `a column of ${name}, given every kind and then every other, undone and done again: as without sync`, bad[0])
 }
-for (const [i, acts, what] of [[8, [type_(1, 'x', 0), kind('url'), U], 'money, of which only texts are left, made an address column and back'], [7, [type_(0, 'x', 0), type_(2, 'y', 0), kind('email'), U, RE, U], 'numbers, of which only texts are left, made mail addresses and back, twice']] as Array<[number, Act[], string]>) {
+for (const [i, acts, what] of [[8, [type_(1, 'x', 0), kind('url'), U], 'money, of which only texts are left, made an address column and back'], [7, [type_(0, 'x', 0), type_(2, 'y', 0), kind('email'), U, RE, U], 'numbers, of which only texts are left, made mail addresses and back, twice'], [11, [type('bool'), U, RE, U], 'guessed numbers with 12% among them made checkboxes and back, twice'], [11, [type('date'), type('percent'), U, U], 'the same made dates, then percents, and back'], [12, [type('number'), U], 'guessed text with a real number in it made numbers and back']] as Array<[number, Act[], string]>) {
   const how = run(START[i](), acts); ok(!how, `${what}: the texts of the file stay for a colleague too`, how)
 }
 { // (and what it should be, in words)
