@@ -250,6 +250,8 @@ export const ENTRIES = [
   { args: /test-format-orders-browser\.mjs\s*$/, tier: 'full', why: 'drives a browser (about 20 s): every pair of 42 small edits, also where a change arrives in parts. A part of it is in the quick check (--few, 4 s)' },
   { args: /test-spaces-typed-stands\.ts\s*$/, tier: 'full', why: 'about 20 s: 85 cases, each in eight orders over the real relay code. One order of each is in the quick check (--few, 3 s)' },
   { rig: 'test-spaces-typed-stands-browser.mjs', tier: 'full', why: 'drives a browser (about 140 s): 11 cases by hand in three orders, two people apart in each. The same cases without the screen are in test-spaces-typed-stands.ts --few (fast)' },
+  { rig: 'test-slides-typed-stands-browser.mjs', tier: 'full', why: 'drives a browser (about 140 s): 10 cases by hand in three orders, two people apart in each' },
+  { rig: 'test-type-typed-stands-browser.mjs', tier: 'full', why: 'the same for type: 11 cases (about 140 s)' },
   { rig: 'test-spaces-live-random.ts', tier: 'full', why: 'about 13 s: three people write at random over the real relay code, 60 rounds for each of two seeds. The rules are in test-sync-two-places.ts (fast)' },
   { rig: 'test-recovery-notice-browser.mjs', tier: 'full', why: 'about 40 s: seven built apps, each waiting for the pause before a recovery copy eight times. The rules are in test-autosave.ts (fast)' },
   { rig: 'test-share-opt-in-browser.mjs', tier: 'full', why: 'about 200 s beside other rigs: three built apps, a fresh browser for each file every Save and Share button writes, and in slides every way an invite from someone who is not the owner can end. The rule itself is in test-share-opt-in.ts (fast)' },

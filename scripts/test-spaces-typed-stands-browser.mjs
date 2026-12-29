@@ -98,7 +98,8 @@ async function play([name, ann, bob], busier, first) {
     await wait(1500); cut(ta); cut(tb); await wait(300)
     const more = write('b4', 'more to say here and there')
     if (busier === 'Ann') await more(A); else await more(B)
-    await ann(A); await rest(A); await bob(B)
+    await ann(A); await rest(A); const was = await body(B); await bob(B); await wait(400)
+    if (/takes it back$/.test(name) && await body(B) !== was) return { name, busier, first, out: 'Bob did not take it back whole' }
     const mine = (await said(A)).split(W).length - 1
     if (mine !== 1) return { name, busier, first, out: `Ann's act did not work (${mine})` }
     for (const p of [A, B]) await p.evaluate((m) => { window.__on = m * 60_000; window.__told = [] }, MINUTES)
