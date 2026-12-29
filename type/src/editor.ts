@@ -124,6 +124,12 @@ export class Editor {
     if (this.#visit?.id === id) return;
     this.#visit = { id, since: this.clock(), text: this.store.block(id)?.text ?? '' };
   }
+  /** I write at `p`, in the document, now. `selectionchange` says where I am too, but on a busy
+   *  machine only after several letters, and until then nobody would look after them (#keep). */
+  #writing(p: Pos): void {
+    this.#place = this.#hold({ id: p.id, at: p.at });
+    this.#arrive(p.id);
+  }
 
   /** The engine's clock before each of the last few seconds' letters. */
   #typed: { t: number; clock: number }[] = [];
@@ -636,6 +642,7 @@ export class Editor {
     // Tracked text is redrawn as it is typed, which would end a composition: hold it too.
     if (this.#composing && tracking(this.store.doc)) this.#stop(null);
     if (this.#behind) { this.#inputBehind(c, el); return; }
+    this.#writing(c);
     const prev = this.store.block(c.id);
     if (!prev) return;
     const next = readBlock(el, prev);
@@ -706,6 +713,8 @@ export class Editor {
     if (next.text === prev.text) return;
     const s = editSpan(prev, next, c.at), was = s.head + s.removed.length;
     const start = list[s.head];
+    // where the cursor is: a conversion can change only the beginning, and an Enter of theirs may lie between
+    this.#writing(c.at <= s.head + s.added.length ? start : list[Math.min(c.at - s.added.length + s.removed.length, list.length - 1)]);
     if (!this.#runId?.startsWith(`type:${c.id}:`)) this.#runId = `type:${c.id}:${Date.now()}`;
     let grown = 0;
     this.store.commit(d => {
@@ -1070,6 +1079,8 @@ export class Editor {
     // pasted or dropped text arrives here as one line; a line break would need a split
     const line = text.replace(/\r?\n/g, ' ');
     let caret: Caret | null = null;
+    const writes = !!line || !!frags?.length, since = this.clock();
+    if (writes) this.#writing(a);
     this.store.breakRun();
     this.#runId = null;
     this.store.commit(d => {
@@ -1138,6 +1149,12 @@ export class Editor {
         if (tailId) caret = { id: tailId, at: 0 };
       }
     });
+    const end = caret as Caret | null;
+    if (writes && end) {
+      // in another paragraph than it began in: all before the cursor there is mine
+      if (end.id !== a.id) this.#visit = { id: end.id, since, text: this.store.block(end.id)?.text.slice(end.at) ?? '' };
+      this.#place = this.#hold({ id: end.id, at: end.at });
+    }
     this.render();
     this.setCaret(caret);
     this.onChange?.();

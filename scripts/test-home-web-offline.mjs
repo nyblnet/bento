@@ -50,7 +50,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ENGINE = process.env.BENTO_BROWSER || 'chromium'
 const ONLY = (process.env.BENTO_HW3_ONLY || '').split(',').filter(Boolean)
 const runs = (s) => !ONLY.length || ONLY.includes(s)
-const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { startServers, holdPorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { HOME_WEB_BUDGET } = await import(path.join(ROOT, 'scripts/lib/home-web-budget.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -111,7 +111,7 @@ function status(args) {
 }
 
 // --- builds ----------------------------------------------------------------------------
-const [PL, PF, PR] = await freePorts(3)
+const [PL, PF, PR] = await holdPorts(3)
 const O = { library: `http://127.0.0.1:${PL}`, frame: `http://localhost:${PF}`, releaseBase: `http://127.0.0.1:${PR}/releases/` }
 function build(name, history) {
   const out = path.join(work, name)

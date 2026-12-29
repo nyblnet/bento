@@ -102,7 +102,7 @@ function namespace(Klass, env) {
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()
-        const state = { blockConcurrencyWhile: (f) => f(), storage: {
+        const state = { id: { toString: () => id }, blockConcurrencyWhile: (f) => f(), storage: {
           async get(k) { return structuredClone(store.get(k)) },
           async put(k, v) { store.set(k, structuredClone(v)) },
           async delete(k) { for (const x of [].concat(k)) store.delete(x) },
@@ -696,7 +696,7 @@ try {
     const flat = async (p, sel) => (await p.locator(sel).innerText()).replace(/\s+/g, ' ')
     const fpOf = async (pub) => hex(await crypto.subtle.digest('SHA-256', Buffer.from(pub, 'base64url'))).slice(0, 8)
     const reqs = () => dirReqs.filter((d) => d.path === '/v1/roster/request')
-    const snap = async (e) => JSON.stringify([...(await W.store(e))].filter(([k]) => !/^(spent:|pk:)/.test(k)))
+    const snap = async (e) => JSON.stringify([...(await W.store(e))].filter(([k]) => !/^(spent:|pk:|bkOwe$)/.test(k)))
     const mailsTo = (e) => W.mails.filter((m) => m.to === e)
     const act = async (p, sel, not) => { try { return await click(p, sel, not) } catch { return state(p) } }
     const shot = (p, name) => process.env.SHOTS ? p.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true }) : null
@@ -892,6 +892,31 @@ try {
       ok(!!(await W.store(x.e)).get('pend') && s[1] === 'no-answer' && /may have gone through/.test(said) && /delete no passkey/.test(said) && !/Nothing changed/.test(said) && await x.p.locator('#failed-unused').isHidden(), `an addition that waits at the directory (${how}): the page says it does not know, and to delete no passkey (${s})`)
     }
     twist = null
+    { // restored from an older copy than the log knows (server/directory/src/restore.js)
+      await reset(); const q = await fresh(), qe = addr('lok'); await setUp(q, qe)
+      ;(await W.store(qe)).set('locked', { from: 1, later: [], told: true })
+      await plant(q, null); await q.goto(`${S}/account`); await settled(q)
+      s = await act(q, '#signin', ['loading', 'signed-out', 'working'])
+      ok(s[1] === 'locked' && /none works here until the account is reset: go back, and ask for a reset link/.test(await flat(q, '#failed-text')), `an account locked after a restore: sign-in says so, and what to do (${s})`)
+      await q.close()
+    }
+    x = await withList('bak'); await prove(x.p); await makeOther(x)
+    const b0 = await snap(x.e)
+    W.env.BACKUPS.down = true // the directory cannot save safely (backup.js): it refuses by itself
+    s = await act(x.p, '#add-approve', ['add-approve', 'working'])
+    ok(s[0] === 'failed' && s[1] === 'backup' && /cannot save changes safely right now, so it refused this one. Nothing changed/.test(await flat(x.p, '#failed-text')) && await x.p.locator('#failed-unused').isVisible() && (await snap(x.e)) === b0, `the backup cannot be reached: refused in words, the new passkey is unused, nothing changed (${s})`)
+    for (const [kind, page, done] of [['setup', '/setup', 'confirm'], ['reset', '/reset', 'waiting']]) {
+      const q = await fresh(), qe = addr(`bak${kind}`)
+      if (kind === 'reset') { W.env.BACKUPS.down = false; await setUp(await fresh(), qe); W.env.BACKUPS.down = true }
+      await q.goto(await mailedLink(kind, qe)); await settled(q); await click(q, '#make', ['loading', 'ready', 'working'])
+      const f = [await state(q), await q.locator('#why-backup').isVisible(), await flat(q, '#why-backup')], none = !(await W.store(qe)).get(kind === 'setup' ? 'head' : 'pend')
+      W.env.BACKUPS.down = false
+      await click(q, '#retry', ['failed']); await click(q, '#make', ['ready', 'working'])
+      const f2 = await state(q)
+      ok(f[0][1] === 'backup' && f[1] && /Your link still works: try again/.test(f[2]) && none && f2[0] === done, `${page} while the backup cannot be reached: says so, nothing is made, and the same link works a little later (${f[0]}; ${f2})`)
+      await q.close(); W.env.BACKUPS.down = true
+    }
+    W.env.BACKUPS.down = false
     x = await twoOf('ros')
     const ros1 = (await parseRos((await W.store(x.e)).get('link:00000000').ros)).value.members[0].pub
     await act(x.p, await removeBtn(ros1), ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
