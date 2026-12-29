@@ -17,7 +17,9 @@ const F: any = await sharedBook(); F.sheets = F.sheets.filter((s: any) => s.id =
 F.sheets.push({ id: 'z', name: 'Z', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }], data: { n: { enc: 'raw', v: ['2', 'Bo', '007'] } } })
 const prng = (a: number) => (): number => { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 const own = (w: any): any[] => copy(w.session.log.filter((o: any) => o.a === w.session.actor)), T = (w: any): any => w.doc.sheets.find((s: any) => s.id === 't'), C = (w: any): any => T(w).columns.find((c: any) => c.id === 'b')
-const V: Array<[string, any[]]> = [['text', ['2', '007', 'x', '4']], ['number', [2, '12%', '007', 5]], ['money', [2, 3.5, 4, 5]], ['percent', [0.5, 1, 2, 0.12]], ['bool', [true, false, true, 'x']], ['text', ['2', '3', '2', '3']], ['date', ['2024-03-01', '2024-03-02', 'x', null]]]
+const V: Array<[string, any[]]> = [['text', ['2', '007', 'x', '4']], ['number', [2, '12%', '007', 5]], ['money', [2, 3.5, 4, 5]], ['percent', [0.5, 1, 2, 0.12]], ['bool', [true, false, true, 'x']], ['text', ['2', '3', '2', '3']], ['date', ['2024-03-01', '2024-03-02', 'x', null]],
+  // (with empty cells: a value typed in one of them was lost when a colleague took a type back)
+  ['number', [2, null, null, 5]], ['text', [null, 'x', null, '4']], ['bool', [null, true, null, null]]]
 const TO = ['text', 'number', 'money', 'percent', 'bool', 'date', 'enum'], KIND = ['link', 'multi', 'url', null]
 const RUNS = Number(process.env.RUNS ?? 6000), ONLY = Number(process.env.ONLY ?? 0), FROM = ONLY || Number(process.env.FROM ?? 1), PEOPLE = Number(process.env.PEOPLE ?? 2), GONE = !!process.env.GONE
 const real = Math.random, warn = console.warn; if (!ONLY) console.warn = () => {}

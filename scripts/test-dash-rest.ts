@@ -19,18 +19,22 @@ const RUNS = Number(process.env.RUNS ?? 1500), ONLY = Number(process.env.ONLY ??
 const ROWS = [1, 2, 3], COLS = ['b', 'c']
 const book = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
   { id: 'z', name: 'Z', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }], data: { n: { enc: 'raw', v: ['Kim', 'Bo'] } } },
-  { id: 't', name: 'T', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'b', name: 'B', type: 'number' }, { id: 'c', name: 'C', type: 'text' }], data: { b: { enc: 'raw', v: [1, 2, 3] }, c: { enc: 'raw', v: ['Kim', 'x', '7'] } } }] })
+  { id: 't', name: 'T', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'b', name: 'B', type: 'number' }, { id: 'c', name: 'C', type: 'text' }], data: { b: { enc: 'raw', v: [1, null, 3] }, c: { enc: 'raw', v: ['Kim', null, '7'] } } }] })
+/** …one of them with many rows: a fill, a block that is pasted, and their undos are of thousands of cells */
+const MANY = 6000, wide = (): Any => { const x = book(), t = x.sheets[1]; t.rids = [[1, MANY]]; t.nextRid = MANY + 1; for (const c of COLS) t.data[c].v = Array.from({ length: MANY }, (_, i) => t.data[c].v[i] ?? null); return x }
+const BIG = Number(process.env.BIG ?? 6)
 const ACTS = 'type type type type undo undo undo redo row row col kind asText dataset fix'.split(' ')
 
-function life(seed: number): { most: number; why: string | null } {
+function life(seed: number, big = false): { most: number; why: string | null } {
   const { R, I } = dice(seed), say = (...x: unknown[]): void => { if (ONLY) console.log(...x) }
   const n = 3 + I(2), names = ['Ann', 'Bob', 'Cat', 'Dan'].slice(0, n), all: Any[] = [], box = new Map<Any, Any[]>(), log: Any[] = [], touched = new Set<string>()
   const join = (p: Any): Any => { all.push(p); box.set(p, []); return p }
-  for (const x of names) { const p = join(new Person(x, book())); p.sync.lamport = I(4) * 5 }
+  for (const x of names) { const p = join(new Person(x, big ? wide() : book())); p.sync.lamport = I(4) * 5 }
   const send = (p: Any): number => { const m = p.mail(); log.push(...m); for (const q of all) if (q !== p && m.length) box.get(q)!.push(copy(m)); if (m.length) say('   ', p.name, JSON.stringify(m).slice(0, 400)); return m.length }
   const hear = (p: Any): boolean => { const m = box.get(p)!.shift(); if (m) p.hear(m); return !!m }
   let k = 0
   const act = (p: Any): void => {
+    if (big && R() < 0.4) { const t = p.sh('t'), at = 1 + I(1000), l = Array.from({ length: R() < 0.5 ? MANY - 1000 : 300 }, (_, i) => at + i), cs = R() < 0.5 ? COLS : [COLS[I(2)]]; if (!t?.columns || cs.some((c) => t.columns.find((x: Any) => x.id === c)?.kind === 'link')) return; const on = cs.filter((c) => t.columns.some((x: Any) => x.id === c)), v = `${p.name}${++k}`, live = new Set(t.rids.flatMap(([a, m]: Any) => Array.from({ length: m }, (_, i) => a + i))), rids = l.filter((x) => live.has(x)); say(p.name, 'fills', on, rids.length); if (on.length && rids.length) p.c(on.map((c) => ({ op: 'setCells', sheet: 't', col: c, rids, v: rids.map(() => v) }))); on.forEach((c) => touched.add(`${c} many`)); return }
     const t = p.sh('t'), what = ACTS[I(ACTS.length)], c = COLS[I(2)], rid = ROWS[I(3)], col = t?.columns?.find((x: Any) => x.id === c), here = t?.rids?.flatMap(([a, m]: Any) => Array.from({ length: m }, (_, i) => a + i)).includes(rid)
     say(p.name, what, c, rid)
     try {
@@ -87,7 +91,7 @@ const ok = (c: boolean, m: string, more?: unknown): void => { if (!c) failed++; 
     [[true, false, true], 'bool', 'a:1=x | b:1=y b:U a:U', [true, false, true], true], [[2, 3, 4], 'number', 'b:2=x | c:away c:U b:U', [2, 3, 4], true], [[2, 3, 4], 'number', 'b:1=9 b:U a:1=8 | a:U', [2, 3, 4]], [[2, 3, 4], 'number', 'a:1=x b:1=y | b:U', ['x', 3, 4]],
     // what an undo said is known to a file and to a state, also long after; and an undo leaves what a colleague typed, however many there are, while what is done again is one's own
     [['2', '3', '7'], 'text', 'a:2=x | a:U b:2=y | c! b:U', ['2', '3', '7']], [['2', '3', '7'], 'text', 'a:2=x | a:U b:2=y T S b:U', ['2', '3', '7']],
-    [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y a:1=z | b:U b:U', ['z', 3, 'p']], [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y b:1=w a:1=z | b:U | b:U | b:U', ['z', 3, 'p'], true], [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y a:1=z | b:U b:U b:R b:R', ['y', 3, 'p']],
+    [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y a:1=z | b:U b:U', ['z', 3, 'p']], [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y b:1=w a:1=z | b:U | b:U | b:U', ['z', 3, 'p'], true], [[2, 3, 4], 'number', 'a:1=x a:U b:1=y | b:U', [2, 3, 4]], [[2, 3, 4], 'number', 'a:1=p a:1=q a:U b:1=y | b:U', ['p', 3, 4]], [[2, 3, 4], 'number', 'a:3=p b:1=x b:1=y a:1=z | b:U b:U b:R b:R', ['y', 3, 'p']],
   ] as Any) { const l = one(start, type, acts, byState); ok(l.every((v) => JSON.stringify(v) === JSON.stringify(want)), `${acts}${byState ? ', and in the end by state' : ''}: ${JSON.stringify(want)} for all three`, l) }
   // one person: a value in a column of another type is what it was after any other type or kind and back
   const { setColumnType } = await import('../dash/src/store.ts') as Any, { readAs } = await import('../dash/src/cellprops.ts') as Any
@@ -101,10 +105,26 @@ const ok = (c: boolean, m: string, more?: unknown): void => { if (!c) failed++; 
       const [p, q] = ['a', 'b'].map((x) => { const p = new Person(x, book()), c = p.sh('t').columns[0]; c.type = c.seen = type; p.sh('t').data.b.v = [null, null, null]; return p }), put = (x: Any): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [x] }), hear = (): void => q.hear(p.mail()), see = (when: string): void => { for (const w of [p, q]) if (w.sh('t').data.b.v[0] !== v) wrong.push(`${JSON.stringify(v)} in ${type}, ${when}: ${JSON.stringify(w.sh('t').data.b.v[0])}`) }
       put(v); hear(); see('put in'); put('w'); p.store.undo(); hear(); see('typed over and undone'); setColumnType(p.store, 't', 'b', to, () => {}, readAs); hear(); p.store.undo(); hear(); see(`made ${to} and undone`) }
     ok(!wrong.length, 'a text among days, checkboxes or numbers that is meant as text stays text', wrong) }
+  // a value typed in an empty cell, or in one that holds something, while a colleague gives the column another type or kind and takes that back
+  { const wrong: string[] = []; for (const type of ['number', 'date', 'bool', 'text']) for (const to of ['text', 'number', 'date', 'enum', 'multi', 'url', 'link'].filter((x) => x !== type)) for (const [start, v] of [[null, 5], [null, 'Kim'], [2, 5], [null, true]] as Any) for (const heard of [false, true]) {
+      const [a, b] = ['a', 'b'].map((x) => { const p = new Person(x, book()), c = p.sh('t').columns[0]; c.type = c.seen = type; p.sh('t').data.b.v = [start, null, null]; return p }), talk = (): void => { for (let i = 0; i < 4; i++) { const m = a.mail(), o = b.mail(); if (m.length) b.hear(m); if (o.length) a.hear(o) } }
+      a.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [v] }); const was = JSON.stringify(a.sh('t').data.b.v[0]); if (heard) talk(); const n = b.store.undoStack.length
+      if (['multi', 'url', 'link'].includes(to)) b.c(kindPatches(b.store.doc, b.sh('t'), b.sh('t').columns[0], to, { to: 'z' })); else setColumnType(b.store, 't', 'b', to, () => {}, readAs)
+      if (b.store.undoStack.length === n) continue
+      talk(); b.store.undo(); talk(); const at = [a, b].map((p) => { const d = p.sh('t').data.b; return JSON.stringify(d.enc === 'dict' ? d.dict[d.idx[0]] ?? null : d.v[0]) }); if (at.some((x) => x !== was)) wrong.push(`${was} over ${JSON.stringify(start)} in ${type}, made ${to}${heard ? ' after hearing it' : ''} and undone: ${at.join(' and ')}`) }
+    // …and when a third has made it choices meanwhile
+    { const [a, b, c] = ['a', 'b', 'c'].map((x) => { const p = new Person(x, book()); p.sh('t').columns[0].seen = 'number'; return p }); setColumnType(a.store, 't', 'b', 'enum', () => {}, readAs); setColumnType(a.store, 't', 'b', 'money', () => {}, readAs); b.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: ['007'] }); c.c(kindPatches(c.store.doc, c.sh('t'), c.sh('t').columns[0], 'multi', {}))
+      const m = [a, b, c].map((p) => p.mail()); [a, b, c].forEach((p, i) => m.forEach((l, j) => { if (i !== j) p.hear(copy(l)) })); a.store.undo(); const u = a.mail(); b.hear(copy(u)); c.hear(copy(u)); for (const p of [a, b, c]) { const x = JSON.stringify(p.sh('t').data.b.v[0]); if (x !== '["007"]') wrong.push(`007 in a column that a third has made choices, and a type before that undone: ${x}`) } }
+    ok(!wrong.length, 'what a colleague typed stays when a type or a kind is taken back, also in an empty cell', wrong.slice(0, 12)) }
+  // somebody who has not heard of an undo cannot answer what stood there before
+  { const [a, b, c] = ['a', 'b', 'c'].map((x) => new Person(x, book())), put = (p: Any, v: Any): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [v] }), see = (): Any[] => [a, b, c].map((p) => p.sh('t').data.b.v[0])
+    put(a, 77); const m = a.mail(); b.hear(m); c.hear(m); a.store.undo(); const undo = a.mail(); put(b, 88); const w = b.mail(); a.hear(w); c.hear(w); b.merge(new Person('a', copy(a.store.doc), copy(a.sync.toJSON()))); b.store.undo(); const o = b.mail(); c.hear(o); asked([b, c]); const waits = b.sync.wants.length; c.hear(undo); a.hear(o)
+    for (let i = 0; i < 3; i++) { asked([a, b, c]); const l = [a, b, c].map((p) => p.mail()); [a, b, c].forEach((p, i) => l.forEach((x, j) => { if (i !== j && x.length) p.hear(copy(x)) })) }
+    ok(waits === 1 && see().every((v) => v === 1), 'a colleague who has not heard of an undo answers with the value that was taken back: that is no answer, and in the end all show what stood there before', [waits, see()]) }
   // …and an undo of many cells is known whole from a state
-  { const N = 6000, d = (): Any => { const x = book(); x.sheets[1].rids = [[1, N]]; x.sheets[1].nextRid = N + 1; for (const c of COLS) x.sheets[1].data[c] = { enc: 'raw', v: Array(N).fill(c === 'b' ? 1 : 'x') }; return x }, [a, b] = ['a', 'b'].map((x) => new Person(x, d())), all = Array.from({ length: N }, (_, i) => i + 1), fill = (p: Any, v: number): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: all, v: all.map(() => v) }), state = (p: Any): Any => new Person(p.name, copy(p.store.doc), copy(p.sync.toJSON()))
-    fill(a, 77); b.hear(a.mail()); a.store.undo(); fill(b, 88); b.merge(state(a)); a.merge(state(b)); a.mail(); b.mail(); b.store.undo(); for (let i = 0; i < 6; i++) { a.hear(b.mail()); b.hear(a.mail()); asked([a, b]) }
-    const n = [a, b].map((p) => { const x = p.sh('t').data.b; return all.filter((_, i) => (x.enc === 'dict' ? x.dict[x.idx[i]] : x.v[i]) !== 1).length }); ok(n.every((x) => !x), `6,000 cells filled and taken back by one, filled by the other meanwhile, exchanged by state, and taken back too: as before, for both`, n) }
+  for (const [N, how] of [[6000, 'exchanged by state'], [25000, 'exchanged by state'], [25000, 'neither having heard of the other']] as Any) { const d = (): Any => { const x = book(); x.sheets[1].rids = [[1, N]]; x.sheets[1].nextRid = N + 1; for (const c of COLS) x.sheets[1].data[c] = { enc: 'raw', v: Array(N).fill(c === 'b' ? 1 : 'x') }; return x }, [a, b] = ['a', 'b'].map((x) => new Person(x, d())), all = Array.from({ length: N }, (_, i) => i + 1), fill = (p: Any, v: number): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: all, v: all.map(() => v) }), state = (p: Any): Any => new Person(p.name, copy(p.store.doc), copy(p.sync.toJSON()))
+    fill(a, 77); b.hear(a.mail()); a.store.undo(); fill(b, 88); if (how === 'exchanged by state') { b.merge(state(a)); a.merge(state(b)); a.mail(); b.mail() } b.store.undo(); for (let i = 0; i < 6; i++) { a.hear(b.mail()); b.hear(a.mail()); asked([a, b]) }
+    const n = [a, b].map((p) => { const x = p.sh('t').data.b; return all.filter((_, i) => (x.enc === 'dict' ? x.dict[x.idx[i]] : x.v[i]) !== 1).length }); ok(n.every((x) => !x), `${N} cells filled and taken back by one, filled by the other meanwhile, ${how}, and taken back too: as before, for both`, n) }
   // what was taken back is in no state and in no file; nobody can take back what another person wrote; and many undos in a large dataset take no time
   { const p = new Person('a', book()), set = (v: Any): void => p.c({ op: 'setCells', sheet: 't', col: 'b', rids: [1], v: [v] }); set('SECRET'); set('x'); p.store.undo(); p.store.undo(); ok(!JSON.stringify(p.sync.toJSON()).includes('SECRET'), 'a text typed over, and both taken back: it is in no state') }
   // …and where somebody has typed since, only that there was an undo is said, to a colleague, a file and whoever only reads, at once and for good; a colleague's undo asks for what stands instead
@@ -118,6 +138,7 @@ const ok = (c: boolean, m: string, more?: unknown): void => { if (!c) failed++; 
 const bad: string[] = []; let most = 0
 for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) { const x = life(seed); most = Math.max(most, x.most); if (x.why) bad.push(`${seed}: ${x.why}`) }
 console.log(`  ${bad.length ? 'FAIL' : 'ok  '}  ${ONLY ? 1 : RUNS} lives of three and four people: silent after the last act, and the same for all (${bad.length} were not; the most that was said is ${Math.round(most * 100)}% of what is allowed)`)
+{ const apart: string[] = []; for (let seed = FROM; !ONLY && seed < FROM + BIG; seed++) { const x = life(seed, true); if (x.why && !/edits after the last act/.test(x.why)) apart.push(`${seed}: ${x.why}`) } ok(!apart.length, `${BIG} lives with thousands of cells filled, pasted and taken back: silent, and the same for all`, apart.map((x) => x.slice(0, 300))) }
 for (const x of bad.slice(0, 5)) console.log(`        ${x.slice(0, 1600)}`)
 console.log(`\n${bad.length || failed ? 'FAILED' : 'ok'}`)
 process.exit(bad.length || failed ? 1 : 0)
