@@ -6811,13 +6811,15 @@ export class DashSync {
     for (const [at, m] of this.mine) {
       const i = at.indexOf(' '), n = at.slice(0, i), k = at.slice(i + 1), sh = nodeSheet(n), rid = Number(nodeTail(n)), c = keyCol(k), t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c)
       if (!t || !col || col.formula || !t.data[c] || !rleHas(t.rids, rid)) continue
-      const x = this.reg(n, k), over = [this.rowNames(n, c) ? n : '', colNode(sh, c), shNode(sh)].flatMap((y) => (this.births[y] && regNewer(this.births[y], m.x.r) ? [y] : [])).sort((p, q) => cmpReg(this.births[q], this.births[p]))[0]
-      if (x && !(over && regNewer(this.births[over], x))) {
-        const o = this.ageOf(n, k) ?? x, same_ = o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1]
+      const x = this.reg(n, k), since = [n, colNode(sh, c), shNode(sh)], o = this.ageOf(n, k) ?? x
+      // (what somebody has put back may be as old as the row or the column that they had put back before)
+      const over = since.find((y) => o && this.births[y] && cmpReg(this.births[y], o) === 0) ?? since.filter((y) => (y !== n || this.rowNames(n, c)) && this.births[y] && regNewer(this.births[y], m.x.r)).sort((p, q) => cmpReg(this.births[q], this.births[p]))[0]
+      if (x && o && !(over && (cmpReg(this.births[over], o) === 0 || regNewer(this.births[over], x)))) {
+        const same_ = o[0] === m.x.r[0] && o[1].split('!')[0] === m.x.r[1]
         if (same_) continue
-        if (regNewer(o, m.x.r)) { this.mine.delete(at); continue } // (somebody has typed there since)
+        if (regNewer(o, m.x.r)) continue // (somebody has typed there since. They may take it back, and have not heard of this)
       } else if (!over || this.births[over][1] === this.actor || this.births[over][1] === m.x.r[1]) continue
-      else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : undefined; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) { if (hv) this.mine.delete(at); continue } }
+      else { const e = this.knew.get(over), hv = e && cmpReg(e.r, this.births[over]) === 0 ? e.hv : undefined; if (!hv || (hv[m.x.r[1]] ?? 0) >= m.s) continue }
       for (const op of cellOps({ a: m.x.r[1], s: m.s, l: m.x.r[0], sh }, c, [[rid, m.x]])) this.late.push({ op, g: { r: [0, ''], l: 0, hv: {} } })
     }
   }
