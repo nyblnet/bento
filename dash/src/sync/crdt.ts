@@ -1558,6 +1558,7 @@ export class DashSync {
   /** Values that were taken from their registers, put back. One that came with its row has the row's own stamp. */
   private giveCells(doc: DashDoc, ops: readonly Op[], res: ApplyResult): void {
     this.given = true
+    this.buriedNow ||= ops.some((o) => o.op === 'cell' && !!this.tombs[rowNode(o.sh, o.rids[0])]) // (it may be the name of a record that is back)
     try { for (const o of ops) this.applyEffect(doc, o, res) } finally { this.given = false }
   }
   private given = false
