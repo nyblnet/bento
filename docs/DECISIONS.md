@@ -25597,6 +25597,8 @@ Guarded by `scripts/test-dash-nothing-blank.ts`.
   the place of (`saw`), so that nobody is told of what was done on purpose. An answer to a question for a value says how old the value is, so that one that was taken back is no answer.
 - **An undo is remembered as one thing,** never cell by cell with a limit of cells: copies that forget others first stay different.
 - **Tried and taken out:** a stamp just after the old one for the values of a row that is put back. Where a column is put back at the same moment it is newer than all of them, and the cells were blank.
+- **The limit for a sync state in a file is 16 MB** (it was 2 MB), and what many rows have in common is said once there (`rows`, docs/dash-collab.md §6.6). A copy whose file goes without its state cannot take part
+  as before, so that must stay rare; the edits that nobody else has go into the file in any case.
 - Sync version 8: no dash has been published.
 
 Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives.

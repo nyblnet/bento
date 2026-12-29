@@ -8,7 +8,7 @@
 // What somebody took back does not count, and what was there before it does again.
 
 import { SyncSession } from './dash-live-room.ts'
-const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/import.ts') as any
+const { readBack = (v: unknown): unknown => v, optionsIn = (): string[] => [] } = await import('../../dash/src/import.ts') as any
 const { rowLabel } = await import('../../dash/src/links.ts') as any
 
 type Reg = [number, string]
@@ -143,6 +143,10 @@ export class Typed {
     if (recs && recs.length > 1 && other && joined(recs).includes(other)) return true
     // (…or other records that are called just the same in the edits that made them links: by the name alone nobody can tell them apart)
     if (Array.isArray(x.v) && Array.isArray(is) && [x.v, is].every((l) => l.length > 0 && l.every((q) => typeof q === 'number'))) { const said = (l: number[]): string[] => l.map((q) => [...new Set([...this.all.values()].flatMap(({ o }) => (o.op === 'cell' && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? [o.names?.[o.col]?.of?.[q]] : [])).filter(Boolean))].sort().join('|')).sort(); const a = said(x.v), b = said(is); if (a.every(Boolean) && a.join('\u001f') === b.join('\u001f') && [...this.all.values()].some(({ o }) => o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) && JSON.stringify(o.v[o.rids.indexOf(x.rid)]) === JSON.stringify(is))) return true }
+    // (…or without those that nobody ever gave a name, once the column was none of links for a while: a text says names only)
+    if (Array.isArray(x.v) && Array.isArray(is) && is.length > 0 && [x.v, is].every((l) => l.every((q) => typeof q === 'number')) && is.every((q) => (x.v as unknown[]).includes(q)) && x.v.every((q) => is.includes(q) || Object.values(this.all.get(`${x.r[1]}:${x.s}`)?.o.names ?? {}).some((y: any) => y?.of?.[q as number] === '')) && [...this.all.values()].some(({ o }) => o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) && typeof o.v[o.rids.indexOf(x.rid)] === 'string')) return true
+    // (a text with a comma that an undo put back while the column was choices: it says those choices, and has a space after the comma since)
+    if (typeof x.v === 'string' && is === optionsIn(x.v).join(', ') && [...this.all.values()].some(({ o, undo }) => undo && o.op === 'cell' && o.from && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) && JSON.stringify(o.v[o.rids.indexOf(x.rid)]) === JSON.stringify(optionsIn(x.v)))) return true
     // (…as choices, each name with its commas)
     if (Array.isArray(x.v) && Array.isArray(is) && x.v.length > 0 && x.v.every((q) => typeof q === 'number') && is.every((q) => typeof q === 'string') && joined(x.v as number[]).some((y) => parts(y).join() === is.join())) return true
     // (a text that was made links to the records it names, and a text again: what they are called by then, without those that were deleted)

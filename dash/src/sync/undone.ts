@@ -43,13 +43,14 @@ export class Undone {
   constructor(read: (op: CellOp, i: number) => Val) { this.read = read }
   get size(): number { return this.all.size + this.bare.size }
   get told(): IterableIterator<Told> { return this.bare.values() }
-  has(sh: string, col: string, rid: number, w: Reg): boolean { const k = keyOf(sh, col, w), b = this.bare.get(k); return (!!b && within(b.runs, rid)) || !!this.at.get(k)?.some((u) => place(u.rids, rid) >= 0) }
+  has(sh: string, col: string, rid: number, w: Reg): boolean { const k = keyOf(sh, col, w), b = this.toldOf(sh, k, w, rid); return !!b || !!this.at.get(k)?.some((u) => place(u.rids, rid) >= 0) }
   get(sh: string, col: string, rid: number, w: Reg): Instead | undefined {
     const k = keyOf(sh, col, w)
     for (const u of this.at.get(k) ?? []) { const p = place(u.rids, rid); if (p >= 0) return { x: this.read(u.op, u.i[p]), o: u.o[p], by: [u.op.a, u.op.s, u.op.l] } }
-    const b = this.bare.get(k)
-    return b && within(b.runs, rid) ? { o: [0, ''], by: ['', 0, 0] } : undefined
+    return this.toldOf(sh, k, w, rid) ? { o: [0, ''], by: ['', 0, 0] } : undefined
   }
+  /** (`col` empty: of a dataset that was deleted then, whose columns nobody says; a stamp is of one edit, and that is of one column) */
+  private toldOf(sh: string, k: string, w: Reg, rid: number): boolean { return [k, keyOf(sh, '', w)].some((x) => { const b = this.bare.get(x); return !!b && within(b.runs, rid) }) }
   /** (what is known already is not kept twice: every state says it again) */
   private add(u: Undo): void {
     const key = keyOf(u.sh, u.col, u.w), l = this.at.get(key) ?? []

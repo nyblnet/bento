@@ -12,6 +12,7 @@ import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet, Sheet } from '../model.ts'
 import { readLines } from './lines.ts'
 import { rowCount } from './check.ts'
+import { unfoldRows, type RowRun } from './runs.ts'
 import { LOCAL_ONLY_DOC_KEYS, MAX_L, READS_V, SYNC_V, hasUnsafeKeys, isBook, isNaming, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
@@ -82,6 +83,8 @@ export function sameContent(x: DashDoc, y: DashDoc): boolean {
 export interface SavedSync extends SyncStateJSON {
   /** `contentHash` of the document it was saved with */
   h?: string
+  /** which edit stands in which cells of a dataset, in runs of rows (runs.ts). `readState` writes them out */
+  rows?: RowRun[]
   /** edits the relay is not known to hold, for the next time this copy is live */
   log?: Op[]
 }
@@ -118,7 +121,9 @@ const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) &
  */
 export function readState(given: unknown): SavedSync | null {
   if (!obj(given)) return null
-  const before = leftOut.count, j: Bag = { ...given }
+  const whole = unfoldRows(given)
+  if (!whole) return null
+  const before = leftOut.count, j: Bag = { ...whole }
   for (const [k, y] of Object.entries({
     pending: obj(j.pending) ? Object.fromEntries(Object.entries(j.pending).map(([n, l]): [string, unknown] => [n, goodOps(l)]).filter(([, l]) => !Array.isArray(l) || l.length)) : j.pending, log: goodOps(j.log),
     stash: goodIn(j.stash, (e) => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (e.in === undefined || typeof e.in === 'string') && (e.as === undefined || isNaming(e.as))), gaps: goodIn(j.gaps, reg), asTyped: goodIn(j.asTyped, typed),

@@ -437,9 +437,17 @@ entries in the sync state, and in `collab.sync` if the file is saved during the
 session. Bulk data arrives through IMPORT in practice, and import creates a
 whole SHEET, whose insert carries its rows wholesale for one op.
 
-The session refuses to stamp a sync state larger than `SYNC_STAMP_BUDGET`
-(2 MB) into the file; only the clock goes in. Such a copy rejoins as a fresh adopt: it loses two-way
-fork merge and loses nothing else.
+What many rows have in common is said once in a FILE (`rows`, `runs.ts`, 2026-12-29): which edit stands in the cells of a
+column, and which one put rows in or took them out, as runs of rows. `foldRows` writes it, `readState` writes it out again, at
+most 2,000,000 cells. In the window, in a snapshot and between copies every cell says it by itself, as before. 10,000 rows
+of four columns brought back by an undo are 0.5 MB and were 2.3; 100,000 are 5 MB, and open in about two seconds.
+
+The session refuses to stamp a sync state larger than `SYNC_STAMP_BUDGET` (16 MB, and 2 MB before that) into the file. Then
+the clock goes in, and THE EDITS THAT NOBODY ELSE HAS (`log`), whatever their size: without them the person saw what they had
+typed away from the room, and nobody else ever did. Such a copy rejoins as a fresh adopt, which is no whole answer: it knows
+what is in the workbook and not since when, so what others deleted or moved meanwhile may stay in it, and its copy and theirs
+differ until somebody opens a newer file. (`CUT=0.3 node scripts/test-dash-sync-apart.ts --lives` lets files go without their
+state. Taking the room's state whole in place of its own was tried and lost more.) So it must stay rare.
 
 ### 6.7 Ops too large for the relay
 
@@ -491,7 +499,7 @@ block has arrived. A sync state is still O(edits).
 
 **Where a line is written down.** On the sheet itself, `CanvasSheet.lines`, in every file,
 shared or not. Not in `collab.sync`: an unshared file has none, an earlier build drops it, and
-past 2 MB it is left out. A field of a sheet that a build does not know is kept by every
+past the limit for files (§6.6) it is left out. A field of a sheet that a build does not know is kept by every
 build, and no earlier build can move a spreadsheet's rows, so it stays true. It holds no text.
 About 40 bytes an insert or delete; rows deleted one after another are one entry.
 
@@ -599,7 +607,7 @@ Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the
    meanwhile is newer than it, in every copy, and nobody has to come back to repair it. When it was written is still in the stamp (`whenOf`), for the names of records.
 3. **An undo is as old as what it puts back** (`from`) **and says what it takes back** (`back`). What a colleague typed under the value that is taken back shows again (`beneath`). Whoever hears
    later of a value that was taken back, in somebody else's undo or in an old file, reads what stands instead (`withdrawn`, `takeOut`), by itself and at once. Only the writer of a value can take it back. A state and a file say it too, never with a value that was itself taken back. Where somebody
-   has typed since they say only that it was (`taken`: which cell, which stamp), and neither what was taken back nor what stood there: whoever comes to need that asks for it, as for any value that is missing (`gaps`), and that the cell is empty is an answer. An undo is remembered as one thing, never cell by cell with a limit of cells (`undone.ts`): each copy forgot others first, and they stayed different. A state says all of them, as rows in runs; of more than 20,000 cells what stands instead is asked for. Whoever answers says how old the value is, and one that was itself taken back is no answer: it is asked for again. Done again it is new. A row that is put back says what is in it as cells, each with its age, as a column does, and never in the insert, which is new: whoever hears of it needs nobody who deleted it to know what was taken back or typed over meanwhile. An undo that finds a colleague's value there, because the one before it brought that back, leaves it. An undo of a value whose row or column is deleted at that moment is refused, and says so: the value is there when the row is back.
+   has typed since they say only that it was (`taken`: which cell, which stamp), and neither what was taken back nor what stood there: whoever comes to need that asks for it, as for any value that is missing (`gaps`), and that the cell is empty is an answer. It is said for rows, columns and datasets that are deleted, too, since somebody who has not heard of the undo may bring them back; of a deleted dataset without the column, whose id may be made from its name (a stamp is of one edit, and that is of one column), also in the edits of it that a file keeps for later (`un`). An undo is remembered as one thing, never cell by cell with a limit of cells (`undone.ts`): each copy forgot others first, and they stayed different. A state says all of them, as rows in runs; of more than 20,000 cells what stands instead is asked for. Whoever answers says how old the value is, and one that was itself taken back is no answer: it is asked for again. Done again it is new. A row that is put back says what is in it as cells, each with its age, as a column does, and never in the insert, which is new: whoever hears of it needs nobody who deleted it to know what was taken back or typed over meanwhile. An undo that finds a colleague's value there, because the one before it brought that back, leaves it. An undo of a value whose row or column is deleted at that moment is refused, and says so: the value is there when the row is back.
 4. **What I typed, and what somebody who had not heard of it has covered with an older state, my window writes again** (`mine`, `mineAgain`): a row, a column or a dataset that is
    put back, an undo. It says how far its author had heard (`hv`, in a state `knew`). It comes to rest by four rules: only what its own person typed; into what is there by now;
    only over what had not heard of it; never over what another person typed. The person's own file says which cells they typed in, by stamp and without the values, so it holds after closing and opening:

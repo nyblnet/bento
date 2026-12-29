@@ -592,13 +592,13 @@ export type Rle = Array<[number, number]>
 
 const rleCount = (rle: Rle): number => rle.reduce((n, [, c]) => n + c, 0)
 
-const rleExpand = (rle: Rle): number[] => {
+export const rleExpand = (rle: Rle): number[] => {
   const out: number[] = []
   for (const [start, count] of rle) for (let i = 0; i < count; i++) out.push(start + i)
   return out
 }
 
-const rleCompress = (flat: number[]): Rle => {
+export const rleCompress = (flat: number[]): Rle => {
   const out: Rle = []
   for (const rid of flat) {
     const tail = out[out.length - 1]
@@ -719,8 +719,16 @@ export interface OpBase {
  *  delete the key — the one spelling of a delete, because `JSON.stringify`
  *  erases `{k: undefined}` and a delete that evaporates on the wire lands on
  *  one replica only (rowcol.ts met this hazard twice and says so). */
-/** `of`: it stands for something written on this sheet, which was deleted before the file it comes from was saved (session.ts `stampInto`) */
-export interface SetOp extends OpBase { op: 'set'; n?: string; k: string; v?: unknown; of?: string }
+/** `of`: it stands for something written on this sheet, which was deleted before the file it comes from was saved (session.ts `stampInto`). `un`: that was an undo
+ *  of values of its author, and these are the stamps that it took back, and the rows */
+export interface SetOp extends OpBase { op: 'set'; n?: string; k: string; v?: unknown; of?: string; un?: Array<[number, string, Array<[number, number]>]> }
+/** what an undo of values took back: the stamps, and the rows of each, without the column */
+export function takesBack(o: Op): NonNullable<SetOp['un']> {
+  if (o.op !== 'cell' || !o.back) return []
+  const by = new Map<string, { w: Reg; l: number[] }>()
+  writtenAt({ l: o.l, a: o.a, from: o.back } as Op, o.rids.length).forEach((w, i) => { if (w[1].split('!')[0] === o.a) (by.get(`${w[0]}`) ?? by.set(`${w[0]}`, { w: [w[0], o.a], l: [] }).get(`${w[0]}`)!).l.push(o.rids[i]) })
+  return [...by.values()].map(({ w, l }) => [w[0], w[1], rleCompress(l.sort((x, y) => x - y)) as Array<[number, number]>])
+}
 
 /** cell VALUES for one column: per-(row, column) LWW. Many rids per op because
  *  a paste or a fill-down is one gesture and must be one undo step, one op. */
@@ -991,6 +999,8 @@ export class DashSync {
   private attic: Record<string, Sheet> = {}
   backs: Record<string, Reg> = {}
   private partial = false
+  /** This copy knows what is in the workbook and not since when: its file had no room for the state (session.ts `stampInto`). */
+  get poor(): boolean { return this.partial }
   /** SyncStateJSON.o; undefined once this document holds something no edit says */
   origin: string | undefined
   /** ops naming a node we have not seen yet, keyed by node id */
@@ -1046,6 +1056,8 @@ export class DashSync {
    * straight after the commit and these are replayed there.
    */
   private bringing = false
+  /** how far the count of each other person had come in what was heard of them edit by edit: what a state brought is not in it, as it does not say */
+  private upTo: Record<string, number> = {}
   /** …and what was in rows that are put back */
   private localBack: Array<{ sh: string; col: string; rids: number[]; vals: unknown[]; said: Reg }> = []
   private localRows: Array<{ sh: string; rid: number; birth: Reg; named: string[]; vals: Record<string, unknown> }> = []
@@ -1577,7 +1589,7 @@ export class DashSync {
       const op = opOf(n, k, v, w.r, { in: type ?? undefined, as: names ?? undefined })
       if (!op || isUnsafeOp(op) || !validOp(op)) continue
       this.wanted.delete(at)
-      if (age && isStamp(age, MAX_L) && isVKey(k) && n[0] === 'r') ages.push([`${n} ${k}`, { r: w.r, o: [age[0], age[1]] }])
+      if (age && isStamp(age, MAX_L) && !regNewer([age[0], age[1]], w.r) && isVKey(k) && n[0] === 'r') ages.push([`${n} ${k}`, { r: w.r, o: [age[0], age[1]] }])
       delete this.gaps[n]?.[k]
       if (this.gaps[n] && !Object.keys(this.gaps[n]).length) delete this.gaps[n]
       const g = this.gave.get(n) ?? (n[0] === 'r' ? this.gave.get(colNode(nodeSheet(n), keyCol(k))) : undefined)
@@ -2649,7 +2661,9 @@ export class DashSync {
       if (keep.length) {
         // (an undo writes nothing new: each value is as old as it was)
         const was = keep.map((x) => (this.undoing && tableOf(this.doc, sh)?.data[column.id] ? this.beforeIt(rowNode(sh, x), vKey(column.id)) : this.ageAt(rowNode(sh, x), vKey(column.id)))).map((r, i): Reg => (this.undoing && this.notHere(rowNode(sh, keep[i]), vKey(column.id), r) ? [0, ''] : r)), stamp = this.stamp() // (what somebody has written there and this copy lacks is asked for: the value here is the one before)
+        this.bringing = !!this.undoing
         const c = push<CellOp>({ ...stamp, op: 'cell', sh: sh, col: column.id, rids: keep, v: clone(vals), from: runsOf(was.map((x): Reg => (this.undoing ? x : [stamp.l, stamp.a]))) })
+        this.bringing = false
         said = [c.l, c.a]
         keep.forEach((rid) => this.setReg(rowNode(sh, rid), vKey(column.id), [c.l, c.a]))
         this.replaced(c, was)
@@ -2980,12 +2994,12 @@ export class DashSync {
       if (!g.some((o) => o.s === op.s)) { g.push(op); g.sort((x, y) => x.s - y.s) }
       return
     }
-    this.vv[op.a] = op.s
+    this.vv[op.a] = op.s; this.upTo[op.a] = op.l
     if (this.hear(op.l)) { if ((this.gave.size || this.aged.size) && !this.replaying) this.arrives(op); this.applyEffect(doc, op, res) }
     const g = this.gap[op.a]
     while (g && g.length && g[0].s === this.vv[op.a] + 1) {
       const next = g.shift()!
-      this.vv[op.a] = next.s
+      this.vv[op.a] = next.s; this.upTo[op.a] = next.l
       if (this.hear(next.l)) { if ((this.gave.size || this.aged.size) && !this.replaying) this.arrives(next); this.applyEffect(doc, next, res) }
     }
   }
@@ -3008,6 +3022,7 @@ export class DashSync {
   static onFailed: (err: unknown, op: Op) => void = (err, op) => console.warn(`[bento-sync] an edit (${op.op}) could not be made, and was left out:`, String((err as Error)?.message ?? err))
   private effect(doc: DashDoc, op: Op, res: ApplyResult): void {
     if (op.op !== 'hid') this.hideNow(doc)
+    if (op.op === 'set' && op.of !== undefined && Array.isArray(op.un)) this.takenBy(op.un.flatMap((e) => (Array.isArray(e) && e[1] === op.a ? [[op.of, '', ...e]] : [])), { [op.a]: 1 })
     // names a row somebody else put in, and that has not arrived
     const wait = op.b?.find((b) => !this.blocks.has(b))
     if (wait !== undefined) { this.pend(blockNode(wait), op); return }
@@ -6584,7 +6599,7 @@ export class DashSync {
   lineMark(run?: unknown): unknown {
     this.prior = null
     const began = (run as Mark | undefined)?.of === this ? (run as Mark) : { from: this.began.l, before: this.began.roots } // (of a run of typing: where it began)
-    return { of: this, actor: this.actor, from: began.from, l: this.lamport, before: began.before, roots: this.roots(), prior: this.priors, sure: this.wholes, n: this.done.length, sheets: this.versions.length, names: [...this.doc.sheets, ...Object.values(this.attic)].map((s) => [s.id, s.name, this.hidden(s.id)]), tables: new Map([...this.doc.sheets, ...Object.values(this.attic)].flatMap((s) => (s.kind === 'table' ? [[s.id, { columns: s.columns.map((c) => ({ id: c.id, name: c.name, type: c.type, kind: c.kind, to: c.to })), tableName: s.tableName, rids: s.rids.map((r) => [...r]) as TableSheet['rids'] }] as const] : []))) } satisfies Mark
+    return { of: this, actor: this.actor, upTo: { ...this.upTo }, from: began.from, l: this.lamport, before: began.before, roots: this.roots(), prior: this.priors, sure: this.wholes, n: this.done.length, sheets: this.versions.length, names: [...this.doc.sheets, ...Object.values(this.attic)].map((s) => [s.id, s.name, this.hidden(s.id)]), tables: new Map([...this.doc.sheets, ...Object.values(this.attic)].flatMap((s) => (s.kind === 'table' ? [[s.id, { columns: s.columns.map((c) => ({ id: c.id, name: c.name, type: c.type, kind: c.kind, to: c.to })), tableName: s.tableName, rids: s.rids.map((r) => [...r]) as TableSheet['rids'] }] as const] : []))) } satisfies Mark
   }
   /** when this commit began, and what the sheets were then */
   private began: { l: number; roots: Record<string, string> } = { l: 0, roots: {} }
@@ -6852,9 +6867,14 @@ export class DashSync {
     // (and what came with a row that was put in while the column was gone)
     rows.forEach((rid, i) => {
       const st = this.stash[rowNode(p.sheet, rid)], e = st?.[vKey(c)]
-      if (e && e.v !== undefined && e.v !== null && e.r[1] !== this.actor && e.r[0] > 0 && p.data && !same(readCell(p.data, i) ?? null, this.readsAs(e as Val, p.column) ?? null)) late.push(...cellOps({ a: e.r[1], s: 0, l: e.r[0], sh: p.sheet }, c, [[rid, e as Val]]))
+      // (a cell that they have emptied, too: what stood there before went back with the age of that, and was the later of the two for everybody)
+      const n = rowNode(p.sheet, rid), emptied = !!e && e.v === null && cmpReg(this.reg(n, vKey(c)) ?? [0, ''], e.r) === 0
+      if (!e || e.v === undefined || (e.v === null && !emptied) || e.r[1] === this.actor || e.r[0] <= 0 || !p.data) return
+      if (!same(readCell(p.data, i) ?? null, this.readsAs(e as Val, p.column) ?? null)) late.push(...cellOps({ a: e.r[1], s: 0, l: e.r[0], sh: p.sheet }, c, [[rid, e as Val]]))
     })
     if (!late.length) return p
+    // (what came with a row, and what somebody typed there since: the later one stands)
+    late.sort((x, y) => x.l - y.l || (x.a < y.a ? -1 : x.a > y.a ? 1 : 0))
     this.grew.set(colNode(p.sheet, p.column.id), this.lamport)
     const sheet = { id: p.sheet, name: tableOf(this.doc, p.sheet)?.name ?? '', kind: 'table', columns: [p.column], rids: rleCompress(rows), nextRid: 0, steps: [], data: p.data ? { [p.column.id]: p.data } : {}, cells: p.overrides ?? {} } as unknown as TableSheet, to = this.typedOn(sheet, late.filter((o) => o.op === 'cell' || o.op === 'ovr'), [], tableOf(this.doc, p.sheet)?.columns).sheet
     return { ...p, ...(p.data ? { data: to.data[p.column.id] } : {}), ...(Object.keys(to.cells ?? {}).length ? { overrides: to.cells } : {}) }
@@ -7122,7 +7142,7 @@ export class DashSync {
     if (this.sweep) {
       // (each cell of these columns, or each that was taken back: whichever are fewer. What a state has only told may be any rows)
       const told = new Map<string, [string, string]>(), rows = new Map<string, number[]>(); let n = 0
-      for (const b of this.withdrawn.told) told.set(`${b.sh}\u001f${b.col}`, [b.sh, b.col])
+      for (const b of this.withdrawn.told) for (const col of b.col === '' ? tableOf(doc, b.sh)?.columns.map((c) => c.id) ?? [] : [b.col]) told.set(`${b.sh}\u001f${col}`, [b.sh, col])
       const rowsIn = (sh: string): number[] => rows.get(sh) ?? rows.set(sh, [...rleExpand(tableOf(doc, sh)?.rids ?? []), ...Object.keys(this.stash).flatMap((m) => (m[0] === 'r' && !isCmNode(m) && nodeSheet(m) === sh ? [Number(nodeTail(m))] : []))]).get(sh)!
       const at = new Map<string, [string, string]>(); for (const u of this.withdrawn) at.set(`${u.sh}\u001f${u.col}`, [u.sh, u.col])
       for (const [sh] of at.values()) n += rowsIn(sh).length
@@ -7155,9 +7175,13 @@ export class DashSync {
     let left = 20_000 // (values. What is over that is said as taken back, and asked for)
     // (…and of a row or a column that is deleted only that it was: it may be brought back by somebody who has not heard of the undo)
     const rows = new Map<string, Array<[number, number]>>(), known = (t: TableSheet): Array<[number, number]> => rows.get(t.id) ?? rows.set(t.id, rleCompress([...new Set([...rleExpand(t.rids), ...Object.keys(this.tombs).flatMap((n) => (n[0] === 'r' && !isCmNode(n) && nodeSheet(n) === t.id ? [Number(nodeTail(n))] : []))])].sort((p, q) => p - q)) as Array<[number, number]>).get(t.id)!
-    const there = (t: TableSheet, col: string): boolean => t.columns.some((c) => c.id === col), was = (t: TableSheet, col: string): boolean => there(t, col) || !!this.tombs[colNode(t.id, col)]
+    // (cut to where there are or were rows at all, and not at each one: a made-up state with many runs and many gaps came out four hundred times as long)
+    const within_ = (l: ReadonlyArray<readonly [number, number]>, k: Array<[number, number]>): Array<[number, number]> => (k.length ? rowsInBoth(l, [[k[0][0], k[k.length - 1][0] + k[k.length - 1][1] - k[0][0]]]) : [])
+    const there = (t: TableSheet, col: string): boolean => t.columns.some((c) => c.id === col), was = (t: TableSheet, col: string): boolean => col === '' || there(t, col) || !!this.tombs[colNode(t.id, col)]
     for (const u of [...this.withdrawn].reverse()) {
       const { sh, col, w: of } = u, t = tableOf(this.doc, sh), k = vKey(col), h: [string, string, number, string] = [sh, col, ...of], id = JSON.stringify(h)
+      // (of a deleted dataset too, and there without the column, whose id may be made from its name)
+      if (!t && this.tombs[shNode(sh)]) { const g: [string, string, number, string] = [sh, '', ...of], at = JSON.stringify(g), b = bare.get(at) ?? { h: g, l: new Set<number>() }; for (const rid of u.rids) b.l.add(rid); bare.set(at, b); continue }
       if (!t || !was(t, col)) continue
       const here = there(t, col)
       for (const rid of u.rids) {
@@ -7172,7 +7196,7 @@ export class DashSync {
       }
     }
     // (…and what was only told here, of the rows that there are or were)
-    const more = [...this.withdrawn.told].flatMap(({ sh, col, w, runs }): Array<[string, string, number, string, Array<[number, number]>]> => { const t = tableOf(this.doc, sh), on = t && was(t, col) ? rowsInBoth(runs, known(t)) : []; return on.length ? [[sh, col, w[0], w[1], on]] : [] })
+    const more = [...this.withdrawn.told].flatMap(({ sh, col, w, runs }): Array<[string, string, number, string, Array<[number, number]>]> => { const t = tableOf(this.doc, sh); if (!t && this.tombs[shNode(sh)]) return [[sh, '', w[0], w[1], runs.map(([p, n]): [number, number] => [p, n])]]; const on = t && was(t, col) ? within_(runs, known(t)) : []; return on.length ? [[sh, col, w[0], w[1], on]] : [] })
     const l = [...by.values()].reverse().flatMap((g) => cellOps(g.base, g.col, g.l).map((o): CellOp => this.unnamed({ ...o, from: runsOf(o.rids.map((x) => g.o.get(x)!)), back: runsOf(o.rids.map((x) => g.w.get(x)!)) }) as CellOp))
     return { ...(l.length ? { undos: l } : {}), ...(bare.size + more.length ? { taken: [...more, ...[...bare.values()].reverse().map(({ h, l }): [string, string, number, string, Array<[number, number]>] => [...h, rleCompress([...l].sort((p, q) => p - q)) as Array<[number, number]>])] } : {}) }
   }
@@ -7544,8 +7568,8 @@ export class DashSync {
     const at = `${node} ${key}`, r = this.reg(node, key), later = !!r && byOf(r) !== this.actor && byOf(r) !== m.actor && regNewer(trueReg(r), [m.l, m.actor]) && this.echo.get(at)?.[0] !== r[0]
     // (somebody has put this person's own value back in, as it was the newer: it is still theirs to take back)
     const o = this.ageOf(node, key), mine = (x: Reg): boolean => whenOf(x) >= m.from && whenOf(x) <= m.l && [this.actor, m.actor].includes(byOf(x)); if (r && o && mine(o) && isVKey(key)) return null
-    // (somebody else has put it back, with its row or by an undo of their own: it was written before this step ended, and is no edit of theirs)
-    if (r && o && isVKey(key) && ![this.actor, m.actor].includes(byOf(r)) && !regNewer([whenOf(o), byOf(o)], [m.l, m.actor])) return null
+    // (somebody else has put it back, with its row or by an undo of their own: it is no edit of theirs, if it was there before this step. The count alone does not say so: a colleague's may be lower and have come later)
+    if (r && o && isVKey(key) && ![this.actor, m.actor].includes(byOf(r)) && whenOf(o) <= ([this.actor, m.actor].includes(byOf(o)) ? m.l : o[0] > 0 ? m.upTo?.[byOf(o)] ?? -1 : m.l)) return null
     // (this window has written a colleague's value again, which an undo of its own had covered unheard: it is still theirs)
     if (r && o && byOf(r) === this.actor && whenOf(r) > m.l && o[0] > 0 && ![this.actor, m.actor].includes(byOf(o)) && !this.selves.has(byOf(o))) return 'clash'
     if ((this.over.get(at) ?? -1) >= m.from || (this.outdone.get(at) ?? -1) >= m.from) return 'clash'
@@ -7953,7 +7977,7 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (a column's id may be made from its name: where it stood, and that it is deleted, go too)
   const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, parted(f, s[f] as Record<string, unknown>, (id) => gone.has(id)).rest]))
   return { ...rest, ...inside, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), base: not(s.base, same),
-    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.taken ? { taken: s.taken.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.mine ? { mine: s.mine.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.knew ? { knew: s.knew.flatMap(([l, a, hv, n]): Array<[number, string, Record<string, number>, string[]]> => { const on = n.filter((x) => !gone.has(nodeSheet(x))); return on.length ? [[l, a, hv, on]] : [] }) } : {}) } as unknown as T
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.taken ? { taken: s.taken.filter(([sh, col]) => col === '' || !gone.has(sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.mine ? { mine: s.mine.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.knew ? { knew: s.knew.flatMap(([l, a, hv, n]): Array<[number, string, Record<string, number>, string[]]> => { const on = n.filter((x) => !gone.has(nodeSheet(x))); return on.length ? [[l, a, hv, on]] : [] }) } : {}) } as unknown as T
 }
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.
@@ -7985,7 +8009,7 @@ export interface Kept { axis: AxisName | 'cell'; count: number }
 interface Gave { r: Reg; l: number; hv: Record<string, number>; /** (what stands there has been looked at already: `mineAgain`) */ mine?: true; /** how old each value is that is given back without a time */ of?: Map<string, Reg>; /** how old what stood there was when somebody else's edit came to it: `stood` */ stood?: Map<string, Reg> }
 /** what an undo step says of the rows and columns of a dataset, by position */
 const ROWS_AND_COLUMNS: ReadonlySet<string> = new Set(['insertRows', 'deleteRows', 'addColumn', 'removeColumn', 'setOverrides'])
-interface Mark { of: DashSync; actor: string; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; tables?: Map<string, Pick<Named, 'columns' | 'tableName'> & { rids: TableSheet['rids'] }>; prior?: Map<string, unknown>; sure?: Set<string> }
+interface Mark { of: DashSync; actor: string; /** `DashSync.upTo` when the step was made */ upTo?: Record<string, number>; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; tables?: Map<string, Pick<Named, 'columns' | 'tableName'> & { rids: TableSheet['rids'] }>; prior?: Map<string, unknown>; sure?: Set<string> }
 type LineStep = { order: Order; l: number; a: string } | { meant: ReadonlyArray<readonly [LineId, Said]>; l: number; a: string } | { fresh: true } | { ids: readonly LineRun[]; dead: boolean; l: number; a: string } | { block: Block } | { blocks: readonly Block[] } | { src: string; from: number; to: number; dead: boolean; l: number; a: string }
 const stepped = (l: Lines, sh: string, ax: AxisName, s: LineStep): Lines => {
   if ('fresh' in s) return l.having(sh, {})

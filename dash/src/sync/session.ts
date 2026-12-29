@@ -24,12 +24,13 @@ import { linesMoved } from '../edition.ts'
 import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, takesBack, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 import { Clashes, text, type Clash } from './clash.ts'
 import { collabOf, copyCanWrite, mintCollab, switchOff, type CollabBlock } from './online.ts'
 import { offlineEnabled } from '../../../kernel/src/net.ts'
 import { cameFrom, hasOldKeys, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, ownCopy, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
 import { contentHash, readState, sameContent, sheetHash, type SavedSync } from './origin.ts'
+import { foldRows } from './runs.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
 import { stampFits } from '../sheetfilter.ts'
@@ -1027,6 +1028,7 @@ export class SyncSession {
         break
       case 'snap':
         this.applySnapshot(f.doc, f.state)
+        this.sayOwn()
         this.sent(f)
         if (!this.held && this.state.lacking.length) this.ask()
         if (!this.held) this.want()
@@ -1364,6 +1366,13 @@ export class SyncSession {
   /** this copy's version of these sheets could not be merged, and is a tab of its own */
   onApart?: (names: string[]) => void
 
+  /** A copy that came without its state has the edits that nobody else had (`stampInto`) in its log and its text, and not in what it knows: beside the room's
+   *  version they are made here as they are made everywhere, or what this person had deleted would be back for them alone. */
+  private sayOwn() {
+    if (!this.state.poor || !this.log.length) return
+    this.applying = true
+    try { if (this.state.apply(this.store.doc, JSON.parse(JSON.stringify(this.log)) as Op[]).changed) this.afterRemoteChange() } finally { this.applying = false }
+  }
   private applyTail(tail: Op[]) {
     if (tail.length && this.state.apply(this.store.doc, tail).changed) this.afterRemoteChange()
   }
@@ -1434,6 +1443,7 @@ export class SyncSession {
       for (const [a, s] of Object.entries(held.state.vv ?? {})) if (typeof s === 'number') this.roomHas[a] = Math.max(this.roomHas[a] ?? 0, s)
       this.take(held.doc, held.state, held.tail)
     }
+    this.sayOwn()
     const missing = this.log.filter((o) => !this.isStored(o))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     this.hello()
@@ -1470,8 +1480,8 @@ export class SyncSession {
    * the relay does not have. `edits: false` leaves those out, for a copy that is
    * for somebody else: this window delivers them.
    *
-   * Past the budget only the clock is put in, and the copy comes back as one with no
-   * state does: a workbook that will not open is a worse outcome.
+   * Past the budget only the clock is put in, and the edits that nobody else has, whatever their size; the copy comes back
+   * as one with no state does, and says those edits. A workbook that will not open is a worse outcome.
    */
   stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
     // (in every file, shared or not: the text of a total cut short does not say what it was)
@@ -1494,15 +1504,18 @@ export class SyncSession {
     const said = (o: Op): Op => {
       if (!gone.has(sheetOf(o) ?? '') || ['und', 'lin', 'hid', 'rdel'].includes(o.op) || ((o.op === 'del' || o.op === 'ord') && o.n[0] === 's')) return o // (a column's id may be made from its name)
       if (o.op === 'lst') { const { vals: _, ...rest } = o; return rest } // (which rows and columns there were is no content, and later edits count on it)
-      return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o) } // (who shows it again asks for what it was)
+      // (who shows it again asks for what it was. Of an undo it says what it took back: somebody may bring that back with the dataset, and nobody else has heard)
+      const un = takesBack(o)
+      return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o), ...(un.length ? { un } : {}) }
     }
     const log = (gone.size ? unsent.map(said) : unsent).map((o) => this.state.unnamed(o))
     const state = this.state.toJSON(false, false)
-    const whole: SavedSync = { ...state, ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
+    const whole: SavedSync = { ...foldRows(state), ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)
     if (text.length > budget) {
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
-      c.sync = bare
+      // (but for the edits that nobody else has: without them this person saw what they had typed, and the others never did)
+      c.sync = JSON.parse(JSON.stringify({ ...bare, ...(log.length ? { log } : {}) })) as SavedSync
       return
     }
     c.sync = JSON.parse(text) as SavedSync
@@ -1526,4 +1539,4 @@ export class SyncSession {
  * exists to keep a workbook small (4.8 bytes/cell); a sync blob that dwarfs it
  * would make the format pay for a feature the file does not need to open.
  */
-export const SYNC_STAMP_BUDGET = 2 * 1024 * 1024
+export const SYNC_STAMP_BUDGET = 16 * 1024 * 1024
