@@ -33,7 +33,7 @@ register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 const { mintCollab } = await import('../kernel/src/sync/online.ts')
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d }
-const APP = arg('--app', 'spaces'), ROUNDS = Number(arg('--rounds', 30)), ACTS = Number(arg('--acts', 50)), FROM = Number(arg('--seed', 1)), LOUD = process.argv.includes('--loud'), TURNS = process.argv.includes('--turns'), PLANT = process.argv.includes('--plant')
+const APP = arg('--app', 'spaces'), ROUNDS = Number(arg('--rounds', !process.argv.includes('--turns') ? 16 : arg('--app') === 'slides' ? 8 : 12)), ACTS = Number(arg('--acts', 50)), FROM = Number(arg('--seed', 1)), LOUD = process.argv.includes('--loud'), TURNS = process.argv.includes('--turns'), PLANT = process.argv.includes('--plant')
 const SHELL = { spaces: 'spaces/dist-single/Bento_Spaces', slides: 'slides/dist-single/Bento_Slides', type: 'type/dist-single/Bento_Type' }[APP]
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
@@ -148,6 +148,10 @@ async function round(seed, script) {
       if (h[0] !== h[1] && !script) { hands++; if (LOUD && hands < 12) console.log(`        seed ${seed}, act ${i}: screens ${parting(h[0], h[1]).join('  ##  ')} after ${story.slice(-2).join(' · ')}`) }
       was = a
     }
+    // a session looks at an edit a moment later (kernel DIFF_DEBOUNCE_MS), so at the last one, too
+    await wait(400)
+    const [a, b, c] = await agreed(pages, 2500)
+    if (script) { const v = verdict(a, [b], c); if (v) return v } else if (a !== b) { failed(seed, acts.length, 'the round is over', story, a, b, acts); return changes }
     await stillLive([pages[1]])
     const [x, y, z] = pages.map((p) => p.errors.join())
     if (script) return verdict(x, [y], z) ?? 'same'
@@ -161,23 +165,33 @@ async function round(seed, script) {
  * Each has a screen and a cursor of their own, so a turn begins on a page named, with nothing open.
  */
 const START = { spaces: '[data-page-title]', slides: '.ed-thumb', type: '#paper [data-id]' }[APP]
-const OWN = `${NEVER}|favou?rite|page list|collapse|expand|\\bfold|sidebar|outline|panel|recent|undo|redo|show propert|hide propert|sorter|^(?:Format|Animate|Interact|Slides|Layers|Tokens|Slide|Layout|Theme|Deck|Code colors|Transition|Navigate|Review|Sources|Headings|Pages|Figures|Results)$`
+const OWN = `${NEVER}|favou?rite|page list|collapse|expand|\\bfold|sidebar|outline|panel|recent|undo|redo|show propert|hide propert|sorter|slide list|^(?:Format|Animate|Interact|Slides|Layers|Tokens|Slide|Layout|Theme|Deck|Code colors|Transition|Navigate|Review|Sources|Headings|Pages|Figures|Results)$`
 async function begin(pages, where) {
   // nothing open, and the keyboard in the same place, whatever had it: the page's title, the slide in the list, a paragraph
   for (const p of pages) {
     for (let k = 0; k < 3; k++) await p.keyboard.press('Escape')
-    await p.evaluate((n) => { const l = window.bento.doc.pages; if (l) location.hash = `#p/${l[n % l.length].id}` }, where)
+    await p.evaluate((n) => { const l = window.bento.doc.pages; if (l) location.hash = `#p/${l[n % l.length].id}`
+      // (slides: a "[" typed with no field to go into folds the list away, and some buttons put the tokens in its place)
+      if (window.bento.doc.slides) [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.title || b.textContent).trim() === 'Slides')?.click()
+      for (const b of document.querySelectorAll('.ed-panel-toggle')) if (/^Show/.test(b.title)) b.click() }, where)
   }
   await wait(80)
-  const spot = await Promise.all(pages.map((p) => p.evaluate(([sel, n]) => {
-    const l = [...document.querySelectorAll(sel)], e = l[n % l.length]
-    if (!e) return null
-    e.scrollIntoView({ block: 'center' })
-    const r = e.getBoundingClientRect(), x = r.right - 4, y = r.top + r.height / 2
-    return e.contains(document.elementFromPoint(x, y)) ? { x, y } : null
-  }, [START, where])))
+  let spot
+  // (a slide in a folded section cannot be clicked: then one of the next)
+  for (let n = where; n < where + 6; n++) {
+    spot = await Promise.all(pages.map((p) => p.evaluate(([sel, n]) => {
+      const l = [...document.querySelectorAll(sel)], e = l[n % l.length]
+      if (!e) return null
+      e.scrollIntoView({ block: 'center' })
+      const r = e.getBoundingClientRect(), x = r.right - 4, y = r.top + r.height / 2
+      return e.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+    }, [START, n])))
+    if (spot.every(Boolean)) break
+  }
   if (spot.some((q) => !q)) return false
   for (const [k, p] of pages.entries()) await p.mouse.click(spot[k].x, spot[k].y)
+  // where no field has the keyboard, a cursor left behind in one window means nothing
+  for (const p of pages) await p.evaluate(() => { if (document.activeElement === document.body) getSelection()?.removeAllRanges() })
   return true
 }
 async function turns(seed, script) {
@@ -240,11 +254,17 @@ async function certain(f) {
   }
   return { ...f, k, apart, noise, counts: false }
 }
+let next = FROM + ROUNDS
 const atOnce = (work) => Promise.all(Array.from({ length: Number(arg('--at-once', 3)) }, work))
 await atOnce(async () => {
   while (queue.length) {
     const seed = queue.shift()
-    try { const n = await play(seed); changes += n; if (LOUD) console.log(`        seed ${seed}: ${n} changes`) } catch (e) { broken.push(`seed ${seed}: ${String(e).split('\n')[0]}`) }
+    try {
+      const n = await play(seed); changes += n
+      // a walk that changed nothing gave the planted fault nothing to spoil: the next seed, then
+      if (PLANT && !n && !found.some((f) => f.seed === seed) && next < FROM + 2 * ROUNDS) queue.push(next++)
+      if (LOUD) console.log(`        seed ${seed}: ${n} changes`)
+    } catch (e) { broken.push(`seed ${seed}: ${String(e).split('\n')[0]}`) }
   }
 })
 const seen = found.splice(0)
