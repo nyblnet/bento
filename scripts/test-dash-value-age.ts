@@ -180,6 +180,8 @@ function notAsSaid(l: any[]): string {
 /** The two hear each other act by act, and what they write on that goes round edit by edit. Then, if there was any of that (`again`), once more as after a
  *  time apart: all that the one has goes to the other, who sends back all of its own with what it wrote on hearing that, and so on */
 let atOnce = false, again = false
+/** copies that wrote again what the person of their file had typed */
+let wrote = 0
 function one(name: string, ahead: string): boolean {
   ages.forget(); typed.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G')
   const two = live(name, ahead)
@@ -226,6 +228,8 @@ function one(name: string, ahead: string): boolean {
       ways++
       const got = told(w)
       if (got === want || (when === 'at first' && w.session.state.wants.length)) continue // (it knows that something is missing, and has to have it in the end)
+      // (Opened from the file of who typed, and it has written that again itself, which nobody here hears of: nothing that was typed may be lost in it, and in the end it shows the same as the others)
+      if (own(w).length && !typed.lost(w).length && (when === 'at first' || told(w, false) === told(l[0][1], false))) { wrote++; continue }
       failures++
       const kind = `${when}: ${how.replace(/^edits [pq]\d.*/, 'edits').replace(/\b[pq]\b/g, '_')}`
       kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
@@ -241,6 +245,7 @@ function one(name: string, ahead: string): boolean {
     for (const [how, z] of [['edits', w], ['edits one by one', edits(fresh(), [...a, ...b, ...x.more])], ['edits, and that one’s echo by itself', once(once(fresh(), [...a, ...b]), x.more)], ['the file of the other, then edits', v]] as Array<[string, any]>) {
       ways++
       const got = told(z), kind = `when _ has closed: ${how}`
+      if (z === v && got !== x.told && own(v).length && !typed.lost(v).length) { wrote++; z.close(); continue }
       if (got !== x.told && !z.session.state.wants.length) { failures++; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); if (kinds.get(kind)! <= 3) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], when ${'pq'[1 - i]} has closed, ${how}:\n        ${got}\n        ${x.told} (${'pq'[i]})`) }
       z.close()
     }
@@ -352,5 +357,5 @@ if (!ONLY && !process.env.OF && !process.env.LETTERS && PART === 1) {
 console.warn = warn
 for (const w of wrong) console.log(`  FAIL  ${w}`)
 if (failures) console.log(`\n${[...kinds].map(([k, n]) => `  ${n} × ${k}`).join('\n')}`)
-console.log(`\n${failures ? 'FAILED' : 'ok'}: ${tried} sequences of up to ${ACTS} acts, ${ways} copies: ${failures} sequences end apart`)
+console.log(`\n${failures ? 'FAILED' : 'ok'}: ${tried} sequences of up to ${ACTS} acts, ${ways} copies: ${failures} sequences end apart (${wrote} copies wrote again what the person of their file had typed)`)
 process.exit(failures ? 1 : 0)

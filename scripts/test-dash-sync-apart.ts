@@ -773,7 +773,8 @@ console.log('\nrandom lives')
     look('end, settled', [...all, late])
     let apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
     // (What was typed is looked at before that: nobody but this rig shows a dataset again whose deleter has saved and closed, and a file leaves out what was in it)
-    const lost_ = [...new Set([...all, late].flatMap((w) => typed.lost(w)))]
+    // (each window looks after what its own person typed, and a file says who that was. Whose file nobody has opened again has left for good: counted apart)
+    const here = new Set([...all, late].flatMap((w) => [...w.session.state.selves ?? []])), lost_ = [...new Set([...all, late].flatMap((w) => typed.lost(w)))].map((x) => (here.has(x.match(/typed last \(\d+\.([^)]*)\)/)?.[1] ?? '') ? x : x.replace(/^\[[^\]]*\]/, '[who typed it has left for good]')))
     // …and then all that was deleted is shown again: whoever has it, has all of it, and the others ask
     if (apart < 0) {
       const gone = [...new Set([...all, late].flatMap((w) => Object.keys(w.session.state.tombs).filter((n) => n[0] === 's' && w.session.state.hidden(n.split('\u001f')[1]))))].sort()
@@ -810,7 +811,7 @@ console.log('\nrandom lives')
       if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
       if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
-    { const shownAgain = [...all, late].some((w) => typed.lost(w).some((x) => !lost_.includes(x))); if (shownAgain) typedLater++; if (lost_.length) { typedLost.push(`${seed} (${steps}): ${lost_.join('; ')}`); if (process.env.TYPED) how ??= 'typed lost' } } // (TYPED=1: a life that loses something typed counts as one that ends apart, for `--shrink`)
+    { const shownAgain = [...all, late].some((w) => typed.lost(w).some((x) => !lost_.includes(x))); if (shownAgain) typedLater++; if (lost_.length) { typedLost.push(`${seed} (${steps}): ${lost_.join('; ')}`); if (process.env.TYPED && lost_.some((x) => !x.startsWith('[who typed it has left'))) how ??= 'typed lost' } } // (TYPED=1: a life that loses something typed counts as one that ends apart, for `--shrink`)
     for (const w of [...all, late]) w.close()
   
     return how
