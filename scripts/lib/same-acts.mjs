@@ -22,6 +22,7 @@ export const listTargets = (not) => {
     let label = (el.getAttribute('aria-label') || el.title || (text ? el.getAttribute('placeholder') || '' : el.textContent) || '').trim().slice(0, 40)
     label = label.replace(/, Ann$/, '')                    // who else is on that page
     if (!text && (NOT.test(label) || NOT.test(el.title || '') || NOT.test(el.getAttribute('data-act') || ''))) continue
+    if (/^(checkbox|radio)$/.test(el.type) && /offline/i.test(el.closest('label')?.textContent ?? '')) continue // it ends the sharing
     const key = `${el.tagName} ${text ? 'text' : ''} ${label}`, n = count.get(key) ?? 0
     count.set(key, n + 1)
     // in what lies over the page: a menu, a dialog
@@ -60,7 +61,7 @@ const KEYS = ['Enter', 'Enter', 'Enter', 'Backspace', 'Backspace', 'Backspace', 
   'ControlOrMeta+b', 'ControlOrMeta+i', 'ControlOrMeta+a', 'ControlOrMeta+d', 'ControlOrMeta+Shift+ArrowUp', 'ControlOrMeta+Shift+ArrowDown', 'Alt+ArrowUp', 'Alt+ArrowDown', 'Space']
 
 /** What to do, said once, so that every window does the same. `lists`: what each window offers. */
-export function nextAct({ rnd, pick }, lists, { undo = true, commands = [], turn = 0 } = {}) {
+export function nextAct({ rnd, pick }, lists, { undo = true, commands = [], turn = 0, last = '' } = {}) {
   const has = lists.slice(1).map((l) => new Map(l.map((t) => [`${t.key}#${t.n}`, t])))
   const near = (a, b) => Math.abs(a.w - b.w) < 2 && Math.abs(a.h - b.h) < 2
   const all = lists[0].filter((t) => has.every((m) => { const o = m.get(`${t.key}#${t.n}`); return o && near(o, t) }))
@@ -69,6 +70,10 @@ export function nextAct({ rnd, pick }, lists, { undo = true, commands = [], turn
   const fx = rnd(2) ? 0.5 : (1 + rnd(8)) / 10, fy = rnd(2) ? 0.5 : (1 + rnd(8)) / 10
   const over = all.filter((t) => t.over), k = rnd(100)
   // something is open: go on in it, most of the time, or no dialog would ever be filled in
+  // a command that asks for words (a comment, a template's name): say them, and send them off
+  const ask = over.some((t) => t.text) ? rnd(10) : 9
+  if (last === 'command' && ask < 8) { const w = pick(['word', 'two words', '12', 'über & <b>']); return { what: `type ${JSON.stringify(w)}`, do: 'type', text: w } }
+  if (last === 'type' && ask < 7) { const w = pick(['Enter', 'Enter', 'ControlOrMeta+Enter']); return { what: `press ${w}`, do: 'key', key: w } }
   const on = over.length ? rnd(10) : 9
   if (on === 0) return { what: 'press Escape', do: 'key', key: 'Escape' }
   if (on < 6) { const t = pick(over); return { what: `click ${t.key}#${t.n}`, do: 'click', at: at(t) } }
@@ -116,6 +121,8 @@ export const readDoc = ({ known, turns }) => {
   if (turns) for (const k of ['trail', 'revisions']) delete rest[k]
   // meant so (spaces/src/trashui.ts): who deleted a page is kept only where there are others
   for (const p of rest.pages ?? []) if (p.trashed) delete p.trashed.by
+  // an empty list of files: after "Use template" in slides the others keep one, who did it has none
+  if (turns && rest.assets && !Object.keys(rest.assets).length) delete rest.assets
   return JSON.stringify(sorted(rest))
     .replace(/toc-[0-9a-z]{4,8}(?![0-9a-z])|[A-Za-z]+-(?:[0-9a-f]{8}|[0-9a-z]{7,9}-[0-9a-z]{4,9})(?![0-9a-z])/g, (id) => { if (old.has(id)) return id; if (!names.has(id)) names.set(id, `new${names.size}`); return names.get(id) })
     .replace(/file:[^"<]*?(?=same\.bento\.html)/g, '')
