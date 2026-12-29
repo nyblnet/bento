@@ -6,6 +6,7 @@
 // button for each order. What is chosen counts for what is typed from then on in this workbook on this computer; it is not in
 // the file, because it is about this person's hands and not about the workbook. Pasting and CSV go by their own rule (import.ts).
 
+import { fullYear } from './import.ts'
 import { monthNamed } from './datetime.ts'
 
 export type DayOrder = 'dmy' | 'mdy'
@@ -30,7 +31,7 @@ export function slashDay(text: string): Record<DayOrder, string | null> | null {
   // (1.2.10 is as likely a chapter; with a stop or a dash the year has four digits)
   const m = new RegExp(String.raw`^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})${CLOCK}$`, 'i').exec(text.trim())
   if (!m || (m[4].length === 2 && m[2] !== '/')) return null
-  const y = m[4].length === 2 ? Number(m[4]) + (Number(m[4]) < 30 ? 2000 : 1900) : Number(m[4]), a = Number(m[1]), b = Number(m[3])
+  const y = fullYear(m[4]), a = Number(m[1]), b = Number(m[3])
   const end = (iso: string | null): string | null => iso && iso + (m[5] ?? '')
   const dmy = end(day(y, b, a)), mdy = end(day(y, a, b))
   return dmy || mdy ? { dmy, mdy } : null

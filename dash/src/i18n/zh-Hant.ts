@@ -770,7 +770,7 @@ export const zhHant: Catalog = {
   "Column {col} has no name in the header row, so it is called “{name}”.": "欄 {col} 在標題列中沒有名稱，因此命名為「{name}」。",
   "Two columns are called “{name}”; they are kept apart.": "有兩欄都叫「{name}」，它們保持各自獨立。",
   "Empty rows inside the range: {n}. They are kept, because dropping them would change what the numbers are divided by.": "範圍內的空列：{n}。已保留，因為去掉它們會改變計算平均值時的除數。",
-  "Values in “{column}” that begin with 0, as codes do: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.": "「{column}」中像代碼那樣以 0 開頭的值：{n}。該欄按文字匯入，以便保持原樣。如果它們是數字，請設定該欄的類型。",
+  "Values in “{column}” that are codes, such as {example}, and no numbers: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.": "「{column}」中屬於代碼（如 {example}）而不是數字的值：{n}。該欄按文字匯入，以便保持原樣。如果它們是數字，請設定該欄的類型。",
   "Cells in “{column}” that could not be read as {type}: {n}. They came in as the text they are.": "「{column}」中無法讀作{type}的儲存格：{n}。它們按原有文字匯入。",
   "Cells in “{name}” that compute an error on the spreadsheet: {n}. The error comes along, and nothing is left blank for it.": "「{name}」中在試算表裡計算出錯的儲存格：{n}。錯誤會一併帶入，不會因此留空。",
   "“{name}” has no values under it. It is kept as an empty text column.": "「{name}」下面沒有值，已保留為空的文字欄。",

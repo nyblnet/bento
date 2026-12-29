@@ -770,7 +770,7 @@ export const ja: Catalog = {
   "Column {col} has no name in the header row, so it is called “{name}”.": "列 {col} は見出し行に名前がないため、「{name}」としました。",
   "Two columns are called “{name}”; they are kept apart.": "「{name}」という列が 2 つあります。別々の列として扱います。",
   "Empty rows inside the range: {n}. They are kept, because dropping them would change what the numbers are divided by.": "範囲内の空の行: {n}。取り除くと平均などの割る数が変わるため、残してあります。",
-  "Values in “{column}” that begin with 0, as codes do: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.": "「{column}」でコードのように 0 で始まる値: {n}。そのまま残るよう、列はテキストとして取り込みました。数値の場合は列の型を設定してください。",
+  "Values in “{column}” that are codes, such as {example}, and no numbers: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.": "「{column}」のうち、{example} のように数値ではなくコードである値: {n}。そのまま残るよう、列はテキストとして取り込みました。数値の場合は列の型を設定してください。",
   "Cells in “{column}” that could not be read as {type}: {n}. They came in as the text they are.": "「{column}」で {type} として読み取れなかったセル: {n}。元のテキストのまま取り込みました。",
   "Cells in “{name}” that compute an error on the spreadsheet: {n}. The error comes along, and nothing is left blank for it.": "スプレッドシート上でエラーになる「{name}」のセル: {n}。エラーもそのまま引き継がれ、空白にはなりません。",
   "“{name}” has no values under it. It is kept as an empty text column.": "「{name}」の下に値がありません。空のテキスト列として残してあります。",

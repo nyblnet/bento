@@ -40,7 +40,7 @@ async function book(cells: Cell[]): Promise<Uint8Array> {
     { name: 'xl/worksheets/sheet1.xml', data: x(`<worksheet xmlns="${M}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Code</t></is></c></row>${cells.map(one).join('')}</sheetData></worksheet>`) },
   ])
 }
-interface In { type: string; v: unknown[]; said: string[]; failed: unknown; cells?: any }
+interface In { type: string; v: unknown[]; said: string[]; failed: unknown; cells?: any; more?: string[] }
 /** as it stands in the workbook afterwards */
 const xlsx = async (cells: Cell[]): Promise<In> => {
   const r = await importXlsx(await book(cells), { idPrefix: 'x' }), doc: any = { format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [] }, s = new Store(doc)
@@ -51,13 +51,13 @@ const csv = (l: string[]): In => { const r = importDelimited(['Code', ...l].join
 const range = (l: any[]): In => {
   const cells = Object.fromEntries([{ v: 'Code' }, ...l.map((v) => (v && typeof v === 'object' ? v : { v }))].map((c, i) => [`A${i + 1}`, c]))
   const r = promoteRange({ cells, computed: computeCanvas(cells) }, { top: 0, left: 0, bottom: l.length, right: 0 }, { sheetId: 'ds', name: 'D', at: '' }), c = r.sheet.columns[0]
-  return { type: c.type, v: read(r.sheet.data[c.id]), said: r.findings.filter((f: any) => ['coerce-failed', 'formula-error'].includes(f.code)).map((f: any) => f.message), failed: c.failed, cells: r.sheet.cells }
+  return { type: c.type, v: read(r.sheet.data[c.id]), said: r.findings.filter((f: any) => ['coerce-failed', 'formula-error'].includes(f.code)).map((f: any) => f.message), failed: c.failed, cells: r.sheet.cells, more: r.findings.map((f: any) => f.code) }
 }
 const split = (l: string[]): In => { const r = planSplit(l.map((x) => `a|${x}`), { by: '|' }, [{ id: 'p', name: 'P' }, { id: 'q', name: 'Code' }]), c = r.columns[1]; return { type: c.type, v: r.values[1], said: r.findings.filter((f: any) => ['split-coerce-failed', 'split-codes'].includes(f.code)).map((f: any) => f.message), failed: c.failed } }
-const paste = (type: string, l: unknown[]): In => {
-  const col = { id: 'c', name: 'Code', type }, plan = planPasteSpecial({ kind: 'canvas', rows: l.map((v, r) => [{ v, r, c: 0 }]) }, { what: 'values' })
+const paste = (type: string, l: unknown[], parsed?: string): In & { texts?: any } => {
+  const col = { id: 'c', name: 'Code', type, parsed }, plan = planPasteSpecial({ kind: 'canvas', rows: l.map((v, r) => [{ v, r, c: 0 }]) }, { what: 'values' })
   const w = tablePastePatches({ sheet: 't', colAt: (dc: number) => (dc === 0 ? col : null), ridAt: (dr: number) => dr + 1, had: () => undefined, overrideAt: () => undefined, row: 0, col: 0 }, plan)
-  const p = w.patches.find((x: any) => x.op === 'setCells'); return { type, v: p.v, said: [], failed: undefined }
+  const p = w.patches.find((x: any) => x.op === 'setCells'); return { type, v: p.v, said: [], failed: undefined, texts: w.texts }
 }
 
 const N = [1, 2, 3, 4, 5, 6, 7, 8, 9], TEXTS = ['02134', 'n/a', 'A-17', '#N/A']
@@ -86,6 +86,21 @@ for (const [w, is] of [['007', '007'], ['02134', '02134'], ['00', '00'], ['0', 0
 { const r = range([{ v: '02134', format: '@' }, { v: '90210', format: '@' }, { v: '10001', format: '@' }]); ok(r.type === 'text' && js(r.v) === js(['02134', '90210', '10001']), 'a range of cells that are text by their format: a column of text', r) }
 { const r = range([{ v: 2134, format: '00000' }, { v: 90210, format: '00000' }]); ok(r.type === 'number' && js(r.v) === js([2134, 90210]) && !r.said.length, '…and numbers that are shown with noughts are numbers', r) }
 
+console.log('\nwhat a number cannot hold')
+for (const [w, code] of [['123456789012345678', true], ['12345678901234567', true], ['-123456789012345678', true], ['4111111111111111', false], ['1234567890123456', false], ['+41446333830', true], ['+5', false], ['+123456', false], ['+1234567', true]] as Array<[string, boolean]>) {
+  const r = csv(['3', '4', w]); ok(r.type === (code ? 'text' : 'number') && js(r.v) === js(code ? ['3', '4', w] : [3, 4, Number(w)]) && r.said.length === (code ? 1 : 0) && (!code || r.said[0].includes(w)), `.csv: ${w} ${code ? 'is a code, and stays' : 'is a number'}`, r)
+}
+holds('a range with a long code in it', range([...N, '123456789012345678']), 'number', [...N, '123456789012345678'])
+
+console.log('\ndays')
+ok(js(csv(['31/12/99', '30/12/98', '29/1/29', '28/1/30', '1/2/00']).v) === js(['1999-12-31', '1998-12-30', '2029-01-29', '1930-01-28', '2000-02-01']), '.csv: two digits are a year as in Excel: 00 to 29 are 20.., 30 to 99 are 19..', csv(['31/12/99', '30/12/98', '29/1/29', '28/1/30', '1/2/00']).v)
+{ const { typedDay } = await import('../dash/src/typeddays.ts') as any; ok(typedDay('31/12/99', 'dmy') === '1999-12-31' && typedDay('29/1/29', 'dmy') === '2029-01-29' && js(paste('date', ['31/12/99', '29/1/29']).v) === js(['1999-12-31', '2029-01-29']), 'typed and pasted: the same') }
+{ const l = ['31/12/2024', '12/31/2024', '31.12.2024', '5/5/2024', '2024-05-06', '5/6/2024', '31/2/2024', '40/40/2024'], r = paste('date', l); ok(js(r.v) === js(['2024-12-31', '2024-12-31', '2024-12-31', '2024-05-05', '2024-05-06', '5/6/2024', '31/2/2024', '40/40/2024']) && js(r.texts) === js([{ col: 'c', type: 'date', n: 3 }]), 'pasted among days: a day that is one only in one order is that day; one that can be two, and one that is none, stay text, and it is said', r) }
+ok(js(paste('date', ['5/6/2024'], 'mdy').v) === js(['2024-05-06']) && js(paste('date', ['5/6/2024'], 'dmy').v) === js(['2024-06-05']), '…and where the column itself was read in one order, by that')
+holds('.csv: 31 February among days', csv(['31/1/2024', '30/1/2024', '29/1/2024', '28/1/2024', '27/1/2024', '26/1/2024', '25/1/2024', '24/1/2024', '23/1/2024', '31/2/2024']), 'date', [...['31', '30', '29', '28', '27', '26', '25', '24', '23'].map((d) => `2024-01-${d}`), '31/2/2024'])
+ok(js(paste('number', [1, 'n/a', '']).texts) === js([{ col: 'c', type: 'number', n: 1 }]) && js(paste('text', ['x']).texts) === '[]', 'a word pasted among numbers is said too, and nothing in a column of text')
+
+{ const r = range([2, '02134', 3]); ok(r.type === 'text' && js(r.v) === js(['2', '02134', '3']) && r.more!.includes('mixed-types'), 'a range of two numbers and a code: a column of text, and it is said', r) }
 console.log('\nother columns')
 holds('.xlsx: a text that is a plain number among numbers is that number (test-dash-number-texts.ts)', await xlsx([...N.map((n) => ({ n })), { s: '12345' }]), 'number', [...N, 12345])
 { const r = await xlsx([{ s: '12345' }, { s: '02134' }, { s: '90210' }]); ok(r.type === 'text' && js(r.v) === js(['12345', '02134', '90210']), '.xlsx: a column of codes is one of text', r) }

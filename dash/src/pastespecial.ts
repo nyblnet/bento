@@ -76,6 +76,7 @@ import { formatRef } from './a1.ts'
 import { holdsContent, withoutContent } from './canvascell.ts'
 import { translateCellFormula } from './cellformula.ts'
 import { coerceKept } from './import.ts'
+import { slashDay } from './typeddays.ts'
 import { APPEARANCE_FIELDS, type AppearanceField } from './model.ts'
 import type { CanvasCell, CellOverride, ColumnType } from './model.ts'
 import type { Patch } from './store.ts'
@@ -402,12 +403,14 @@ export interface TableWrite {
    * edit the user believes happened. The caller reports this.
    */
   skipped: number
+  /** by column, how many came in as the text they are, where the column holds numbers, days or yes and no: said as well */
+  texts: Array<{ col: string; type: ColumnType; n: number }>
 }
 
 export function tablePastePatches(
   target: TableTarget, plan: PastePlan,
 ): TableWrite {
-  const byCol = new Map<string, { rids: number[]; v: unknown[] }>()
+  const byCol = new Map<string, { rids: number[]; v: unknown[] }>(), types = new Map<string, ColumnType>()
   const keys: string[] = []
   const overs: Array<Record<string, unknown> | null> = []
   let skipped = 0
@@ -433,6 +436,7 @@ export function tablePastePatches(
       continue
     }
     const e = byCol.get(col.id) ?? { rids: [], v: [] }
+    types.set(col.id, col.type)
     e.rids.push(rid)
     e.v.push(coerceInto(p.v, col))
     byCol.set(col.id, e)
@@ -446,7 +450,10 @@ export function tablePastePatches(
     }
   }
   const patches: Patch[] = []
+  const texts: TableWrite['texts'] = []
   for (const [col, e] of byCol) {
+    const type = types.get(col)!, n = type === 'text' || type === 'enum' ? 0 : e.v.filter((v) => typeof v === 'string' && !(type === 'date' && /^\d{4}-\d\d-\d\d/.test(v))).length
+    if (n) texts.push({ col, type, n })
     patches.push({ op: 'setCells', sheet: target.sheetId, col, rids: e.rids, v: e.v })
   }
   if (keys.length) {
@@ -454,7 +461,7 @@ export function tablePastePatches(
       op: 'setOverrides', sheet: target.sheetId, keys, v: overs as never, dropEmpty: true,
     })
   }
-  return { patches, skipped }
+  return { patches, skipped, texts }
 }
 
 /**
@@ -473,5 +480,10 @@ function coerceInto(v: unknown, col: TargetColumn): unknown {
   if (t === 'text' || t === 'enum') return typeof v === 'string' ? v : String(v)
   if (typeof v === 'number' && (t === 'number' || t === 'money' || t === 'percent')) return v
   if (typeof v === 'boolean' && t === 'bool') return v
+  if (t === 'date') {
+    // (a day that is one only in one order is that day; one that can be two is what the column was read by, or it stays the text it is: no guess)
+    const d = slashDay(String(v)), own = d && (d.dmy === d.mdy || !d.mdy ? d.dmy : !d.dmy ? d.mdy : col.parsed === 'dmy' || col.parsed === 'mdy' ? d[col.parsed] : null)
+    return own ?? (d ? v : coerceKept(String(v), { type: t, parsed: 'iso', failed: 0 }))
+  }
   return coerceKept(String(v), { type: t, ...(col.parsed ? { parsed: col.parsed } : {}), failed: 0 })
 }

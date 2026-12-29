@@ -55,6 +55,8 @@ list of August is done but for the points below; it is in this file's history.
   that holds a real number (dash makes none, a file from elsewhere can) a typed `007` is 7 after somebody has made the column money and undone that.
 - **A dash file that was shared before 0.3.0** is to be saved once and shared anew. (There was no release before it: this is for own tries.) If a number stood as a
   text in it, it is a number when the file is opened, the state of the room that the file keeps no longer fits it, and edits that were not sent yet are lost.
+- **A range of numbers with a few texts in it** (`02134` between 2 and 3), made a dataset: with fewer than nine numbers in ten the column is one of text, and a
+  sum that said 5 on the spreadsheet has nothing to add in the dataset. The list says that the column came in as text.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside

@@ -148,7 +148,7 @@ import {
   type Clip, type ClipCell, type PasteRefusal, type PasteSpecialItem, type PasteWhat,
 } from './pastespecial.ts'
 import { planTableSplit, planCanvasSplit, type SplitSpec } from './tocolumns.ts'
-import { importDelimited } from './import.ts'
+import { importDelimited, keptAsText } from './import.ts'
 import { TYPE_LABEL } from './format.ts'
 import { appendKindItems, gateKinds } from './fieldkinds.ts'
 import { seenColumns as columnsSeen } from './seencolumns.ts'
@@ -2944,6 +2944,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
         overrideAt: (k) => s.cells?.[k],
       }, plan)
       patches = w.patches
+      for (const x of w.texts) notes.push({ message: keptAsText(s.columns.find((c) => c.id === x.col)?.name ?? '', x.type, x.n) })
       if (w.skipped) {
         notes.push({
           message: t('{n} cell(s) had nowhere to land and were not pasted.')

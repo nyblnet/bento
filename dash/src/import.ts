@@ -379,8 +379,10 @@ export function inferColumn(values: string[]): Inference {
     const b = slash.map((m) => Number(m[2]))
     const aIsDay = a.some((n) => n > 12)
     const bIsDay = b.some((n) => n > 12)
-    if (aIsDay && !bIsDay) return { type: 'date', parsed: 'dmy', failed: present.length - slash.length }
-    if (bIsDay && !aIsDay) return { type: 'date', parsed: 'mdy', failed: present.length - slash.length }
+    // (31/2/2024 is no day in either order, and is counted with what is none)
+    const as = (parsed: 'dmy' | 'mdy'): Inference => { const inf: Inference = { type: 'date', parsed, failed: 0 }; return { ...inf, failed: present.filter((v) => coerce(v, inf) === null).length } }
+    if (aIsDay && !bIsDay) return as('dmy')
+    if (bIsDay && !aIsDay) return as('mdy')
     if (aIsDay && bIsDay) {
       // both positions exceed 12 somewhere — the column is not one convention
       return { type: 'text', failed: 0, ambiguous: { kind: 'date-order', fits: 'none', detail: 'both positions exceed 12, so no single day/month order fits the whole column' } }
@@ -452,6 +454,9 @@ export interface ImportResult {
 }
 
 
+/** The year that two digits mean, as Excel has it: 00 to 29 are of this century, 30 to 99 of the last. Typed, pasted and imported alike. */
+export const fullYear = (y: string): number => (y.length === 2 ? Number(y) + (Number(y) < 30 ? 2000 : 1900) : Number(y))
+
 /** Coerce one raw string under the convention inference chose. */
 export function coerce(raw: string, inf: Inference): unknown {
   if (blank(raw)) return null
@@ -473,8 +478,10 @@ export function coerce(raw: string, inf: Inference): unknown {
       const [, p1, p2, p3] = m
       const day = inf.parsed === 'dmy' ? p1 : p2
       const mon = inf.parsed === 'dmy' ? p2 : p1
-      const yr = p3.length === 2 ? `20${p3}` : p3
-      return `${yr}-${mon.padStart(2, '0')}-${day.padStart(2, '0')}`
+      const yr = fullYear(p3), last = new Date(Date.UTC(2000, 0, 1))
+      last.setUTCFullYear(yr, Number(mon), 0) // (the last day of that month)
+      if (p3.length === 3 || Number(mon) < 1 || Number(mon) > 12 || Number(day) < 1 || Number(day) > last.getUTCDate()) return null // (no day at all)
+      return `${String(yr).padStart(4, '0')}-${mon.padStart(2, '0')}-${day.padStart(2, '0')}`
     }
     default:
       return raw
@@ -493,15 +500,22 @@ export function coerceKept(raw: string, inf: Inference): unknown {
   if (inf.type === 'bool' && !BOOLS.has(raw.trim().toLowerCase()) && !/^\s*[✓✗]\s*$/.test(raw)) return raw
   return coerce(raw, inf) ?? raw
 }
-/** `02134`: digits that begin with a nought are a code (a postal number, a part), and no number: read as one, the nought is gone for good. (Not `0`, `0.5`, `-05`.) */
-export const isCode = (v: unknown): boolean => typeof v === 'string' && /^\s*0\d+\s*$/.test(v)
-/** The type of a column that comes in as letters. One code in it, and it is a column of text: nothing in the file tells a code without a nought from a number. */
-export function guessColumn(raw: string[]): Inference & { codes?: number } {
-  const inf = inferColumn(raw), codes = NUMERIC.has(inf.type) ? raw.filter(isCode).length : 0
-  return codes ? { type: 'text', failed: 0, codes } : inf
+/**
+ * Is it a code and no number, as it would come back from one as something else? Digits that begin with a nought (`02134`: not `0`, `0.5`, `-05`), more digits
+ * than a number holds (a card, an account: `123456789012345678` was `123456789012345680`), and a plus with seven digits or more (a telephone: `+5` is a number).
+ */
+export const isCode = (v: unknown): boolean => {
+  if (typeof v !== 'string') return false
+  const s = v.trim()
+  return /^0\d+$/.test(s) || /^\+\d{7,}$/.test(s) || (/^[+-]?\d{16,}$/.test(s) && String(Number(s)) !== s.replace('+', ''))
 }
-export const codesSaid = (column: string, n: number): string =>
-  t('Values in “{column}” that begin with 0, as codes do: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.', { column, n })
+/** The type of a column that comes in as letters. One code in it, and it is a column of text: nothing in the file tells a code without a nought from a number. */
+export function guessColumn(raw: string[]): Inference & { codes?: string[] } {
+  const inf = inferColumn(raw), codes = NUMERIC.has(inf.type) ? raw.filter(isCode) : []
+  return codes.length ? { type: 'text', failed: 0, codes } : inf
+}
+export const codesSaid = (column: string, codes: readonly string[]): string =>
+  t('Values in “{column}” that are codes, such as {example}, and no numbers: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.', { column, example: codes[0].trim().slice(0, 30), n: codes.length })
 /** what the list after an import says of them */
 export const keptAsText = (column: string, type: ColumnType, n: number): string =>
   t('Cells in “{column}” that could not be read as {type}: {n}. They came in as the text they are.', { column, type: t(TYPE_LABEL[type]), n })

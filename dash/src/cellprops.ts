@@ -105,7 +105,7 @@ import './cellprops.css'
 import { t } from './i18n.ts'
 import { monthNamed } from './datetime.ts'
 import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, isSystemDate, readHours, readSystemDate, showsHours, typedHours, SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL } from './format.ts'
-import { readEntryNumber, type EntryNumber } from './import.ts'
+import { fullYear, readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
 import { isFormula } from './cellformula.ts'
 import {
@@ -614,7 +614,7 @@ export function datasetEntered(v: unknown, col: { type: ColumnType; format?: str
  *  the viewer's rules, dates in the order that the column settles, and what does not read as that type stays exactly what it is.
  *  `said`: what somebody has to know about it. */
 export function readAs(type: ColumnType, values: readonly unknown[]): { v: unknown[]; said: string[] } {
-  const slash = (v: unknown): [number, number, number] | null => { const m = typeof v === 'string' ? /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(v.trim()) : null; return m && [Number(m[1]), Number(m[3]), m[4].length === 2 ? Number(m[4]) + (Number(m[4]) < 30 ? 2000 : 1900) : Number(m[4])] }
+  const slash = (v: unknown): [number, number, number] | null => { const m = typeof v === 'string' ? /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(v.trim()) : null; return m && [Number(m[1]), Number(m[3]), fullYear(m[4])] }
   const all = type === 'date' ? values.map(slash).filter((x) => x !== null) : [], day = all.some(([a]) => a > 12), month = all.some(([, b]) => b > 12)
   // (settled by one of them; by none, or by two that contradict each other: as the viewer's language writes it)
   const first = day !== month ? day : dayFirst()

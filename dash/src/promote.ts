@@ -655,6 +655,15 @@ export function promoteRange(v: CanvasView, box: CellBox, opts: PromoteOptions):
         message: keptAsText(name, inf.type, inf.failed),
       })
     }
+    // (numbers with a few texts among them, a column of text now: a sum under them on the spreadsheet has nothing to add here)
+    else if (inf.type === 'text' && !inf.ambiguous && shown.some((x) => typeof x === 'number')) {
+      findings.push({
+        severity: 'note',
+        code: 'mixed-types',
+        column: name,
+        message: t('“{column}” holds more than one kind of value, so it came in as text and nothing was lost. Set its type once you’ve decided what it is.', { column: name }),
+      })
+    }
     if (shown.every(blank)) {
       findings.push({
         severity: 'suspicious',

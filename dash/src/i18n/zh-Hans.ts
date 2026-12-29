@@ -770,7 +770,7 @@ export const zhHans: Catalog = {
   "Column {col} has no name in the header row, so it is called “{name}”.": "列 {col} 在标题行中没有名称，因此命名为“{name}”。",
   "Two columns are called “{name}”; they are kept apart.": "有两列都叫“{name}”，它们保持各自独立。",
   "Empty rows inside the range: {n}. They are kept, because dropping them would change what the numbers are divided by.": "区域内的空行：{n}。已保留，因为去掉它们会改变计算平均值时的除数。",
-  "Values in “{column}” that begin with 0, as codes do: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.": "“{column}”中像编码那样以 0 开头的值：{n}。该列按文本导入，以便保持原样。如果它们是数字，请设置该列的类型。",
+  "Values in “{column}” that are codes, such as {example}, and no numbers: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.": "“{column}”中属于编码（如 {example}）而不是数字的值：{n}。该列按文本导入，以便保持原样。如果它们是数字，请设置该列的类型。",
   "Cells in “{column}” that could not be read as {type}: {n}. They came in as the text they are.": "“{column}”中无法读作{type}的单元格：{n}。它们按原有文本导入。",
   "Cells in “{name}” that compute an error on the spreadsheet: {n}. The error comes along, and nothing is left blank for it.": "“{name}”中在电子表格里计算出错的单元格：{n}。错误会一并带入，不会因此留空。",
   "“{name}” has no values under it. It is kept as an empty text column.": "“{name}”下面没有值，已保留为空的文本列。",

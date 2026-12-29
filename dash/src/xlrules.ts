@@ -8,7 +8,7 @@
 // No errors and no arrays: those are formula.ts's.
 
 import { dateFromParts, monthNamed, readTemporal, writeTemporal, type Temporal } from './datetime.ts'
-import { inferColumn, readEntryNumber } from './import.ts'
+import { fullYear, inferColumn, readEntryNumber } from './import.ts'
 import { serialOfDays } from './numfmt.ts'
 
 // --- dates as numbers --------------------------------------------------------
@@ -66,7 +66,7 @@ export function readMoment(s: string): Temporal | null {
     if (!rest) return { kind: 'time', days: time }
   }
   const at = (y: string, mo: number, d: string): Temporal | null => {
-    const yy = y.length <= 2 ? Number(y) + (Number(y) < 30 ? 2000 : 1900) : Number(y)
+    const yy = fullYear(y)
     const day = mo >= 1 && mo <= 12 && Number(d) >= 1 && Number(d) <= 31 ? dateFromParts(yy, mo, Number(d)) : null
     if (day === null || new Date(day * 86_400_000).getUTCMonth() !== mo - 1) return null
     return m ? { kind: 'datetime', days: day + time } : { kind: 'date', days: day }
