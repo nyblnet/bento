@@ -25,6 +25,19 @@ const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as 
 const { linkCells } = await import('../dash/src/links.ts') as any
 
 const ACTS = Number(process.env.ACTS ?? 2), ONLY = process.env.ONLY, [PART, OF] = (process.env.PART ?? '1/1').split('/').map(Number)
+// (all of it: in four parts side by side)
+if (!ONLY && !process.env.PART) {
+  const { spawn } = await import('node:child_process')
+  const ends = await Promise.all([1, 2, 3, 4].map((k) => new Promise<{ code: number | null; out: string }>((done) => {
+    const c = spawn(process.execPath, [...process.execArgv, process.argv[1]], { env: { ...process.env, PART: `${k}/4` }, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''
+    for (const x of [c.stdout, c.stderr]) x.on('data', (d) => { out += d })
+    c.on('close', (code) => done({ code, out }))
+  })))
+  for (const { out } of ends) process.stdout.write(out.trim() + '\n')
+  const bad = ends.filter(({ code }) => code !== 0).length
+  console.log(`${bad ? 'FAILED' : 'ok'}: ${4 - bad} of 4 parts`)
+  process.exit(bad ? 1 : 0)
+}
 let turn = 0
 const F: any = await sharedBook(), NS = '\u001f', ROW = 2, node = `r${NS}t${NS}${ROW}`
 F.sheets = F.sheets.filter((s: any) => s.id === 't')
@@ -144,9 +157,19 @@ function* orders<T>(a: T[], b: T[]): Iterable<T[]> {
 const label = (): string => (type === 'number' && !asText ? '' : `${asText ? '~' : ''}${type}:`)
 let tried = 0, ways = 0, failures = 0
 const wrong: string[] = [], kinds = new Map<string, number>()
-function check(name: string, names = ACTS > 2 ? ['p', 'q'] : ['p']): void {
+function check(name: string, names = ['p', 'q']): void {
   if (name[0] !== 'I' && !ONLY && name.replace(/[^A-Z]/g, '').length < ACTS) check(`I${name}`, names)
   if (turn++ % OF === PART - 1) for (const ahead of ['', 'p', 'q']) for (first of names) { atOnce = again = false; if (!one(name, ahead)) return; if (again) { atOnce = true; one(name, ahead) } } }
+/** WHAT LEAVES A WINDOW says of a value no type but the one it was written by. Nothing here is typed that its column would have otherwise (but for `W`), so no edit has a type to say. */
+const falseNote = (l: any[]): string => { const o = l.find((x) => x.in); return o ? `an edit says of ${JSON.stringify(o.v ?? o.vals)} that it is of the type ${JSON.stringify(o.in)}` : '' }
+/** …and what is sent again is the value of the edit that it is sent for, and says of it what that said. (An age of 0 names no edit: it is of the file, or was handed back without a time.) */
+function notAsSaid(l: any[]): string {
+  const first = new Map<string, Set<string>>(), aged = (o: any): string[] => (o.from ?? []).flatMap(([n, x, who]: any) => Array.from({ length: n }, () => `${x} ${who}`)), each = (o: any, f: (at: string, says: string, i: number) => void): void => { if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => f(`${o.sh} ${o.col} ${rid}`, `${JSON.stringify(o.v[i] === null || Array.isArray(o.v[i]) ? o.v[i] : String(o.v[i]))} ${o.in?.[o.col] ?? ''}`, i)) }
+  for (const o of l) if (!o.re) { const from = aged(o); each(o, (at, says, i) => { for (const x of [`${o.l} ${o.a}`, from[i]]) first.set(`${at} ${x}`, (first.get(`${at} ${x}`) ?? new Set()).add(says)) }) } // (a change of type writes a value as its column has it then, and that is as old as it was)
+  let no = ''
+  for (const o of l) if (o.re) { const from = aged(o); each(o, (at, says, i) => { const was = first.get(`${at} ${from[i]}`); if (!no && !from[i]?.startsWith('0 ') && was && !was.has(says)) no = `${at} is sent again as ${says}, and was written as ${[...was].join(' or ')}` }) }
+  return no
+}
 /** The two hear each other act by act, and what they write on that goes round edit by edit. Then, if there was any of that (`again`), once more as after a
  *  time apart: all that the one has goes to the other, who sends back all of its own with what it wrote on hearing that, and so on */
 let atOnce = false, again = false
@@ -158,7 +181,7 @@ function one(name: string, ahead: string): boolean {
   const [A, B] = two, a = own(A), b = own(B)
   const file = [copy(A.file()), copy(B.file())], snap = [A, B].map((w) => copy(w.session.snapshot()))
   const all: Array<[string, any]> = []
-  let broke = ''
+  let broke = odd ? '' : falseNote([...a, ...b])
   const look = (w: any, on: string): void => { const x = broke ? null : ages.wrong(w); if (x) broke = `after ${on}: ${x}` }
   const base = based(name[0] === 'I' ? BARE : F), fresh = (f: any = base): any => new Win(copy(f)), edits = (w: any, l: any[]): any => { for (const o of l) { w.session.applyRemote([copy(o)]); look(w, 'an edit') } return w }
   const merge = (w: any, i: number): any => { w.session.state.mergeSnapshot(w.doc, copy(snap[i]).doc, copy(snap[i]).state); look(w, 'a state') ; return w }, take = (w: any, i: number): any => { const z = copy(snap[i]); w.session.applySnapshot(z.doc, z.state); look(w, 'a state taken over'); return w }
@@ -174,6 +197,7 @@ function one(name: string, ahead: string): boolean {
   const rest: any[] = [], had = new Map([[A, atOnce ? 0 : a.length], [B, atOnce ? 0 : b.length]])
   for (let more = true, r = 0; more && r < 6; r++) { more = false; for (const [x, y] of [[A, B], [B, A]]) { const l = own(x).slice(had.get(x)); if (l.length) { more = true; had.set(x, had.get(x)! + l.length); rest.push(...l.filter((o) => o.s > ((x === A ? a : b).at(-1)?.s ?? 0))); if (atOnce) { y.session.applyRemote(copy(l)); look(y, 'what the other wrote on hearing it') } else edits(y, l) } } }
   again = rest.length > 0
+  broke ||= (odd ? '' : falseNote(rest)) || notAsSaid([...own(A), ...own(B)])
   all.push(['the first', A], ['the second', B])
   let k = 0
   for (const l of orders(a, b)) { if (k++ >= 70) break; all.push([`edits ${l.map((o) => `${o.a === A.session.actor ? 'p' : 'q'}${o.s}`).join(' ')}`, edits(fresh(), l)]) }
@@ -246,12 +270,12 @@ function count(n: number, of: string): void {
 if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
-  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'TU/TU', 'T/TU>U/', 'TU/T</U', 'TU/K</U', 'KU/T</U', 'TU/KU', 'K/TU>U/']) check(name, ['p', 'q'])
+  for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'TU/TU', 'T/TU>U/', 'TU/T</U', 'TU/K</U', 'KU/T</U', 'TU/KU', 'K/TU>U/', 'KU/K=/U']) check(name, ['p', 'q'])
   if (!process.env.OF) { count(ACTS, 'DUEXCT'); if (ACTS > 2) count(ACTS, 'TKUV') }
   // …and a column of each type made text and back, or text made one and back, while the other writes into it, or its row comes back
   for (type of process.env.OF?.split(',') ?? Object.keys(TYPES)) for (asText of [false, true]) {
-    for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U', 'WCU/', 'W/CU', 'WC/=U/', 'W/T=/U', 'W/TU', 'WDU/T', 'WD/T>U/U', 'WT/=U/', 'W/T>/TU', 'WC/T>U/U']) check(name, ACTS > 2 || type === 'bool' ? ['p', 'q'] : ['p'])
-    if (!KINDS.includes(type) && type !== 'enum' && !asText) for (const name of ['TU/K</U', 'KU/T</U', 'TU/K>/U', 'KU/KU', 'VK/=U/']) check(name, ['p', 'q'])
+    for (const name of ['D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'V/T=/U', 'V/T', 'VU/T=/U', '/T=V/U', '/T=VDU/U', 'DU/T=/U', '/TT=DU/U', 'V/TU', 'TV/T=U/U', 'T/T=V/U', 'WCU/', 'W/CU', 'WC/=U/', 'W/T=/U', 'W/TU', 'WDU/T', 'WD/T>U/U', 'WT/=U/', 'W/T>/TU', 'WC/T>U/U']) check(name, ['p', 'q'])
+    if (!KINDS.includes(type) && type !== 'enum' && !asText) for (const name of ['TU/K</U', 'KU/T</U', 'TU/K>/U', 'KU/KU', 'VK/=U/', 'KU/K=/U', 'WKU/K=/U', 'W/=KU/K=/U']) check(name, ['p', 'q'])
     if (ACTS > 2) for (const l of KINDS.includes(type) ? ['DUVT'] : ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), l) // (four of these for each type would take days)
   }
 }

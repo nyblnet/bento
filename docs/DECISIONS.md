@@ -25466,3 +25466,12 @@ Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `
 
 Guarded by `scripts/test-dash-sync-apart.ts` and `scripts/test-dash-value-age.ts`, which counts every short sequence of what two people
 can do to one row.
+
+## 2026-12-29 — dash: the type of a value is said once, by the step that writes it
+
+- **Said at the first writing, and never made up again.** The first edits of an undo of a type are of the type that it takes back, so they
+  say none. What is sent again for a colleague goes out as it was first written (a typed `1,200.5` went out as `1200.5`).
+- **A correction is not taken over in a row that was put in again since,** also when a state brings its column.
+- **Three rules after every act in the rigs:** no stamp without its value, for corrections too; no edit that says a type nobody typed
+  against; nothing sent again that is not as it was written. The count runs with both orders of the names and of the clocks.
+- Still sync version 7: no dash with it has been published.

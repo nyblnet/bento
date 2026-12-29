@@ -560,6 +560,9 @@ its place is not parked with the row or the column (`notHere`), or it would be t
 A value is read by the type that its column has, as the change of type reads its values (`readBack`), always from what was typed: `asTyped`
 keeps that by cell, with the stamp of the edit, and counts as long as the cell is of that edit. What a column of its own type would
 not have so (`001` among numbers) says so (`in`: the type), and stays as it is there.
+**Its type is said once, when it is written, by the step that writes it.** An undo of a type writes the values from before that first, and gives
+the column its type back after them: those say nothing of a type (`turnsLater`), as the column may have got another one from a colleague by then.
+What is sent again (`returned`) goes out as it was written, with what it said, and never as the column shows it by now.
 
 The three are one record, `Val` (`value.ts`), wherever a value waits or comes from: `inOp` in an edit, `standing` in the document,
 `theirs_` in somebody else's, `mine_` just written here, `parkVal` with a deleted row. `readsAs` alone reads one, `putVals` and
@@ -807,7 +810,7 @@ honest failure. Saved sync state from before it is discarded and the file
 rejoins as a fresh adopt, which is the rule §"state+wire are versioned"
 already states.
 
-Two holes closed while building it, both older than the split and both
+Holes closed since, all older than the split and
 reachable with a single register:
 
 * **`reconcileParked` never weighed the ROW's rebirth.** `replayStashRow` has
@@ -825,6 +828,9 @@ reachable with a single register:
   `resetColumnValues`. Pinned by a hand-built three-replica case in
   `scripts/test-dash-cellfmt.ts`, verified to fail when only that call is
   removed.
+
+* **A column that a state brings did not look at the row.** Its corrections were taken over also in a row that had been put in again
+  here since they were written (`fromBefore`). An edit that arrives is refused there, and so is each of these now.
 
 Rig: `scripts/test-dash-cellfmt.ts` for the split and the two fixes;
 `scripts/test-dash-sync.ts` now races override CONTENT against override

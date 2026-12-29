@@ -1216,7 +1216,7 @@ export class DashSync {
     const into: Record<string, ColumnType> = {}, names: Record<string, Naming> = {}, t = tableOf(doc, o.sh)
     const note = (rid: number, c: string, e: Val): void => { (this.asTyped[rowNode(o.sh, rid)] ??= {})[vKey(c)] = e }
     for (const [c, l] of o.op === 'cell' ? [[o.col, o.v] as const] : Object.entries(o.vals ?? {})) {
-      const was = t?.columns.find((x) => x.id === c), at = colNode(o.sh, c), mint = this.mints.get(at), had = mint ?? was, col = had && this.ends.has(at) ? { ...had, ...this.ends.get(at), ...(mint ? { type: mint.type } : {}) } : had, type = typeIn(col)
+      const was = t?.columns.find((x) => x.id === c), at = colNode(o.sh, c), mint = this.mints.get(at), had = mint ?? was, col = had && this.ends.has(at) ? { ...had, ...this.ends.get(at), ...(mint ? { type: mint.type } : {}) } : had, type = !mint && this.turnsLater(o.sh, c) ? undefined : typeIn(col)
       l.forEach((v, i) => { if (type && isOdd(v, type)) { into[c] = type; note(o.rids[i], c, valOf(clone(v), [o.l, o.a], { in: type })) } })
       const name = this.namingOf(doc, l, [col, was])
       if (!name) continue
@@ -1224,6 +1224,12 @@ export class DashSync {
       l.forEach((v, i) => { if (Array.isArray(v)) note(o.rids[i], c, valOf(clone(v), [o.l, o.a], { as: ofThese(name, v) })) })
     }
     return { ...o, ...(Object.keys(into).length ? { in: into } : {}), ...(Object.keys(names).length ? { names } : {}) }
+  }
+  /** Is this column given back its type and its values further on in the step at hand? An undo writes first what stood there under the type
+   *  that it takes back. What the column is here by now may be a colleague's change: `1` would be sent as a text among numbers, and stay one. */
+  private turnsLater(sh: string, col: string): boolean {
+    const l = this.turn ? this.step.slice(this.step.indexOf(this.turn) + 1) : []
+    return l.some((p) => p.op === 'setColumn' && p.data !== undefined && p.patch.type !== undefined && p.sheet === sh && p.col === col)
   }
   /** What the records in these values of one column are called, or that they are choices. The values say themselves which: records are numbers,
    *  choices are text. The column may have changed its kind in the very step that wrote them. `cols`: as it is after that, and before. */
@@ -1298,13 +1304,6 @@ export class DashSync {
   }
   /** it waits for its row, its column or its sheet, as it is */
   private parkVal(node: string, col: string, x: Val): void { (this.stash[node] ??= {})[vKey(col)] = clone(x) }
-  /** an edit with its values as its columns show them here */
-  private asShown(doc: DashDoc, o: Op): Op {
-    if (o.op !== 'cell' && o.op !== 'rins') return o
-    const t = tableOf(doc, o.sh), read = (c: string): unknown[] => { const col = t?.columns.find((x) => x.id === c); return o.rids.map((_, i) => this.readsAs(this.inOp(o, c, i), col) ?? null) }
-    const { in: _in, names: _names, ...rest } = o
-    return (o.op === 'cell' ? { ...rest, v: read(o.col) } : { ...rest, ...(o.vals ? { vals: Object.fromEntries(Object.keys(o.vals).map((c) => [c, read(c)])) } : {}) }) as Op
-  }
   /** A column was made a link or is none any more: what stands in it of edits that its author did not know is read again. */
   private rekinded = new Set<string>()
   /**
@@ -1852,6 +1851,7 @@ export class DashSync {
       this.cmBatch = null
       this.namesSeen = undefined
       this.ends.clear()
+      this.turn = null
       this.mints.clear() // (an edit that is made again (`returned`) is about the column as it is then)
       this.renamed = null
       this.after = null
@@ -2041,7 +2041,10 @@ export class DashSync {
     return v
   }
 
+  /** …and the one of them that is being written */
+  private turn: Patch | null = null
   private localOne(doc: DashDoc, p: Patch, ops: Op[]): void {
+    this.turn = p
     this.mints.clear()
     const push = <T extends Op>(o: T): T => {
       // Never put this copy's own keys on the wire (LOCAL_ONLY_DOC_KEYS).
@@ -4995,10 +4998,14 @@ export class DashSync {
       const c = k.slice(0, k.indexOf(':')), rid = Number(k.slice(c.length + 1)), node = rowNode(sh, rid)
       if (!inIt(k) || !t.columns.some((x) => x.id === c) || !have.has(rid) || (rows && !at.has(rid)) || same(t.cells?.[k] ?? null, rt.cells?.[k] ?? null)) continue
       let now: CellOverride | null | undefined = t.cells?.[k], took = false
+      const back = this.births[node]
       for (const key of [oKey(c), oPKey(c)]) {
         if (ours(node, key)) continue
-        now = ovMerge(now ?? undefined, clone(rt.cells?.[k]) ?? null, oHalf(key))
+        // (nor is one from before its row was put in again: `applyOvr`)
+        const gone = back && !regNewer(rstate.regs?.[node]?.[key] ?? [0, ''], back)
+        now = ovMerge(now ?? undefined, gone ? null : clone(rt.cells?.[k]) ?? null, oHalf(key))
         took = true
+        if (gone) continue
         theirs.take(this, node, key)
       }
       if (took) { keys.push(k); put.push(now ?? null) }
@@ -6947,7 +6954,8 @@ export class DashSync {
         if (l.length) full.set(n, cellOps(base, col, l, (x) => this.ageAt(rowNode(sh, x), vKey(col))))
         if (keys.length) over.set(n, { ...base, op: 'ovr', keys, v: keys.map((k) => { const x = rowNode(sh, Number(k.slice(col.length + 1))); return ovMerge(this.kept(x, oKey(col), t.cells![k]) as CellOverride, this.kept(x, oPKey(col), t.cells![k]) as CellOverride, 2) }), m: keys.map(() => 3), from: runsOf(keys.flatMap((k) => { const x = rowNode(sh, Number(k.slice(col.length + 1))); return [this.ageAt(x, oKey(col)), this.ageAt(x, oPKey(col))] })) })
       }
-      const make = (from: Op): Op => { const o = this.asShown(doc, from), { a: _a, s: _s, l: _l, ...body } = o, mine = { ...body, ...('hv' in o && o.hv ? this.heardOf() : {}), re: 1, ...this.stamp() } as Op; const said = this.saysInto(doc, mine); this.applyEffect(doc, clone(said), res); out.push(said); return mine }
+      // (as it was first written, with what that said of its type and its records: never what the column makes of it here by now, `1200.5` for a typed `1,200.5`)
+      const make = (from: Op): Op => { const o = this.unnamed(from), { a: _a, s: _s, l: _l, ...body } = o, mine = { ...body, ...('hv' in o && o.hv ? this.heardOf() : {}), re: 1, ...this.stamp() } as Op; this.applyEffect(doc, clone(mine), res); out.push(mine); return mine }
       for (const { op, g } of late) {
         // (its author has put it in again since, and that has arrived)
         const again = (n: string): boolean => { const b = this.births[n]; return !!b && b[1] === op.a && regNewer(b, [op.l, op.a]) }

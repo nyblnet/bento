@@ -4,13 +4,16 @@
 //
 // The rig hears every edit that any window makes, and so knows which value belongs to which age. `wrong(w)` looks at one
 // window, whenever it is asked: each cell of a dataset that is shown, of which an age is noted, holds the value of that
-// age, unless it is known to be missing (`gaps`) and asked for. Compared as text, and as what the text says: a column's type may have been changed since.
+// age, unless it is known to be missing (`gaps`) and asked for. The same for each half of a correction, of which none is shown either
+// that is older than its row, its column or its dataset as they are: whoever puts one of these in again puts it in without them. Compared as text, and as what the text says: a column's type may have been changed since.
 
 import { SyncSession } from './dash-live-room.ts'
 
 // (a text that was written before the column's type was changed is read by the new one; a build from before that has no such function)
 const { readBack = (v: unknown): unknown => v } = await import('../../dash/src/import.ts') as any
 const { rowLabel } = await import('../../dash/src/links.ts') as any
+const { APPEARANCE_FIELDS = [] } = await import('../../dash/src/model.ts') as any, LOOKS = new Set(['format', 'note', ...APPEARANCE_FIELDS])
+const half = (x: any, looks: boolean): string => JSON.stringify(Object.entries(x ?? {}).filter(([k, v]) => v !== undefined && LOOKS.has(k) === looks).sort())
 const READ_AS = ['number', 'percent', 'bool', 'date']
 const NS = '\u001f'
 type Reg = [number, string]
@@ -33,6 +36,7 @@ export class Ages {
       const r: Reg = [o.l, o.a]
       for (const [c, x] of Object.entries(o.names ?? {}) as any) for (const rid of o.rids) this.names.set(this.at(o.sh, rid, c, r), x)
       if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, o.col, r), o.v[i] ?? null))
+      else if (o.op === 'ovr') o.keys.forEach((k: string, i: number) => { const c = k.slice(0, k.indexOf(':')), rid = Number(k.slice(c.length + 1)); for (const [m, h] of [[1, 'o'], [2, 'q']] as const) if (o.m[i] & m) this.said.set(this.at(o.sh, rid, `${h}${NS}${c}`, r), half(o.v[i], h === 'q')) })
       else if (o.op === 'rins') for (const [c, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => this.said.set(this.at(o.sh, rid, c, r), v[i] ?? null))
     }
   }
@@ -45,6 +49,14 @@ export class Ages {
       for (const [i, rid] of rids.entries()) {
         const n = `r${NS}${t.id}${NS}${rid}`, regs = s.regs[n], b = s.births[n]
         if (!regs && !b) continue
+        for (const c of t.columns) for (const h of ['o', 'q']) {
+          const k = `${h}${NS}${c.id}`, r: Reg | undefined = regs?.[k], gap = s.gaps[n]?.[k], is = half(t.cells?.[`${c.id}:${rid}`], h === 'q')
+          const since = [b, s.births[`c${NS}${t.id}${NS}${c.id}`], sb].find((x) => x && (!r || !newer(r, x)))
+          if (since) { if (is !== '[]') return `row ${rid}, ${c.id}: the correction ${is} of ${r?.join('.')} is shown, though its row, column or dataset is of ${since.join('.')}`; continue }
+          if (!r || (gap && !newer(r, gap))) continue
+          const want = this.said.get(this.at(t.id, rid, k, r))
+          if (want !== undefined && want !== is) return `row ${rid}, ${c.id}: the correction ${is} is shown, though what is noted is of ${r.join('.')}, and that is ${want}`
+        }
         for (const c of t.columns) {
           const k = `v${NS}${c.id}`, d = t.data[c.id], cb = s.births[`c${NS}${t.id}${NS}${c.id}`]
           let age: Reg | undefined = regs?.[k]
