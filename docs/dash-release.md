@@ -37,9 +37,11 @@ list of August is done but for the points below; it is in this file's history.
   in a file. And: names made links, the table they link to deleted, while a colleague makes the column plain: those names are gone.
 - **Sync, the place of a column.** One person moves columns, another deletes one, and both undo: the column comes back, with everything in
   it, and may stand one place further than it did. It is the same for everybody. One in 16,000 random runs of two who take turns.
-- **Sync, an undo that does not count.** Two people make the same column of numbers text at one moment; the one takes it back and hears of the
-  other, who then takes it back too. If they meet by a saved state and not by edits, the column stays text for both. Every value is there,
-  the type can be chosen again.
+- **Sync, two copies merged without their edits.** A window that comes back takes the room's state and makes its own edits again on it, and all is
+  as if everybody had heard every edit. Only where the edits are gone (a file with no state of its own, a room that expired) two states are merged,
+  and there the later of two inserts of a column wins with all that it says. A change of type and its undo are inserts too, so: two people
+  make the same column of numbers text, each takes it back, and it can stay text; or one makes a column links and takes that back while the other
+  makes it text and renames it, and the new name and type are gone. No value is lost, and it is the same for everybody.
 - **The first release cannot try the update path**: there is nothing to update from.
   Try it on the second, with a saved file of the first.
 - **No language packs** (`packs: false`). The nine languages are complete and inside

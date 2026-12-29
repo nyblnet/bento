@@ -46,9 +46,9 @@ const held = (t: Any, c: Any): Any[] | undefined => { const d = t.data[c.id]; re
 const seen = (doc: Any): string => JSON.stringify([doc.sheets.map((t: Any) => (t.kind !== 'table' ? [t.id] : [t.id, t.rids, t.columns.map((c: Any) => (c.formula ? { ...c, formula: 'yes' } : c)), t.cells && Object.keys(t.cells).length ? t.cells : {}, t.columns.map((c: Any) => held(t, c)), t.columns.filter((c: Any) => c.kind === 'link').map((c: Any) => linkCells(doc, t, c)), [...derivedVectors(doc, t).vectors].map(([k, v]: Any) => [k, v])])), [...numbers(doc)]], sorted)
 
 /** THE TYPE OF A COLUMN AND WHAT STANDS IN IT AGREE, after every act: a column of numbers holds numbers, or texts that no number can be read from. A text that
- *  could be one, `2`, is left out of every sum. It may be there only if somebody wrote it there or the file had it: no choice in a menu, no undo and nobody else's edit makes one. */
+ *  could be one, `2`, is left out of every sum. It may be there only if somebody wrote it in that very cell, or the file had it there: no choice in a menu, no undo and nobody else's edit makes one. */
 const { isOdd = (v: Any, ty: string): boolean => typeof v === 'string' && ['number', 'money', 'percent'].includes(ty) && Number.isFinite(Number(v)) } = await import('../dash/src/sync/value.ts').catch(() => ({})) as Any
-const odds = (doc: Any): string[] => { const t = doc.sheets.find((x: Any) => x.id === 'o'), c = t?.columns.find((x: Any) => x.id === 'c'); return !c || c.formula || ['link', 'multi', 'lookup', 'rollup'].includes(c.kind) ? [] : (held(t, c) ?? []).filter((v) => v !== null && !Array.isArray(v) && isOdd(v, c.type)).map((v) => JSON.stringify(v)) }
+const odds = (doc: Any): string[] => { const t = doc.sheets.find((x: Any) => x.id === 'o'), c = t?.columns.find((x: Any) => x.id === 'c'); return !c || c.formula || ['link', 'multi', 'lookup', 'rollup'].includes(c.kind) ? [] : (held(t, c) ?? []).flatMap((v, i) => (v !== null && !Array.isArray(v) && isOdd(v, c.type) ? [`${JSON.stringify(v)} in row ${rids(t)[i]}`] : [])) }
 const typedIn = (x: Any): boolean => /^(cell|a new row)/.test(x.say)
 const disagree = (doc: Any, may: Set<string>, after: string): string | null => { const l = odds(doc).filter((v) => !may.has(v)); return l.length ? `after ${after}: ${l.join()} in a column of the type ${doc.sheets[0].columns.find((x: Any) => x.id === 'c').type}` : null }
 type Act = { say: string; do: (s: Any) => Any[] | null } | { say: 'undo' | 'redo' | 'reopen' }
@@ -216,13 +216,13 @@ for (const [turns, what] of [[false, 'by one person: with sync, for a colleague 
   const apart = (start: Any, x: readonly Act[], y: readonly Act[], late: number, state: boolean, mid = 0): string | null => {
     const a = new Person('ann', copy(start)), b = new Person('bob', copy(start)); for (let i = 0; i < late; i++) b.c({ op: 'setTitle', title: `t${i}` })
     // (`mid`: the first hears so many acts of the second, who then goes on without having heard anything)
-    const does = (p: Any, l: readonly Act[]): void => { for (const z of l) if (z.say !== 'reopen') go(p.store, z) }
+    const may = new Set(odds(start)), does = (p: Any, l: readonly Act[]): void => { for (const z of l) if (z.say !== 'reopen') { const was = new Set(odds(p.store.doc)); go(p.store, z); if (typedIn(z)) for (const v of odds(p.store.doc)) if (!was.has(v)) may.add(v) } }
     does(a, x); does(b, y.slice(0, mid)); if (mid) a.hear(b.mail()); does(b, y.slice(mid))
     if (state) { const c = b.reopen('bob'); b.merge(a); a.merge(c) }
     // (what a state leaves out, of a column that is deleted there, is asked for, as in the app)
     for (let i = 0; i < 4; i++) { if (state) asked([a, b]); const m = a.mail(), n = b.mail(); a.hear(n); b.hear(m) }
     // (and once more when one of them makes it plain)
-    const may = new Set([...odds(start), ...[...x, ...y].flatMap((z) => (typedIn(z) ? TYPED.map((v) => JSON.stringify(v)) : []))]); let no_ = disagree(a.store.doc, may, 'the exchange')
+    let no_ = disagree(a.store.doc, may, 'the exchange')
     if (!no_ && col(a.store)?.kind) { const c = copy(a.store.doc), s = new Store(c); if (go(s, kind(null)) === null) no_ = disagree(s.doc, may, 'the exchange, and made plain') }
     const keeps = [...x, ...y].every((z) => /^(kind (?!lookup|rollup)|type|undo|redo|renamed|columns moved|a record renamed)/.test(z.say)), how = wrong(a, start, keeps) ?? wrong(b, start, keeps) ?? no_ ?? (seen(a.store.doc) === seen(b.store.doc) ? null : `not the same:\n          ${seen(a.store.doc)}\n          ${seen(b.store.doc)}`)
     return how && `${x.map((z) => z.say).join(' · ')} | ${y.map((z) => z.say).join(' · ')} (${late}, ${mid} heard before, ${state ? 'state' : 'edits'}): ${how}`
