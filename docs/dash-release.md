@@ -59,6 +59,8 @@ list of August is done but for the points below; it is in this file's history.
 
 For after 0.3.0:
 
+- First: when two copies are merged by their states alone, a new name and a new type of a column can be lost to a colleague's change of type that was
+  taken back (above, “merged without their edits”). It is something a person did that is gone without a word.
 - A quiet mark at a cell whose newest value is known to be missing and that nobody can give, the same for all.
 - A percent or a duration made text should be what the cell showed (`12%`, `1:30`), by the reader's locale; it is `0.12` and the number of
   seconds now. Both together: text is read back the right way since 0.3.0, so nothing is lost by it.
