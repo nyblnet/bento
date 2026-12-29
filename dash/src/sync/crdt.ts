@@ -1262,7 +1262,7 @@ export class DashSync {
    * value is always read from what was typed. It counts as long as that edit (`r`) is the one that the cell holds.
    */
   private asTyped: Record<string, Record<string, Val>> = {}
-  private typedOf(node: string, key: string, r: Reg | undefined): Val | undefined { const e = this.asTyped[node]?.[key]; return e && r && cmpReg(e.r, r) === 0 ? e : undefined }
+  private typedOf(node: string, key: string, r: Reg | undefined): Val | undefined { const e = this.asTyped[node]?.[key]; return e && cmpReg(e.r, r ?? [0, '']) === 0 ? e : undefined } // (what was in the file has no edit, and is as old as can be)
 
   // --- a value of a dataset: where it comes from (value.ts), and the one way into the document (`putVals`, `valShown`)
 
@@ -1313,6 +1313,16 @@ export class DashSync {
    * (`mine`: a change that this window made. Its store has read the values, but not from what was typed.)
    */
   private restored = new Set<string>()
+  /** Before a column gets another type, by whomever: a text that its type of now would read as something else is meant as it is, and says so from here on (`007` in a file, among numbers). */
+  private saysNow(node: string): void {
+    const sh = nodeSheet(node), c = nodeTail(node), t = tableOf(this.doc, sh), d = t?.data[c], type = typeIn(t?.columns.find((x) => x.id === c))
+    if (!t || !d || d.enc === 'pack' || this.restored.has(node) || !(d.enc === 'dict' ? d.dict : d.v).some((v) => isOdd(v, type))) return
+    for (const [i, rid] of rleExpand(t.rids).entries()) {
+      const v = readCell(d, i), n = rowNode(sh, rid), k = vKey(c); if (!isOdd(v, type)) continue
+      const r = this.cellAuth(sh, rid, k, this.rowNames(n, c))
+      if (!this.typedOf(n, k, r) && !(r && this.notHere(n, k, r))) (this.asTyped[n] ??= {})[k] = this.standing(t, c, i, rid)
+    }
+  }
   private kindOf_(node: string, was: { kind?: Column['kind'] } | undefined, is: { kind?: Column['kind'] } | undefined): void { if (isList(was) || isList(is)) this.rekinded.add(node) }
   /** a column that is put in by somebody else, or again */
   private anew_(node: string, was: Column | undefined, is: Column | undefined): void { this.restored.add(node); this.kindOf_(node, was, is) }
@@ -1378,7 +1388,7 @@ export class DashSync {
     // (which of what one person wrote another has written over: undo asks, `whose`)
     if (was && (byOf(was) === this.actor) !== (byOf(r) === this.actor)) (byOf(was) === this.actor ? this.over : this.under).set(`${node} ${key}`, Math.min(whenOf(was), this.lamport))
     regs[key] = r
-    if (node[0] === 'c' && key === 'type') this.restored.add(node) // (its kind: `putKey`)
+    if (node[0] === 'c' && key === 'type') { this.saysNow(node); this.restored.add(node) } // (its kind: `putKey`)
   }
   /** By `<node> <key>`: the latest of ours that somebody else wrote over, and the latest of somebody else's that we did. */
   private over = new Map<string, number>()
@@ -2655,14 +2665,14 @@ export class DashSync {
     applyPatch(scratch, clone(p))
     const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], column = t.columns[0], odd: Array<[number, unknown]> = [], notes: Array<[string, Val]> = []
     if (isList(column) || data.enc === 'pack') return null
-    const own = new Set(this.step.flatMap((q) => (q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col ? q.rids : [])))
+    const own = new Set(!p.bare ? [] : this.step.flatMap((q) => (q.op === 'setCells' && q.sheet === p.sheet && q.col === p.col ? q.rids : [])))
     rleExpand(sheet.rids).forEach((rid, i) => {
       if (own.has(rid)) return // (written in this step by itself)
-      const n = rowNode(p.sheet, rid), at = this.cellAuth(p.sheet, rid, vKey(p.col), this.rowNames(n, p.col)), now = readCell(data, i) ?? null, then = readCell(was, i) ?? null
+      const n = rowNode(p.sheet, rid), now = readCell(data, i) ?? null, then = readCell(was, i) ?? null
       if (then === null && now === null) return
-      const x = this.typedOf(n, vKey(p.col), at) ?? valOf(clone(then), at ?? [0, ''], isOdd(then, typeIn(from)) ? { in: typeIn(from) } : {})
+      const x = this.standing(sheet, p.col, i, rid)
       if ((this.readsAs(x, column) ?? null) !== now) odd.push([rid, now])
-      else if (now !== then && at) notes.push([n, x])
+      else if (now !== then) notes.push([n, x])
     })
     for (const [n, x] of notes) if (!this.typedOf(n, vKey(p.col), x.r)) (this.asTyped[n] ??= {})[vKey(p.col)] = clone(x)
     return odd

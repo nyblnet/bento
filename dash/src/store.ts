@@ -40,9 +40,9 @@ import { moveRecords } from './sheetfilter.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
-import { encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
+import { alien, encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
-import { asWritten, columnAsWritten } from './sync/value.ts'
+import { asWritten, columnAsWritten, isList } from './sync/value.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
 type Listener = () => void
@@ -485,8 +485,9 @@ export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
     const mine = out.filter((p) => ((p.op === 'setCells' || p.op === 'setColumn') && p.sheet === id && p.col === col) || ((p.op === 'insertRows' || p.op === 'deleteRows') && p.sheet === id))
     const one = { sheets: [{ ...s, cells: undefined, columns: s.columns.filter((c) => c.id === col).map((c) => ({ ...c })), data: { [col]: structuredClone(d) } }] } as unknown as DashDoc, t = one.sheets[0] as TableSheet
     try { for (const p of mine) applyPatch(one, structuredClone(p)) } catch { continue } // (the step is refused as a whole, where it is made)
-    const c = t.columns[0], now = c && t.data[col]; if (!c || !now || columnAsWritten(now, c) === now) continue
-    const rids = expandRids(t), l = rids.flatMap((rid, i) => { const v = readCell(now, i), x = asWritten(v, c); return x === v ? [] : [[rid, x] as const] })
+    const c = t.columns[0], now = c && t.data[col]; if (!c || !now || now.enc === 'pack') continue
+    const own = (v: unknown, c: Column): unknown => { const x = asWritten(v, c); return isList(c) || c.type === 'text' || c.type === 'enum' || x === null || x === undefined ? x : alien(x, c.type) }
+    const rids = expandRids(t), l = rids.flatMap((rid, i) => { const v = readCell(now, i), x = own(v, c); return x === v ? [] : [[rid, x] as const] })
     if (l.length) out = [...out, { op: 'setCells', sheet: id, col, rids: l.map(([rid]) => rid), v: l.map(([, x]) => x) } as Patch]
   }
   return out

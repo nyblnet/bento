@@ -544,8 +544,10 @@ export function readBack(v: unknown, type: ColumnType | undefined): unknown {
   if (type === 'text' || type === 'enum') return w
   if (type === 'date' && /^\s*\d{4}-\d\d-\d\d/.test(w)) return v // (kept as this text, and with its time)
   const inf = inferColumn([w]), dot = readNumber(w, '.'), comma = readNumber(w, ',')
-  return inf.ambiguous || (String(dot) !== w && dot !== null && comma !== null && dot !== comma) ? v : readValue(w, type, inf) ?? v
+  return inf.ambiguous || (String(dot) !== w && dot !== null && comma !== null && dot !== comma) ? alien(v, type) : readValue(w, type, inf) ?? alien(v, type)
 }
+/** What a column of this type has for a value that is none of its own: its text (a 2 among days or checkboxes, a yes among numbers). So what is shown depends on what was typed, and not on what the column was in between. */
+export const alien = (v: unknown, type: ColumnType | undefined): unknown => (typeof v === (type === 'bool' ? 'number' : type === 'date' ? 'number' : 'boolean') || (type === 'date' && typeof v === 'boolean') ? wordOf(v) : v)
 
 /**
  * Build a table sheet from delimited text.
