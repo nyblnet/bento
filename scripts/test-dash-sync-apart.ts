@@ -450,8 +450,8 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   // a column is taken out, a row too, and both are put back before their authors have heard of it: who opened a file gets the value where they cross
   const F: any = await sharedBook(), R: any = new Win(F), C: any = new Win(F), own = (w: any): any => copy(w.session.log.filter((o: any) => o.a === w.session.actor)), at = (w: any): any => { const d = table(w).data.b, i = rids(w).indexOf(3); return d.enc === 'dict' ? d.dict[d.idx[i]] : d.v[i] }
   R.commit({ op: 'deleteRows', sheet: 't', rids: [3] }); C.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); R.session.applyRemote(own(C)); C.store.undo(); R.set('B1', 1); R.set('B2', 1); R.store.undo(); R.store.undo(); R.store.undo(); R.session.delivered(copy(R.session.log)); const O: any = new Win(copy(R.file())), H: any = new Win(F)
-  for (const w of [O, H]) w.session.applyRemote(own(C)); H.session.applyRemote(own(R)); const missing = at(O), l = O.session.state.wants; O.session.receive(H.session.state.give(l))
-  ok(at(H) === 3 && !missing && l.length === 1 && at(O) === 3, `what a row brought is given to who asks, also when something older is known of it (${at(H)}; ${at(O)})`)
+  for (const w of [O, H]) w.session.applyRemote(own(C)); H.session.applyRemote(own(R)); const l = O.session.state.wants; O.session.receive(H.session.state.give(l))
+  ok(at(H) === 3 && l.length === 1 && at(O) === 3 && !O.session.state.wants.length, `what a row brought is given to who asks, also when something older is known of it (${at(H)}; ${at(O)})`)
   for (const w of [R, C, O, H]) w.close()
 }
 {

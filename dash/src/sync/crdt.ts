@@ -1045,6 +1045,7 @@ export class DashSync {
    * reclaiming that the remote paths do inline. The session calls settle()
    * straight after the commit and these are replayed there.
    */
+  private bringing = false
   /** …and what was in rows that are put back */
   private localBack: Array<{ sh: string; col: string; rids: number[]; vals: unknown[]; said: Reg }> = []
   private localRows: Array<{ sh: string; rid: number; birth: Reg; named: string[]; vals: Record<string, unknown> }> = []
@@ -1223,7 +1224,7 @@ export class DashSync {
     const [old, cols] = b && regNewer(b, at) ? [at, named.filter((c) => !l.includes(c))] : [b, l.filter((c) => !named.includes(c))]
     // (a value that is not here, and is known to have been, goes on being asked for)
     if (old) for (const c of cols) if (olderThan(old, this.reg(node, vKey(c))) && olderThan(old, this.gaps[node]?.[vKey(c)])) this.setReg(node, vKey(c), clone(old))
-    if (old !== at) { this.births[node] = clone(at); this.rnamed[node] = named }
+    if (old !== at) { this.births[node] = clone(at); if (named.length) this.rnamed[node] = named; else delete this.rnamed[node] }
   }
   /** …and of a state that is taken in: what only the older of the two inserts named, here or there */
   private bornApart(r: SyncStateJSON): SyncStateJSON {
@@ -2368,13 +2369,15 @@ export class DashSync {
           // blank cell that every collaborator could see filled in.
           const its: Record<string, unknown> = {}
           for (const [col, arr] of Object.entries(vals ?? {})) its[col] = arr[at]
-          this.localRows.push({ sh: p.sheet, rid, birth: [o.l, o.a], named: this.rnamed[n], vals: its })
+          this.localRows.push({ sh: p.sheet, rid, birth: [o.l, o.a], named: this.rnamed[n] ?? [], vals: its })
         })
         if (back) for (const [col, arr] of Object.entries(p.values!)) {
           const on = p.rids.flatMap((_, i) => (arr[i] === null || arr[i] === undefined ? [] : [i])), k = vKey(col), nodes = on.map((i) => rowNode(p.sheet, p.rids[i]))
           if (!on.length) continue
           const was = nodes.map((n): Reg => { const x = this.ageAt(n, k); return this.notHere(n, k, x) ? [0, ''] : x })
+          this.bringing = true // (nobody has typed it: `remember`)
           const c = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col, rids: on.map((i) => p.rids[i]), v: on.map((i) => clone(arr[i])), from: runsOf(was) }), said: Reg = [c.l, c.a]
+          this.bringing = false
           for (const n of nodes) this.setReg(n, k, said)
           this.replaced(c, was)
           this.dated(c)
@@ -5892,7 +5895,7 @@ export class DashSync {
         o = { ...o, v: o.v.map((v, i) => say(...at(keys[i]), v, !!(m[i] & 1)) as CellOverride | null) }
         break
       }
-      case 'cell': this.remember(o); break
+      case 'cell': if (!this.bringing) this.remember(o); break
       // (rows that come with their values, a paste above all)
       case 'rins': if (!this.undoing) { let left = 50; for (const [col, v] of Object.entries(o.vals ?? {})) { const rids = o.rids.slice(0, left); left -= rids.length; if (rids.length) this.remember({ a: o.a, s: o.s, l: o.l, op: 'cell', sh: o.sh, col, rids, v }) } } break // (fifty of a paste in all: it says nothing of what was typed before it)
       case 'cvc': {
@@ -6741,8 +6744,14 @@ export class DashSync {
         p = { ...p, order }
       } else if (t && p.op === 'insertRows') {
         const q = p, key = (rid: number): string => this.rowKey(q.sheet, rid), at: number[] = []
-        for (const i of p.rids.map((_, i) => i).sort((x, y) => (key(q.rids[x]) < key(q.rids[y]) ? -1 : 1))) {
-          const k = key(q.rids[i])
+        const keys = p.rids.map(key), order = p.rids.map((_, i) => i).sort((x, y) => (keys[x] < keys[y] ? -1 : 1)), stand = t.rows.map(key)
+        // (rows stand by their keys: one walk along both)
+        if (stand.every((k, i) => !i || stand[i - 1] <= k)) {
+          const rows: number[] = []; let j = 0
+          for (const i of order) { while (j < stand.length && stand[j] <= keys[i]) rows.push(t.rows[j++]); at[i] = rows.length; rows.push(q.rids[i]) }
+          t.rows = [...rows, ...t.rows.slice(j)]
+        } else for (const i of order) {
+          const k = keys[i]
           let n = t.rows.findIndex((r) => key(r) > k)
           if (n < 0) n = t.rows.length
           at[i] = n
@@ -7523,7 +7532,9 @@ export class DashSync {
   private whose(m: Mark, node: string, key: string): 'clash' | 'keep' | null {
     const at = `${node} ${key}`, r = this.reg(node, key), later = !!r && byOf(r) !== this.actor && byOf(r) !== m.actor && regNewer(trueReg(r), [m.l, m.actor]) && this.echo.get(at)?.[0] !== r[0]
     // (somebody has put this person's own value back in, as it was the newer: it is still theirs to take back)
-    const o = this.ageOf(node, key); if (r && o && o[0] >= m.from && o[0] <= m.l && [this.actor, m.actor].includes(o[1]) && isVKey(key)) return null
+    const o = this.ageOf(node, key), mine = (x: Reg): boolean => whenOf(x) >= m.from && whenOf(x) <= m.l && [this.actor, m.actor].includes(byOf(x)); if (r && o && mine(o) && isVKey(key)) return null
+    // (somebody else has put it back, with its row or by an undo of their own: it was written before this step ended, and is no edit of theirs)
+    if (r && o && isVKey(key) && ![this.actor, m.actor].includes(byOf(r)) && !regNewer([whenOf(o), byOf(o)], [m.l, m.actor])) return null
     // (this window has written a colleague's value again, which an undo of its own had covered unheard: it is still theirs)
     if (r && o && byOf(r) === this.actor && whenOf(r) > m.l && o[0] > 0 && ![this.actor, m.actor].includes(byOf(o)) && !this.selves.has(byOf(o))) return 'clash'
     if ((this.over.get(at) ?? -1) >= m.from || (this.outdone.get(at) ?? -1) >= m.from) return 'clash'

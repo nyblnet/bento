@@ -345,7 +345,7 @@ ignores one whose hash or shape is wrong. DECISIONS 2026-12-23 says who carries 
 
 **Asking for a value, in three sentences** (2026-12-29; the code is held against them, and a mend that does not fit them is the wrong mend).
 1. A copy ASKS when it knows which edit stands in a cell and not what that edit wrote, and it names the cell and the stamp of that edit, nothing else (`gaps`, `wants`).
-2. Who holds that very edit ANSWERS with what it wrote, an empty cell included, and how old that is; who lacks it too, or has something else there, or has the line deleted, says nothing (`give`).
+2. Who holds that very edit ANSWERS with what it wrote, an empty cell of a dataset included, and how old that is; who lacks it too, or has something else there, or has the line deleted, says nothing (`give`).
 3. The one who asked STOPS at the first answer that has not been taken back since, or when something newer is written there, and else after two times, until somebody else comes (`receive`, `checkGaps`, `SyncSession.want`).
 
 A dataset that nobody has is asked for twice as well, and an edit that others wait for six times. After that there is silence: `test-dash-sync-apart.ts` counts every kind of message over half an hour.

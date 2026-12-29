@@ -146,9 +146,9 @@ export class Typed {
     // (…as choices, each name with its commas)
     if (Array.isArray(x.v) && Array.isArray(is) && x.v.length > 0 && x.v.every((q) => typeof q === 'number') && is.every((q) => typeof q === 'string') && joined(x.v as number[]).some((y) => parts(y).join() === is.join())) return true
     // (a text that was made links to the records it names, and a text again: what they are called by then, without those that were deleted)
-    if (typeof x.v === 'string' && typeof is === 'string') for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) {
+    if (typeof x.v === 'string' && (typeof is === 'string' || (Array.isArray(is) && is.every((q) => typeof q === 'string')))) for (const { o } of this.all.values()) if (o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) {
       const l = o.v[o.rids.indexOf(x.rid)]
-      if (Array.isArray(l) && l.length > 1 && l.every((q) => typeof q === 'number') && parts(typed).length > 0 && parts(typed).every((y) => l.some((q) => this.called(w, x.sheet, q).has(y))) && joined(l).includes(shown)) return true
+      if (Array.isArray(l) && l.length > 1 && l.every((q) => typeof q === 'number') && parts(typed).length > 0 && parts(typed).every((y) => l.some((q) => this.called(w, x.sheet, q).has(y))) && joined(l).some((y) => (Array.isArray(is) ? parts(y).join() === is.join() : y === shown))) return true
     }
     const list = recs && Array.isArray(recs === x.v ? is : x.v) ? (recs === x.v ? is : x.v) as unknown[] : null // (a name with commas in it is several choices)
     if (recs && (alike || oneOf(recs, other!) || (list && recs.length === 1 && [...this.called(w, x.sheet, recs[0])].some((q) => [...new Set(q.split(',').map((z) => z.trim()).filter(Boolean))].join() === list.join())))) return true
