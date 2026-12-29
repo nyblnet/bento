@@ -268,7 +268,14 @@ export type TypedNumber = EntryNumber
 
 /** Plain digits that a number cannot hold: `41111111111111111` was 41111111111111110 as soon as it was typed. An account or a parcel, and it stays as it was written. (In a
  *  formula it is a number: a calculation is meant there.) */
-export const tooLong = (text: unknown): boolean => isCode(text) && (text as string).replace(/\D/g, '').length > 15
+export function tooLong(text: unknown): boolean {
+  if (!isCode(text)) return false
+  const digits = (text as string).replace(/\D/g, '')
+  if (digits.length < 16 || digits[0] === '0') return digits.length > 15
+  // (1e21 and more, as the editor writes them out: the digits of the number, and noughts. That is the number, or it would be a text once it was edited)
+  const [m, e] = Number(digits).toExponential().split('e')
+  return m.replace('.', '').padEnd(Number(e) + 1, '0') !== digits
+}
 
 /**
  * Read a typed field as a number, or answer null.

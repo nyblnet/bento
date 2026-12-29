@@ -98,6 +98,10 @@ holds('a range with a long code in it', range([...N, '123456789012345678']), 'nu
   for (const [how, f] of [['typed among numbers', (w: string) => coerceForColumn(w, 'number')], ['typed among amounts', (w: string) => coerceForColumn(w, 'money')], ['pasted as values among numbers', (w: string) => paste('number', [w]).v[0]], ['typed in a cell of a spreadsheet', (w: string) => coerceInput(undefined, w).v], ['…in one with a format for numbers', (w: string) => coerceInput({ format: '#,##0' }, w).v]] as Array<[string, (w: string) => unknown]>)
     ok(LONG.every((w) => f(w) === w) && HELD.every(([w, n]) => f(w) === n), `${how}: digits that a number cannot hold stay as they are written, others are numbers`, [LONG.map(f), HELD.map(([w]) => f(w))])
   ok(LONG.slice(0, 2).every((w) => /^Not a number/.test(mistypedWhy({ id: 'c', name: 'C', type: 'number' }, w) ?? '')), '…marked as what a sum leaves out, and nobody is told to type it again')
+  const { datasetEntered, enteredForm } = await import('../dash/src/cellprops.ts') as any, BIG = [1e21, 2.5e21, 1.2345678901234568e25, 6.02214076e23, -1e21, 1e100, 1.7976931348623157e308, 2 ** 70, 12345678901234567000, 2 ** 60, 2432902008176640000, 9007199254740993, 1e16, 123456789012345.6]
+  const back = BIG.map((n) => [coerceForColumn(datasetEntered(n, { type: 'number' }), 'number'), coerceInput(undefined, enteredForm({ v: n })).v])
+  ok(back.every(([a, b], i) => a === BIG[i] && b === BIG[i]), 'a large number that is opened in the editor and entered again is that number', back.map((x, i) => [BIG[i], ...x]).filter(([n, a, b]) => a !== n || b !== n))
+  ok(coerceForColumn('2000000000000000000000', 'number') === 2e21 && coerceForColumn('1234567890123456789012', 'number') === '1234567890123456789012', '…and with a digit changed too; 22 digits of a code stay a code')
   const f = coerceInput(undefined, '=12345678901234567890*2'), v = [...recalcCells({ rows: 1, cols: 1, valueAt: () => null, formulaAt: () => f.f }).values.values()][0]
   ok(f.f === '=12345678901234567890*2' && v === 12345678901234567890 * 2, 'in a formula they are a number', [f, v])
 }

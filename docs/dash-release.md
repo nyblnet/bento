@@ -58,7 +58,8 @@ list of August is done but for the points below; it is in this file's history.
 - **A range of numbers with a few texts in it** (`02134` between 2 and 3), made a dataset: with fewer than nine numbers in ten the column is one of text, and a
   sum that said 5 on the spreadsheet has nothing to add in the dataset. The list says that the column came in as text.
 - **More digits than a number holds,** about 16: plain ones stay the text they are, but written as an amount (`12,345,678,901,234,567,890`, `$…`, in brackets) or with that many decimals
-  they are rounded without a word, as in Excel, and so are plain ones in a column of text that somebody makes one of numbers (an undo gives them back).
+  they are rounded without a word, as in Excel, and so are plain ones that stand as text in a column whose type somebody chooses anew (an undo gives them back).
+- **A percent with many decimals** that is changed in the editor and changed back can end with another last digit (33.33333333333333% for a third).
 - **`+41446333830` typed or pasted into a column that is one of numbers** is 41446333830, as `007` there is 7.
 - **`2024-13-45` in a .csv** comes in among dates as it is written, and nothing is said.
 - **The first release cannot try the update path**: there is nothing to update from.
