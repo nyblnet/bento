@@ -49,7 +49,11 @@ import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
 import { SyncSession } from './sync/session.ts'
 import { leftOut as notValid } from './sync/origin.ts'
-import { notThere } from './sync/crdt.ts'
+import { notThere, rleIndex } from './sync/crdt.ts'
+import { parseRef } from './a1.ts'
+import { gateKindWrites } from './kinds.ts'
+import type { CanvasCell } from './model.ts'
+import type { Clash } from './sync/clash.ts'
 import { mountPresence } from './presenceui.ts'
 import { mountCellHistory } from './cellhistoryui.ts'
 import { ShareUi } from './shareui.ts'
@@ -169,7 +173,7 @@ import { attachFormulaAssist } from './fnassist.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
 
 /** What somebody has lost to a colleague is said until they have seen it: no other notice takes its place, and it goes when they say so (`tell`). */
-const untilSeen = new WeakMap<HTMLElement, Notice[]>()
+const untilSeen = new WeakMap<HTMLElement, Told[]>()
 
 // --- topbar icons -----------------------------------------------------------
 //
@@ -1075,8 +1079,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   let linesOf: ((l: { sheet: string; axis: 'row' | 'col'; at: number; count: number }) => void) | null = null
   let seatsOf: ((s: { sheet: string; to: (row: number, col: number) => number }) => void) | null = null
   // the filter of a spreadsheet (sheetfilterui.ts), and the menu of a dataset's column by the keyboard
+  let clashing = (): boolean => false // (known once there is a session)
   const sheetFilter = installSheetFilter({
-    store, grid, say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of === 'filter') showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } }, onSeats: (f) => { seatsOf = f },
+    store, grid, clashing: () => clashing(), say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of === 'filter') showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } }, onSeats: (f) => { seatsOf = f },
     region: (cv, at) => { const b = currentRegion(canvasView(cv), at); return { r0: b.top, c0: b.left, r1: b.bottom, c1: b.right } },
   })
   const filterHere = (): void => {
@@ -2145,7 +2150,43 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     // (what the other window gives back when it hears of it is not lost: asked again in a moment)
     setTimeout(() => { const said = notThere(store.doc, s); if (said.length) taken({ ...s, said }) }, 2_000)
   }
-  const taken = (s: Parameters<NonNullable<typeof sync.onTaken>>[0]): void => tell(findingsEl, { message: (s.retyped ? t('Somebody else deleted a column whose type you had changed: {what}. If they undo that, it comes back with your type.') : s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) })
+  const taken = (s: Parameters<NonNullable<typeof sync.onTaken>>[0]): void => tell(findingsEl, s.retyped ? 'retyped' : s.axis, s.said, (said) => ({ message: (s.retyped ? t('Somebody else deleted a column whose type you had changed: {what}. If they undo that, it comes back with your type.') : s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(said)) }))
+  // Two wrote in one place at the same moment, and theirs stands: the same for everybody, and this person is told (sync/clash.ts)
+  const clashed = (l: Clash[]): Notice => {
+    const first = l[0], one = (x: string): string => (x === '' ? t('(empty)') : `“${x}”`), back = l.filter((c) => c.back !== undefined)
+    return {
+      message: l.length === 1 ? t('Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.', { theirs: one(first.theirs), yours: one(first.yours) })
+        : t('Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.', { n: l.length, yours: l.slice(0, 3).map((c) => one(c.yours)).join(', ') + (l.length > 3 ? ' …' : '') }),
+      actions: [{ label: t('Show'), run: () => showPlace(first), stays: true }, ...(back.length === l.length ? [{ label: t('Put mine back'), run: () => putBack(back) }] : [])],
+    }
+  }
+  const showPlace = (c: Clash): void => {
+    const s = store.doc.sheets.find((x) => x.id === c.sheet), at = sync.placeNow(c), ref = at ? parseRef(at) : null
+    if (!s) return
+    grid.setSheet(s.id)
+    if (ref) { grid.goTo(ref.row, ref.col); return }
+    if (s.kind !== 'table') return
+    const hidden = hiddenSet(s), col = s.columns.filter((x) => !hidden.has(x.id)).findIndex((x) => x.id === c.col), row = c.rid === undefined ? 0 : rleIndex(s.rids, c.rid), order = store.order[s.id], shown = order ? order.indexOf(row) : row
+    if (col < 0 || shown < 0) { toast(t('That row is hidden by the current filter.')); return }
+    grid.goTo(shown, col)
+  }
+  // (an edit like any other, which has seen theirs. A place that is gone by now is left out)
+  const putBack = (l: Clash[]): void => {
+    const out: Patch[] = [], cells = new Map<string, { rids: number[]; v: unknown[] }>(), sheets = new Map<string, Record<string, CanvasCell | null>>()
+    for (const c of l) {
+      const s = store.doc.sheets.find((x) => x.id === c.sheet)
+      if (s?.kind === 'canvas') { const at = sync.placeNow(c); if (at) { const { f: _f, ...had } = s.cells[at] ?? {} as CanvasCell; (sheets.get(s.id) ?? sheets.set(s.id, {}).get(s.id)!)[at] = { ...had, v: c.back as CanvasCell['v'] } } }
+      else if (s?.kind === 'table' && s.columns.some((x) => x.id === c.col)) {
+        if (c.rid === undefined) out.push({ op: 'setColumn', sheet: s.id, col: c.col!, patch: { name: c.back } })
+        else if (rleIndex(s.rids, c.rid) >= 0) { const k = `${s.id} ${c.col}`, g = cells.get(k) ?? cells.set(k, { rids: [], v: [] }).get(k)!; g.rids.push(c.rid); g.v.push(c.back) }
+      }
+    }
+    for (const [k, g] of cells) out.push({ op: 'setCells', sheet: k.slice(0, k.indexOf(' ')), col: k.slice(k.indexOf(' ') + 1), ...g })
+    for (const [sheet, c] of sheets) out.push({ op: 'setCanvasCells', sheet, cells: c })
+    if (out.length) store.commit(gateKindWrites(store.doc, out))
+  }
+  clashing = () => sync.clashing
+  sync.onClash = (l) => tell(findingsEl, 'clash', l, clashed)
   grid.onSlowRule = () => { toast(t('A conditional format on this sheet takes too long to work out, so it paints nothing. Its rule says so in the Format panel.'), true); panels?.refresh?.() }
   if (grid.slowRule) setTimeout(() => grid.onSlowRule?.())
   grid.onEditLost = (axis, text) => {
@@ -3402,15 +3443,20 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
  * because they answer the same question — "what did opening this file decide
  * on my behalf?" — so they get one type rather than one borrowed from import.
  */
-interface Notice { message: string; action?: { label: string; run: () => void }; actions?: Array<{ label: string; run: () => void }> }
+interface Notice { message: string; action?: { label: string; run: () => void }; actions?: Array<{ label: string; run: () => void; /** of one that is there until it is seen: it stays */ stays?: true }> }
 
-function tell(host: HTMLElement, n: Notice): void {
-  untilSeen.set(host, [...untilSeen.get(host) ?? [], n])
+/** …of one kind, in one notice: what it says is made of all that has been lost in that way since it was seen */
+interface Told { kind: string; lost: unknown[]; make: (lost: never[]) => Notice }
+function tell<T>(host: HTMLElement, kind: string, lost: T[], make: (lost: T[]) => Notice): void {
+  const l = untilSeen.get(host) ?? [], had = l.find((x) => x.kind === kind)
+  if (had) had.lost.push(...lost); else l.push({ kind, lost: [...lost], make: make as Told['make'] })
+  untilSeen.set(host, l)
   showFindings(host, [])
 }
 function showFindings(host: HTMLElement, given: Notice[]): void {
   delete host.dataset.of
-  const kept = (untilSeen.get(host) ?? []).map((n): Notice => ({ ...n, action: { label: t('OK'), run: () => { untilSeen.set(host, (untilSeen.get(host) ?? []).filter((x) => x !== n)); showFindings(host, []) } } })), findings = [...kept, ...given]
+  const seen = (x: Told): void => { untilSeen.set(host, (untilSeen.get(host) ?? []).filter((y) => y !== x)); showFindings(host, []) }
+  const kept = (untilSeen.get(host) ?? []).map((x): Notice => { const n = x.make(x.lost as never[]); return { ...n, action: undefined, actions: [...(n.actions ?? []).map((a) => ({ ...a, run: () => { if (!a.stays) seen(x); a.run() } })), { label: t('OK'), run: () => seen(x) }] } }), findings = [...kept, ...given]
   if (!findings.length) { host.hidden = true; host.innerHTML = ''; return }
   host.hidden = false
   host.innerHTML = findings.map((f) =>

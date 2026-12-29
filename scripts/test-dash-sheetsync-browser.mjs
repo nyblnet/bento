@@ -162,14 +162,34 @@ try {
     await A.waitForTimeout(300)
     for (const n of ['gone1', 'gone2']) await A.evaluate((id) => window.bento.commit({ op: 'setSheet', id }), n)
     await agree((s) => !s.includes('gone'))
-    const said = () => B.evaluate(() => [...document.querySelectorAll('.dx-findings .dx-f')].map((e) => e.textContent.match(/typed <b>in<\/b> (gone\d)/)?.[1] ?? ''))
-    for (let i = 0; i < 40 && (await said()).length < 2; i++) await B.waitForTimeout(50)
-    ok((await said()).join() === 'gone1,gone2', `B is told of both, as text: ${await said()}`)
+    // (what is lost in one way goes together in one notice)
+    const said = () => B.evaluate(() => [...document.querySelectorAll('.dx-findings .dx-f')].map((e) => [...e.textContent.matchAll(/typed <b>in<\/b> (gone\d)/g)].map((m) => m[1]).join('+')))
+    for (let i = 0; i < 40 && (await said()).join() !== 'gone1+gone2'; i++) await B.waitForTimeout(50)
+    ok((await said()).join() === 'gone1+gone2', `B is told of both in one notice, as text: ${await said()}`)
     ok(await B.locator('.dx-findings .dx-f').first().isVisible(), 'and sees it')
     await B.locator('.dx-findings .dx-f-act').first().click()
-    ok((await said()).join() === 'gone2', `OK takes away the one it stands at: ${await said()}`)
-    await B.locator('.dx-findings .dx-f-act').first().click()
-    ok((await said()).length === 0 && !(await B.locator('.dx-findings').isVisible()), 'and then the other')
+    ok((await said()).length === 0 && !(await B.locator('.dx-findings').isVisible()), 'OK takes it away')
+  }
+  // Two write in one place, and neither has heard of the other: whose value does not stand is told, once for all cells, is shown the place, and can put theirs back.
+  {
+    await A.evaluate(() => window.bento.commit({ op: 'setSheet', id: 'both', sheet: { id: 'both', name: 'Both', kind: 'canvas', cells: { B2: { v: 1 } } } })); await agree((s) => s.includes('both'))
+    const hold = (p) => p.evaluate(() => { const c = window.__sync, real = c.applyRemote.bind(c), held = []; c.applyRemote = (o) => { held.push(o) }; window.__let = () => { c.applyRemote = real; for (const o of held) real(o) } })
+    const put = (p, cells) => p.evaluate((cells) => window.bento.commit({ op: 'setCanvasCells', sheet: 'both', cells }), cells), at = (p, k) => p.evaluate((k) => window.bento.doc.sheets.find((s) => s.id === 'both').cells[k]?.v, k), notices = (p) => p.evaluate(() => [...document.querySelectorAll('.dx-findings .dx-f')].map((e) => e.children[1].textContent))
+    const together = async (x, y) => { await hold(A); await hold(B); await put(A, x); await put(B, y); await A.waitForTimeout(200); await A.evaluate(() => window.__let()); await B.evaluate(() => window.__let()); await A.waitForTimeout(2600); return Promise.all([A, B].map(notices)) }
+    let [a, b] = await together({ B2: { v: '<i>one</i>' } }, { B2: { v: 'two' } }), [L, W, l] = a.length ? [A, B, a] : [B, A, b], mine = L === A ? '<i>one</i>' : 'two', theirs = L === A ? 'two' : '<i>one</i>'
+    ok(a.length + b.length === 1 && l[0].includes(`“${mine}”`) && l[0].includes(`“${theirs}”`) && await at(A, 'B2') === theirs && await at(B, 'B2') === theirs, `one of the two is told, as text, what they had written and what stands: ${JSON.stringify([a, b])}`)
+    await L.locator('.dx-tab[data-sheet="sheet-scratch"]').click(); const acts = L.locator('.dx-findings .dx-f-act'); await acts.nth(0).click(); await L.waitForTimeout(200)
+    ok(await L.evaluate(() => document.querySelector('.dx-tab.dx-on, .dx-tab[aria-selected="true"]')?.dataset.sheet) === 'both' && (await notices(L)).length === 1, '“Show” goes to the place, and the notice stays')
+    await acts.nth(1).click(); await L.waitForTimeout(600)
+    ok(await at(A, 'B2') === mine && await at(B, 'B2') === mine && !(await notices(L)).length && !(await notices(W)).length, `“Put mine back” does, for both, and nobody is told: ${await at(A, 'B2')}`)
+    ;[a, b] = await together({ C1: { v: 11 }, C2: { v: 12 }, C3: { v: 13 }, C4: { v: 14 }, C5: { v: 15 } }, { C1: { v: 21 }, C2: { v: 22 }, C3: { v: 23 }, C4: { v: 24 }, C5: { v: 15 } }); l = [...a, ...b]
+    ok(l.length === 1 && /: 4\. /.test(l[0]) && (l[0].match(/“/g) ?? []).length === 3, `five cells, one of them the same: one notice of four places: ${l}`)
+    if (process.env.SHOT) await (a.length ? A : B).screenshot({ path: process.env.SHOT })
+    await (a.length ? A : B).locator('.dx-findings .dx-f-act').last().click(); ok(![...await notices(A), ...await notices(B)].length, 'OK takes it away')
+    await put(A, { D1: { v: 'seen' } }); await A.waitForTimeout(400); await put(B, { D1: { v: 'on purpose' } }); await A.waitForTimeout(2600)
+    ok(![...await notices(A), ...await notices(B)].length && await at(A, 'D1') === 'on purpose', 'who has seen a value and writes over it: nobody is told')
+    await A.click('.dx-tab[data-sheet="sheet-scratch"]'); await A.evaluate(() => window.bento.commit({ op: 'setSheet', id: 'both' })); await agree((s) => !s.includes('both'))
+    for (const p of [A, B]) while (await p.locator('.dx-findings .dx-f-act').count()) await p.locator('.dx-findings .dx-f-act').last().click()
   }
 
   ok(!errors.length, `no page errors: ${errors.join(' | ')}`)

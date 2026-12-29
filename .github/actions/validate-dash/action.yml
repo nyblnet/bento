@@ -421,6 +421,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-short-steps.ts
 
+    - name: dash, two write in one place unheard of each other, and who is told
+      shell: bento-step {0}
+      run: node scripts/test-dash-clash.ts
+
     - name: dash, silence after the last act (three and four people, clocks apart)
       shell: bento-step {0}
       run: node scripts/test-dash-rest.ts

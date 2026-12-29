@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+/**
+ * TWO PEOPLE WROTE IN ONE PLACE, AND NEITHER HAD HEARD OF THE OTHER (docs/dash-collab.md §6.9g).
+ *
+ * One of the two values stands, the same in every copy, by a rule that asks no clock. So the person whose value does not stand is told: what they had written,
+ * and what is there. Whoever has seen a value and writes over it does that on purpose, and then nobody is told; an edit says whose value it took the place of (`saw`).
+ *
+ * Each window looks after what its own person wrote. For cells of datasets that is what `DashSync` keeps anyway (`ownWritten`), also over a saved file; what they wrote in
+ * spreadsheets, and the names of columns, is known while the window is open.
+ */
+import type { Op, Reg } from './crdt.ts'
+
+/** a cell of a dataset, a cell of a spreadsheet (`key`), or the name of a column */
+export interface Place { sheet: string; col?: string; rid?: number; key?: string }
+export interface Clash extends Place { yours: string; theirs: string; /** what they had written, to put it back; not where it is a formula, whose references may have moved */ back?: unknown }
+/** what this needs to know of the workbook */
+export interface Seen {
+  /** what this person wrote in datasets: where, what, its stamp and the number of the edit */
+  ownWritten(): Iterable<Place & { v: unknown; r: Reg; s: number }>
+  /** what is in a place now, and how old it is; undefined where the place is gone */
+  nowAt(p: Place): { v: unknown; f?: string; r: Reg | undefined } | undefined
+}
+const idOf = (p: Place): string => JSON.stringify([p.sheet, p.key ?? null, p.col ?? null, p.rid ?? null])
+const same = (r: Reg | undefined, q: Reg): boolean => !!r && r[0] === q[0] && r[1].split('!')[0] === q[1].split('!')[0]
+const newer = (r: Reg, q: Reg): boolean => r[0] > q[0] || (r[0] === q[0] && r[1] > q[1])
+const text = (v: unknown): string => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v))
+const KEPT = 2000
+
+export class Clashes {
+  private seen: () => Seen
+  private me: () => string
+  private wrote = new Map<string, Place & { v: unknown; f?: string; r: Reg; s: number; read?: true }>()
+  private due = new Map<string, Reg>()
+  /** (a clash is told once) */
+  private told = new Set<string>()
+  constructor(seen: () => Seen, me: () => string) { this.seen = seen; this.me = me }
+
+  /** edits of this person, before the store has them… */
+  local(ops: readonly Op[]): void {
+    for (const o of ops) {
+      const put = (p: Place, v: unknown): void => { const id = idOf(p); this.wrote.delete(id); if (!o.from) this.wrote.set(id, { ...p, v, r: [o.l, o.a], s: o.s }) }
+      if (o.op === 'cvc' && !o.at) o.keys.forEach((key, i) => { if (o.m[i] & 1) put({ sheet: o.sh, key }, null) })
+      else if (o.op === 'set' && o.k === 'name' && o.n?.[0] === 'c') { const [, sheet, col] = o.n.split('\u001f'); put({ sheet, col }, o.v) }
+    }
+    for (const id of this.wrote.keys()) { if (this.wrote.size <= KEPT) break; this.wrote.delete(id) }
+  }
+  /** …and after */
+  wroteNow(): void { for (const w of [...this.wrote.values()].reverse()) { if (w.key === undefined) continue; if (w.read) break; const x = this.seen().nowAt(w); w.v = x?.v; w.f = x?.f; w.read = true } }
+
+  private all(): Map<string, Place & { v: unknown; f?: string; r: Reg; s: number }> { const m = new Map<string, Place & { v: unknown; f?: string; r: Reg; s: number }>(this.wrote); for (const w of this.seen().ownWritten()) m.set(idOf(w), w); return m }
+  /** Edits that came. True if one of them may have taken the place of something of this person's. */
+  heard(ops: readonly Op[]): boolean {
+    const l = ops.filter((o) => o.a !== this.me() && !o.re && !o.from && (o.op === 'cell' ? !o.on : o.op === 'cvc' ? !o.at : o.op === 'set' && o.k === 'name'))
+    if (!l.length) return false
+    const all = this.all(); if (!all.size) return false
+    for (const o of l) {
+      const each = (p: Place, i: number): void => {
+        const id = idOf(p), w = all.get(id); if (!w || !newer([o.l, o.a], w.r)) return
+        let n = i, saw: Reg | undefined; for (const [k, x, a] of (o as { saw?: Array<[number, number, string]> }).saw ?? []) { if (n < k) { saw = [x, a]; break } n -= k }
+        if (same(saw, w.r)) { this.told.add(`${id} ${w.r}`); this.due.delete(id) } else if (!this.told.has(`${id} ${w.r}`)) this.due.set(id, w.r)
+      }
+      if (o.op === 'cell') o.rids.forEach((rid, i) => each({ sheet: o.sh, col: o.col, rid }, i))
+      else if (o.op === 'cvc') o.keys.forEach((key, i) => { if (o.m[i] & 1) each({ sheet: o.sh, key }, i) })
+      else if (o.op === 'set' && o.n?.[0] === 'c') { const [, sheet, col] = o.n.split('\u001f'); each({ sheet, col }, 0) }
+    }
+    return this.due.size > 0
+  }
+  /** A state came, of somebody who had heard so far (`vv`): what they had not heard of, they have not seen */
+  state(vv: Record<string, number>): boolean { for (const [id, w] of this.all()) if (w.s > (vv[w.r[1]] ?? 0) && !this.told.has(`${id} ${w.r}`)) this.due.set(id, w.r); return this.due.size > 0 }
+  /** What this person has to be told now. (Asked a moment later: what an undo or a file brought is put right by itself.) */
+  take(): Clash[] {
+    const all = this.all(), out: Clash[] = []
+    for (const [id, r] of this.due) {
+      const w = all.get(id), x = w && this.seen().nowAt(w)
+      if (!w || !x || !same(w.r, r) || same(x.r, r)) continue
+      this.told.add(`${id} ${r}`)
+      const yours = w.f ?? text(w.v), theirs = x.f ?? text(x.v)
+      if (yours === theirs) continue
+      out.push({ sheet: w.sheet, ...(w.key !== undefined ? { key: w.key } : { col: w.col, ...(w.rid !== undefined ? { rid: w.rid } : {}) }), yours: yours.slice(0, 80), theirs: theirs.slice(0, 80), ...(w.f === undefined ? { back: w.v ?? null } : {}) })
+    }
+    this.due.clear()
+    for (const t of this.told) { if (this.told.size <= 2 * KEPT) break; this.told.delete(t) }
+    return out
+  }
+}

@@ -265,6 +265,7 @@ export function validOp(x: unknown): x is Op {
   const str = (v: unknown): boolean => typeof v === 'string'
   const list = (v: unknown, n?: number): v is unknown[] => Array.isArray(v) && (n === undefined || v.length === n)
   if (!str(o.a) || !Number.isSafeInteger(o.s) || !Number.isSafeInteger(o.l) || o.l > MAX_L) return false
+  if (o.saw !== undefined && !(list(o.saw) && o.saw.every((r) => list(r, 3) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && Number.isSafeInteger(r[1]) && (r[1] as number) >= 0 && (r[1] as number) <= o.l && str(r[2]) && (r[2] as string).length <= 200))) return false
   if (o.b !== undefined && !(list(o.b) && o.b.every(isBlockId))) return false
   const node = str(o.n) && /^[scr]\u001f./.test(o.n)
   const rids = list(o.rids) && o.rids.every((r) => Number.isSafeInteger(r) && (r as number) >= 0 && (r as number) < Number.MAX_SAFE_INTEGER)
@@ -608,7 +609,7 @@ const rleCompress = (flat: number[]): Rle => {
 }
 
 /** position of `rid`, or -1. Walks runs, so it is O(runs) not O(rows). */
-const rleIndex = (rle: Rle, rid: number): number => {
+export const rleIndex = (rle: Rle, rid: number): number => {
   let i = 0
   for (const [start, count] of rle) {
     if (rid >= start && rid < start + count) return i + (rid - start)
@@ -667,6 +668,8 @@ const placesIn = (o: Op): Array<[string, string]> => (o.op === 'cell' ? o.rids.m
   : o.op === 'ovr' ? o.keys.flatMap((k): Array<[string, string]> => { const c = k.slice(0, k.indexOf(':')), n = rowNode(o.sh, Number(k.slice(c.length + 1))); return [[n, oKey(c)], [n, oPKey(c)]] })
     : o.op === 'set' && o.n !== undefined ? [[o.n, o.k]] : [])
 const runsOf = (l: readonly Reg[]): NonNullable<OpBase['from']> => { const out: NonNullable<OpBase['from']> = []; for (const [x, a] of l) { const t = out[out.length - 1]; if (t && t[1] === x && t[2] === a) t[0]++; else out.push([1, x, a]) } return out }
+/** `saw` of an edit by this person: what stood there of somebody else's */
+const sawOf = (l: ReadonlyArray<Reg | undefined>, me: string): Pick<OpBase, 'saw'> => { const m = l.map((r): Reg => (r && r[0] > 0 && r[1].split('!')[0] !== me ? [r[0], r[1].split('!')[0]] : [0, ''])); return m.some((r) => r[0]) ? { saw: runsOf(m) } : {} }
 /** when each value of an edit was written; one that says nothing, or nonsense, is as old as itself */
 const writtenAt = (o: Op, n: number): Reg[] => {
   if (o.op === 'cell' && o.on && !o.from) return stampsOf(o)
@@ -686,7 +689,7 @@ const stampAt = (o: CellOp, i: number): Reg => (o.on ? stampsOf(o)[i] : [o.l, o.
 /** …and it with these of its values alone */
 function some(o: CellOp, on: readonly number[]): CellOp {
   const runs = (l: CellOp['on']): { r?: Array<[number, number, string]> } => { if (!l) return {}; const w = writtenAt({ l: o.l, a: o.a, from: l } as Op, o.rids.length); return { r: runsOf(on.map((i) => w[i])) } }
-  return { ...o, rids: on.map((i) => o.rids[i]), v: on.map((i) => o.v[i]), ...(o.back ? { back: runs(o.back).r } : {}), ...(o.on ? { on: runs(o.on).r } : {}), ...(o.from ? { from: runs(o.from).r } : {}) }
+  return { ...o, rids: on.map((i) => o.rids[i]), v: on.map((i) => o.v[i]), ...(o.back ? { back: runs(o.back).r } : {}), ...(o.on ? { on: runs(o.on).r } : {}), ...(o.from ? { from: runs(o.from).r } : {}), ...(o.saw ? { saw: runs(o.saw).r } : {}) }
 }
 
 export interface OpBase {
@@ -696,6 +699,9 @@ export interface OpBase {
   /** made again by whoever had put back what it is about (`returned`): an insert or a delete is not repeated once more, or two
    *  people would do it without end */
   re?: 1
+  /** Whose value stood there, as its author saw it, where it was not their own: `[how many, lamport, actor]` for each cell in turn (`0, ''`: nobody's, or their own). So whoever
+   *  is written over by somebody who had not heard of them is told, and nobody else (clash.ts). Nothing hangs on it: an edit without it is as good. */
+  saw?: Array<[number, number, string]>
   /** …and an edit of values that are older than it: from when, as `[how many, lamport, actor]`, for each `placesIn` in turn. What was
    *  written after that, and is still on its way, is newer than this. Older builds ignore it. */
   from?: Array<[number, number, string]>
@@ -2140,7 +2146,7 @@ export class DashSync {
         // (an undo writes nothing new: each value is as old as it was before what is undone, and what somebody typed after that is newer. Done again it is new)
         const k = vKey(p.col), fresh: Reg = [this.lamport + 1, this.actor], nodes = p.rids.map((rid) => rowNode(p.sheet, rid)), has = nodes.map((n, i): Reg => this.ageHere(n, k, p.rids[i]))
         const was = !this.undoing ? null : nodes.map((n) => (this.again__(n, k) ? undefined : this.before_(n, k))), old = was?.some(Boolean) ? was.map((x) => x ?? fresh) : undefined
-        const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: p.rids.slice(), v: clone(p.v), ...(this.remade?.has(`${p.sheet} ${p.col}`) ? this.heardOf() : {}), ...(old ? { from: runsOf(old), back: runsOf(has.map((x): Reg => (x[1].split('!')[0] === this.actor ? [x[0], this.actor] : [0, '']))) } : {}) })
+        const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: p.rids.slice(), v: clone(p.v), ...(this.remade?.has(`${p.sheet} ${p.col}`) ? this.heardOf() : {}), ...(old ? { from: runsOf(old), back: runsOf(has.map((x): Reg => (x[1].split('!')[0] === this.actor ? [x[0], this.actor] : [0, '']))) } : sawOf(has, this.actor)) })
         nodes.forEach((n) => this.setReg(n, k, [o.l, o.a]))
         const said = ops[ops.length - 1] as CellOp // (with what it says of its type and its records)
         this.takesBack(said)
@@ -2205,7 +2211,7 @@ export class DashSync {
         if (!keys.length) break
         keys.forEach((k, i) => { keys[i] = cx.key(p.sheet, k); this.wrote.add(`${n} ${cvKey(keys[i])}`) })
         const mv = p.moved ? this.saidOf(p.moved) : null, st = this.stamp(), at = p.along || p.soft ? keys.map((k) => just(this.auth(n, cvKey(k)), st.l, st.a)) : null
-        const o = push<CvCellOp>({ ...st, op: 'cvc', sh: p.sheet, keys, v: clone(vals), m: masks, ...(at ? { at } : {}), ...(mv && mv.length <= MOVES_MAX ? { mv, ...this.heardOf() } : {}) })
+        const o = push<CvCellOp>({ ...st, op: 'cvc', sh: p.sheet, keys, v: clone(vals), m: masks, ...(at ? { at } : this.undoing ? {} : sawOf(keys.map((k) => this.reg(n, cvKey(k))), this.actor)), ...(mv && mv.length <= MOVES_MAX ? { mv, ...this.heardOf() } : {}) })
         if (o.mv) this.moved({ ...o, mv: o.mv.map((c) => cx.encCell(c, p.sheet)) })
         keys.forEach((k, i) => {
           if (masks[i] & 1) this.setReg(n, cvKey(k), at ? at[i] : [o.l, o.a])
@@ -2697,7 +2703,7 @@ export class DashSync {
     this.ends.set(n, { ...this.ends.get(n), ...patch })
     for (const [k, v] of Object.entries(patch)) {
       this.wrote.add(`${n} ${k}`)
-      const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
+      const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }), ...(k === 'name' && !this.undoing ? sawOf([this.reg(n, k)], this.actor) : {}) })
       this.setReg(n, k, [o.l, o.a])
     }
     if (!odd.length) return
@@ -6835,6 +6841,17 @@ export class DashSync {
       if (this.selves.has(r[1]) || r[1] === this.actor) this.mine.set(at, { x: asOf(this.inOp(o, col, i), r), s: o.s })
     })
     for (const k of this.mine.keys()) { if (this.mine.size <= MINE_KEPT) break; this.mine.delete(k) }
+  }
+  /** (`Seen`, clash.ts) */
+  *ownWritten(): Iterable<{ sheet: string; col: string; rid: number; v: unknown; r: Reg; s: number }> { for (const [at, m] of this.mine) { const i = at.indexOf(' '), n = at.slice(0, i); yield { sheet: nodeSheet(n), col: keyCol(at.slice(i + 1)), rid: Number(nodeTail(n)), v: m.x.v, r: m.x.r, s: m.s } } }
+  nowAt(p: { sheet: string; col?: string; rid?: number; key?: string }): { v: unknown; f?: string; r: Reg | undefined; at?: string } | undefined {
+    const s = this.doc.sheets.find((x) => x.id === p.sheet)
+    if (p.key !== undefined) { const at = s?.kind === 'canvas' ? this.cx().addr(p.sheet, p.key) : null, c = at === null ? undefined : (s as CanvasSheet).cells[at]; return at === null ? undefined : { v: c?.v, ...(c?.f !== undefined ? { f: c.f } : {}), r: this.reg(shNode(p.sheet), cvKey(p.key)), at } }
+    const c = s?.kind === 'table' ? s.columns.find((x) => x.id === p.col) : undefined
+    if (!c || s?.kind !== 'table') return undefined
+    if (p.rid === undefined) return { v: c.name, r: this.reg(colNode(p.sheet, c.id), 'name') }
+    const i = rleIndex(s.rids, p.rid), n = rowNode(p.sheet, p.rid), k = vKey(c.id)
+    return i < 0 || c.formula ? undefined : { v: s.data[c.id] ? readCell(s.data[c.id], i) : null, r: this.ageOf(n, k) ?? this.cellAuth(p.sheet, p.rid, k, this.rowNames(n, c.id)) }
   }
   /** who this person was when the file was open before */
   private selves = new Set<string>()

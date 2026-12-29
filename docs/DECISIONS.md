@@ -25593,6 +25593,9 @@ Guarded by `scripts/test-dash-nothing-blank.ts`.
   first thing after 0.3.0: what is put back would have to stop counting as new, in about thirty places. Where the two spoke of one value they once answered each other without end; the age of a value in a row that was put back is its own now.
 - **A delete stands against a type given meanwhile.** Whoever gave it is told.
 - **A notice lasts until it is seen,** and is given however long ago the value was typed, if the one who deleted had not heard of it.
+- **Two write in one place unheard of each other:** the rule for which value stands asks no clock and stays; the one whose value does not stand is told, once for all cells, and can put it back. An edit says whose value it took
+  the place of (`saw`), so that nobody is told of what was done on purpose. An answer to a question for a value says how old the value is, so that one that was taken back is no answer.
+- **An undo is remembered as one thing,** never cell by cell with a limit of cells: copies that forget others first stay different.
 - **Tried and taken out:** a stamp just after the old one for the values of a row that is put back. Where a column is put back at the same moment it is newer than all of them, and the cells were blank.
 - Sync version 8: no dash has been published.
 

@@ -601,7 +601,11 @@ Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the
 5. **A delete stands against a type, a name or a value that somebody gives meanwhile.** They are told, and undoing the delete brings the column back with all of it.
 6. **It is told until it has been.** Every delete says how far its author had heard (`hv`): whoever typed something that they had not heard of is told, however long
    ago that was, and the notice stays until it is answered (`tell`, main.ts). What they had heard of is told within two minutes only.
-   A state says no such thing of a delete: heard of by a state, the two minutes hold.
+   A state brings a delete without the edit that made it: what this person typed is looked at before and after (`typedThere`, `typedGone`), and it is told if whoever sent the state had not heard of it. What is lost in one way goes together in one notice.
+7. **Two write in one place, and neither has heard of the other.** Which value stands is decided by the count of edits, and where that is equal by the names of the two windows: the same in every copy, and no clock is
+   asked, as clocks are wrong. So it is not always the one that was written last. The person whose value does not stand is told what they had written and what stands, is shown the place, and can put theirs back, which is an edit
+   like any other (`clash.ts`). An edit says whose value it took the place of (`saw`): who had seen it and wrote over it did that on purpose, and nobody is told. The same for emptying a cell, for a paste (one notice) and for the
+   name of a column; not where both wrote the same. Of datasets that holds over a saved file; of spreadsheets and names while the window is open. Heard of only by a state that knows both values, it cannot be told apart from a change on purpose, and nobody is told.
 
 What is left: who typed something and never opens their file again, when it was covered by somebody who had not heard; what stood in a row or a column that was deleted when its
 writer closed the file (a file holds nothing that is deleted). A name typed among links in another spelling than the record's comes back as the record's name when a colleague makes the column plain.

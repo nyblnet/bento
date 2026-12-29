@@ -25,6 +25,7 @@ import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { Clashes, type Clash } from './clash.ts'
 import { collabOf, copyCanWrite, mintCollab, switchOff, type CollabBlock } from './online.ts'
 import { offlineEnabled } from '../../../kernel/src/net.ts'
 import { cameFrom, hasOldKeys, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, ownCopy, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
@@ -228,6 +229,7 @@ export class SyncSession {
     if (this.askTimer) clearTimeout(this.askTimer)
     if (this.lendTimer) clearTimeout(this.lendTimer)
     if (this.wantTimer) clearTimeout(this.wantTimer)
+    if (this.clashTimer) clearTimeout(this.clashTimer)
     if (this.askedTimer) clearTimeout(this.askedTimer)
     this.askTimer = this.lendTimer = this.wantTimer = this.askedTimer = null
     this.asked.clear()
@@ -535,6 +537,7 @@ export class SyncSession {
     this.begin()
     const ops = this.state.local(doc, list)
     if (ops.length) {
+      this.clash.local(ops)
       this.remember(ops)
       this.broadcast({ t: 'ops', a: this.actor, ops })
     }
@@ -543,6 +546,7 @@ export class SyncSession {
 
   /** after the store has applied a local commit: let parked remote ops land */
   private afterLocal() {
+    this.clash.wroteNow()
     const order = [...this.state.untie(this.store.doc), ...this.state.rescue(this.store.doc)]
     if (order.length) {
       this.remember(order)
@@ -848,6 +852,17 @@ export class SyncSession {
   }
 
   /** Lines are back in which something was written that this copy has not got (`DashSync.gaps`): who has it sends that. */
+  private clash = new Clashes(() => this.state, () => this.actor)
+  private clashTimer: ReturnType<typeof setTimeout> | null = null
+  /** This person wrote something at the same moment as somebody else, and theirs stands (clash.ts) */
+  onClash?: (l: Clash[]) => void
+  private clashLater() { this.clashTimer ??= setTimeout(() => this.clashNow(), 2000) }
+  /** …and is told in a moment: nothing else need say it */
+  get clashing(): boolean { return this.clashTimer !== null }
+  clashNow() { if (this.clashTimer) clearTimeout(this.clashTimer); this.clashTimer = null; const l = this.clash.take(); if (l.length) this.onClash?.(l) }
+  /** …where it is by now (a cell of a spreadsheet as `A1`) */
+  placeNow(c: Clash): string | undefined { return this.state.nowAt(c)?.at }
+
   private want(again = false, due = false) {
     const l = this.state.wants, first = l.some(([n, k, r]) => !this.wantedFor.has(`${n} ${k} ${r}`))
     if (!l.length) return
@@ -1017,6 +1032,7 @@ export class SyncSession {
 
   applyRemote(ops: Op[]) {
     this.remember(ops)
+    if (this.clash.heard(ops)) this.clashLater()
     if (this.held) { this.held.tail.push(...ops); return }
     this.begin()
     this.applying = true
@@ -1304,7 +1320,7 @@ export class SyncSession {
       if (this.giveBack()) this.afterRemoteChange()
       this.applying = false
       // (a state brings a delete without the edit that made it)
-      if (state) this.state.typedGone(this.store.doc, there, state.vv)
+      if (state) { this.state.typedGone(this.store.doc, there, state.vv); if (this.clash.state(state.vv)) this.clashLater() }
     }
   }
 
