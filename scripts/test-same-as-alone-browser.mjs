@@ -14,7 +14,7 @@
 //   (default)  one window with a live session and nobody else there, and one without. The cursor and the menus are compared, too.
 //   --turns    two live windows whose people wait for each other, and one window without a session in which one does it all.
 //              Without undo: each of the two has a history of their own. (test-spaces-undo.ts and its like have that.)
-//   --plant    the live window gets a fault, and it must be found.
+//   --plant    the live window gets a fault with every edit (the order of the blocks), and it must be found in every round.
 //
 // "Without a session": every app makes one for every document, and it goes over each edit whether the document is shared or not.
 // Here its `flush` does nothing. The live one talks to the real relay code (lib/relay-route.mjs), never to a network.
@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { relayWorld } from './lib/relay-route.mjs'
-import { NEVER, chooser, commandsOf, listTargets, nextAct, perform, readDoc, readHands } from './lib/same-acts.mjs'
+import { NEVER, aimed, chooser, commandsOf, listTargets, nextAct, perform, readDoc, readHands } from './lib/same-acts.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { register } = await import('node:module')
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
@@ -57,7 +57,7 @@ async function open(url, alone) {
     const was = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'textContent')
     Object.defineProperty(HTMLScriptElement.prototype, 'textContent', { ...was, set(v) {
       const parts = String(v).split('flush(){if(this.applying)return;')
-      if (parts.length === 2) { v = parts.join(alone ? 'flush(){return;' : `flush(){if(this.applying)return;{const d=this.store.doc,k=${PLANT};if(JSON.stringify(d)!==this.shadow&&(this.__n=(this.__n??0)+1)%3===0)(k[1]?d[k[0]][0][k[1]]:d[k[0]]).reverse()}`); window.__alone = true }
+      if (parts.length === 2) { v = parts.join(alone ? 'flush(){return;' : `flush(){if(this.applying)return;{const d=this.store.doc,k=${PLANT};if(JSON.stringify(d)!==this.shadow)(k[1]?d[k[0]][0][k[1]]:d[k[0]]).sort((a,b)=>a.id<b.id?1:-1)}`); window.__alone = true }
       was.set.call(this, v)
     } })
   }, { alone, PLANT: PLANT && JSON.stringify({ spaces: ['pages', 'blocks'], slides: ['slides', 'elements'], type: ['body'] }[APP]) })
@@ -70,7 +70,7 @@ async function open(url, alone) {
   return p
 }
 const first = await open(file(null), true), base = await first.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))
-const commands = (await commandsOf(first, APP)).filter((c) => !TURNS || !/undo|redo/i.test(c))
+const commands = (await commandsOf(first, APP)).filter((c) => !TURNS || !/undo|redo|show or hide/i.test(c))
 await first.context().close(); delete base.collab
 if (LOUD) console.log(`        ${commands.length} commands: ${commands.join(', ')}`)
 const ids = [...new Set(JSON.stringify(base).match(/[A-Za-z]+-(?:[0-9a-f]{8}|[0-9a-z]{7,9}-[0-9a-z]{4,9})(?![0-9a-z])/g) ?? [])]
@@ -123,32 +123,35 @@ function tally(a, b) {
 }
 /** A live window that went offline on the way compares nothing any more. */
 const stillLive = async (pages) => { for (const p of pages) if (await p.evaluate(() => localStorage.getItem('bento-offline') === 'on')) throw new Error('an act switched the network off: leave it out in lib/same-acts.mjs') }
-const failed = (seed, i, act, story, was, a, b) => found.push({ seed, i, act, story: story.slice(-14), was, a, b })
+const failed = (seed, i, act, story, a, b, script) => found.push({ seed, i, act, story: story.slice(-14), a, b, script })
+/** In a replay: the live window (or one of the two) stands apart from two that agree, or those two differ themselves. */
+const verdict = (alone, live, control) => (control !== alone ? 'noise' : live.some((x) => x !== alone) ? 'apart' : null)
 
-/** One person, alone and with a live session. */
-async function round(seed) {
-  const pages = await Promise.all([open(file(base), true), open(await shared(), false)]), choose = chooser(seed), story = []
+/** One person, alone and with a live session. With a `script`, the acts of an earlier round again, and a second window alone. */
+async function round(seed, script) {
+  const pages = await Promise.all([open(file(base), true), open(await shared(), false), ...(script ? [open(file(base), true)] : [])]), choose = chooser(seed), story = [], acts = []
   let was = (await docs(pages))[0], changes = 0, runs = 0, last = ''
   try {
-    for (let i = 0; i < ACTS; i++) {
+    for (let i = 0; i < (script ?? { length: ACTS }).length; i++) {
       const { lists, same } = await offered(pages, NEVER)
-      if (!same) unlike++
-      const act = nextAct(choose, lists, { commands, turn: seed * STEP + runs, last })
-      last = act.do
-      if (act.do === 'command') { runs++; ran.add(act.text) }
-      story.push(act.what); did[act.do] = (did[act.do] ?? 0) + 1
+      if (!same && !script) unlike++
+      const act = script ? aimed(script[i], lists) : nextAct(choose, lists, { commands, turn: seed * STEP + runs, last })
+      if (!act) return 'lost'
+      last = act.do; acts.push(act)
+      if (!script) { story.push(act.what); did[act.do] = (did[act.do] ?? 0) + 1; if (act.do === 'command') { runs++; ran.add(act.text) } }
       await Promise.all(pages.map((p, n) => perform(p, act, n, APP)))
-      const [a, b] = await agreed(pages, 2500)
-      if (a !== b) { failed(seed, i, act.what, story, was, a, b); break }
-      if (a !== was) { changes++; tally(was, a) }
-      let h, k
-      for (let t = 0; t < 8; t++) { if (t) await wait(80); [h, k] = await Promise.all(pages.map((p) => p.evaluate(readHands))); if (h === k) break }
-      if (h !== k) { hands++; if (LOUD && hands < 12) console.log(`        seed ${seed}, act ${i}: screens ${parting(h, k).join('  ##  ')} after ${story.slice(-2).join(' · ')}`) }
+      const [a, b, c] = await agreed(pages, 2500)
+      if (script) { const v = verdict(a, [b], c); if (v) return v } else if (a !== b) { failed(seed, i, act.what, story, a, b, acts); return changes }
+      if (a !== was && !script) { changes++; tally(was, a) }
+      let h
+      for (let t = 0; t < 8; t++) { if (t) await wait(80); h = await Promise.all(pages.map((p) => p.evaluate(readHands))); if (h.every((x) => x === h[0])) break }
+      if (h[0] !== h[1] && !script) { hands++; if (LOUD && hands < 12) console.log(`        seed ${seed}, act ${i}: screens ${parting(h[0], h[1]).join('  ##  ')} after ${story.slice(-2).join(' · ')}`) }
       was = a
     }
     await stillLive([pages[1]])
-    const [x, y] = pages.map((p) => p.errors.join())
-    if (x !== y) failed(seed, ACTS, 'page errors', story, '', x, y)
+    const [x, y, z] = pages.map((p) => p.errors.join())
+    if (script) return verdict(x, [y], z) ?? 'same'
+    if (x !== y) failed(seed, ACTS, 'page errors', story, x, y, acts)
   } finally { for (const p of pages) await p.context().close() }
   return changes
 }
@@ -177,29 +180,29 @@ async function begin(pages, where) {
   for (const [k, p] of pages.entries()) await p.mouse.click(spot[k].x, spot[k].y)
   return true
 }
-async function turns(seed) {
-  const url = await shared(), pages = await Promise.all([open(file(base), true), open(url, false), open(url, false)]), choose = chooser(seed), story = []
+async function turns(seed, script) {
+  const url = await shared(), pages = await Promise.all([open(file(base), true), open(url, false), open(url, false), ...(script ? [open(file(base), true)] : [])]), choose = chooser(seed), story = [], log = []
   let was = (await docs(pages))[0], changes = 0, runs = 0, last = ''
   try {
-    for (let i = 0, t = 0; i < ACTS && t < ACTS; t++) {
-      const who = 1 + choose.rnd(2), two = [pages[0], pages[who]], where = choose.rnd(997)
-      if (!await begin(two, where)) { skipped++; continue }
-      story.push(`== ${'XY'[who - 1]} at ${where}`); last = ''
-      for (let n = 2 + choose.rnd(6); n > 0; n--) {
+    for (let i = 0, t = 0; script ? t < script.length : i < ACTS && t < ACTS; t++) {
+      const turn = script?.[t] ?? { who: 1 + choose.rnd(2), where: choose.rnd(997), acts: [] }, two = [pages[0], pages[turn.who], ...pages.slice(3)], name = 'XY'[turn.who - 1]
+      if (!await begin(two, turn.where)) { if (script) return 'lost'; skipped++; continue }
+      log.push(turn); story.push(`== ${name} at ${turn.where}`); last = ''
+      for (let n = script ? turn.acts.length : 2 + choose.rnd(6), k = 0; k < n; k++) {
         const { lists, same } = await offered(two, OWN, true)
-        if (!same) { skipped++; if (LOUD && skipped < 8) console.log(`        seed ${seed}, act ${i}: ${unlikeness(lists)} after ${story.slice(-3)}`); break }
         // (what one person left on their screen earlier the other does not have: then the turn ends here)
-        let h, k
-        for (let t = 0; t < 8; t++) { if (t) await wait(80); [h, k] = await Promise.all(two.map((p) => p.evaluate(readHands))); if (h === k) break }
-        if (h !== k) { hands++; if (LOUD && hands < 12) console.log(`        seed ${seed}, act ${i}: hands ${parting(h, k).map((x) => x.slice(60, 230)).join('  ##  ')} after ${story.slice(-2).join(' · ')}`); break }
-        const act = nextAct(choose, lists, { undo: false, commands, turn: seed * STEP + runs, last })
-        last = act.do
-        if (act.do === 'command') { runs++; ran.add(act.text) }
-        i++; story.push(act.what); did[act.do] = (did[act.do] ?? 0) + 1
+        let h
+        for (let t = 0; t < 8; t++) { if (t) await wait(80); h = await Promise.all(two.map((p) => p.evaluate(readHands))); if (h.every((x) => x === h[0])) break }
+        if (!script && !same) { skipped++; if (LOUD && skipped < 8) console.log(`        seed ${seed}, act ${i}: ${unlikeness(lists)} after ${story.slice(-3)}`); break }
+        if (!script && h[0] !== h[1]) { hands++; if (LOUD && hands < 12) console.log(`        seed ${seed}, act ${i}: hands ${parting(h[0], h[1]).map((x) => x.slice(60, 230)).join('  ##  ')} after ${story.slice(-2).join(' · ')}`); break }
+        const act = script ? aimed(turn.acts[k], lists) : nextAct(choose, lists, { undo: false, commands, turn: seed * STEP + runs, last })
+        if (!act) return 'lost'
+        last = act.do; i++
+        if (!script) { turn.acts.push(act); story.push(act.what); did[act.do] = (did[act.do] ?? 0) + 1; if (act.do === 'command') { runs++; ran.add(act.text) } }
         await Promise.all(two.map((p, n) => perform(p, act, n, APP)))
-        const [a, b] = await agreed(two, 2500)
-        if (a !== b) { failed(seed, i, `${'XY'[who - 1]}: ${act.what}`, story, was, a, b); return changes }
-        if (a !== was) { changes++; tally(was, a) }
+        const [a, b, c] = await agreed(two, 2500)
+        if (script) { const v = verdict(a, [b], c); if (v) return v } else if (a !== b) { failed(seed, i, `${name}: ${act.what}`, story, a, b, log); return changes }
+        if (a !== was && !script) { changes++; tally(was, a) }
         was = a
       }
       // whose turn it was puts down what they had in hand: slides writes a text when it is left, and type
@@ -207,11 +210,12 @@ async function turns(seed) {
       for (const n of [1, 0]) await begin(two, n)
       // (spaces holds what arrives while something is dragged or picked, 30 s at most)
       const l = await agreed(pages, 40_000)
-      if (l.some((x) => x !== l[0])) { story.push(`(X ${l[1] === l[0] ? 'has it' : 'has not'}, Y ${l[2] === l[0] ? 'has it' : 'has not'})`); failed(seed, i, 'the turn is over', story, was, l[0], l.find((x) => x !== l[0])); return changes }
+      if (script) { const v = verdict(l[0], l.slice(1, 3), l[3]); if (v) return v } else if (l.some((x) => x !== l[0])) { story.push(`(X ${l[1] === l[0] ? 'has it' : 'has not'}, Y ${l[2] === l[0] ? 'has it' : 'has not'})`); failed(seed, i, 'the turn is over', story, l[0], l.find((x) => x !== l[0]), log); return changes }
     }
-    await stillLive(pages.slice(1))
+    await stillLive(pages.slice(1, 3))
     const e = pages.map((p) => p.errors.join())
-    if (e[1] !== e[0] || e[2] !== e[0]) failed(seed, ACTS, 'page errors', story, '', e[0], `${e[1]} / ${e[2]}`)
+    if (script) return verdict(e[0], e.slice(1, 3), e[3]) ?? 'same'
+    if (e[1] !== e[0] || e[2] !== e[0]) failed(seed, ACTS, 'page errors', story, e[0], `${e[1]} / ${e[2]}`, log)
   } finally { for (const p of pages) await p.context().close() }
   return changes
 }
@@ -221,29 +225,38 @@ let changes = 0
 const queue = Array.from({ length: ROUNDS }, (_, i) => FROM + i), play = TURNS ? turns : round, once = []
 /**
  * A real mouse and keyboard on a busy machine: now and then a click lands before a picture is drawn, in one window and not in
- * the other, whichever it is. What a session does wrong it does again. So a difference is played again five times, and counts
- * if the very same one comes back in three of them. The others are told of, and do not count.
+ * the other, whichever it is. So the acts that led to a difference are done again, the recorded ones and not newly chosen ones
+ * (on a busy machine the page offers other things, and the walk would go elsewhere), beside TWO windows without a session.
+ * It counts when the live one stands apart three times while those two agree, and they part a third as often at most: whether
+ * it is the very same difference does not matter, a session's fault may depend on time. The others are told of.
  */
 async function certain(f) {
-  const same = (g) => g.i === f.i && g.a === f.a && g.b === f.b
-  let n = 0
-  for (let k = 0; k < 5; k++) { const at = found.length; await play(f.seed); if (found.splice(at).some(same)) n++ }
-  return n
+  let apart = 0, noise = 0, k = 0
+  while (k < 10 && !(k >= 5 && apart < 2)) {
+    const v = await play(f.seed, f.script).catch(() => 'lost')
+    k++
+    if (v === 'apart') apart++; else if (v === 'noise') noise++
+    if (apart >= 3 && apart >= 3 * noise) return { ...f, k, apart, noise, counts: true }
+  }
+  return { ...f, k, apart, noise, counts: false }
 }
-await Promise.all(Array.from({ length: Number(arg('--at-once', 3)) }, async () => {
+const atOnce = (work) => Promise.all(Array.from({ length: Number(arg('--at-once', 3)) }, work))
+await atOnce(async () => {
   while (queue.length) {
     const seed = queue.shift()
     try { const n = await play(seed); changes += n; if (LOUD) console.log(`        seed ${seed}: ${n} changes`) } catch (e) { broken.push(`seed ${seed}: ${String(e).split('\n')[0]}`) }
   }
-}))
-for (const f of found.splice(0)) { const n = await certain(f); (n >= 3 ? found : once).push({ ...f, again: n }) }
+})
+const seen = found.splice(0)
+await atOnce(async () => { while (seen.length) { const f = await certain(seen.shift()); (f.counts ? found : once).push(f) } })
 await browser.close(); rmSync(dir, { recursive: true, force: true })
-const tell = (f, how) => { const [a, b] = parting(f.a, f.b); console.log(`\n        seed ${f.seed}, act ${f.i}: ${f.act} (${how}; again in ${f.again} of 5)\n        before that: ${f.story.join(' · ')}\n          alone: ${a}\n          live:  ${b}`) }
+const tell = (f, how) => { const [a, b] = parting(f.a, f.b); console.log(`\n        seed ${f.seed}, act ${f.i}: ${f.act} (${how}; done again ${f.k} times: the live one apart ${f.apart} times, two without a session ${f.noise} times)\n        before that: ${f.story.join(' · ')}\n          alone: ${a}\n          live:  ${b}`) }
 if (!PLANT) for (const f of found.slice(0, 12)) tell(f, 'COUNTED')
-if (PLANT) ok(found.length > ROUNDS / 2, `${APP}: a fault planted in the live session is found (in ${found.length} of ${ROUNDS} rounds)`)
+if (PLANT) ok(found.length === ROUNDS, `${APP}: a fault planted in the live session is found (in ${found.length} of ${ROUNDS} rounds)`)
 else ok(!found.length, `${APP}: ${ROUNDS} times ${ACTS} acts: ${TURNS ? 'two people in turn make the same document as one person' : 'the same document with a live session as without'} (${found.length} differ; ${changes} acts changed it; ${TURNS ? `${skipped + hands} turns cut short` : `${unlike} times not the same picture, ${hands} times another cursor or menu`}; ${JSON.stringify(did)})`)
 for (const f of once.slice(0, 6)) tell(f, 'NOT COUNTED')
-if (!PLANT) ok(!broken.length && once.length <= Math.max(1, ROUNDS / 10), `every round was played to its end, and few differences came and went (${once.length})${broken.map((x) => `\n        ${x}`).join('')}`)
+const puzzles = once.filter((f) => !f.noise).length
+if (!PLANT) ok(!broken.length && puzzles <= Math.max(1, ROUNDS / 10), `every round was played to its end, and few differences came and went (${once.length}, ${once.length - puzzles} of them without a session, too)${broken.map((x) => `\n        ${x}`).join('')}`)
 ok(world.log.sockets.filter((s) => s.tag === 'live').length >= ROUNDS && !world.log.sockets.some((s) => s.tag === 'alone'), `and one was live, the other not (${world.log.sockets.length} connections)`)
 console.log(`        changed: ${Object.entries(reached).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`)
 const not = commands.filter((c) => !ran.has(c))

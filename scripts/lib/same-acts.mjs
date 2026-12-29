@@ -60,12 +60,19 @@ const WORDS = ['word', 'two words', 'x', '# ', '- ', '[] ', '/', '> ', '12', '**
 const KEYS = ['Enter', 'Enter', 'Enter', 'Backspace', 'Backspace', 'Backspace', 'Delete', 'Tab', 'Shift+Tab', 'Escape', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Shift+ArrowDown', 'Shift+ArrowRight', 'Shift+End',
   'ControlOrMeta+b', 'ControlOrMeta+i', 'ControlOrMeta+a', 'ControlOrMeta+d', 'ControlOrMeta+Shift+ArrowUp', 'ControlOrMeta+Shift+ArrowDown', 'Alt+ArrowUp', 'Alt+ArrowDown', 'Space']
 
+/** An act by the names of what it is done to, with the places where these stand now; null where a window does not offer them. */
+export function aimed(act, lists) {
+  const spots = (name) => { const l = lists.map((x) => x.find((t) => `${t.key}#${t.n}` === name)); return l.every(Boolean) && l.map((q) => ({ x: q.x + q.w * act.fx, y: q.y + q.h * act.fy })) }
+  const at = act.on ? spots(act.on) : [], to = act.onto ? spots(act.onto) : []
+  return at && to ? { ...act, at, to } : null
+}
 /** What to do, said once, so that every window does the same. `lists`: what each window offers. */
-export function nextAct({ rnd, pick }, lists, { undo = true, commands = [], turn = 0, last = '' } = {}) {
+export const nextAct = (choose, lists, how) => aimed(chosen(choose, lists, how), lists)
+function chosen({ rnd, pick }, lists, { undo = true, commands = [], turn = 0, last = '' } = {}) {
   const has = lists.slice(1).map((l) => new Map(l.map((t) => [`${t.key}#${t.n}`, t])))
   const near = (a, b) => Math.abs(a.w - b.w) < 2 && Math.abs(a.h - b.h) < 2
   const all = lists[0].filter((t) => has.every((m) => { const o = m.get(`${t.key}#${t.n}`); return o && near(o, t) }))
-  const at = (t) => [t, ...has.map((m) => m.get(`${t.key}#${t.n}`))].map((q) => ({ x: q.x + q.w * fx, y: q.y + q.h * fy }))
+  const at = (t) => ({ on: `${t.key}#${t.n}`, fx, fy })
   // half of the time in the middle, otherwise anywhere in it (a line of text, a slide)
   const fx = rnd(2) ? 0.5 : (1 + rnd(8)) / 10, fy = rnd(2) ? 0.5 : (1 + rnd(8)) / 10
   const over = all.filter((t) => t.over), k = rnd(100)
@@ -76,15 +83,15 @@ export function nextAct({ rnd, pick }, lists, { undo = true, commands = [], turn
   if (last === 'type' && ask < 7) { const w = pick(['Enter', 'Enter', 'ControlOrMeta+Enter']); return { what: `press ${w}`, do: 'key', key: w } }
   const on = over.length ? rnd(10) : 9
   if (on === 0) return { what: 'press Escape', do: 'key', key: 'Escape' }
-  if (on < 6) { const t = pick(over); return { what: `click ${t.key}#${t.n}`, do: 'click', at: at(t) } }
+  if (on < 6) { const t = pick(over); return { what: `click ${t.key}#${t.n}`, do: 'click', ...at(t) } }
   const texts = all.filter((t) => t.text), rest = all.filter((t) => !t.text)
   // each in its turn, so that every command is run
   if (k < 14 && commands.length) { const c = commands[turn % commands.length]; return { what: `command ${c}`, do: 'command', text: c } }
   if (k < 18) { const [type, text] = pick(PASTES); return { what: `paste ${type} ${JSON.stringify(text.slice(0, 24))}`, do: 'paste', type, text } }
-  if (k < 44 && rest.length) { const t = pick(rest); return { what: `click ${t.key}#${t.n}`, do: 'click', at: at(t) } }
-  if (k < 58 && texts.length) { const t = pick(texts); return { what: `click into ${t.key}#${t.n} at ${fx},${fy}`, do: 'click', at: at(t) } }
-  if (k < 62 && all.length > 1) { const t = pick(all), u = pick(all); return { what: `drag ${t.key}#${t.n} to ${u.key}#${u.n}`, do: 'drag', at: at(t), to: at(u) } }
-  if (k < 64 && all.length) { const t = pick(all); return { what: `right click ${t.key}#${t.n}`, do: 'menu', at: at(t) } }
+  if (k < 44 && rest.length) { const t = pick(rest); return { what: `click ${t.key}#${t.n}`, do: 'click', ...at(t) } }
+  if (k < 58 && texts.length) { const t = pick(texts); return { what: `click into ${t.key}#${t.n} at ${fx},${fy}`, do: 'click', ...at(t) } }
+  if (k < 62 && all.length > 1) { const t = pick(all), u = pick(all); return { what: `drag ${t.key}#${t.n} to ${u.key}#${u.n}`, do: 'drag', ...at(t), onto: at(u).on } }
+  if (k < 64 && all.length) { const t = pick(all); return { what: `right click ${t.key}#${t.n}`, do: 'menu', ...at(t) } }
   if (k < 77) { const w = pick(WORDS); return { what: `type ${JSON.stringify(w)}`, do: 'type', text: w } }
   if (k < 91 || !undo) { const w = pick(KEYS); return { what: `press ${w}`, do: 'key', key: w } }
   if (k < 97) return { what: 'undo', do: 'key', key: 'ControlOrMeta+z' }
