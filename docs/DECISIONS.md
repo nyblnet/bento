@@ -25414,3 +25414,17 @@ Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `
 
 Guarded by `scripts/test-directory-backup.ts`, `scripts/test-directory-backup-writes.ts`, `scripts/test-directory-restore.ts` and the end of
 `scripts/test-id-local-e2e.mjs`.
+
+## 2026-12-28 — bento/id sign-in pages and bento/home: one look, inside the same policy
+
+`server/signin/public` and `home/web` take the look of bento.page: paper, night, the mark, one clear button. Only the look changed: words,
+ids, roles, hidden states and the order of focus are the ones they had.
+
+- **No font and no picture file.** The policies of both hosts allow none, and a look is no reason to open them. The type is the system's; the
+  mark is drawn in the markup on the sign-in host and with gradients in bento/home.
+- **A coral line ends what is bento/home's.** The bar over an open document, the strip that names the account and the notices are above it,
+  the document is below. A document may be as dark as the bar, or draw another line; it cannot take this one away. Keep it.
+- **No sign beside a heading where the page cannot say how it stands,** as after a request without an answer.
+- **The two answers of the consent dialog look the same,** so that the look recommends neither, and both are pale while it takes no press yet.
+- **The styles of bento/home are written tight,** one rule a line: the page has a byte budget (`scripts/lib/home-web-budget.mjs`).
+  The one of the build with bento/id was raised once, by 2 KB, and stands there too.
