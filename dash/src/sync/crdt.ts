@@ -887,6 +887,8 @@ export interface SyncStateJSON {
   mvs?: CvCellOp[]
   /** the last values of datasets that somebody took back, for the same reason: an edit from before that may bring one of them in again */
   undos?: CellOp[]
+  /** …and of the rest only that they were: dataset, column, stamp, rows. Somebody has typed there since, and what stood there before is said to nobody */
+  taken?: Array<[string, string, number, string, Rle]>
   /** inserted row node → its fractional order key. Baseline rows are absent
    *  and derive theirs from `base`, which is the whole scaling trick. */
   rpos: Record<string, string>
@@ -1667,6 +1669,7 @@ export class DashSync {
     s.partial = !!j.cut
     for (const o of Array.isArray(j.mvs) ? j.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && s.moved(o)) s.heardMoves.set(moveId(o), { seq: 0, l: -1 })
     s.undosIn(j.undos, s.vv)
+    s.takenBy(j.taken)
     s.mineDue = Array.isArray(j.mine) ? j.mine : null
     s.knewIn(j.knew)
     for (const id of Array.isArray(j.thin) ? j.thin : []) s.suspect(id)
@@ -4679,6 +4682,7 @@ export class DashSync {
     // (one that is in what is here already, though it is not kept any more, is no news: formulas written since know of it)
     for (const o of Array.isArray(rstate.mvs) ? rstate.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && o.s > (this.vv[o.a] ?? 0)) this.moved(o)
     this.undosIn(rstate.undos, rstate.vv ?? {})
+    this.takenBy(rstate.taken)
     this.knewIn(rstate.knew)
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
@@ -5611,7 +5615,7 @@ export class DashSync {
     this.selves = was.selves
     this.look = this.mine.size > 0
     for (const [n, e] of was.knew) if (!this.knew.get(n) || regNewer(e.r, this.knew.get(n)!.r)) this.knew.set(n, e)
-    for (const [k, e] of was.withdrawn) if (!this.withdrawn.has(k)) this.withdrawn.set(k, e)
+    for (const [k, e] of was.withdrawn) if (!this.withdrawn.get(k)?.x) this.withdrawn.set(k, e)
     this.sweep = this.withdrawn.size > 0
     this.wasSize = was.wasSize
     this.again = was.again
@@ -6985,7 +6989,7 @@ export class DashSync {
    * WHAT WAS TAKEN BACK BY WHO WROTE IT, by cell and stamp, and what stands there instead. Somebody who had not heard of that may bring it in again, as
    * a value of that age (a column given back with all that was in it): every copy that has heard of the undo reads what stands instead, so nobody has to write it.
    */
-  private withdrawn = new Map<string, { x: Val; o: Reg; by: [string, number, number]; at: number }>()
+  private withdrawn = new Map<string, { x?: Val; o: Reg; by: [string, number, number] }>()
   /** …and the cells that are still to be looked at (`all`: every one of these, as after a merge) */
   private unsaid: Array<{ sh: string; col: string; rids: readonly number[] }> = []
   private sweep = false
@@ -6996,11 +7000,11 @@ export class DashSync {
     op.rids.forEach((rid, i) => {
       const at = `${rowNode(op.sh, rid)} ${vKey(op.col)} ${w[i]}`
       // (nobody takes back what another person wrote)
-      if (w[i][1] === op.a && !this.withdrawn.has(at)) this.withdrawn.set(at, { x: this.inOp(op, op.col, i), o: o[i], by: [op.a, op.s, op.l], at: Date.now() })
+      if (w[i][1] === op.a && !this.withdrawn.get(at)?.x) this.withdrawn.set(at, { x: this.inOp(op, op.col, i), o: o[i], by: [op.a, op.s, op.l] })
     })
     for (const at of this.withdrawn.keys()) { if (this.withdrawn.size <= UNDOS_KEPT) break; this.withdrawn.delete(at) }
   }
-  private instead(n: string, k: string, o: Reg): { x: Val; o: Reg } | undefined { let e: { x: Val; o: Reg } | undefined; for (let i = 0; i < 50; i++) { const y = this.withdrawn.get(`${n} ${k} ${e?.o ?? o}`); if (!y) break; e = y } return e }
+  private instead(n: string, k: string, o: Reg): { x?: Val; o: Reg } | undefined { let e: { x?: Val; o: Reg } | undefined; for (let i = 0; i < 50; i++) { const y = this.withdrawn.get(`${n} ${k} ${e?.o ?? o}`); if (!y) break; e = y; if (!y.x) break } return e }
   private takeOut(doc: DashDoc): void {
     const cells = new Map<string, Set<number>>(), add = (sh: string, col: string, rid: number): void => { const n = rowNode(sh, rid), o = this.ageOf(n, vKey(col)); if (o && this.withdrawn.has(`${n} ${vKey(col)} ${o}`)) { const at = JSON.stringify([sh, col]); (cells.get(at) ?? cells.set(at, new Set()).get(at)!).add(rid) } }
     if (this.sweep) for (const at of this.withdrawn.keys()) { const [n, k] = nodeAndKey(at); add(nodeSheet(n), keyCol(k), Number(nodeTail(n))) }
@@ -7011,6 +7015,8 @@ export class DashSync {
       for (const rid of rids) {
         const n = rowNode(sh, rid), r = this.reg(n, k)!, e = this.instead(n, k, this.ageOf(n, k)!)!
         this.aged.set(`${n} ${k}`, { r, o: e.o })
+        // (only that it was taken back is known here: what stands instead is asked for, and whoever has heard the undo gives it)
+        if (!e.x) { delete this.regs[n][k]; this.aged.delete(`${n} ${k}`); (this.gaps[n] ??= {})[k] = clone(r); this.gapsDue = true; continue }
         const x = asOf(clone(e.x), r), had = this.stash[n]?.[k]
         if (this.typedOf(n, k, r)) delete this.asTyped[n][k]
         if (had && cmpReg(had.r, r) === 0) this.parkVal(n, col, x)
@@ -7020,23 +7026,34 @@ export class DashSync {
     }
   }
   /**
-   * …for a state or a file. It says what stands there in the end, and never a value that was itself taken back. Where somebody has typed since, what stood there
-   * is old text: a file does not have it, and a state only for ten minutes, as long as the one who typed may take that back without having heard.
+   * …for a state or a file. It says what stands there in the end, and never a value that was itself taken back. Where somebody has typed since, what stood there is
+   * old text and nobody's business: only that it was taken back is said (`taken`), so that an undo of what was typed does not bring it in again.
    */
-  undosOut(file = false): { undos?: CellOp[] } {
-    const by = new Map<string, { base: Pick<CellOp, 'a' | 's' | 'l' | 'sh'>; col: string; l: Array<[number, Val]>; w: Map<number, Reg>; o: Map<number, Reg> }>()
+  private undosOut(): Pick<SyncStateJSON, 'undos' | 'taken'> {
+    const by = new Map<string, { base: Pick<CellOp, 'a' | 's' | 'l' | 'sh'>; col: string; l: Array<[number, Val]>; w: Map<number, Reg>; o: Map<number, Reg> }>(), bare = new Map<string, { h: [string, string, number, string]; l: number[] }>()
     let left = 5000
     for (const [at, y] of [...this.withdrawn].reverse()) {
       if (left <= 0) break
       const [n, k, w] = nodeAndKey(at), sh = nodeSheet(n), col = keyCol(k), rid = Number(nodeTail(n)), t = tableOf(this.doc, sh), x = this.ageOf(n, k) ?? this.reg(n, k), of: Reg = [Number(w.slice(0, w.indexOf(','))), w.slice(w.indexOf(',') + 1)]
-      if (!t || !x || !t.columns.some((c) => c.id === col) || !rleHas(t.rids, rid) || (regNewer(x, of) && (file || Date.now() - y.at > 600_000))) continue
-      const e = this.instead(n, k, of)!, id = JSON.stringify([y.by, sh, col]), g = by.get(id) ?? by.set(id, { base: { a: y.by[0], s: y.by[1], l: y.by[2], sh }, col, l: [], w: new Map(), o: new Map() }).get(id)!
-      if (g.w.has(rid)) continue
+      if (!t || !x || !t.columns.some((c) => c.id === col) || !rleHas(t.rids, rid)) continue
       left--
+      const e = this.instead(n, k, of)!
+      if (!e.x || regNewer(x, of)) { const h: [string, string, number, string] = [sh, col, ...of], id = JSON.stringify(h); (bare.get(id) ?? bare.set(id, { h, l: [] }).get(id)!).l.push(rid); continue }
+      const id = JSON.stringify([y.by, sh, col]), g = by.get(id) ?? by.set(id, { base: { a: y.by[0], s: y.by[1], l: y.by[2], sh }, col, l: [], w: new Map(), o: new Map() }).get(id)!
+      if (g.w.has(rid)) continue
       g.l.push([rid, e.x]); g.w.set(rid, of); g.o.set(rid, e.o)
     }
     const l = [...by.values()].reverse().flatMap((g) => cellOps(g.base, g.col, g.l).map((o): CellOp => this.unnamed({ ...o, from: runsOf(o.rids.map((x) => g.o.get(x)!)), back: runsOf(o.rids.map((x) => g.w.get(x)!)) }) as CellOp))
-    return l.length ? { undos: l } : {}
+    return { ...(l.length ? { undos: l } : {}), ...(bare.size ? { taken: [...bare.values()].reverse().map(({ h, l }) => [...h, rleCompress(l.sort((p, q) => p - q))]) } : {}) }
+  }
+  private takenBy(l: unknown): void {
+    let left = 5000
+    for (const e of Array.isArray(l) ? l.slice(-5000) as unknown[] : []) {
+      const [sh, c, x, a, rids] = Array.isArray(e) ? e as unknown[] : []
+      if (typeof sh !== 'string' || typeof c !== 'string' || !isStamp([x, a], MAX_L) || (a as string).length > 200 || !Array.isArray(rids)) continue
+      for (const run of rids as unknown[]) { const [p, k] = Array.isArray(run) ? run as unknown[] : []; if (Number.isSafeInteger(p) && Number.isSafeInteger(k)) for (let i = 0; i < (k as number) && left-- > 0; i++) { const at = `${rowNode(sh, (p as number) + i)} ${vKey(c)} ${x},${a}`; if (!this.withdrawn.has(at)) this.withdrawn.set(at, { o: [0, ''], by: ['', 0, 0] }) } }
+    }
+    if (this.withdrawn.size) this.sweep = true
   }
   /** (only of edits that whoever sends this has heard of) */
   private undosIn(l: unknown, vv: Record<string, number>): void { for (const o of Array.isArray(l) ? l.slice(-5000) : []) if (validOp(o) && o.op === 'cell' && !hasUnsafeKeys(o) && !isUnsafeOp(o) && o.s <= (vv[o.a] ?? 0)) this.takesBack(o); this.sweep = this.withdrawn.size > 0 }
@@ -7748,7 +7765,7 @@ function opOf(n: string, k: string, v: unknown, r: Reg, note: Note = {}): Op | n
  */
 const KINDS: Record<keyof SyncStateJSON, 'inside' | 'sheet' | 'stays'> = {
   regs: 'inside', births: 'inside', tombs: 'inside', pos: 'inside', rpos: 'inside', rnamed: 'inside', stash: 'inside', gaps: 'inside', asTyped: 'inside', pending: 'inside',
-  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', ages: 'sheet', mine: 'sheet', knew: 'sheet', thin: 'sheet', less: 'sheet',
+  base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', taken: 'sheet', ages: 'sheet', mine: 'sheet', knew: 'sheet', thin: 'sheet', less: 'sheet',
   v: 'stays', lamport: 'stays', vv: 'stays', o: 'stays', cut: 'stays', want: 'stays', backs: 'stays', hid: 'stays',
 }
 type Inside = 'regs' | 'births' | 'tombs' | 'pos' | 'rpos' | 'rnamed' | 'stash' | 'gaps' | 'asTyped' | 'pending'
@@ -7781,7 +7798,7 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (a column's id may be made from its name: where it stood, and that it is deleted, go too)
   const inside = Object.fromEntries(INSIDE.filter((f) => s[f]).map((f) => [f, parted(f, s[f] as Record<string, unknown>, (id) => gone.has(id)).rest]))
   return { ...rest, ...inside, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), base: not(s.base, same),
-    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.mine ? { mine: s.mine.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.knew ? { knew: s.knew.flatMap(([l, a, hv, n]): Array<[number, string, Record<string, number>, string[]]> => { const on = n.filter((x) => !gone.has(nodeSheet(x))); return on.length ? [[l, a, hv, on]] : [] }) } : {}) } as unknown as T
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(mvs ? { mvs } : {}), ...(s.undos ? { undos: s.undos.filter((o) => !gone.has(o.sh)) } : {}), ...(s.taken ? { taken: s.taken.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.ages ? { ages: s.ages.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.mine ? { mine: s.mine.filter(([sh]) => !gone.has(sh)) } : {}), ...(s.knew ? { knew: s.knew.flatMap(([l, a, hv, n]): Array<[number, string, Record<string, number>, string[]]> => { const on = n.filter((x) => !gone.has(nodeSheet(x))); return on.length ? [[l, a, hv, on]] : [] }) } : {}) } as unknown as T
 }
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.
