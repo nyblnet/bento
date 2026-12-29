@@ -84,6 +84,7 @@ const NEVER = [/unhackable/i, /zero[- ]knowledge/i, /military[- ]grade/i, /bank[
 const text = (html) => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, ' ').replace(/<div class="src"[\s\S]*?<\/pre>\s*<\/div>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ')
 const words = (html, name) => NEVER.filter((r) => r.test(text(html))).map((r) => `${name}: says ${r}: …${text(html).match(new RegExp(`.{0,40}${r.source}.{0,20}`, r.flags))?.[0]}…`)
 
+const PLAIN_COPY = /\ba plain copy is\b|sending a plain file connects nobody/i
 console.log('\n── the pages of the suite as it stands in suite.json')
 const suite = readSuite(), site = await builtSite({ suite, slides: true }), ALL = { ...PAGES, ...SLIDES_PAGES }
 {
@@ -96,6 +97,11 @@ const suite = readSuite(), site = await builtSite({ suite, slides: true }), ALL 
   const d = Object.entries(site.pages).flatMap(([k, h]) => document(h, k)); ok(!d.length, 'title, description, language, one h1, headings in steps, pictures described and sized', d)
   // (the help and the guestbook are older texts, with the dash that new pages do without)
   const w = Object.entries(site.pages).flatMap(([k, h]) => words(/^(?:help|guestbook)\//.test(k) ? h.replaceAll('—', ',') : h, k)); ok(!w.length, 'none of the words the site must not use', w)
+  // sharing, as the apps have it: only the copy that Share makes is for others, and the file it was made from is the owner's
+  const t = Object.fromEntries(Object.entries(site.pages).map(([k, h]) => [k, text(h)])), plain = Object.keys(t).filter((k) => PLAIN_COPY.test(t[k]) || (/send the copy|a copy to send|send the copy it saves/i.test(t[k]) && !/keep your own/i.test(t[k])))
+  ok(!plain.length && ['index.html', 'help/index.html', ...SHOWN.map((k) => `apps/${k}/index.html`)].every((k) => /keep your own/i.test(t[k])), 'every page that says how to share says to keep the own file, and none calls every plain copy a file of its own', plain)
+  const llms = readFileSync(join(site.out, 'llms.txt'), 'utf8').split('\n'), line = (n) => llms.find((l) => l.startsWith(`- [${n}]`)) ?? ''
+  ok(['Bento Spaces', 'Bento Dash'].every((n) => /`collab\.sync`: change it through `window\.bento` in an open page|`collab\.sync`, shared or not: change it through `window\.bento` in an open page/.test(line(n))) && llms.some((l) => /bento-edit.*Bento Slides files only/.test(l)), 'llms.txt: a file that holds collab.sync is changed with bento-edit in Bento Slides, and in an open page in the others')
   const map = readFileSync(join(site.out, 'sitemap.xml'), 'utf8'), miss = Object.values(PAGES).filter((p) => p.endsWith('index.html') && !map.includes(`<loc>https://bento.page${addressOf(p)}</loc>`)); ok(!miss.length && map === sitemap(), 'the sitemap names every page', miss)
   const files = readdirSync(site.out, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => posix.join(e.parentPath.slice(site.out.length + 1).split('\\').join('/'), e.name)), rules = workersHeaders(files).split('\n').filter((l) => l.startsWith('/')).length
   ok(rules <= 30, `every file has a type the host knows, in ${rules} rules (the host allows 100 for the whole site)`)
@@ -167,6 +173,7 @@ console.log('\n── controls: each rule finds what it looks for')
   const p = (body) => ({ 'index.html': `<!DOCTYPE html>\n<html lang="en"><title>bento</title><main id="main"><h1>x</h1>${body}</main>` })
   ok(links(p('<a href="/nowhere/">x</a>'), site.out).length === 1, 'a dead link'); ok(links(p('<a href="#gone">x</a>'), site.out).length === 1, 'a dead anchor'); ok(links(p('<a href="https://example.com/">x</a>'), site.out).length === 1, 'a place the site does not name'); ok(links(p('<a href="https://github.com/nyblnet/bento/blob/main/docs/nothing.md">x</a>'), site.out).length === 1, 'a file that is not in the repository')
   ok(foreign('<img src="https://example.com/x.png">', 'x').length === 1 && foreign('@import url(//example.com/a.css)', 'x').length === 1 && foreign("fetch('https://example.com')", 'x').length === 1 && foreign('localStorage.a = 1', 'x').length === 1, 'a foreign picture, style and request, and a kept value')
+  ok(PLAIN_COPY.test('A plain copy is a space of its own.') && PLAIN_COPY.test('Sending a plain file connects nobody.') && !PLAIN_COPY.test('Until you share a deck, sending the file connects nobody.'), 'the two sentences that hold only before the first share')
   ok(document(p('<img src="/x.png"><h3>y</h3>')['index.html'], 'x').length >= 4, 'a picture without words and size, a skipped heading, a missing description')
   ok(words('<p>It is unhackable — and seamless.</p>', 'x').length === 3, 'words')
 }
