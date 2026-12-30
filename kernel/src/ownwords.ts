@@ -63,7 +63,8 @@ export interface Watch {
   readonly idle: boolean
   /** what the parts of this value are called, if it is the one this copy has now */
   names?(value: unknown): string[] | undefined
-  save(): unknown
+  /** `most`: how long it may be before what was taken back is left out: words come first */
+  save(most?: number): unknown
   /** marks that `save` gave for this same value. `other`: in another browser */
   load(value: unknown, saved: unknown, other?: boolean): boolean
 }
@@ -127,15 +128,17 @@ export class Mine {
     if (k === undefined || k === null) { if (!mayGuess(k, this.tried)) return this.risk(knew) ? 'clash' : 'theirs'; this.tried++ }
     return 'mine'
   }
-  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other || this.slip ? [this.tried, this.other ? 1 : 0] : []), ...(this.slip ? [[this.slip[0], this.slip[1]]] : [])] }
+  /** Somebody wrote the same at the same time, and theirs stands: whoever sees it has seen mine. */
+  alike(r: Reg, knew: (r: Reg) => Knew): void { if (knew(this.r) === false) this.r = r }
+  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other || !same(this.first, this.r) ? [this.tried, this.other ? 1 : 0, this.slip ? 1 : 0, [this.first[0], this.first[1]]] : [])] }
   static load(v: string | null, s: unknown, other = false): Mine | null {
     if (!Array.isArray(s) || s[0] !== mark(v) || typeof s[1] !== 'string') return null
     const r = stamp(s[3])
     if (!r || !Array.isArray(s[2]) || s[2].length > MOST_WAS || !s[2].every((w) => typeof w === 'string')) return null
     const m = new Mine(v, s[1], r, s[2] as string[])
     m.tried = Math.max(0, Number(s[4]) || 0); m.other = other || !!s[5]
-    const slip = stamp(s[6])
-    if (slip) m.slip = slip
+    const first = stamp(s[7])
+    if (first) { m.first = first; if (s[6]) m.slip = first }
     return m
   }
 }
@@ -202,7 +205,7 @@ export class NamedWatch implements Watch {
     for (const [k, m] of this.lent) if (!this.marks.has(k) && wentAlong(m, here.get(k) ?? null, theirs.get(k) ?? null, knew(this.since.get(k) ?? this.first))) { this.lent.delete(k); clash.push(told(k, m, theirs.get(k) ?? null)) }
     for (const [k, m] of this.marks) {
       const t = theirs.get(k) ?? null
-      if (t === m.v) continue
+      if (t === m.v) { m.alike(r, knew); continue }
       const j = m.judge(t, knew)
       if (j === 'mine') { puts.set(k, m.v); continue }
       this.marks.delete(k)
@@ -221,7 +224,7 @@ export class NamedWatch implements Watch {
   }
 
   mine(knew: (r: Reg) => Knew): Mine[] { return [...this.marks.values()].filter((m) => m.risk(knew) && !knew(m.r)) }
-  place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: !!this.marks.get(part)?.words } }
+  place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: this.marks.has(part) && !this.marks.get(part)!.slip } }
   mend(lost: readonly Clash[]): unknown {
     const puts = new Map(lost.map((c) => [c.part, c.mine])), out = this.parts.write(this.now, puts, this.now)
     // what belonged to one that is gone stands for itself: a reply is a remark
@@ -229,7 +232,10 @@ export class NamedWatch implements Watch {
   }
 
 
-  save(): unknown { return [...this.marks].map(([k, m]) => [k, ...m.save()]) }
+  save(most = Infinity): unknown {
+    const all = (slips: boolean): unknown[] => [...this.marks].flatMap(([k, m]) => (m.slip && !slips ? [] : [[k, ...m.save()]])), l = all(true)
+    return J(l).length > most ? all(false) : l
+  }
   load(value: unknown, saved: unknown, other = false): boolean {
     this.now = value
     const at = this.parts.read(value)
@@ -517,7 +523,7 @@ export class OwnWords {
     let size = 0
     for (const w of [...this.kept.values()].reverse()) {
       if (w.watch.idle || now - w.at > KEEP_MS || !this.view.item(w.node)) continue
-      const one = [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save()], n = J(one).length
+      const one = [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save(SAVE_SIZE / 8)], n = J(one).length
       if (size + n > SAVE_SIZE) continue
       size += n; out.push(one)
     }

@@ -115,7 +115,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
   if (errors.length) wrong.push(`inside: ${errors.splice(0)[0]}`)
   const end = rec.end(net.people)
   // "you had written": only to whoever wrote it, and in the browser they wrote it in
-  for (const x of net.people) for (const l of x.told) if (l.k && !l.other) { const w = find(String(l.mine)); if (w.length && !w.some((y) => rec.wrote(y, x.name))) wrong.push(`${x.name} is told that they wrote ${w}`) }
+  for (const x of net.people) for (const l of x.told) if (l.k && !l.other) { const w = find(String(l.mine)); if (w.length && !w.some((y) => rec.wrote(y, x.name) && rec.place.get(y) === l.in)) wrong.push(`${x.name} is told that they wrote ${w}`) }
   if (end.lost.length) wrong.push(`lost, and nobody told: ${end.lost.join(', ')}`)
   if (end.twice.length) wrong.push(`there twice: ${end.twice.join(', ')}`)
   // then one who was told puts theirs back (the notice's button), and that stands for everybody
@@ -171,10 +171,53 @@ export function typing(seed: number, people: number, relay = true): string[] {
     ...(row[i] && all.filter((v) => v === row[i]).length !== 1 && !told(p, row[i]) ? [`${p.name}'s row`] : []), ...(relay && p.told.length ? [`${p.name} is told ${J(p.told[0])}`] : [])])]
 }
 
+/** Few values, so that people write the same, and what stood there before. Then, when all have heard all, one write after the
+ *  other: each stands, and nobody is told of anything. */
+export function few(seed: number): string {
+  let s = (seed * 7919 + 11) & 0x7fffffff
+  const rnd = (n: number): number => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 8) % n }, net = new Net()
+  lots(seed)
+  net.relay = !!(seed & 2)
+  const first = base(0), values = ['', 'a', 'x', 'y']
+  first.pages[0].blocks[2].rows = [['a', 'b'], ['', 'd']]
+  const l = net.people = ['Ann', 'Bob', 'Cem'].slice(0, 2 + (seed & 1)).map((x) => new Person(net, x, first))
+  net.settle(rnd)
+  const block = (p: Person, id: string): any => p.doc.pages[0].blocks.find((b: any) => b.id === id), told = (): number => l.reduce((n, p) => n + p.told.length, 0)
+  const put = (p: Person, k: number, v: string | null): void => {
+    p.me().store.goToPage('p0')
+    p.store.commit(() => { if (k === 1) p.doc.pages[0].title = v; else if (k === 2) block(p, 'im').caption = v; else { const t = tableOf(block(p, 'tb')); if (v === null) t.rows.push(['n', String(rnd(99))]); else t.rows[0][0] = v; writeTable(block(p, 'tb'), t) } }, { scope: 'doc' })
+    p.session.flush(); soon()
+  }
+  const says = (p: Person, k: number): string => (k === 1 ? p.doc.pages[0].title : k === 2 ? block(p, 'im').caption : tableOf(block(p, 'tb')).rows[0][0]) ?? ''
+  for (let i = 0; i < 24; i++) {
+    const p = l[rnd(l.length)], k = rnd(20)
+    if (k < 9) put(p, rnd(3), values[rnd(4)])
+    else if (k < 13) { if (k < 12) p.me().store.undo(); else p.me().store.redo(); p.session.flush(); soon() }
+    else if (k < 14) put(p, 0, null)
+    else if (k < 15) { const f = p.file(); p.close(); p.open(f); if (!p.away) { pass(60_000); p.me().session.hello() } }
+    else if (k < 16) { if (p.away) net.back(p); else net.leave(p) }
+    else for (let j = rnd(8); j; j--) net.step(rnd)
+  }
+  for (const p of l) if (p.away) net.back(p)
+  const alike = (): boolean => net.settle(rnd) >= 0 && new Set(l.map((p) => p.body())).size === 1
+  if (!alike()) return 'the copies differ, or it does not come to rest'
+  for (let i = 0; i < 6; i++) {
+    const p = l[rnd(l.length)], k = rnd(3), v = values[rnd(4)], n = told()
+    put(p, k, v)
+    if (!alike() || says(l[0], k) !== v) return `${p.name} wrote ${J(v)}, and there is ${J(says(l[0], k))}`
+    if (told() !== n) return 'told of something, though nobody wrote at the same time'
+  }
+  return ''
+}
+
 if (process.argv[1]?.endsWith('test-ownwords.ts')) {
   for (const n of [2, 3, 4]) {
     const N = Math.min(60, Math.max(20, LIVES / 10)), wrong = Array.from({ length: N }, (_, i) => typing(FROM + i, n, !(i & 1)).map((w) => `${FROM + i}: ${w}`)).flat()
     ok(!wrong.length, `${n} people type at once in one table, ${N} times: every letter and every row is there once, and with one order for all nobody is told anything${wrong.slice(0, 4).map((w) => `\n      ${w}`).join('')}`)
+  }
+  {
+    const l = Array.from({ length: LIVES }, (_, i) => FROM + i).flatMap((n) => { const w = few(n); return w ? [`${n}: ${w}`] : [] })
+    ok(l.length <= 1 + LIVES / 80, `${LIVES} times few values, the same by several people: then what one writes after the other stands, and nobody is told (${l.length} not, seldom)${l.slice(0, LOUD ? 9 : 3).map((w) => `\n      ${w}`).join('')}`)
   }
   const bad: string[] = [], kinds = new Map<string, number>()
   let again = 0, put = 0, told = 0, idle = 0, words = 0, most = 0

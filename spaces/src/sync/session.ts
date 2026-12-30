@@ -273,7 +273,9 @@ export class SyncSession extends KernelSession {
     this.touches = touches
     store.on('typed', () => this.typed())
     // sent by itself: what is typed next is not a part of what came back (kernel/src/ownletters.ts)
-    store.on('stepped', () => { this.undoing = true; try { this.flush() } finally { this.undoing = false } })
+    store.on('stepped', () => {
+      if (this.sent.took > 12) return // a large space: with the next send, or ⌘Z held down is felt
+      this.undoing = true; try { this.flush() } finally { this.undoing = false } })
   }
   private readonly space: Store
   private readonly touches: Touches

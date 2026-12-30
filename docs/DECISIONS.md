@@ -25521,6 +25521,10 @@ Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was tol
 - **What somebody took back stays taken back.** A slip that others have in their copy is not brought here again by what they write
   elsewhere in the same table. Who wrote the same by themselves keeps it.
 - **What an undo brings back is not called "what you had written"** unless this person typed it in this window.
+- **Two who wrote the same word at once** have both written what stands: whoever changes it later has seen both.
+- **A deleted row is known again** by its first text, equal or with whole words more. A status or a year in common makes no row the same.
+- **Known:** where the same few values go back and forth between people who are away and open the file again, a later change can be undone
+  once, or somebody is told for nothing (about one of 150 such random lives, counted by the rig).
 - **Known:** an undo that brings a word back while somebody writes in the same place may lose, and nobody is told (about one of 1,000 random
   lives; `scripts/test-ownwords.ts` counts them).
 - **Known:** undo in a line that somebody put back anew in between can mix two words (one of 15,000 random lives at dd5af9dcf: seed 6001251 of

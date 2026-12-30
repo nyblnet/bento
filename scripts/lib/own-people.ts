@@ -83,7 +83,7 @@ export class Person {
   open(file: any): void {
     this.stood = new Map(); this.me()
     this.store = new Store(C(file)); this.session = new SyncSession(this.store)
-    this.session.onWordsLost = (l: any[]) => { this.told.push(...l) }
+    this.session.onWordsLost = (l: any[]) => { this.told.push(...l.map((x) => ({ ...x, in: this.kept }))) }
     // a line that came back without letters of theirs: the page tells them what they had written (editor.ts)
     this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: seen(wordsOf(m.letters).join(' ')).filter((w) => !find(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
     this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
@@ -170,6 +170,8 @@ export class Record {
   private home = new Map<string, string>()
   wrong: string[] = []
   wrote(w: string, name: string): boolean { return this.by.get(w) === name }
+  /** the browser each word was written in */
+  place = new Map<string, unknown>()
   /** Words of a line somebody joined to the one above and took back. Whoever deletes and restores that one in between puts it
    *  back with them, and so they stand twice: two people who undo in one place at once. Nothing is lost. */
   joined = new Set<string>()
@@ -180,7 +182,7 @@ export class Record {
     const now = wordsIn(p.doc), there = p.nodes(), kept = (w: string): boolean => there.has(this.home.get(w)!) || !this.home.get(w)
     // put back by whoever took it out: then they did not take it out
     for (const w of now.keys()) if (!before.has(w)) { this.out.get(w)?.delete(p.name); if (!this.out.get(w)?.size) this.out.delete(w) }
-    for (const w of now.keys()) if (!before.has(w) && !this.by.has(w)) { this.by.set(w, p.name); this.home.set(w, homeOf(p.doc, w)) }
+    for (const w of now.keys()) if (!before.has(w) && !this.by.has(w)) { this.by.set(w, p.name); this.place.set(w, p.kept); this.home.set(w, homeOf(p.doc, w)) }
     for (const w of before.keys()) if (!now.has(w)) {
       // (one that goes with its line: the page of whoever wrote it says so)
       if (undo && kept(w) && this.by.get(w) !== p.name && !this.ever.has(`${w} ${p.name}`)) this.wrong.push(`${what} of ${p.name} took out ${w} of ${this.by.get(w)}`)

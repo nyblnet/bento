@@ -130,6 +130,25 @@ console.log('\nwritten, and taken back\n')
     await meet(net)
     ok(grid(ann)[0][1] === '200' && alike(net), 'he writes 200 himself, and has not seen that she took hers back: his stands')
   }
+  for (const last of ['', 'Open']) {
+    const { net, ann, bob } = two(), cem = new Person(net, 'Cem', ann.file()); net.people.push(cem); net.settle(first)
+    cell(ann, 1, 1, 'Done'); cell(bob, 1, 1, 'Done'); await settle(net); cell(cem, 1, 1, last); await settle(net)
+    ok(net.people.every((p) => grid(p)[1][1] === last && !p.told.length), `two write “Done” at once, and then a third makes it “${last}”: so it is, and nobody is told`)
+  }
+  {
+    const { net, ann, bob } = two(base([['Rent', '100'], ['Food', '50']]))
+    cell(ann, 0, 1, '150'); net.settle(first); net.leave(bob); cell(ann, 0, 1, '200')
+    const f = ann.file(); ann.close(); ann.open(f); cell(ann, 0, 1, '100')
+    step(bob, (t) => { t.push(['Gas', '9']) }); step(bob, (t) => { t.push(['Tax', '7']) }); await meet(net)
+    ok(grid(bob)[0][1] === '100' && alike(net), 'taken back after the file was closed and opened: it stays so as well')
+  }
+  {
+    const { net, ann, bob } = two(base(Array.from({ length: 300 }, (_, i) => [`r${i}`, 'x', 'y'])))
+    net.leave(ann); cell(ann, 0, 1, 'HERS'); step(ann, (t) => { for (const r of t.slice(1)) { r[1] += '1'; r[2] += '1' } }); back(ann)
+    const f = ann.file(), n = J(f.collab.own).length; ann.close(); ann.open(f); step(bob, (t) => { t.push(['a', '', '']) }); step(bob, (t) => { t.push(['b', '', '']) }); step(bob, (t) => { t.push(['c', '', '']) })
+    await meet(net)
+    ok(grid(bob)[0][1] === 'HERS' && n < 4000, `600 cells changed and taken back: her one word is still in the note (${n} characters)`)
+  }
   {
     // his words, in a row she takes out and puts back; somebody who had seen neither writes there
     const { net, ann, bob } = two(), cem = new Person(net, 'Cem', ann.file()); net.people.push(cem); net.settle(first)
@@ -143,9 +162,9 @@ console.log('\nwritten, and taken back\n')
     w.local({ n: 'alpha' }, [2, 'me']); w.meet({ n: 'alpha beta' }, [4, 'b'], () => true)
     ok(w.meet({ n: 'gamma' }, [6, 'c'], () => false).clash[0]?.mine === '"alpha"', 'a note he wrote on in, and somebody puts another there who had seen neither: she is told, too')
   }
-  for (const [a, b] of [['5', '15'], ['Ann', 'Annex']]) {
-    const { net, ann, bob } = two(base([['No', 'Note'], ['8', 'y'], [a, '']]))
-    net.leave(bob); cell(bob, 2, 1, 'HIS'); step(ann, (t) => { t.splice(2, 1) }); step(ann, (t) => { t.push([b, '']) })
+  for (const [a, b] of [['5', '15'], ['Ann', 'Annex'], ['Ann', 'Bea']]) {
+    const { net, ann, bob } = two(base([['No', 'Note', 'State'], ['8', 'y', 'done'], [a, '', 'open']]))
+    net.leave(bob); cell(bob, 2, 1, 'HIS'); step(ann, (t) => { t.splice(2, 1) }); step(ann, (t) => { t.push([b, '', 'open']) })
     await meet(net)
     ok(grid(ann)[2][1] === '' && bob.told[0]?.mine === 'HIS', `the row “${a}” deleted, a row “${b}” put in: what he wrote in the one is not in the other`)
   }
