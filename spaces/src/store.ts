@@ -28,9 +28,10 @@ type Listener = () => void
 /** 'incoming' and 'remote' are the two ends of a collaborator's edit landing
  *  (sync/session.ts): just before it is applied, and once `arrival` says what
  *  it changed. The editor turns 'remote' into 'page' for everybody else.
+ *  'stepped' is an undo or a redo that is done;
  *  'typed' is one keystroke of a run: for the session, so that others see it
  *  before the run ends, and for nobody who would call it an edit of its own. */
-type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty' | 'incoming' | 'remote' | 'typed'
+type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty' | 'incoming' | 'remote' | 'typed' | 'stepped'
 
 /** Idle that closes a run. Autosave debounces longer, so no snapshot lands mid-run. */
 const RUN_IDLE_MS = 600
@@ -579,6 +580,7 @@ export class Store {
       this.emit('tree')
       this.emit('page')
     } finally { this.restoring = false }
+    this.emit('stepped')
   }
 
   /** What is here now instead of `entry`'s state is part of the document for the steps before it. */

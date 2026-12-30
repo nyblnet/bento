@@ -150,7 +150,7 @@ const recall = (id: string, g: Grid): string[] | undefined => (id ? memory.stood
 
 /** One line, some of it written on since. */
 const nearly = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length === b.length && a.some((v, i) => v && b[i] && (v.includes(b[i]) || b[i].includes(v))) && alike(a, b) > 0
+  a.length === b.length && a.some((v, i) => v && b[i] && (holds(b[i], v) || holds(v, b[i]))) && alike(a, b) > 0
 
 const fresh = (): string => `${Math.random().toString(36).slice(2, 7)}x`
 /** What the lines of `b` are called, from `a` and its names, by one step of one person: the same line, one that moved, one
@@ -236,25 +236,30 @@ export class GridWatch implements Watch {
   private readonly most: readonly [number, number]
   private readonly id: string
   private readonly read: (value: unknown) => Grid
+  private readonly typed = new Set<string>()
+  /** cells with words of mine whose row or column somebody took out who had seen them: mine again when it is back */
+  private went = new Map<string, Cell>()
   constructor(grid: Grid, r: Reg, nm?: string[], { most = [Infinity, Infinity], id = '', read = (v) => v as Grid }: { most?: readonly [number, number]; id?: string; /** the table in a stored value: the same wherever one is read */ read?: (value: unknown) => Grid } = {}) { this.most = most; this.id = id; this.read = read; const n = namesOf(grid, nm); this.rows = grid.map((x, i) => ({ id: n.r[i], cells: x.map((v) => ({ v, at: r })) })); this.cols = n.c.map((id) => ({ id })); this.stands() }
   private stands(): void { remember(this.id, this.grid, packNames({ r: this.rows.map((r) => r.id), c: this.cols.map((c) => c.id) })) }
   get grid(): string[][] { return this.rows.map((r) => r.cells.map((c) => c.v)) }
   get idle(): boolean { return !this.out.length && !this.cols.some((c) => c.own) && !this.rows.some((r) => r.own || r.cells.some((c) => c.own)) }
   names(value: unknown): string[] | undefined { return J(this.read(value)) === J(this.grid) ? packNames({ r: this.rows.map((r) => r.id), c: this.cols.map((c) => c.id) }) : undefined }
 
-  local(value: unknown, r: Reg, nm?: string[]): void {
+  local(value: unknown, r: Reg, nm?: string[], undo = false): void {
     const grid = this.read(value)
     const n = this.fit(grid, nm), rows = new Map(this.rows.map((x) => [x.id, x])), at = new Map(this.cols.map((c, k) => [c.id, k]))
     for (const x of this.rows) if (!n.r.includes(x.id)) this.take(x.id, x.cells.map((c, k) => [this.cols[k].id, c]), r)
     this.cols.forEach((c, k) => { if (!n.c.includes(c.id)) this.take(`|${c.id}`, this.rows.map((x) => [x.id, x.cells[k]]), r) })
+    const back = new Map(this.out.map((o) => [o.id, o]))
     this.out = this.out.filter((o) => !(o.id[0] === '|' ? n.c.includes(o.id.slice(1)) : n.r.includes(o.id)))
     this.rows = grid.map((row, i) => {
       const old = rows.get(n.r[i])
       return { id: n.r[i], cells: row.map((v, k) => {
         const c = old?.cells[at.get(n.c[k]) ?? -1]
         if (c?.v === v) return c
-        const own = Mine.next(c?.own, c?.v ?? '', v, r, c?.past)
-        return { v, at: r, ...(own && (c || v) && { own }), ...(c && { past: before(c) }) }
+        // (a row or a column that is back: what stood in it is not what I type now)
+        const own = Mine.next(c?.own, c?.v ?? '', v, r, c?.past ?? back.get(n.r[i])?.was.get(n.c[k]) ?? back.get(`|${n.c[k]}`)?.was.get(n.r[i]), this.typed, `${n.r[i]} ${n.c[k]}`, undo)
+        return { v, at: r, ...((c || v) && { own }), ...(c && { past: before(c) }) }
       }), ...(old ? old.own && { own: old.own } : { own: { r } }) }
     })
     this.cols = n.c.map((id) => { const k = at.get(id); return k === undefined ? { id, own: { r } } : this.cols[k] })
@@ -280,7 +285,7 @@ export class GridWatch implements Watch {
     return n
   }
 
-  mine(knew: (r: Reg) => Knew): Mine[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.v && !knew(c.own.r) ? [c.own] : []))) }
+  mine(knew: (r: Reg) => Knew): Mine[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.risk(knew) && !knew(c.own.r) ? [c.own] : []))) }
   meet(value: unknown, r: Reg, knew: (r: Reg) => Knew, nm?: string[]): { value?: Grid; clash: Clash[] } {
     const grid = this.read(value), n = this.fit(grid, nm), clash: Clash[] = []
     // one that is mine alone stays, or stays out, unless they had seen it, or it was so once on a guess
@@ -311,20 +316,28 @@ export class GridWatch implements Watch {
     const fit = <T extends { id: string }>(x: { list: T[]; lost: T[] }, there: Map<string, number>, most: number): void => { for (let i = x.list.length - 1; i >= 0 && x.list.length > most; i--) if (!there.has(x.list[i].id)) x.lost.push(...x.list.splice(i, 1)) }
     fit(rows, tr, this.most[0]); fit(cols, tc, this.most[1])
     // a row or a column they took out, with words of mine in it that they had not seen
-    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.flatMap((c) => (c?.own?.v && !knew(c.own.r) ? [c.own] : [])); if (w.length) clash.push({ ...told(name, w.find((m) => m.other) ?? w[0], null, w.map((m) => m.v).join(' · ')), line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
+    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.flatMap((c) => (c?.own?.risk(knew) && !knew(c.own.r) ? [c.own] : [])); if (w.length) clash.push({ ...told(name, w.find((m) => m.other) ?? w[0], null, w.map((m) => m.v).join(' · ')), line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
     for (const x of rows.lost) words(`${x.id} `, x.cells, this.cols.map((c) => c.id))
     for (const c of cols.lost) words(` ${c.id}`, rows.list.map((r) => r.cells[mc.get(c.id)!]), rows.list.map((r) => r.id))
+    const keep = (row: string, col: string, c: Cell | undefined): void => { if (c?.own?.words && knew(c.own.r)) { this.went.set(`${row} ${col}`, c); if (this.went.size > 500) this.went.delete(this.went.keys().next().value!) } }
+    for (const x of rows.lost) x.cells.forEach((c, k) => keep(x.id, this.cols[k].id, c))
+    for (const c of cols.lost) for (const x of rows.list) keep(x.id, c.id, x.cells[mc.get(c.id)!])
     const next = rows.list.map((x): Row => {
       const j = tr.get(x.id)
       return { ...x, cells: cols.list.map((col): Cell => {
         const c = x.cells[mc.get(col.id) ?? -1], t = j === undefined ? undefined : grid[j][tc.get(col.id) ?? -1]
         if (t === undefined) return c ?? { v: '', at: r }
-        if (!c || c.v === t) return c ?? { v: t, at: r }
+        if (!c) {
+          const key = `${x.id} ${col.id}`, was = this.went.get(key)
+          this.went.delete(key)
+          return was?.v === t ? { ...was, at: r } : { v: t, at: r }
+        }
+        if (c.v === t) return c
         const what = c.own?.judge(t, knew) ?? 'theirs'
         if (what === 'mine') return c
         if (what === 'clash') clash.push(told(`${x.id} ${col.id}`, c.own!, t))
         if (!c.own && wentAlong(c.lent, c.v, t, knew(c.at))) { clash.push(told(`${x.id} ${col.id}`, c.lent!, t)); c.lent = undefined }
-        const lent = c.lent ?? (what === 'theirs' && c.v ? c.own : undefined), past = knew(c.at) ? before(c) : c.past
+        const lent = c.lent ?? (what === 'theirs' && c.own?.words ? c.own : undefined), past = knew(c.at) ? before(c) : c.past
         return lent && lent.v === t ? { v: t, at: r, own: lent, past } : { v: t, at: r, lent, past }
       }) }
     })
@@ -343,7 +356,7 @@ export class GridWatch implements Watch {
       return { says: l?.map((x) => x.v).filter(Boolean).join(' · '), own: false }
     }
     const cell = row?.cells[k]
-    return { says: cell && (cell.v || null), own: !!cell?.own }
+    return { says: cell && (cell.v || null), own: !!cell?.own?.words }
   }
   mend(lost: readonly Clash[]): Grid {
     const g = this.grid
@@ -376,7 +389,7 @@ export class GridWatch implements Watch {
   load(_: Grid, saved: unknown, other = false): boolean {
     const [cells, rows, cols, out] = (Array.isArray(saved) ? saved : []).map((x) => (Array.isArray(x) ? x.filter(Array.isArray) : [])) as unknown[][][]
     const num = Number.isSafeInteger
-    for (const s of cells ?? []) { const c = !num(s[0]) || !num(s[1]) ? undefined : this.rows[s[0] as number]?.cells[s[1] as number], m = c && Mine.load(c.v, s.slice(2), other); if (m) c.own = m }
+    for (const s of cells ?? []) { const c = !num(s[0]) || !num(s[1]) ? undefined : this.rows[s[0] as number]?.cells[s[1] as number], m = c && Mine.load(c.v, s.slice(2), other); if (m) { c.own = m; if (!m.other) this.typed.add(`${this.rows[s[0] as number].id} ${this.cols[s[1] as number]?.id} ${mark(m.v)}`) } }
     const own = (l: Array<{ own?: Line }>, from: unknown[][] = []): void => { for (const s of from) { const x = num(s[0]) ? l[s[0] as number] : undefined, at = stamp(s[1]); if (x && at) x.own = { r: at } } }
     own(this.rows, rows); own(this.cols, cols)
     for (const [id, was, r] of out ?? []) {

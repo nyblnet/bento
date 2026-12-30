@@ -63,12 +63,21 @@ export function words(alone: boolean, rnd: (n: number) => number): (of?: string,
 /** `was`, a whole word in `text`, is `w` now */
 export const swap = (text: string, was: string, w: string): string => text.replace(new RegExp(`(?<![A-Za-zÄÖÜäöüß0-9])${was}(?![A-Za-zÄÖÜäöüß0-9])`), w)
 
+let held = new Map<string, string>()
+/** Each has a browser of their own, with a storage of its own. */
+export function browsers(): void {
+  g.ownStores = true
+  g.localStorage = g.window.localStorage = { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => { held.set(k, String(v)) }, removeItem: (k: string) => { held.delete(k) }, key: () => null, length: 0 }
+}
+
 export class Person {
   store: any; session: any; name: string; net: Net; away = false; told: any[] = []; gone = new Set<string>(); send: ((f: any) => void) | null = null
   constructor(net: Net, name: string, file: any) { this.net = net; this.name = name; this.open(file) }
   private stood = new Map<string, string[]>()
+  /** what their browser keeps */
+  kept = new Map<string, string>()
   /** what the app does now it does on this person's page: what a page remembers is theirs */
-  me(): this { memory.stood = this.stood; return this }
+  me(): this { memory.stood = this.stood; if (g.ownStores) held = this.kept; return this }
   open(file: any): void {
     this.stood = new Map(); this.me()
     this.store = new Store(C(file)); this.session = new SyncSession(this.store)
@@ -153,6 +162,8 @@ const homeOf = (doc: any, w: string): string => { for (const p of doc.pages) { f
 export class Record {
   private by = new Map<string, string>()
   private out = new Map<string, Set<string>>()
+  /** …and ever did: a redo may */
+  private ever = new Set<string>()
   /** the line, or the page, each word was written in */
   private home = new Map<string, string>()
   wrong: string[] = []
@@ -165,28 +176,31 @@ export class Record {
   /** `act` of `p` is done: what appeared is theirs, what went they took out. `undo`: they may take out only their own. */
   after(p: Person, before: Map<string, number>, undo: boolean, what: string): void {
     const now = wordsIn(p.doc), there = p.nodes(), kept = (w: string): boolean => there.has(this.home.get(w)!) || !this.home.get(w)
+    // put back by whoever took it out: then they did not take it out
+    for (const w of now.keys()) if (!before.has(w)) { this.out.get(w)?.delete(p.name); if (!this.out.get(w)?.size) this.out.delete(w) }
     for (const w of now.keys()) if (!before.has(w) && !this.by.has(w)) { this.by.set(w, p.name); this.home.set(w, homeOf(p.doc, w)) }
     for (const w of before.keys()) if (!now.has(w)) {
       // (one that goes with its line: the page of whoever wrote it says so)
-      if (undo && kept(w) && this.by.get(w) !== p.name && !this.out.get(w)?.has(p.name)) this.wrong.push(`${what} of ${p.name} took out ${w} of ${this.by.get(w)}`)
-      if (!this.out.has(w)) this.out.set(w, new Set()); this.out.get(w)!.add(p.name)
+      if (undo && kept(w) && this.by.get(w) !== p.name && !this.ever.has(`${w} ${p.name}`)) this.wrong.push(`${what} of ${p.name} took out ${w} of ${this.by.get(w)}`)
+      if (!this.out.has(w)) this.out.set(w, new Set()); this.out.get(w)!.add(p.name); this.ever.add(`${w} ${p.name}`)
     }
   }
   /** `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
-  end(people: Person[]): { lost: string[]; twice: string[]; told: number; idle: number; with: number } {
+  end(people: Person[]): { lost: string[]; again: string[]; twice: string[]; told: number; idle: number; with: number } {
     const doc = wordsIn(people[0].doc), said = new Map<string, Set<string>>()
     for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => find(String(l.mine)))]))
     // whoever wrote on in it, with the word before them, is told of the whole
     const told2 = new Set([...said.values()].flatMap((x) => [...x]))
-    const lost: string[] = [], twice: string[] = []
+    // `again`: taken out by somebody who had it before them, put back by their undo, and gone after all (docs/DECISIONS.md, known)
+    const lost: string[] = [], again: string[] = [], twice: string[] = [], was = new Set([...this.ever].map((x) => x.slice(0, x.lastIndexOf(' '))))
     let told = 0, idle = 0, gone = 0
     const there = new Set(people[0].doc.pages.flatMap((p: any) => [p.id, ...p.blocks.map((b: any) => b.id)]))
     for (const [w, by] of this.by) {
       const n = doc.get(w) ?? 0
       if (n > 1 && !this.joined.has(w)) twice.push(w)
       if (said.get(by)!.has(w)) { told++; if (n) idle++ }
-      if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.has(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else lost.push(`${w} of ${by}`) }
+      if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.has(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else (was.has(w) ? again : lost).push(`${w} of ${by}`) }
     }
-    return { lost, twice, told, idle, with: gone }
+    return { lost, again, twice, told, idle, with: gone }
   }
 }

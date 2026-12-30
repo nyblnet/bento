@@ -1495,6 +1495,6 @@ export const ja: Catalog = {
   "OK": "OK",
   "(empty)": "(空)",
   "(deleted)": "（削除済み）",
-  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "戻せなかった数: {n}。場所がなくなっています。入力した内容は通知に残っています。",
+  "Not put back: {n}. The place is gone. The words stay in the notice.": "戻せなかった数: {n}。場所がなくなっています。内容は通知に残っています。",
   "{n} damaged value(s) did not come along: {what}": "破損した値 {n} 個は取り込まれませんでした: {what}",
 }

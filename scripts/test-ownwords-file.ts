@@ -24,10 +24,10 @@ const { docxParts } = await import('../spaces/src/exportdocx.ts') as any
 const { recordRevision, restoredDoc } = await import('../spaces/src/history.ts') as any
 const { restoreVersion } = await import('../spaces/src/restoregate.ts') as any
 const { GridWatch } = await import('../kernel/src/gridwords.ts')
-const { knewOf, mark, NamedWatch, single } = await import('../kernel/src/ownwords.ts')
+const { knewOf, mark, NamedWatch, byKey, single } = await import('../kernel/src/ownwords.ts')
 const { mintCollab, rotateKeys, stopSharing } = await import('../kernel/src/sync/online.ts') as any
 
-let checks = 0, failures = 0, back1 = '', undo = (): void => {}
+let checks = 0, failures = 0, back1: Array<[string, string]> = [], undo = (): void => {}
 const ok = (c: unknown, m: string): void => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 console.warn = () => {}
 const J = JSON.stringify, first = (n: number): number => (n, 0)
@@ -88,7 +88,7 @@ console.log('\nthe same browser, or another\n')
 {
   // a file with words of hers, opened again: in her browser, or in one that is not the one it was made in
   const life = async (move: () => void, more?: (p: Person) => void): Promise<{ told: any[]; own: any; ann: Person; bob: Person }> => {
-    keep.delete('bento-browser')
+    keep.clear()
     const { net, ann, bob } = two()
     net.leave(ann); cell(ann, 1, 1, 'HERS'); cell(ann, 0, 0, 'NEW')
     const f = ann.file(); move(); ann.close(); ann.open(f); more?.(ann)
@@ -97,20 +97,65 @@ console.log('\nthe same browser, or another\n')
     await meet(net)
     return { told: ann.told, own, ann, bob }
   }
-  const away = (): void => { keep.delete('bento-browser') }, others = (l: any[]): unknown[] => l.map((x) => [x.mine, !!x.other])
+  const away = (): void => { keep.clear() }, others = (l: any[]): unknown[] => l.map((x) => [x.mine, !!x.other])
   const same = await life(() => {}), moved = await life(away)
   ok(J(others(same.told)) === '[["HERS",false]]' && !same.ann.session.fromElsewhere, `opened in the browser it was written in: she is told as the one who wrote it (${J(others(same.told))})`)
   ok(J(others(moved.told)) === '[["HERS",true]]' && moved.ann.session.fromElsewhere, `opened in another: told, and as somebody who may not have written it (${J(others(moved.told))})`)
   ok(grid(moved.ann)[0][0] === 'NEW' && grid(moved.bob)[0][0] === 'NEW' && grid(moved.bob)[1][1] === 'his', 'what nobody meant to take out is put back there as well')
   const wrote = await life(away, (p) => cell(p, 1, 1, 'HERS TOO'))
   ok(J(others(wrote.told)) === '[["HERS TOO",false]]', `written in again there, it is theirs who wrote it there (${J(others(wrote.told))})`)
-  const back = await life(() => { const was = keep.get('bento-browser')!; away(); back1 = was }, (p) => { const f = p.file(); keep.set('bento-browser', back1); p.close(); p.open(f) })
+  const back = await life(() => { const was = [...keep]; away(); back1 = was }, (p) => { const f = p.file(); for (const [k, v] of back1) keep.set(k, v); p.close(); p.open(f) })
   ok(J(others(back.told)) === '[["HERS",true]]', 'saved by another in between, it stays so: the sentence is true for both')
   const none = await life(() => { const s = g.localStorage.setItem; g.localStorage.setItem = () => { throw new Error('none') }; away(); undo = () => { g.localStorage.setItem = s } })
   undo(); ok(J(others(none.told)) === '[["HERS",true]]' && !none.own.by, 'a browser that keeps nothing: it does not claim to know')
-  keep.delete('bento-browser'); const a = two(), b = two(); cell(a.ann, 1, 1, 'x'); cell(b.ann, 1, 1, 'x')
+  keep.clear(); const a = two(), b = two(); cell(a.ann, 1, 1, 'x'); cell(b.ann, 1, 1, 'x')
   const [x, y] = [a.ann.file().collab.own.by, b.ann.file().collab.own.by]
-  ok(!!x && !!y && x !== y && !J(a.ann.file()).includes(keep.get('bento-browser')!), 'two files made in one browser have marks that are not alike, and neither has the number the browser keeps')
+  ok(!!x && !!y && x !== y && keep.size >= 2 && new Set([...keep.values()]).size === keep.size, 'two files made in one browser each have a number drawn for them alone')
+}
+
+console.log('\nwritten, and taken back\n')
+{
+  const back = (p: Person): void => { p.me().store.undo(); soon() }
+  for (const how of ['by hand', 'by undo']) {
+    const { net, ann, bob } = two(base([['Rent', '100'], ['Food', '50']]))
+    cell(ann, 0, 1, '200'); net.settle(first); net.leave(bob)
+    if (how === 'by undo') back(ann); else cell(ann, 0, 1, '100')
+    step(bob, (t) => { t.push(['Gas', '9']) }); step(bob, (t) => { t.push(['Tax', '7']) })
+    await meet(net)
+    ok(grid(bob)[0][1] === '100' && grid(ann).length === 4 && alike(net) && !ann.told.length && !bob.told.length, `100, then 200, then 100 again ${how}, while he adds rows to the 200: ${J(grid(ann))}`)
+  }
+  {
+    const { net, ann, bob } = two(base([['Rent', '100'], ['Food', '50']]))
+    net.leave(bob); cell(ann, 0, 1, '200'); back(ann); for (const w of ['1', '2', '200']) cell(bob, 0, 1, w)
+    await meet(net)
+    ok(grid(ann)[0][1] === '200' && alike(net), 'he writes 200 himself, and has not seen that she took hers back: his stands')
+  }
+  {
+    // his words, in a row she takes out and puts back; somebody who had seen neither writes there
+    const { net, ann, bob } = two(), cem = new Person(net, 'Cem', ann.file()); net.people.push(cem); net.settle(first)
+    net.leave(cem); cell(bob, 1, 1, 'HIS'); net.settle(first); step(ann, (t) => { t.splice(1, 1) }); back(ann); net.settle(first)
+    for (const w of ['1', '2', '3', '4', '5', 'CEM']) cell(cem, 1, 1, w)
+    await meet(net)
+    ok(ann.told.every((l) => l.other) && bob.told.some((l) => l.mine === 'HIS' && !l.other), `a row taken out and put back: its words are not called hers, and who wrote them is told (${J([ann.told.map((l) => l.other), bob.told.map((l) => l.mine)])})`)
+  }
+  {
+    const w = new NamedWatch(byKey, { n: 'x' }, [1, 'x'])
+    w.local({ n: 'alpha' }, [2, 'me']); w.meet({ n: 'alpha beta' }, [4, 'b'], () => true)
+    ok(w.meet({ n: 'gamma' }, [6, 'c'], () => false).clash[0]?.mine === '"alpha"', 'a note he wrote on in, and somebody puts another there who had seen neither: she is told, too')
+  }
+  for (const [a, b] of [['5', '15'], ['Ann', 'Annex']]) {
+    const { net, ann, bob } = two(base([['No', 'Note'], ['8', 'y'], [a, '']]))
+    net.leave(bob); cell(bob, 2, 1, 'HIS'); step(ann, (t) => { t.splice(2, 1) }); step(ann, (t) => { t.push([b, '']) })
+    await meet(net)
+    ok(grid(ann)[2][1] === '' && bob.told[0]?.mine === 'HIS', `the row “${a}” deleted, a row “${b}” put in: what he wrote in the one is not in the other`)
+  }
+  {
+    const { net, ann, bob } = two(), line = (p: Person): string => p.doc.pages[0].blocks.find((b: any) => b.id === 'b1')?.html, del = (p: Person): void => { p.me().store.goToPage('p0'); p.store.commit(() => { p.doc.pages[0].blocks = p.doc.pages[0].blocks.filter((b: any) => b.id !== 'b1') }, { scope: 'page' }); p.session.flush(); soon() }
+    net.leave(ann); net.leave(bob); del(ann); back(ann); ann.store.commit(() => { ann.doc.pages[0].blocks.find((b: any) => b.id === 'b1').html = 'line HERS' }, { scope: 'page' }); ann.session.flush(); soon()
+    for (let i = 0; i < 4; i++) { del(bob); back(bob) }
+    await meet(net)
+    ok(line(ann) === 'line HERS' && line(bob) === 'line HERS', `she takes a deletion back and types on at once: “${line(bob)}”`)
+  }
 }
 
 console.log('\nhad they seen it? the chain of what stands on what\n')

@@ -1495,6 +1495,6 @@ export const zh_Hant: Catalog = {
   "OK": "OK",
   "(empty)": "（空白）",
   "(deleted)": "（已刪除）",
-  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "未恢復：{n}。該位置已不存在。你輸入的內容仍保留在提示中。",
+  "Not put back: {n}. The place is gone. The words stay in the notice.": "未恢復：{n}。該位置已不存在。內容仍保留在提示中。",
   "{n} damaged value(s) did not come along: {what}": "{n} 個損壞的值未被帶入：{what}",
 }

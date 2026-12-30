@@ -1495,6 +1495,6 @@ export const fr: Catalog = {
   "OK": "OK",
   "(empty)": "(vide)",
   "(deleted)": "(supprimé)",
-  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "Non remis : {n}. L’endroit n’existe plus. Ce que vous aviez écrit reste dans le message.",
+  "Not put back: {n}. The place is gone. The words stay in the notice.": "Non remis : {n}. L’endroit n’existe plus. Le texte reste dans le message.",
   "{n} damaged value(s) did not come along: {what}": "{n} valeur(s) endommagée(s) n’ont pas été reprises : {what}",
 }

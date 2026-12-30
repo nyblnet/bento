@@ -12,8 +12,8 @@
 // document is `WordsHost` (spaces/src/ownplaces.ts).
 //
 // In this file, from the top: `Clash` and `Watch`, what every kind of value gives; `Mine`, the mark of one place, with `judge`, which
-// is the rules; `NamedWatch`, places with names; `Parts`, how a value is cut into places; `knewOf`, had they seen it; `OwnWords`,
-// all values of a document.
+// is the rules; `NamedWatch`, places with names; `single`, `byKey`, `words`, `byId`, how a value is cut into places; `knewOf`, had
+// they seen it; `thisBrowser`, where a note was made; `OwnWords`, all values of a document.
 //
 // A table, a list of remarks, a title: each travels as one value, and of two written apart one stands. The other
 // writer's words were in the one that does not, though the one who wrote the first never meant to take them out. So each
@@ -25,7 +25,7 @@
 // Whether a writer had seen a value: a write says which value of somebody else's it stands on (sync/crdt.ts SetOp.pr), and
 // that one again. The chain back from what stands either meets my stamp or goes past it (`knewOf`). A write that does not say (a
 // copy on an older version, a node put back by undo) may have; then mine is put back where the place reads as it did
-// before I wrote, and once only; the next time I am told.
+// before I wrote, and once only; the next time I am told. (Where only a link of the chain is still on its way: a few times.)
 //
 // Two copies that both put back at once: one of their values stands, it has all that was there and one person's words
 // more, and the other does it again on top. So with n people it is over after n rounds at most. (scripts/test-ownwords.ts)
@@ -49,8 +49,8 @@ export interface Clash { part: string; mine: string; theirs: string | null; /** 
 export interface PlaceNow { says: string | null | undefined; own: boolean }
 /** One value under watch. `now` is what this copy has. */
 export interface Watch {
-  /** This person wrote it: the value as it is now, under that stamp. */
-  local(value: unknown, r: Reg, names?: string[]): void
+  /** This person wrote it: the value as it is now, under that stamp. `undo`: by an undo or a redo */
+  local(value: unknown, r: Reg, names?: string[], undo?: boolean): void
   /** A value has come, under `r`. `value`: the one to have instead, with what is mine in it. */
   meet(value: unknown, r: Reg, knew: (r: Reg) => Knew, names?: string[]): { value?: unknown; clash: Clash[] }
   /** the words of this person's in it whose replacing nobody had seen */
@@ -78,12 +78,14 @@ const less = (a: Reg, b: Reg): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] 
 const MOST_WAS = 40
 
 /** Somebody who had seen mine wrote on in it (`now`), and now somebody puts `theirs` there who had not seen that: mine went with it. */
-export const wentAlong = (lent: Mine | undefined, now: string | null, theirs: string | null, knew: Knew): boolean => !!lent?.v && !knew && holds(lent.v, now ?? '') && !holds(lent.v, theirs ?? '')
+export const wentAlong = (lent: Mine | undefined, now: string | null, theirs: string | null, knew: Knew): boolean => !!lent?.v && !knew && holds(bare(lent.v), bare(now)) && !holds(bare(lent.v), bare(theirs))
+/** a text that is kept as JSON (`byKey`), without its quotes */
+const bare = (v: string | null): string => (v && v.length > 1 && v[0] === '"' && v.endsWith('"') ? v.slice(1, -1) : v ?? '')
 
 /** One place: what I wrote there, the stamps it went out under, and what stood there before. */
 export class Mine {
   v: string | null
-  /** the stamp it went out under first: every later one of mine has it as well */
+  /** the stamp it went out under: every later one of mine has it as well */
   r: Reg
   was: Set<string>
   /** what stood there before the first of my writes: back at that, nothing of mine is there */
@@ -92,13 +94,27 @@ export class Mine {
   tried = 0
   /** it comes from a note another browser made: the same person at another computer, or somebody the file was sent to. Until they write here */
   other = false
-  constructor(v: string | null, before: string, r: Reg, was: Iterable<string> = []) { this.v = v; this.from = before; this.r = r; this.was = new Set(was); this.was.add(before) }
-  /** I wrote again here; undefined: it is as it was before me. */
-  static next(old: Mine | undefined, before: string | null, v: string | null, r: Reg, past: Iterable<string> = []): Mine | undefined {
-    if (!old) { const m = new Mine(v, mark(before), r, past); m.was.delete(mark(v)); m.was.add(m.from); return m }
-    if (mark(v) === old.from) return undefined
-    const m = new Mine(v, old.from, r, old.was)
-    m.was.add(mark(before)); m.was.delete(mark(v))
+  /** I wrote here and took it back: it says what it said before I did. The stamp of what I took back. Whoever had that and writes
+   *  something else in the same value brings it here again; then the place goes back once more. It is nobody's loss otherwise. */
+  slip?: Reg
+  /** the first stamp I wrote here under */
+  private first: Reg
+  constructor(v: string | null, before: string, r: Reg, was: Iterable<string> = []) { this.v = v; this.from = before; this.r = r; this.first = r; this.was = new Set(was); this.was.add(before) }
+  /** Words of this person's, and not only a place as it was before them. */
+  get words(): string | null { return this.slip ? null : this.v }
+  /** …and what would be gone if this went. Also what I took back, if they had seen the slip and took what it covered for gone. */
+  risk(knew: (r: Reg) => Knew): string | null { return !this.slip || knew(this.slip) === true ? this.v : null }
+  /** I wrote here, or wrote again. `past`: what stood here before; `typed`: what this person typed in this window, by place. */
+  static next(old: Mine | undefined, before: string | null, v: string | null, r: Reg, past: Iterable<string> = [], typed = new Set<string>(), at = '', undo = false): Mine {
+    const m = new Mine(v, old ? old.from : mark(before), r, [...(old?.was ?? []), ...past])
+    m.was.add(mark(before))
+    // it stood here once and is back, by undo: whoever wrote it, it was perhaps not the one who took it back
+    const key = `${at} ${mark(v)}`
+    if ((undo || m.was.has(mark(v))) && !typed.has(key)) m.other = true
+    else { typed.add(key); if (typed.size > 2000) typed.delete(typed.values().next().value!) }
+    if (old) m.first = old.first
+    if (old && mark(v) === old.from) m.slip = m.first
+    m.was.delete(mark(v))
     for (const w of m.was) { if (m.was.size <= MOST_WAS) break; if (w !== m.from) m.was.delete(w) }
     return m
   }
@@ -106,17 +122,20 @@ export class Mine {
   judge(theirs: string | null, knew: (r: Reg) => Knew): 'mine' | 'theirs' | 'clash' {
     const k = knew(this.r)
     if (k) return 'theirs'
-    if (!this.was.has(mark(theirs))) return this.v ? 'clash' : 'theirs'
-    if (k === undefined || k === null) { if (!mayGuess(k, this.tried)) return this.v ? 'clash' : 'theirs'; this.tried++ }
+    // (what I took back they had not seen at all: then they wrote the same by themselves, and mean it)
+    if (!this.was.has(mark(theirs)) || (this.slip && knew(this.slip) === false)) return this.risk(knew) ? 'clash' : 'theirs'
+    if (k === undefined || k === null) { if (!mayGuess(k, this.tried)) return this.risk(knew) ? 'clash' : 'theirs'; this.tried++ }
     return 'mine'
   }
-  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other ? [this.tried] : []), ...(this.other ? [1] : [])] }
+  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other || this.slip ? [this.tried, this.other ? 1 : 0] : []), ...(this.slip ? [[this.slip[0], this.slip[1]]] : [])] }
   static load(v: string | null, s: unknown, other = false): Mine | null {
     if (!Array.isArray(s) || s[0] !== mark(v) || typeof s[1] !== 'string') return null
     const r = stamp(s[3])
     if (!r || !Array.isArray(s[2]) || s[2].length > MOST_WAS || !s[2].every((w) => typeof w === 'string')) return null
     const m = new Mine(v, s[1], r, s[2] as string[])
-    m.tried = Number(s[4]) || 0; m.other = other || !!s[5]
+    m.tried = Math.max(0, Number(s[4]) || 0); m.other = other || !!s[5]
+    const slip = stamp(s[6])
+    if (slip) m.slip = slip
     return m
   }
 }
@@ -139,20 +158,20 @@ export class NamedWatch implements Watch {
   private first: Reg
   /** what somebody replaced who had seen it: mine again when it is back (they took theirs back) */
   private lent = new Map<string, Mine>()
+  private readonly typed = new Set<string>()
   private now: unknown
   private readonly parts: Parts
   constructor(parts: Parts, value: unknown, r: Reg) { this.parts = parts; this.now = value; this.first = r }
   get idle(): boolean { return !this.marks.size }
 
-  local(value: unknown, r: Reg): void {
+  local(value: unknown, r: Reg, _?: string[], undo = false): void {
     const a = this.parts.read(this.now), b = this.parts.read(value)
     this.now = value
     for (const k of new Set([...a.keys(), ...b.keys()])) {
       const was = a.get(k) ?? null, v = b.get(k) ?? null
       if (was === v) continue
-      const m = Mine.next(this.marks.get(k), was, v, r, this.past.get(k))
+      this.marks.set(k, Mine.next(this.marks.get(k), was, v, r, this.past.get(k), this.typed, k, undo))
       this.passed(k, was); this.since.set(k, r); this.lent.delete(k)
-      if (m) this.marks.set(k, m); else this.marks.delete(k)
     }
   }
 
@@ -187,22 +206,22 @@ export class NamedWatch implements Watch {
       const j = m.judge(t, knew)
       if (j === 'mine') { puts.set(k, m.v); continue }
       this.marks.delete(k)
-      if (j === 'theirs' && m.v) this.lent.set(k, m)
+      if (j === 'theirs' && m.words) this.lent.set(k, m)
       if (j === 'clash') clash.push(told(k, m, t))
     }
     if (!puts.size) { this.look(value, r, knew); return { clash } }
     const out = this.parts.write(value, puts, this.now)
     for (const k of out.left) {
       const m = this.marks.get(k)
-      if (m?.v) clash.push(told(k, m, null))
+      if (m?.risk(knew)) clash.push(told(k, m, null))
       this.marks.delete(k); puts.delete(k)
     }
     this.look(puts.size ? out.value : value, r, knew)
     return puts.size ? { value: out.value, clash } : { clash }
   }
 
-  mine(knew: (r: Reg) => Knew): Mine[] { return [...this.marks.values()].filter((m) => m.v && !knew(m.r)) }
-  place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: this.marks.has(part) } }
+  mine(knew: (r: Reg) => Knew): Mine[] { return [...this.marks.values()].filter((m) => m.risk(knew) && !knew(m.r)) }
+  place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: !!this.marks.get(part)?.words } }
   mend(lost: readonly Clash[]): unknown {
     const puts = new Map(lost.map((c) => [c.part, c.mine])), out = this.parts.write(this.now, puts, this.now)
     // what belonged to one that is gone stands for itself: a reply is a remark
@@ -217,7 +236,7 @@ export class NamedWatch implements Watch {
     for (const s of Array.isArray(saved) ? saved : []) {
       if (!Array.isArray(s) || typeof s[0] !== 'string') continue
       const m = Mine.load(at.get(s[0]) ?? null, s.slice(1), other)
-      if (m) this.marks.set(s[0], m)
+      if (m) { this.marks.set(s[0], m); if (!m.other) this.typed.add(`${s[0]} ${mark(m.v)}`) }
     }
     return !this.idle
   }
@@ -331,12 +350,13 @@ export function knewOf(from: Reg, mine: Reg, link: (r: Reg) => Reg | null | unde
   return r === undefined ? null : undefined
 }
 
-/** In which browser a note was made: a number drawn once and kept in this browser, which says nothing about anybody, mixed with
- *  the document's id, so that two files of one person do not show that they are. undefined: this browser keeps nothing. */
+/** In which browser a note was made: a number drawn for this one document and kept in this browser. It says nothing about anybody,
+ *  and two files of one person have nothing in common by it. undefined: this browser has none, or keeps nothing. */
 export function thisBrowser(docId: string, draw = false): string | undefined {
-  let n = lsGet('bento-browser')
-  if (!n && draw) { n = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(36)).join(''); if (!lsSet('bento-browser', n)) return undefined }
-  return n ? contentHash(`${n} ${docId}`) : undefined
+  const key = `bento-wrote-${docId}`, n = lsGet(key) ?? ''
+  if (n || !draw) return n || undefined
+  const drawn = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  return lsSet(key, drawn) ? drawn : undefined
 }
 
 /** The document this looks at, as the session has it. */
@@ -381,9 +401,9 @@ export class OwnWords {
   private static nodeOf(o: { el?: string; sl?: string }, doc: string): string { return o.el ?? o.sl ?? doc }
 
   /** These edits have just been made here, from a document in which `was` finds a node. */
-  wrote(ops: readonly Op[], doc: string, was: (node: string) => Record<string, unknown> | undefined, now = Date.now()): void {
+  wrote(ops: readonly Op[], doc: string, was: (node: string) => Record<string, unknown> | undefined, undo = false, now = Date.now()): void {
     for (const o of ops) {
-      if (o.op === 'ins') { this.madeAnew(o.id, [o.l, o.a]); continue }
+      if (o.op === 'ins') { this.madeAnew(o.id, [o.l, o.a], undo); continue }
       if (o.op === 'del') for (const id of [o.id, ...(o.cas ?? [])]) {
         const old = was(id)
         for (const k of old ? Object.keys(old) : []) if (this.host.keys.has(k) && this.host.watch(k, old!, id)) {
@@ -401,7 +421,7 @@ export class OwnWords {
         if (!(old || last)) continue
         w = { node, k: o.k, watch: make(copy(old ? old[o.k] : last!.value), o.pr ?? [0, ''], had), last: r, links: new Map(), at: now }
       }
-      w.watch.local(copy(item[o.k]), r, o.nm)
+      w.watch.local(copy(item[o.k]), r, o.nm, undo)
       this.link(w, r, o.pr)
       w.last = r; w.at = now
       this.kept.delete(key) // to the end: the newest are kept longest
@@ -415,10 +435,10 @@ export class OwnWords {
     for (const idle of [true, false]) for (const [k, w] of this.kept) { if (this.kept.size <= MOST_KEPT * 0.9) return; if (w.watch.idle === idle) this.kept.delete(k) }
   }
   /** I put a node back: what it has now is what I say, words of mine or not. */
-  private madeAnew(id: string, r: Reg): void {
+  private madeAnew(id: string, r: Reg, undo: boolean): void {
     for (const w of this.kept.values()) if (w.node === id || w.node.startsWith(`${id}\u001f`)) {
       const item = this.view.item(w.node)
-      if (item && this.host.watch(w.k, item, w.node)) { w.watch.local(copy(item[w.k]), r); w.last = r }
+      if (item && this.host.watch(w.k, item, w.node)) { w.watch.local(copy(item[w.k]), r, undefined, undo); w.last = r }
     }
   }
   private link(w: Kept, r: Reg, pr: Reg | undefined): void {

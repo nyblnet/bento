@@ -11,7 +11,8 @@
 // copies have it: so each looks, for its own person (the rules of ownwords.ts, and by the same reasons):
 //   the line reads as mine does without what I typed last: they had not seen that, and changed nothing: it goes in again;
 //   it reads otherwise and lacks letters of mine: it stands, and `lost` says so.
-// Which letters are mine is in their names, so nothing is marked and nothing is kept but the names this person wrote under.
+// Which letters are mine is in their names, so nothing is marked: kept are the names this person wrote under, and the ids of lines
+// they put back themselves, whose letters have no names any more.
 
 import { tokenize } from './sync/crdt.ts'
 import { holds, matchTokens, wholeAt } from './wordsin.ts'

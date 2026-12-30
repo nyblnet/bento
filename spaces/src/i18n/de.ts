@@ -1495,6 +1495,6 @@ export const de: Catalog = {
   "OK": "OK",
   "(empty)": "(leer)",
   "(deleted)": "(gelöscht)",
-  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "Nicht zurückgeholt: {n}. Die Stelle gibt es nicht mehr. Deine Eingabe bleibt im Hinweis stehen.",
+  "Not put back: {n}. The place is gone. The words stay in the notice.": "Nicht zurückgeholt: {n}. Die Stelle gibt es nicht mehr. Der Text bleibt im Hinweis stehen.",
   "{n} damaged value(s) did not come along: {what}": "{n} beschädigte(r) Wert(e) wurden nicht übernommen: {what}",
 }

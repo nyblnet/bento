@@ -98,7 +98,7 @@ export class ClashBar {
   /** (an edit like any other, which has seen theirs. What found no place stays in the notice) */
   private putBack(): void {
     for (const l of this.h.mend([...this.list.values()])) this.list.delete(idOf(l))
-    if (this.list.size) this.h.notice(t('Not put back: {n}. The place is gone. What you had written stays in the notice.', { n: this.list.size }))
+    if (this.list.size) this.h.notice(t('Not put back: {n}. The place is gone. The words stay in the notice.', { n: this.list.size }))
     this.draw()
   }
 }

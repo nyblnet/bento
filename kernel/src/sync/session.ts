@@ -1054,6 +1054,8 @@ export class SyncSession {
       rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
     }, this.actor, note?.letters, other)
     this.own?.load(note?.marks, other)
+    // (after Reset access the page still knows of the lines written before)
+    if (note) this.fromElsewhere = !!this.ownLetters?.other
     this.wroteHere = false
   }
   /** this person wrote something, since `lookAfter` */
@@ -1097,7 +1099,7 @@ export class SyncSession {
     // the file's private note of them: read, and out of the document that others may be sent
     const note = doc.collab?.own as { marks?: unknown; letters?: unknown; by?: unknown } | undefined
     if (doc.collab && 'own' in doc.collab) delete doc.collab.own
-    this.lookAfter(note)
+    this.lookAfter(note ?? {})
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.roomVV = {}
@@ -1392,7 +1394,7 @@ export class SyncSession {
       return
     }
     if (ops.length) this.wroteHere = true
-    if (ops.length) try { this.own?.wrote(ops, DOC_NODE, (n) => this.state.nodeAt(before as never, n)) } catch (err) { console.error('[bento-sync] looking after words failed', err) }
+    if (ops.length) try { this.own?.wrote(ops, DOC_NODE, (n) => this.state.nodeAt(before as never, n), this.undoing) } catch (err) { console.error('[bento-sync] looking after words failed', err) }
     // the edit itself goes out whatever happens here
     if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
     this.shadow = JSON.stringify(this.store.doc)
@@ -1604,11 +1606,13 @@ export class SyncSession {
   }
 
   private own: OwnWords | undefined
+  /** what is being sent is an undo or a redo: the app says so */
+  protected undoing = false
   private ownLetters: OwnLetters | undefined
   /** Will letters of this person's go into that line again in a moment? */
   willMend(node: string): boolean { return !!this.ownLetters?.waits(node) }
   /** Was some of what is looked after written in another browser? Whoever sits here may not be who wrote it. */
-  get fromElsewhere(): boolean { return !!this.ownLetters?.other }
+  fromElsewhere = false
   /** Lines that somebody put back without the letters this person had typed in them, and otherwise than they were. */
   onLettersLost: ((lines: Missing[]) => void) | null = null
   /** Where words of this person's were replaced: what stands there now (ownwords.ts). */

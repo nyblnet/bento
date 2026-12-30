@@ -9,7 +9,7 @@
 // moves and takes back, is away for a while, closes the file and opens it again; then all are there. The record in
 // lib/own-people.ts says of every word who wrote it and who took it out having seen it. A word that is gone otherwise, and
 // whose writer was not told, is a loss (kernel/src/ownwords.ts, gridwords.ts; spaces/src/ownplaces.ts).
-import { errors, find, lots, Net, Person, Record, soon, swap, words, wordsIn, pass } from './lib/own-people.ts'
+import { browsers, errors, find, lots, Net, Person, Record, soon, swap, words, wordsIn, pass } from './lib/own-people.ts'
 const { tableOf, writeTable } = await import('../spaces/src/model.ts') as any
 const { fieldByKey, propHtml } = await import('../spaces/src/fields.ts') as any
 const { putTemplate, makeTemplate, removeTemplate } = await import('../spaces/src/templates.ts') as any
@@ -21,6 +21,7 @@ const LIVES = arg('--lives', 300), FROM = arg('--from', 1), PEOPLE = arg('--peop
 /** only words that are a part of others, or only such as are not; else half of the lives have the one, half the other */
 const PARTS = process.argv.includes('--parts'), ALONE = process.argv.includes('--alone')
 console.warn = () => {}
+browsers()
 const J = JSON.stringify
 
 /** A line everybody types in, each behind a sign of their own that no other line has: an undo compares texts, and two that are
@@ -36,7 +37,7 @@ const base = (k: number): any => ({
     { id: 'p1', title: 'Other', blocks: [{ id: 'q', type: 'p', html: '<a href="#p/p0">Page</a>' }] }],
 })
 
-export function life(seed: number, people = 2 + (seed % 3)): { put: number; wrong: string[]; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
+export function life(seed: number, people = 2 + (seed % 3)): { put: number; wrong: string[]; again: number; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
   let s = (seed * 7919 + 11) & 0x7fffffff, next = 0, ids = 0
   const rnd = (n: number): number => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 8) % n }
   const pick = <T>(l: T[]): T => l[rnd(l.length)], alone = ALONE || (!PARTS && !(seed & 2)), S = alone ? '' : ' ', one = words(alone, rnd), word = (of?: string, longer?: boolean): string => { next++; return one(of, longer) }, story: string[] = [], rec = new Record(), net = new Net()
@@ -103,7 +104,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
     const p = pick(net.people), k = rnd(100)
     if (k < 62) act(p)
     else if (k < 70) { if (p.away) { net.back(p); story.push(`== ${p.name} is back`) } else { net.leave(p); story.push(`== ${p.name} is away`) } }
-    else if (k < 75) { const f = p.file(), was = p.away; p.close(); p.open(f); if (!was) { pass(60_000); p.me().session.hello() } story.push(`== ${p.name} closes the file and opens it`) }
+    else if (k < 75) { const f = p.file(), was = p.away, moved = i % 3 === 0; p.close(); if (moved) p.kept = new Map(); p.open(f); if (!was) { pass(60_000); p.me().session.hello() } story.push(`== ${p.name} closes the file and opens it${moved ? ' in another browser' : ''}`) }
     else for (let j = rnd(12); j > 0; j--) net.step(rnd)
   }
   for (const p of net.people) if (p.away) net.back(p)
@@ -113,6 +114,8 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
   if (bodies.size > 1) wrong.push('the copies differ')
   if (errors.length) wrong.push(`inside: ${errors.splice(0)[0]}`)
   const end = rec.end(net.people)
+  // "you had written": only to whoever wrote it, and in the browser they wrote it in
+  for (const x of net.people) for (const l of x.told) if (l.k && !l.other) { const w = find(String(l.mine)); if (w.length && !w.some((y) => rec.wrote(y, x.name))) wrong.push(`${x.name} is told that they wrote ${w}`) }
   if (end.lost.length) wrong.push(`lost, and nobody told: ${end.lost.join(', ')}`)
   if (end.twice.length) wrong.push(`there twice: ${end.twice.join(', ')}`)
   // then one who was told puts theirs back (the notice's button), and that stands for everybody
@@ -130,7 +133,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
   }
   if (LOUD) for (const p of net.people) story.push(`   ${p.name} is told ${J(p.told.map((l) => [l.mine, l.theirs]))}`)
   story.push(J(net.people[0].doc.pages.find((x: any) => x.id === 'p0')))
-  return { wrong, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next, story, edits: net.edits - sent, frames }
+  return { wrong, again: end.again.length, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next, story, edits: net.edits - sent, frames }
 }
 
 /** People who type at the same time, letter by letter, each into cells of their own, and put a row in: every letter is there. */
@@ -174,16 +177,17 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
     ok(!wrong.length, `${n} people type at once in one table, ${N} times: every letter and every row is there once, and with one order for all nobody is told anything${wrong.slice(0, 4).map((w) => `\n      ${w}`).join('')}`)
   }
   const bad: string[] = [], kinds = new Map<string, number>()
-  let put = 0, told = 0, idle = 0, words = 0, most = 0
+  let again = 0, put = 0, told = 0, idle = 0, words = 0, most = 0
   for (let i = 0; i < LIVES; i++) {
     let r
-    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
-    put += r.put; told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits)
+    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, again: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
+    again += r.again; put += r.put; told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits)
     for (const w of r.wrong) { const k = w.replace(/:.*|⟨.*/, ''); kinds.set(k, (kinds.get(k) ?? 0) + 1) }
     if (r.wrong.length) bad.push(`life ${FROM + i}: ${r.wrong.join('; ')}${LOUD ? `\n      ${r.story.join('\n      ')}` : ''}`)
   }
   ok(words > LIVES * 4, `${LIVES} lives, ${words} words written`)
   ok(!bad.length, `every word is there once, was taken out by somebody who had seen it, or its writer was told (${told} told; ${bad.length} lives not: ${J([...kinds])})${bad.slice(0, LOUD ? 3 : 6).map((b) => `\n      ${b}`).join('')}`)
+  ok(again <= 2 + LIVES / 300, `an undo that brings a word back while somebody writes in the same place: it may go without a word, seldom (${again})`)
   ok(idle <= told / 10, `few are told of a word that is there after all (${idle} of ${told})`)
   ok(put > LIVES / 5, `in ${put} of them somebody who was told puts theirs back, and it stands for all`)
   ok(most <= 60, `it comes to rest: at most ${most} edits after everybody's last act`)

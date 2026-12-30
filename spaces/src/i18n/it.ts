@@ -1495,6 +1495,6 @@ export const it: Catalog = {
   "OK": "OK",
   "(empty)": "(vuota)",
   "(deleted)": "(eliminato)",
-  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "Non rimesso: {n}. Il punto non esiste più. Quello che avevi scritto resta nell’avviso.",
+  "Not put back: {n}. The place is gone. The words stay in the notice.": "Non rimesso: {n}. Il punto non esiste più. Il testo resta nell’avviso.",
   "{n} damaged value(s) did not come along: {what}": "{n} valore/i danneggiato/i non sono stati ripresi: {what}",
 }
