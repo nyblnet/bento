@@ -671,7 +671,7 @@ const runsOf = (l: readonly Reg[]): NonNullable<OpBase['from']> => { const out: 
 /** `saw` of an edit by this person: what stood there of somebody else's */
 const sawOf = (l: ReadonlyArray<Reg | undefined>, me: string): Pick<OpBase, 'saw'> => { const m = l.map((r): Reg => (r && r[0] > 0 && r[1].split('!')[0] !== me ? [r[0], r[1].split('!')[0]] : [0, ''])); return m.some((r) => r[0]) ? { saw: runsOf(m) } : {} }
 /** when each value of an edit was written; one that says nothing, or nonsense, is as old as itself */
-const writtenAt = (o: Op, n: number): Reg[] => {
+export const writtenAt = (o: Op, n: number): Reg[] => {
   if (o.op === 'cell' && o.on && !o.from) return stampsOf(o)
   const own: Reg = [o.l, o.a], out: Reg[] = []
   if (Array.isArray(o.from)) for (const x of o.from) {

@@ -9,7 +9,7 @@
  * Each window looks after what its own person wrote. For cells of datasets that is what `DashSync` keeps anyway (`ownWritten`), also over a saved file; what they wrote in
  * spreadsheets, and the names of columns, is known while the window is open.
  */
-import type { Op, Reg } from './crdt.ts'
+import { writtenAt, type Op, type Reg } from './crdt.ts'
 
 /** a cell of a dataset, a cell of a spreadsheet (`key`), or the name of a column */
 export interface Place { sheet: string; col?: string; rid?: number; key?: string }
@@ -69,7 +69,7 @@ export class Clashes {
       // (`saw` goes along with the cells, once: an edit may have any number of both)
       const hv = along(o), runs = o.saw ?? []; let run = 0, end = runs[0]?.[0] ?? 0
       // (a version that changes a column's kind says of each value whose it was: `on`. If that is somebody else's, newer, and not heard of here, it takes the place of what is here)
-      const made = o.op === 'cell' && o.on ? o.on.flatMap(([n, l, a]) => Array.from({ length: Math.min(n, o.rids.length) }, (): Reg => [l, a])) : null
+      const made = o.op === 'cell' && o.on ? writtenAt({ ...o, from: o.on }, o.rids.length) : null
       const each = (p: Place, i: number): void => {
         while (run < runs.length && i >= end) end += runs[++run]?.[0] ?? 0
         const saw: Reg | undefined = run < runs.length ? [runs[run][1], runs[run][2]] : undefined
@@ -94,7 +94,7 @@ export class Clashes {
     const all = this.all(), out: Clash[] = []
     for (const [id, r] of this.due) {
       const w = all.get(id), x = w && this.seen().nowAt(w)
-      if (!w || !x || !same(w.r, r) || (same(x.r, r) && !this.replaced.has(`${id} ${r}`))) continue
+      if (!w || !x || !same(w.r, r) || (same(x.r, r) && !(this.replaced.has(`${id} ${r}`) && x.f === undefined && text(x.v) === ''))) continue // (it stands, or its place is empty)
       this.told.add(`${id} ${r}`)
       const yours = w.f ?? text(w.v), theirs = x.f ?? text(x.v)
       if (yours === theirs) continue
