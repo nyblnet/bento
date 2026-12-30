@@ -7783,7 +7783,9 @@ export class DashSync {
   onRefused?: (retyped?: { column: string; type: ColumnType }) => void
   /** has somebody else written in this sheet since it was put in, or since a step? */
   private othersIn(sh: string, m?: Mark): boolean {
-    const n = shNode(sh), b: Reg | undefined = m ? [m.l, m.actor] : this.births[n], late = (r: Reg | undefined, at?: string): boolean => !!r && r[1] !== this.actor && r[1] !== m?.actor && (!b || regNewer(r, b)) && (!at || this.echo.get(at)?.[0] !== r[0])
+    // (…or before it by its clock, and heard of only since: it is in what the step put here, and would go with that)
+    const born = this.births[shNode(sh)], unheard = (r: Reg): boolean => !!m?.upTo && !!born && regNewer(r, born) && whenOf(r) > (m.upTo[byOf(r)] ?? 0)
+    const n = shNode(sh), b: Reg | undefined = m ? [m.l, m.actor] : this.births[n], late = (r: Reg | undefined, at?: string): boolean => !!r && r[1] !== this.actor && r[1] !== m?.actor && (!b || regNewer(r, b) || unheard(r)) && (!at || this.echo.get(at)?.[0] !== r[0])
     if (Object.entries(this.regs).some(([node, keys]) => node !== DOC_NODE && nodeSheet(node) === sh && Object.entries(keys).some(([k, r]) => late(trueReg(r), `${node} ${k}`)))) return true
     const range = this.doc.sheets.some((s) => s.id === sh && s.kind === 'canvas') // (rows and columns of the dataset it was: `typedOn`)
     return [this.births, this.tombs].some((l) => Object.entries(l).some(([node, r]) => node !== n && node !== DOC_NODE && nodeSheet(node) === sh && !(range && (node[0] === 'c' || node[0] === 'r')) && late(r)))

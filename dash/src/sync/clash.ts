@@ -36,6 +36,8 @@ export class Clashes {
   private told = new Set<string>()
   /** columns that were brought back, and what who did it had heard of: their cells come along, and may take the place of what somebody wrote there meanwhile */
   private brought = new Map<string, Record<string, number>>()
+  /** (…with the whole sheet: the stamp of what stood there may be left) */
+  private replaced = new Set<string>()
   constructor(seen: () => Seen, me: () => string) { this.seen = seen; this.me = me }
 
   /** edits of this person, before the store has them… */
@@ -56,8 +58,11 @@ export class Clashes {
     for (const o of ops) if (o.op === 'ins' && o.hv && o.n?.[0] === 'c') { this.brought.delete(o.n); this.brought.set(o.n, o.hv); if (this.brought.size > KEPT) this.brought.delete(this.brought.keys().next().value!) }
     const along = (o: Op): Record<string, number> | undefined => (o.op === 'cell' && o.from ? this.brought.get(`c\u001f${o.sh}\u001f${o.col}`) : undefined)
     const l = ops.filter((o) => o.a !== this.me() && !o.re && (!o.from || along(o)) && (o.op === 'cell' ? !o.on : o.op === 'cvc' ? !o.at : o.op === 'set' && o.k === 'name'))
-    if (!l.length) return false
+    const whole = ops.flatMap((o) => (o.a !== this.me() && o.op === 'ins' && o.hv && o.n?.[0] === 's' ? [{ sheet: o.n.slice(2), at: [o.l, o.a] as Reg, hv: o.hv }] : []))
+    if (!l.length && !whole.length) return false
     const all = this.all(); if (!all.size) return false
+    // (a sheet that is put in over one that is there takes the place of all that was in it)
+    for (const o of whole) for (const [id, w] of all) if (w.sheet === o.sheet && newer(o.at, w.r) && w.s > (o.hv[w.r[1]] ?? 0) && !this.told.has(`${id} ${w.r}`)) { this.due.set(id, w.r); this.replaced.add(`${id} ${w.r}`) }
     for (const o of l) {
       // (`saw` goes along with the cells, once: an edit may have any number of both)
       const hv = along(o), runs = o.saw ?? []; let run = 0, end = runs[0]?.[0] ?? 0
@@ -80,13 +85,13 @@ export class Clashes {
     const all = this.all(), out: Clash[] = []
     for (const [id, r] of this.due) {
       const w = all.get(id), x = w && this.seen().nowAt(w)
-      if (!w || !x || !same(w.r, r) || same(x.r, r)) continue
+      if (!w || !x || !same(w.r, r) || (same(x.r, r) && !this.replaced.has(`${id} ${r}`))) continue
       this.told.add(`${id} ${r}`)
       const yours = w.f ?? text(w.v), theirs = x.f ?? text(x.v)
       if (yours === theirs) continue
       out.push({ sheet: w.sheet, ...(w.key !== undefined ? { key: w.key } : { col: w.col, ...(w.rid !== undefined ? { rid: w.rid } : {}) }), yours: yours.slice(0, 80), theirs: theirs.slice(0, 80), ...(w.f === undefined ? { back: w.v ?? null } : {}) })
     }
-    this.due.clear()
+    this.due.clear(); this.replaced.clear()
     for (const t of this.told) { if (this.told.size <= 2 * KEPT) break; this.told.delete(t) }
     return out
   }

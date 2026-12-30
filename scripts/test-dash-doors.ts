@@ -76,5 +76,23 @@ console.log('an earlier version is put back, or content is pasted')
     const d = t(B).data.a, is = d && (d.enc === 'dict' ? d.dict[d.idx[0]] : d.v[0]); ok(A.see() === B.see() && d && (is === 'not heard' || lost.some((x) => x.yours === 'not heard' && x.col === 'a')), 'what a colleague typed into a column that was deleted and came back with the version stands, or they are told', { is, lost }); end(A, B) }
 }
 
+console.log('“Start from scratch…”')
+for (const away of [false, true]) { // (as main.ts does it: the sheet on screen is replaced, the others go)
+  const [, A, B] = await pair(), lost: any[] = []; B.session.onClash = (l: any[]) => lost.push(...l.map((x) => x.yours)); B.session.onTaken = (x: any) => lost.push(...x.said); A.set('B1', 'before'); B.set('C1', 'heard'); await settle(200); if (away) A.leave()
+  B.set('C2', 'not heard'); B.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [1], v: ['nor this'] }); if (!away) await settle(200)
+  A.store.commit([{ op: 'setSheet', id: 'g', sheet: { id: 'g', name: 'Sheet', kind: 'canvas', cells: {} } }, { op: 'setSheet', id: 't', sheet: undefined }]); A.set('A1', 'after'); if (away) A.join()
+  const one = await until(() => A.see() === B.see() && B.cell('A1') === 'after' && !B.cell('B1'), 5000); await settle(700); B.session.clashNow(); const told = !away || ['not heard', 'nor this'].every((x) => lost.includes(x) || JSON.stringify(B.doc.sheets).includes(x))
+  ok(one && told, `${away ? 'away from the room' : 'live'}: everybody has the empty workbook and what is typed in it${away ? ', and who had written there meanwhile is told' : ''}`, { one, lost, b: B.doc.sheets }); const refused: number[] = []; A.session.onRefused = () => refused.push(1); const stands = B.cell('C2'); A.store.undo(); A.store.undo(); await settle(300); await until(() => A.see() === B.see(), 3000)
+  ok(A.see() === B.see() && (away && stands ? refused.length > 0 && has([A, B], { C2: 'not heard' }) : has([A, B], { B1: 'before', C1: 'heard' }) && A.doc.sheets.length === 2), `…undone: both have it all again${away ? ', or it is refused, and said, as somebody has written in it' : ''}`, see([A, B], ['B1', 'C1', 'C2'])); end(A, B) }
+
+console.log('another workbook is dropped on the window')
+{ const [, A, B] = await pair(), [, C, D] = await pair(); D.set('C1', 'theirs'); await settle(200); const f = copy(C.file()); end(C); A.set('B1', 'before'); await settle(100); A.store.replaceDoc(f); A.tr = null; await start(A); A.set('B2', 'after'); B.set('B3', 'in the first')
+  ok(await until(() => has([A, D], { B2: 'after', C1: 'theirs' }) && has([B], { B1: 'before', B3: 'in the first' }), 5000) && !B.cell('B2') && !A.cell('B1') && !A.cell('B3') && A.see() === D.see(), 'what was typed just before is with the others of the first one, what is typed after with those of the second, and nothing crosses', see([A, B, D], ['B1', 'B2', 'B3', 'C1'])); end(A, B, D) }
+
+console.log('a password is set, and removed')
+{ const kernel = await import('../kernel/src/save.ts') as any, [, A, B] = await pair(), through = async (w: any, pw: string | null): Promise<any> => { const text = await kernel.encodeDocBody(w.file()); return JSON.parse(pw ? await kernel.decryptEnvelope(JSON.parse(text), pw) : text) }
+  A.leave(); A.set('B1', 'before'); kernel.setEncryptionPassword('pw'); A.set('B2', 'with it'); const f = await through(A, 'pw'); end(A); const O: any = new Win(f); O.set('B3', 'opened'); kernel.setEncryptionPassword(null); O.set('B4', 'without'); const h = await through(O, null); end(O); B.set('C1', 'meanwhile')
+  const P: any = new Win(h).join(); await open(P); P.set('B5', 'after'); const want = { B1: 'before', B2: 'with it', B3: 'opened', B4: 'without', B5: 'after', C1: 'meanwhile' }; ok(await until(() => has([P, B], want) && P.see() === B.see(), 5000), 'typed away from the room before and after, through a file with it and one without: everybody has all of it', see([P, B], Object.keys(want))); end(P, B) }
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
