@@ -25633,8 +25633,8 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 - **What was in the column stays beneath, unseen,** as under any kind that cannot show a value. They wrote "empty" into every cell, and an undo between two people had to give all of it back; each mend of that left another way to empty the column.
 - **Another kind chosen for a lookup, without undo, leaves an empty column,** as in a workbook that is not shared.
 - **So the values are still in the file of a column that is a lookup now.** "Save as new workbook…" makes one without.
-- **A workbook that is shared for the first time starts with its state, and without the edits before that.** What is beneath a lookup made before is this window's own, as what was deleted before is.
+- **The first share starts from what the workbook shows,** and without the edits before it. What was deleted, emptied or made something else before is this window's own. Its undo may bring it back, and then what it shows goes out.
 - **A lookup whose maker took it back, or was refused that,** gives its values back when another kind is chosen: they are never out of reach.
-- **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file goes with the first of the two.
+- **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
 
-Guarded by `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).
+Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).

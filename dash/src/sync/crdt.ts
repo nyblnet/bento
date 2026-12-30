@@ -1488,15 +1488,25 @@ export class DashSync {
   keepBack(): void {
     this.own = new Map(Object.entries(this.attic))
     for (const [n, st] of Object.entries(this.stash)) for (const [k, e] of Object.entries(st)) if (k !== CM_GONE) this.own.set(`${n} ${k}`, e)
-    this.lay.clear() // (the steps of this window know it by themselves)
+    this.lay.clear(); this.owed.clear() // (the steps of this window know it by themselves)
   }
-  /** …and so is what lies beneath a lookup that was made before anybody else had the workbook: the step that made it knows the values, and sends them if it is taken back. */
+  /**
+   * A workbook that is shared for the first time starts from what it shows. What was typed and is read as something else now, or is not shown at all (beneath a lookup), is this
+   * window's own, and so are defined names and measures that are gone: the steps of this window know them, and send them if they are taken back.
+   */
   keepBeneath(): void {
-    for (const [n, l] of Object.entries(this.asTyped)) {
-      const cols = tableOf(this.doc, nodeSheet(n))?.columns ?? []
-      for (const k of Object.keys(l)) if (keepsNone(cols.find((c) => c.id === keyCol(k)))) delete l[k]
-      if (!Object.keys(l).length) delete this.asTyped[n]
+    for (const at of [this.asTyped, this.stash]) for (const [n, l] of Object.entries(at)) {
+      if (n[0] !== 'r') continue
+      const sh = nodeSheet(n), t = tableOf(this.doc, sh), rid = Number(nodeTail(n)), i = t ? rleIndex(t.rids, rid) : -1
+      for (const k of Object.keys(l)) {
+        if (!isVKey(k)) continue
+        const c = keyCol(k), col = t?.columns.find((x) => x.id === c)
+        if (keepsNone(col) || (at === this.asTyped && !(i >= 0 && t?.data[c] && plainly(readCell(t.data[c], i)) === plainly(l[k].v)))) delete l[k]
+      }
+      if (!Object.keys(l).length) delete at[n]
     }
+    const doc = this.doc as unknown as Record<string, unknown>, regs = this.regs[DOC_NODE] ?? {}
+    for (const k of Object.keys(regs)) { const [of, name] = [k.slice(0, k.indexOf('.')), k.slice(k.indexOf('.') + 1)]; const bag = doc[of]; if (k.includes('.') && !(typeof bag === 'object' && bag !== null && Object.hasOwn(bag, name))) delete regs[k] }
     this.cleared.clear()
   }
 
@@ -2471,7 +2481,7 @@ export class DashSync {
         }
         this.rids[p.sheet] = rleCompress(flat)
         this.mintOverrides(p.sheet, p.overrides, push)
-        if (this.undoing) this.layThere(doc, p.sheet, p.rids, null, push)
+        if (this.undoing) this.layThere(doc, p.sheet, p.rids, null)
         break
       }
       case 'deleteRows': {
@@ -2498,7 +2508,7 @@ export class DashSync {
         this.mintColumn(p.sheet, p.column, p.data, ord, push)
         this.mintOverrides(p.sheet, p.overrides, push)
         if (p.away) this.mintAway(p.sheet, p.column.id, p.away, push)
-        if (this.undoing) this.layThere(doc, p.sheet, null, p.column.id, push)
+        if (this.undoing) this.layThere(doc, p.sheet, null, p.column.id)
         break
       }
       case 'removeColumn': {
@@ -4268,8 +4278,8 @@ export class DashSync {
    */
   /**
    * WHAT NOBODY EVER WROTE, in a row or a column that was deleted while this window was open: it was in the file, so no edit has it, and nothing waits for it (`stash`).
-   * One deletes the row and another the column, each takes theirs back, and neither step knows the cell where the two cross. So whoever puts one of them back
-   * says what was in it there, as old as the file, while the other is still away (`layThere`).
+   * One deletes the row and another the column, each takes theirs back, and neither step knows the cell where the two cross. So it is said,
+   * as old as the file, by whoever puts the second one back, or by who put the first one back, once both are there (`layThere`, `layBack`).
    */
   private lay = new Map<string, { rows: Map<number, Map<string, Val>>; cols: Map<string, Map<number, Val>> }>()
   private layOf(t: TableSheet, rids: readonly number[], cols: readonly Column[]): void {
@@ -4288,26 +4298,36 @@ export class DashSync {
       }
     }
   }
-  /** (`rids`: rows that are back, whose columns are away; else the column `col`, which is back, and its rows that are away) */
-  private layThere(doc: DashDoc, sh: string, rids: readonly number[] | null, col: string | null, push: <T extends Op>(o: T) => T): void {
+  private layAt(sh: string, rid: number, c: string): Val | undefined { const of = this.lay.get(sh), n = rowNode(sh, rid); return !of || this.reg(n, vKey(c)) || this.rowNames(n, c) ? undefined : of.rows.get(rid)?.get(c) ?? of.cols.get(c)?.get(rid) }
+  /** …by cell, while the other of the two is still away. It is said only when both are there again: a deleted column or row is nobody's business until somebody puts it back. */
+  private owed = new Map<string, { sh: string; rid: number; c: string }>()
+  /** (`rids`: rows that this person puts back, whose columns are away; else the column `col`, whose rows are) */
+  private layThere(doc: DashDoc, sh: string, rids: readonly number[] | null, col: string | null): void {
     const of = this.lay.get(sh), t = tableOf(doc, sh); if (!of || !t) return
-    const out = new Map<string, Map<number, Val>>(), add = (c: string, rid: number, x: Val): void => {
-      const n = rowNode(sh, rid), k = vKey(c); if (this.reg(n, k) || this.rowNames(n, c)) return
-      const m = out.get(c) ?? new Map<number, Val>(); if (!m.has(rid)) m.set(rid, x); out.set(c, m)
-    }
+    const owe = (rid: number, c: string): void => { this.owed.set(`${rowNode(sh, rid)} ${c}`, { sh, rid, c }) }
     if (rids) { const gone = (c: string): boolean => !t.columns.some((x) => x.id === c)
-      for (const rid of rids) { for (const [c, x] of of.rows.get(rid) ?? []) if (gone(c)) add(c, rid, x); for (const [c, m] of of.cols) if (m.has(rid) && gone(c)) add(c, rid, m.get(rid)!) } }
+      for (const rid of rids) { for (const c of of.rows.get(rid)?.keys() ?? []) if (gone(c)) owe(rid, c); for (const [c, m] of of.cols) if (m.has(rid) && gone(c)) owe(rid, c) } }
     else if (col) { const here = new Set(rleExpand(this.rids[sh] ?? []))
-      for (const [rid, m] of of.rows) if (!here.has(rid) && m.has(col)) add(col, rid, m.get(col)!)
-      for (const [rid, x] of of.cols.get(col) ?? []) if (!here.has(rid)) add(col, rid, x) }
-    for (const [c, m] of out) {
-      const l = [...m]
-      this.bringing = true // (nobody has typed it)
-      const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh, col: c, rids: l.map(([rid]) => rid), v: l.map(([, x]) => clone(x.v)), from: runsOf(l.map((): Reg => [0, ''])) })
-      this.bringing = false
-      l.forEach(([rid, x]) => { this.setReg(rowNode(sh, rid), vKey(c), [o.l, o.a]); this.parkVal(rowNode(sh, rid), c, { ...clone(x), r: [o.l, o.a] }) })
-      this.dated(o)
+      for (const [rid, m] of of.rows) if (!here.has(rid) && m.has(col)) owe(rid, col)
+      for (const rid of of.cols.get(col)?.keys() ?? []) if (!here.has(rid)) owe(rid, col) }
+  }
+  /** Somebody else has put the other of the two back, and did not know the value. */
+  private layBack(doc: DashDoc): Op[] {
+    if (!this.owed.size) return []
+    const by = new Map<string, { sh: string; c: string; l: Array<[number, Val]> }>()
+    for (const [k, { sh, rid, c }] of this.owed) {
+      const t = tableOf(doc, sh), i = t?.columns.some((x) => x.id === c) && t.data[c] ? rleIndex(t.rids, rid) : -1; if (!t || i < 0) continue
+      this.owed.delete(k)
+      const x = this.layAt(sh, rid, c); if (!x || (readCell(t.data[c], i) ?? null) !== null || this.beneath_(sh, rid, c)) continue
+      const e = by.get(`${sh} ${c}`) ?? { sh, c, l: [] }; e.l.push([rid, x]); by.set(`${sh} ${c}`, e)
     }
+    if (!by.size) return []
+    return this.whole(doc, () => {
+      const out: Op[] = [], res: ApplyResult = { changed: false, structure: false }
+      for (const { sh, c, l } of by.values()) { const o = { ...cellOps({ a: this.actor, s: 0, l: 0, sh }, c, l)[0], from: runsOf(l.map((): Reg => [0, ''])), re: 1, ...this.stamp() } as Op; this.applyEffect(doc, clone(o), res); out.push(o) }
+      this.finish(doc)
+      return out
+    })
   }
   private parkColumn(sheet: TableSheet, col: string): void {
     { const c = sheet.columns.find((x) => x.id === col); if (c) this.layOf(sheet, rleExpand(sheet.rids), [c]) }
@@ -6846,7 +6866,7 @@ export class DashSync {
       const values: Record<string, unknown[]> = { ...had }, own = new Set<string>()
       for (const c of tableOf(doc, p.sheet)?.columns ?? []) p.rids.forEach((rid, i) => {
         if ((values[c.id]?.[i] ?? null) !== null) return
-        const x = this.beneath_(p.sheet, rid, c.id), v = !x || c.formula ? null : keepsNone(c) ? x.v ?? null : this.readsAs(x, c) ?? null
+        const x = this.beneath_(p.sheet, rid, c.id) ?? this.layAt(p.sheet, rid, c.id), v = !x || c.formula ? null : keepsNone(c) ? x.v ?? null : this.readsAs(x, c) ?? null
         if (v === null) return
         if (!own.has(c.id)) { own.add(c.id); values[c.id] = values[c.id] ? values[c.id].slice() : p.rids.map(() => null) } // (once: there may be fifty thousand rows)
         values[c.id][i] = clone(v)
@@ -6864,7 +6884,7 @@ export class DashSync {
       const t = tableOf(doc, p.sheet), d = p.data, c = p.column; if (!t || c.formula || d?.enc === 'pack') return {}
       let more = false
       const v = rleExpand(t.rids).map((rid, i) => {
-        const is = (d && readCell(d, i)) ?? null, x = is === null || keepsNone(c) ? this.beneath_(p.sheet, rid, c.id) : undefined, y = x && ((keepsNone(c) ? x.v : this.readsAs(x, c)) ?? null)
+        const is = (d && readCell(d, i)) ?? null, x = is === null || keepsNone(c) ? this.beneath_(p.sheet, rid, c.id) ?? this.layAt(p.sheet, rid, c.id) : undefined, y = x && ((keepsNone(c) ? x.v : this.readsAs(x, c)) ?? null)
         if (y === undefined || y === null || same(y, is)) return is
         more = true; return clone(y)
       })
@@ -7576,6 +7596,7 @@ export class DashSync {
     // (a new name after the inserts, which say the old one)
     if (this.look) this.mineAgain(doc)
     const all = this.late.splice(0), late = [...all.filter(({ op }) => op.op !== 'set'), ...all.filter(({ op }) => op.op === 'set')], rows = this.rowsBack(doc)
+    if (this.owed.size) rows.push(...this.layBack(doc))
     if (!late.length) return rows
     return [...rows, ...this.whole(doc, () => {
       const out: Op[] = [], res: ApplyResult = { changed: false, structure: true }

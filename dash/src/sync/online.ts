@@ -1096,10 +1096,10 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
   if (session.staysOff()) return null // nothing is switched on, and no copy may be written
   if (first) session.takeKeys(next!)
   const collab = collabOf(store.doc)!
-  const was = collab.on
+  const was = collab.on, never = first || neverShared(store)
   collab.on = true
   delete collab.shared
-  if (was !== true) session.keepBack()
+  if (was !== true) session.keepBack(never)
   // the file has to learn it is shared, or a copy saved from it never joins. Until it is written, closing asks.
   if (was !== true) store.markUnsaved()
   session.enableSharing()

@@ -788,10 +788,11 @@ export class SyncSession {
     // (in offline mode it is shared as the other one is, and joins when that ends)
     const c = collabOf(this.store.doc)
     if (!c || c.on !== false) return
+    const never = c.shared === false || this.before?.shared === false
     c.on = true
     delete c.shared
     this.sharedAt = this.followed ?? 0
-    this.keepBack()
+    this.keepBack(never)
     this.enableSharing()
     this.store.markUnsaved()
   }
@@ -868,10 +869,10 @@ export class SyncSession {
   }
 
   /** Sharing begins: what was deleted before that is nobody else's business (`DashSync.keepBack`). */
-  keepBack() {
+  keepBack(never = false) {
     // (Never shared: nobody else has this workbook, and whoever gets it gets it with its state. So the edits up to here are for nobody, as in a file that was closed and opened again:
-    // whoever asks for one of them, another window from an older file, is sent the state, `tell`.)
-    if (!this.wasShared) { this.state.keepBeneath(); this.log = []; this.known.clear() }
+    // whoever asks for one of them, another window from an older file, is sent the state, `tell`. A file that was stopped by a version that wrote no state into it is not one of those: the keys say so.)
+    if (never && !this.wasShared) { this.state.keepBeneath(); this.log = []; this.known.clear() }
     this.state.keepBack()
   }
 
