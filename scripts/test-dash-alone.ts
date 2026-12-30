@@ -61,7 +61,7 @@ const retype = (s: Any, t: string): Any[] => { const l: Any[] = []; setColumnTyp
 const type = (t: string): Act => ({ say: `type ${t}`, do: (s) => (!col(s) || (!col(s).kind && col(s).type === t) ? null : [...(col(s).kind ? kindPatches(s.doc, sheet(s, 'o'), col(s), null) : []), ...(col(s).type === t ? [] : retype(s, t))]) })
 const row = (s: Any, i: number, id = 'o'): number => { const l = rids(sheet(s, id)); return l[i % l.length] }
 const type_ = (at: number, v: Any, pick: number): Act => ({ say: `cell ${at} ${JSON.stringify(v)} ${pick}`, do: (s) => { const t = sheet(s, 'o'), c = col(s); if (!c || c.formula || c.kind === 'lookup' || c.kind === 'rollup') return null; const cl = rids(sheet(s, 'cl'))
-  return c.kind === 'link' ? setLinkPatches(s.doc, t, c, row(s, at), cl.filter((_, i) => pick >> i & 1)) : [{ op: 'setCells', sheet: 'o', col: 'c', rids: [row(s, at)], v: [c.kind === 'multi' ? ['Ada', 'B', 'x'].filter((_, i) => pick >> i & 1) : v] }] } })
+  return c.kind === 'link' ? setLinkPatches(s.doc, t, c, row(s, at), cl.filter((_, i) => pick >> i & 1)) : [{ op: 'setCells', sheet: 'o', col: 'c', rids: [row(s, at)], v: [c.kind === 'multi' ? ((l) => (l.length ? l : null) /* (as the picker, a paste and Delete write it: nothing chosen is an empty cell) */)(['Ada', 'B', 'x'].filter((_, i) => pick >> i & 1)) : v] }] } })
 let fresh = 7000
 const act = (R: () => number): Act => {
   const pick = <T,>(l: readonly T[]): T => l[Math.floor(R() * l.length)], x = R(), i = Math.floor(R() * 4), n = ++fresh
@@ -195,7 +195,9 @@ console.log('\nAt random')
 for (const [turns, what] of [[false, 'by one person: with sync, for a colleague and by the state'], [true, 'by two who take turns: for both of them and by the state']] as Array<[boolean, string]>) {
   refused = places = 0
   const bad: string[] = [], N = turns ? Math.ceil(RUNS / 2) : RUNS, FROM = ONLY || (turns ? SEED + 2e8 : SEED)
-  for (let n = FROM; n < (ONLY ? ONLY + 1 : FROM + N); n++) {
+  // (…and those that were wrong once: a whole column was empty after a colleague's undo and one's own; a lookup deleted and back)
+  const ONCE = ONLY || !turns ? [] : [200000859, 200001206, 200004850, 200005745, 200006307, 200014476]
+  for (const n of [...ONCE, ...Array.from({ length: ONLY ? 1 : N }, (_, i) => FROM + i)]) {
     const { R } = dice(n), i = Math.floor(R() * START.length); let acts = Array.from({ length: ACTS }, () => act(R)), how = run(START[i](), acts, turns)
     if (!how) continue
     for (let k = 0; k < acts.length;) { const less = acts.filter((_, j) => j !== k), h = run(START[i](), less, turns); if (h) { acts = less; how = h; k = 0 } else k++ }

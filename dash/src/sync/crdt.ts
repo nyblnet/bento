@@ -2673,9 +2673,10 @@ export class DashSync {
       const rids = rleExpand(this.rids[sh] ?? [])
       rids.forEach((rid, i) => {
         const v = readCell(data, i)
-        if (v === null || v === undefined) return
+        // (…but where somebody wrote and it is empty since, an undo says that: a colleague's copy knows what stood there before, and would show it again)
+        if ((v === null || v === undefined) && !(this.undoing && this.reg(rowNode(sh, rid), vKey(column.id)))) return
         keep.push(rid)
-        vals.push(v)
+        vals.push(v ?? null)
       })
       if (keep.length) {
         // (an undo writes nothing new: each value is as old as it was)
@@ -6704,8 +6705,9 @@ export class DashSync {
       const to = (scratch.sheets[0] as TableSheet).columns[0], then = (scratch.sheets[0] as TableSheet).data[c]
       const on = rleExpand(t.rids).flatMap((rid, i): Array<[number, unknown]> => {
         const n = rowNode(sh, rid), r = this.cellAuth(sh, rid, vKey(c), this.rowNames(n, c)), v0 = readCell(then, i) ?? null, v = isList(to) && !Array.isArray(v0) ? this.readsAs(valOf(v0, [0, ''], {}), to) ?? null : v0
-        const of = this.ageOf(n, vKey(c)) ?? r ?? [0, ''], mine = [m.actor, this.actor], since = !!r && !!byOf(r) && !mine.includes(byOf(r)) && !(of[0] >= m.from && of[0] <= m.l), own = (!since && [...mine, ''].includes(of[1].split('!')[0])) || (!!r && byOf(r) === m.actor && whenOf(r) >= m.from && whenOf(r) <= m.l)
+        const of = this.ageOf(n, vKey(c)) ?? r ?? [0, ''], mine = [m.actor, this.actor], step = mine.includes(byOf(of)) && whenOf(of) >= m.from && whenOf(of) <= m.l, since = !step && !!r && !!byOf(r) && !mine.includes(byOf(r)) && !(of[0] >= m.from && of[0] <= m.l), own = step || (!since && [...mine, ''].includes(of[1].split('!')[0])) || (!!r && byOf(r) === m.actor && whenOf(r) >= m.from && whenOf(r) <= m.l)
         if (news.has(rid)) return [[rid, this.readsAs(this.standing(t, c, i, rid), to) ?? null]]
+        // (`step`: what stands there is what this very step made of a value, also when a colleague wrote over it and took that back: `whose`)
         // (`since`: somebody else's undo has put this person's own older value back there after the step, which knows only what stood there before that)
         // (it is choices by now, and was none then: what stood there then, if nobody else has written it since)
         if (!same(v, v0) && own) return [[rid, v]]
