@@ -1096,7 +1096,7 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
   if (session.staysOff()) return null // nothing is switched on, and no copy may be written
   if (first) session.takeKeys(next!)
   const collab = collabOf(store.doc)!
-  const was = collab.on, never = first || neverShared(store)
+  const was = collab.on, never = first || neverShared(store) || session.firstTime // (`keepBack` asks besides whether it was live here)
   collab.on = true
   delete collab.shared
   if (was !== true) session.keepBack(never)

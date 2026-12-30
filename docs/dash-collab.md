@@ -242,7 +242,8 @@ window keeps of deleted rows and sheets is marked (`keepBack`): it serves the un
 file and no message. Undoing such a delete puts the sheet in, for everybody.
 **The first share starts from what the workbook shows.** What lies beneath a lookup that was made before, what was typed where a type shows something else now, and the names of measures
 and defined names that are gone are this window's own too (`keepBeneath`): the steps know them, and send them if they are taken back. The edits up to the first share go to nobody:
-whoever gets the workbook gets its state, as from a file that was closed and opened again (`SyncSession.keepBack`). Whether it was ever shared is asked of its keys (`neverShared`).
+whoever gets the workbook gets its state, as from a file that was closed and opened again (`SyncSession.keepBack`). Whether it was ever shared is asked of its keys (`neverShared`); a second window on
+this computer, which goes live with the first, has those of the first share by then and remembers what it had before (`firstTime`).
 Rig: `scripts/test-dash-put-away.ts`, a word for each thing that can be put away.
 
 **What was on a deleted sheet leaves no window** (2026-12-25). It is in no file, no invite, no view-only copy and

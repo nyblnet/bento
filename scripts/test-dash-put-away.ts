@@ -7,7 +7,7 @@
 //
 //   node scripts/test-dash-put-away.ts        (ONLY=<part of a name>)
 
-import { Win, copy, online, settle, sharedBook, until } from './lib/dash-live-room.ts'
+import { Win, copy, local, online, settle, sharedBook, until } from './lib/dash-live-room.ts'
 const { inviteCopy } = await import('../dash/src/share.ts') as any, { kindPatches } = await import('../dash/src/kinds.ts') as any, { withUsedWords } = await import('../dash/src/words.ts') as any
 
 let checks = 0, failures = 0
@@ -15,6 +15,8 @@ const ok = (c: unknown, m: string, more?: unknown): void => { checks++; if (!c) 
 const T = (w: any): any => w.doc.sheets.find((s: any) => s.id === 't'), col = (w: any, id: string): any => T(w).columns.find((c: any) => c.id === id)
 const words = (x: unknown): string[] => [...new Set(((typeof x === 'string' ? x : JSON.stringify(x)) ?? '').match(/\b(?:zq[a-z]+|0077001)\b/g) ?? [])].filter((w) => ALL.has(w)).sort()
 const ALL = new Set<string>()
+// (no names, and an empty list of names, are the same)
+const bare = (w: any): string => { const d = JSON.parse(w.see()); for (const k of ['names', 'measures']) if (d[k] && !Object.keys(d[k]).length) delete d[k]; return JSON.stringify(d) }
 const kind = (w: any, c: string, k: any): void => w.store.commit(kindPatches(w.doc, T(w), col(w, c), k, { via: 'a', field: 'x' }))
 const cells = (w: any, c: string, v: unknown[]): void => w.commit({ op: 'setCells', sheet: 't', col: c, rids: v.map((_, i) => i + 1), v })
 
@@ -25,6 +27,8 @@ const THINGS: Thing[] = [
   { say: 'a column', words: ['zqcol', 'zqhead'], has: (w) => { w.commit({ op: 'addColumn', sheet: 't', column: { id: 'n1', name: 'zqhead', type: 'text' }, data: { enc: 'raw', v: ['zqcol', null, 'zqcol', null] } }) }, away: (w) => w.commit({ op: 'removeColumn', sheet: 't', col: 'n1' }) },
   { say: 'a sheet', words: ['zqsheet', 'zqtab'], has: (w) => w.commit({ op: 'setSheet', id: 'g2', sheet: { id: 'g2', name: 'zqtab', kind: 'canvas', cells: { A1: { v: 'zqsheet' } } } }), away: (w) => w.commit({ op: 'setSheet', id: 'g2' }) },
   { say: 'a column made a lookup', words: ['zqlook'], has: (w) => cells(w, 'c', ['zqlook', 'zqlook']), away: (w) => kind(w, 'c', 'lookup') },
+  { say: 'a lookup, and then its column', words: ['zqunder'], has: (w) => w.commit({ op: 'addColumn', sheet: 't', column: { id: 'n4', name: 'N4', type: 'text' }, data: { enc: 'raw', v: ['zqunder', null, 'zqunder', null] } }), away: (w) => { kind(w, 'n4', 'lookup'); w.commit({ op: 'removeColumn', sheet: 't', col: 'n4' }) } },
+  { say: 'a lookup, and then a row of it', words: ['zqbelow'], has: (w) => { w.commit({ op: 'addColumn', sheet: 't', column: { id: 'n5', name: 'N5', type: 'text' }, data: { enc: 'raw', v: [null, null, null, null] } }); cells(w, 'n5', ['zqbelow', 'zqbelow', 'zqbelow']) }, away: (w) => { kind(w, 'n5', 'lookup'); w.commit({ op: 'deleteRows', sheet: 't', rids: [1] }) } },
   { say: 'a type', words: ['0077001'], has: (w) => { w.commit({ op: 'addColumn', sheet: 't', column: { id: 'n2', name: 'N2', type: 'text' }, data: { enc: 'raw', v: ['0077001', '5', null, null] } }) }, away: (w) => w.commit({ op: 'setColumn', sheet: 't', col: 'n2', patch: { type: 'number' }, data: { enc: 'raw', v: [77001, 5, null, null] } }) },
   { say: 'a choice', words: ['zqchoice'], has: (w) => { w.commit({ op: 'addColumn', sheet: 't', column: { id: 'n3', name: 'N3', type: 'text', kind: 'multi', options: ['zqchoice', 'x'] }, data: { enc: 'raw', v: [['zqchoice'], ['x'], null, null] } }) }, away: (w) => w.commit([{ op: 'setCells', sheet: 't', col: 'n3', rids: [1], v: [null] }, { op: 'setColumn', sheet: 't', col: 'n3', patch: { options: ['x'] } }]) },
   { say: 'an emptied cell of a dataset', words: ['zqcell'], has: (w) => w.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [3], v: ['zqcell'] }), away: (w) => w.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [3], v: [null] }) },
@@ -60,12 +64,25 @@ const life = async (what: string, l: Thing[], file: boolean): Promise<void> => {
     const w = words(all.join('\n')).filter((x) => !shown.has(x)); if (w.length) bad.push(`${when}: ${w.join()} in ${['what was sent', 'the own file', 'the snapshot', 'their file', 'their state', 'their edits'].filter((_, i) => words(i ? all[out.length + i - 1] : out.join('\n')).some((x) => w.includes(x))).join(', ')}`) }
   check('shared'); let n = 0
   while (A.store.undoStack.length && n++ < 60) { A.store.undo(); look(); await until(() => A.see() === B.see(), 400); await settle(60); check(`undone ${n}`) }
-  // (no names, and an empty list of names, are the same)
-  const bare = (w: any): string => { const d = JSON.parse(w.see()); for (const k of ['names', 'measures']) if (d[k] && !Object.keys(d[k]).length) delete d[k]; return JSON.stringify(d) }, same = bare(A) === bare(B); A.set('Z1', 'after'); const on = await until(() => B.cell('Z1') === 'after', 2000)
+  const same = bare(A) === bare(B); A.set('Z1', 'after'); const on = await until(() => B.cell('Z1') === 'after', 2000)
   ok(!bad.length && same && on, `${what} (${file ? 'in the file' : 'typed before'}): nothing of it leaves, but what an undo shows again${n ? '' : ' (nothing to undo)'}`, { bad: bad.slice(0, 4), same, on }); if (!same && process.env.ONLY) console.log(A.see(), '\n', B.see())
   for (const w of [A, B]) { online.disconnectOnline(w.session); w.close() }
 }
 for (const file of [true, false]) { for (const x of [...THINGS, ...(file ? [] : [VERSION])]) await life(x.say, [x], file); await life('all of these, one after the other', THINGS, file); await life('all of these, the other way round', THINGS.slice().reverse(), file) }
+// TWO WINDOWS of one file on one computer: whichever of them shares, neither gives away what was put away in the other, nor does one that is opened later from the older file
+const two = async (what: string, l: Thing[], who: 'the one who did it' | 'the other' | 'the one who did it, and the other is opened later'): Promise<void> => {
+  const name = `two windows, ${what}: ${who} shares`; if (process.env.ONLY && !name.includes(process.env.ONLY)) return
+  const F: any = await sharedBook(); delete F.collab; const M: any = new Win(F); await until(() => !!M.doc.collab, 1000); const f = { ...copy(M.doc), collab: { ...copy(M.doc.collab), on: false, shared: false } }; M.close(); await settle(30); local.tabs = true
+  // (as main.ts: a window goes live with another one)
+  const open = (): any => { const w: any = new Win(copy(f)); w.session.onShared = () => { void (async () => { w.tr = await online.startSharing(w.session, w.store) })() }; return w }
+  const A = open(); let W: any = who.includes('later') ? null : open(); await settle(60); for (const x of l) x.has(A); await settle(60); for (const x of l) x.away(A); await settle(80)
+  const S = who === 'the other' ? W : A; S.tr = await online.startSharing(S.session, S.store); await until(() => S.tr?.status === 'open' && !S.tr.inReplay, 4000); await settle(150); W ??= open(); await settle(250)
+  const all: Array<[string, unknown]> = []; for (const [n, w] of [['the one who did it', A], ['the other', W]] as const) { const inv = await inviteCopy(withUsedWords(w.doc)); if (!inv) { all.push([`no invitation from ${n}`, 'zqgrid']); continue } w.session.stampInto(inv, { edits: false }); all.push([`an invitation of ${n}`, inv], [`the edits of ${n}`, w.session.log], [`the file of ${n}`, w.file()], [`the snapshot of ${n}`, w.session.snapshot()]) }
+  local.tabs = false; const inv = all.find(([n]) => n.startsWith('an invitation'))?.[1]; const B: any = inv ? new Win(copy(inv)).join() : null; if (B) { await until(() => B.tr.status === 'open' && !B.tr.inReplay, 4000); await settle(150); all.push(['their edits', B.session.log], ['their state', B.session.state.toJSON(true)], ['their file', B.file()]) }
+  const bad = all.flatMap(([n, x]) => { const w = words(x); return w.length ? [`${n}: ${w.join()}`] : [] }), on = !!B && bare(A) === bare(W) && bare(B) === bare(A)
+  ok(!bad.length && on, `${name}: nothing of it leaves`, { bad: bad.slice(0, 6), on }); online.disconnectOnline(S.session); for (const w of [A, W, B]) if (w) { online.disconnectOnline(w.session); w.close() }
+}
+for (const who of ['the one who did it', 'the other', 'the one who did it, and the other is opened later'] as const) { for (const x of THINGS.filter((x) => /lookup$|a sheet$|a type|a column$|of a spreadsheet|a measure|a comment/.test(x.say))) await two(x.say, [x], who); await two('all of these', THINGS, who) }
 // live, the same for whoever comes later: a column that was deleted before they were invited, and a row of it that is put back
 if (!process.env.ONLY) { const F: any = await sharedBook(), A: any = new Win(F).join(), D: any = new Win(F).join(); await until(() => [A, D].every((w) => w.tr.status === 'open' && !w.tr.inReplay), 4000); await settle(100)
   // (values of the file: `p`, `q`, `r`, `s` in C)

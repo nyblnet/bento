@@ -225,6 +225,7 @@ export class SyncSession {
   }
 
   private attach() {
+    this.before = undefined
     this.docId = this.store.doc.docId
     const doc = this.store.doc
     if (doc.collab && typeof doc.collab !== 'object') delete doc.collab // (a damaged file)
@@ -706,6 +707,8 @@ export class SyncSession {
   private moved = new Map<string, SealedKeys>()
   /** the block before that, for `tie` */
   private before: CollabBlock | undefined
+  /** did this window get the keys that a workbook gets with its first share, here or in another window? (`shared` is not in those any more) */
+  get firstTime(): boolean { return this.before?.shared === false }
   private sharedAt = 0
   private followed: number | undefined
 
@@ -788,7 +791,7 @@ export class SyncSession {
     // (in offline mode it is shared as the other one is, and joins when that ends)
     const c = collabOf(this.store.doc)
     if (!c || c.on !== false) return
-    const never = c.shared === false || this.before?.shared === false
+    const never = c.shared === false || this.firstTime
     c.on = true
     delete c.shared
     this.sharedAt = this.followed ?? 0

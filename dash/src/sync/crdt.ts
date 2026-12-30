@@ -1500,7 +1500,7 @@ export class DashSync {
       const sh = nodeSheet(n), t = tableOf(this.doc, sh), rid = Number(nodeTail(n)), i = t ? rleIndex(t.rids, rid) : -1
       for (const k of Object.keys(l)) {
         if (!isVKey(k)) continue
-        const c = keyCol(k), col = t?.columns.find((x) => x.id === c)
+        const c = keyCol(k), col = t?.columns.find((x) => x.id === c) ?? { kind: this.stash[colNode(sh, c)]?.kind?.v as Column['kind'] } // (one that is deleted: as it was)
         if (keepsNone(col) || (at === this.asTyped && !(i >= 0 && t?.data[c] && plainly(readCell(t.data[c], i)) === plainly(l[k].v)))) delete l[k]
       }
       if (!Object.keys(l).length) delete at[n]
@@ -6849,7 +6849,7 @@ export class DashSync {
         if (!same(v, v0) && own) return [[rid, v]]
         if (!same(v, v0) || moved || (Array.isArray(v) && !isList(to))) return [[rid, this.readsAs(this.standing(t, c, i, rid), to) ?? null]]
         // (an undo of this person's has put back what was in the file, after the step, which knows what stood over that)
-        if (own && !step && r && byOf(r) === this.actor && whenOf(r) > m.l && of[1] === '') { const x = this.readsAs(this.standing(t, c, i, rid), to) ?? null; return plainly(x) === plainly(v) ? [] : [[rid, x]] }
+        if (own && !step && r && byOf(r) === this.actor && whenOf(r) > m.l && of[1] === '') { const x = this.readsAs(this.standing(t, c, i, rid), to) ?? null; return [v, this.readsAs(valOf(clone(v), [0, ''], {}), to) ?? null].some((y) => plainly(x) === plainly(y)) ? [] : [[rid, x]] } // (`1,200.5` that is kept among numbers is the 1200.5 that stands there)
         if (own) return [] // (nobody else wrote it, or this step did)
         const e = this.typedOf(n, vKey(c), r), x = this.readsAs(this.standing(t, c, i, rid), to) ?? null
         // (what stood there then, read as the column is now, is what it would show if nobody had written in it)
