@@ -15,7 +15,7 @@
 // says which is later, not the clock: a later clock would beat somebody's first edit.
 
 import { diffDocs } from '../docdiff.ts'
-import type { DashDoc, TableSheet } from '../model.ts'
+import type { DashDoc, Sheet, TableSheet } from '../model.ts'
 import { Store, readCell, type Patch } from '../store.ts'
 import { Lines, readLines } from './lines.ts'
 import { DOC_NODE, DashSync, colNode, committableList, heard, rowNode, shNode, type Op, type SyncStateJSON } from './crdt.ts'
@@ -65,14 +65,24 @@ const rowsClock = (doc: DashDoc): number => {
  * The edits that make `target` of `base`, all at `clock`, or null when edits cannot say
  * it. `after`: they take these back, and so come later than them and than nobody else's.
  */
-export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: number, target: DashDoc, after: Op[] = []): Op[] | null {
+export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: number, target: DashDoc, after: Op[] = [], away: Record<string, Sheet> = {}): Op[] | null {
   // (a row that was put in comes back with the clock it had, and an edit is not older than what it brings)
   clock = Math.max(clock, rowsClock(target) + 1)
   const id = Math.random().toString(36).slice(2, 10), actor = `${PRE}${id}`
   const store = new Store(copy(base)), sync = stateOf(actor, state)
   sync.adopt(store.doc)
+  // A sheet that was deleted, and that everybody has put away (`away`, crdt.ts `putAwaySheets`), is shown again as an undo of the delete does it, and then
+  // changed where the target differs. Put in anew over a delete, it left copies with the columns in another order.
+  const ops: Op[] = []
+  for (const s of target.sheets) if (away[s.id]?.kind === s.kind && !store.doc.sheets.some((x) => x.id === s.id)) {
+    const p = { op: 'setSheet', id: s.id, sheet: copy(away[s.id]), und: true } as Patch
+    ops.push(...sync.local(store.doc, [p]))
+    store.commit(p)
+    ops.push(...sync.untie(store.doc))
+    sync.settle(store.doc)
+  }
   // rows and columns first, so that the rest is what was written in them
-  const ops: Op[] = sync.follow(store.doc, target)
+  ops.push(...sync.follow(store.doc, target))
   const patches = diffDocs(store.doc, target)
   if (!patches) return null
   const mint = (patches: Patch[]): boolean => {

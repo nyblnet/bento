@@ -366,7 +366,7 @@ export class SyncSession {
    */
   planVersion(target: DashDoc): Op[] | null {
     this.begin()
-    return mintDiff(this.store.doc, JSON.parse(JSON.stringify(this.state.toJSON(true))) as SyncStateJSON, heard(this.state.lamport) + 1, target)
+    return mintDiff(this.store.doc, JSON.parse(JSON.stringify(this.state.toJSON(true))) as SyncStateJSON, heard(this.state.lamport) + 1, target, [], this.state.putAwaySheets())
   }
   /** Of a file whose sharing was stopped: how far this person had heard when it was closed, and the version they put back meanwhile. Sent with the state until they write again (`SyncStateJSON.had`) */
   private sinceStopped: Pick<SyncStateJSON, 'had' | 'ver'> = {}
@@ -418,10 +418,12 @@ export class SyncSession {
     const after = JSON.parse(JSON.stringify(this.store.doc)) as DashDoc
     const was = JSON.parse(before) as DashDoc
     if (sameContent(was, after)) return null
-    const state = JSON.stringify(this.state.toJSON())
+    // (sheets that go with these edits are shown again by the way back, as they were when they went)
+    const gone = was.sheets.filter((s) => !after.sheets.some((x) => x.id === s.id)).map((s) => s.id)
+    const state = JSON.stringify(this.state.toJSON(gone.length > 0)), away = JSON.stringify(Object.fromEntries(Object.entries(this.state.putAwaySheets()).filter(([id]) => gone.includes(id))))
     return () => {
       if (this.store.doc !== open || this.store.readOnly) return false
-      const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, ops[0].l, was, ops)
+      const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, ops[0].l, was, ops, JSON.parse(away) as Record<string, Sheet>)
       if (when && back?.length) { back[0].ver = [this.presence().name, when.at, true]; this.versionNew(keyOf(back[0])) }
       if (back && this.sinceStopped.ver?.[0] === keyOf(ops[0])) this.sinceStopped.ver = kept
       if (back) this.makeHere(back)

@@ -439,6 +439,8 @@ typed afterwards could stand in another cell for the others.
   told (§6.9g). Cells of a column that the version brings back come along with its insert; that insert says what its maker had heard of (`hv`), and
   clash.ts reads it there.
 - A cell that the version has just as it is gets no edit.
+- A sheet that was deleted and is in the version is shown again as the undo of the delete does it (`und`, §6.3), and then changed where the version differs; so too when
+  a version is undone that a sheet went with (`putAwaySheets`). Put in anew over a delete that others hold, copies ended with the columns in another order (4 of 50,000 random lives).
 - The first edit has `ver: [name, time of the version | null]`, and with `true` after them the first edit of its undo: whoever hears it is told who did this,
   once in a browser (`bento-dash-versions-told`), of many at once only the last. It decides nothing; a copy that does not know it loses the notice only.
 - Who put it back is told of nothing that went by it, also when the room replays those edits.

@@ -26,6 +26,8 @@ const same = (r: Reg | undefined, q: Reg): boolean => !!r && r[0] === q[0] && r[
 const newer = (r: Reg, q: Reg): boolean => r[0] > q[0] || (r[0] === q[0] && r[1] > q[1])
 export const text = (v: unknown): string => (v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v))
 const KEPT = 2000
+/** of a version that was put back, or of its undo (restore.ts `restoreActor`) */
+const version = (o: Op): boolean => o.a.startsWith('000')
 
 export class Clashes {
   private seen: () => Seen
@@ -57,7 +59,7 @@ export class Clashes {
   heard(ops: readonly Op[], own = false): boolean {
     for (const o of ops) if (o.op === 'ins' && o.hv && o.n?.[0] === 'c') { this.brought.delete(o.n); this.brought.set(o.n, o.hv); if (this.brought.size > KEPT) this.brought.delete(this.brought.keys().next().value!) }
     const along = (o: Op): Record<string, number> | undefined => (o.op === 'cell' && o.from ? this.brought.get(`c\u001f${o.sh}\u001f${o.col}`) : undefined)
-    const l = ops.filter((o) => o.a !== this.me() && !o.re && (!o.from || along(o)) && (o.op === 'cell' ? !o.on : o.op === 'cvc' ? !o.at : o.op === 'set' && o.k === 'name'))
+    const l = ops.filter((o) => o.a !== this.me() && !o.re && (!o.from || along(o)) && (o.op === 'cell' ? !o.on || version(o) : o.op === 'cvc' ? !o.at : o.op === 'set' && o.k === 'name'))
     const whole = ops.flatMap((o) => (o.a !== this.me() && o.op === 'ins' && o.hv && o.n?.[0] === 's' ? [{ sheet: o.n.slice(2), at: [o.l, o.a] as Reg, hv: o.hv }] : []))
     if (!l.length && !whole.length) return false
     const all = this.all(); if (!all.size) return false
@@ -66,10 +68,13 @@ export class Clashes {
     for (const o of l) {
       // (`saw` goes along with the cells, once: an edit may have any number of both)
       const hv = along(o), runs = o.saw ?? []; let run = 0, end = runs[0]?.[0] ?? 0
+      // (a version that changes a column's kind says of each value whose it was: `on`. If that is somebody else's, newer, and not heard of here, it takes the place of what is here)
+      const made = o.op === 'cell' && o.on ? o.on.flatMap(([n, l, a]) => Array.from({ length: Math.min(n, o.rids.length) }, (): Reg => [l, a])) : null
       const each = (p: Place, i: number): void => {
         while (run < runs.length && i >= end) end += runs[++run]?.[0] ?? 0
         const saw: Reg | undefined = run < runs.length ? [runs[run][1], runs[run][2]] : undefined
-        const id = idOf(p), w = all.get(id); if (!w || !newer([o.l, o.a], w.r) || (hv && w.s <= (hv[w.r[1]] ?? 0))) return
+        const id = idOf(p), w = all.get(id)
+        if (!w || !newer(made ? made[i] ?? [0, ''] : [o.l, o.a], w.r) || (made && same(made[i], [made[i][0], w.r[1]])) || (hv && w.s <= (hv[w.r[1]] ?? 0))) return
         if (own || same(saw, w.r)) { this.told.add(`${id} ${w.r}`); this.due.delete(id) } else if (!this.told.has(`${id} ${w.r}`)) this.due.set(id, w.r)
       }
       if (o.op === 'cell') o.rids.forEach((rid, i) => each({ sheet: o.sh, col: o.col, rid }, i))

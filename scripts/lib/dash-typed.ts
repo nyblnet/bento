@@ -12,7 +12,7 @@ const { readBack = (v: unknown): unknown => v, optionsIn = (): string[] => [] } 
 const { rowLabel } = await import('../../dash/src/links.ts') as any
 
 type Reg = [number, string]
-interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; away?: true; /** the versions put back that took it away (each may be undone, by itself) */ put?: Set<object>; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
+interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; away?: true; /** the versions put back that took it away (each may be undone, by itself: then by the last edit of that undo, and for whoever has heard it) */ put?: Map<object, any>; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
 const newer = (x: Reg, y: Reg): boolean => x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
 const READ = ['number', 'percent', 'bool', 'date', 'text']
 
@@ -64,7 +64,9 @@ export class Typed {
     // (their last act on this cell: an undo may have brought back what they had typed before)
     const act = Math.max(x.s, ...[...this.all.values()].flatMap(({ o }) => (o.a === x.r[1] && !o.re && (o.op === 'cell' ? o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) : o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? [o.s] : [])))
     if (this.returned && !this.returned(x.r[1], act, x)) return 'who typed it has left for good'
-    if (this.clashed.has(`${x.sheet} ${x.col}:${x.rid} ${(Array.isArray(x.v) ? x.v.join(', ') : String(x.v ?? '')).slice(0, 80)}`)) return 'its writer was told that somebody else wrote there too'
+    // (…with the value as it is read by now: `1,234` as 1234)
+    const cell_ = `${x.sheet} ${x.col}:${x.rid} `, said_ = Array.isArray(x.v) ? x.v.join(', ') : String(x.v ?? '')
+    if (this.clashed.has(`${cell_}${said_.slice(0, 80)}`) || [...this.clashed].some((c) => c.startsWith(cell_) && this.reads(said_, c.slice(cell_.length)))) return 'its writer was told that somebody else wrote there too'
     if (x.shut) return 'it stood in something deleted when its writer closed'
     // (a version that was put back covered it, and the writer heard of that by a state alone, which knows both values: docs/dash-collab.md §6.9g, 5)
     // (…and what it put there is what is shown: else something later took the value away)
@@ -118,14 +120,14 @@ export class Typed {
   /** This window's person puts an earlier version back (`f`), and with it takes back all that they had heard of by then; `undone`: and that is taken back itself */
   putBack(w: any, f: () => unknown, undone = false): void {
     const vv = { ...w.session.state.vv }
-    if (undone) { f(); for (const x of w.putAway ?? []) if (!x.away) x.put!.delete(w.put); w.putAway = []; return }
+    if (undone) { const had = this.all.size; f(); const by = [...this.all.values()].slice(had).map(({ o }) => o).filter((o) => o.a.startsWith('000')).pop(); for (const x of w.putAway ?? []) if (!x.away && by) x.put!.set(w.put, by); w.putAway = []; return }
     // (a cell that the version has just as it is keeps what was typed there)
     const at = (x: Said): string => { const t = w.doc.sheets.find((q: any) => q.id === x.sheet && q.kind === 'table'), d = t?.data?.[x.col], i = d ? t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(x.rid) : -1; return i < 0 ? 'none' : JSON.stringify((d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null) }
     const heard = this.said.filter((x) => !x.gone && x.s <= (vv[x.r[1]] ?? 0)), was = heard.map(at); f()
     w.putAway = heard.filter((x, i) => was[i] === 'none' || at(x) !== was[i])
     // (a row or column that was deleted by then comes back, if ever, as it last stood: with what the version had there)
     heard.forEach((x, i) => { if (was[i] === 'none' && at(x) !== 'none') x.away = true })
-    w.put = {}; for (const x of w.putAway) (x.put ??= new Set()).add(w.put)
+    w.put = {}; for (const x of w.putAway) (x.put ??= new Map()).set(w.put, null)
   }
   private taking(f: () => unknown): unknown { this.undoing = true; try { return f() } finally { this.undoing = false } }
   private text(w: any, t: any, col: any, v: any): string {
@@ -199,7 +201,7 @@ export class Typed {
     const last = new Map<string, Said>(), out: string[] = []; this.causes = []
     // (what never reached this window, as its writer closed before anybody heard of it, is not lost by anybody here)
     const heard = (a: string): number => w.session.state.vv[a] ?? 0
-    for (const x of this.said) { if (x.put?.size || (x.gone && !(x.goneAt && heard(x.by.session.actor) < x.goneAt)) || heard(x.r[1]) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
+    for (const x of this.said) { if ([...x.put?.values() ?? []].some((by) => !by || heard(by.a) < by.s) || (x.gone && !(x.goneAt && heard(x.by.session.actor) < x.goneAt)) || heard(x.r[1]) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
     for (const [k, x] of last) {
       const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table'), col = t?.columns.find((c: any) => c.id === x.col), d = t?.data?.[x.col]
       if (!t || !col || col.formula || !d) continue

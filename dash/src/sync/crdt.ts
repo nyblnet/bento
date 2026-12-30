@@ -1099,6 +1099,8 @@ export class DashSync {
     return Object.keys(this.gap).filter((a) => this.gap[a].length)
   }
 
+  /** deleted sheets that everybody has put away (not one from before sharing began). What may be missing of one is asked for once it is shown, as after an undo */
+  putAwaySheets(): Record<string, Sheet> { return Object.fromEntries(Object.entries(this.attic).filter(([id]) => !this.own.has(id))) }
   /** sheets that somebody has shown again and that are not here: a file may leave out what is deleted */
   get lacking(): string[] {
     const asked = Object.keys(this.pending).filter((n) => n[0] === 's' && !this.hidden(nodeSheet(n)) && !!(this.pos[n] || this.tombs[n] || this.births[n]) && this.pending[n].some((o) => o.op === 'und')).map(nodeSheet)
@@ -1477,7 +1479,9 @@ export class DashSync {
     for (const [n, l] of Object.entries(this.pending)) {
       const rest = this.forGood(n) ? l.flatMap((o): Op[] => {
         const at = cellsOf(o), r: Reg = [o.l, o.a], none = (v: unknown): boolean => v === null || v === undefined
-        for (const [m, k, v] of at) if (!none(v)) gap(m, k, r)
+        // (each value as old as it is where it was taken in: `applyCell`)
+        const each = o.op === 'cell' ? stampsOf(o) : null
+        at.forEach(([m, k, v], i) => { if (!none(v)) gap(m, k, each?.[i] ?? r) })
         // (that something was cleared says nothing of what it was, and nobody gives it who is asked)
         if (at.length) return without(o, none)
         // (that a row or a column was put in is kept, or it would be missing; what is in it is asked for)
