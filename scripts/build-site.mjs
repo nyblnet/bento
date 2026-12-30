@@ -15,6 +15,8 @@
 // WHAT IS OUT is held in ONE place, site-src/suite.json: one line per app, "out",
 // "next" or "later" (id_in_spaces, id_in_dash: does that app show the ✓ of bento/id;
 // id_backup: is the second copy of its directory being written).
+// Its first line, "site", is for these pages themselves: until it says "out", a release or a
+// publish leaves the pages of the tree as they are published. A preview is always built.
 // Every page takes its words, its links and its buttons from
 // there, so an app is announced by changing its line and building again. In the real
 // tree an app is only shown as out once <dir>/releases/ holds its release: until then
@@ -76,12 +78,15 @@ export function sitemap(pages = PAGES) {
 
 export function readSuite(text = readFileSync(join(SRC, 'suite.json'), 'utf8')) {
   const suite = JSON.parse(text)
-  const known = [...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup']
+  const known = [...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup', 'site']
   for (const k of known) if (!(suite[k] in STATES)) throw new Error(`suite.json: ${k} must be one of ${Object.keys(STATES).join(', ')}`)
   for (const k of Object.keys(suite)) if (!known.includes(k)) throw new Error(`suite.json: unknown ${k}`)
   if (suite.slides !== 'out') throw new Error('suite.json: slides is released, and the pages offer its file')
   return suite
 }
+
+/** The pages of site-src/ wait for their day: what is published stays (release.mjs asks this for /convert and /q). */
+export const siteHeld = (suite = readSuite()) => suite.site !== 'out'
 
 // ---- the files the pages talk about -----------------------------------------
 const versionOf = (dir) => JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')).version
@@ -202,6 +207,7 @@ export async function buildSite({ out, preview = false, slides = preview, only =
   const all = { ...PAGES, ...SLIDES_PAGES }, pages = only ? { [only]: all[only] } : slides ? all : PAGES
   if (only && !all[only]) throw new Error(`no page ${only}: ${Object.keys(all).join(', ')}`)
   const given = !!shells // (a rig hands in its own files, and means the suite as it says)
+  if (!preview && !given && siteHeld(suite)) { log(`pages: held ("site" in site-src/suite.json is "${suite.site}"), ${out} keeps the ones it has`); return {} }
   if (!shells) {
     shells = {}
     for (const k of SHOWN) {

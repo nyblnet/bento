@@ -134,7 +134,7 @@ console.log('\n── every app in every state')
     if (s.home !== 'out' && Object.values(b.pages).some((h) => h.includes('href="https://home.bento.page'))) wrong.push(`bento/home is offered: ${name}`)
     b.done(); return b.pages
   }
-  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup'].map((k) => [k, 'later'])); let n = 0
+  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup'].map((k) => [k, 'later'])); base.site = 'out'; let n = 0
   for (const a of state) for (const b of state) for (const c of state) { await tryOut({ ...base, slides: 'out', spaces: a, dash: b, id: c, home: c }); n++ }
   await tryOut(Object.fromEntries(Object.keys(base).map((k) => [k, 'out']))); n++
   ok(!wrong.length, `${n} suites build, and none offers what is not out`, wrong)
@@ -144,6 +144,13 @@ console.log('\n── every app in every state')
   ok(/bento\/spaces and bento\/dash do not show it yet/.test(seen('later', 'later')) && /in bento\/slides and bento\/spaces,.*bento\/dash does not show it yet/.test(seen('out', 'next')) && !/not show/.test(seen('out', 'out')), 'the page of bento/id says which apps show its ✓, and which do not yet')
   // the real tree: a line that says "out" is not enough, the release must be there
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os'), dir = mkdtempSync(join(tmpdir(), 'bento-tree-'))
+  // held: the pages that are published stay as they are, whoever builds, and nothing new lies beside them
+  { const was = { 'index.html': 'the start page of today', 'guestbook/index.html': 'its guestbook', 'releases/slides/Bento_Slides.bento.html': STAND_INS.slides.html }, held = mkdtempSync(join(tmpdir(), 'bento-held-')), said = []
+    for (const [f, h] of Object.entries(was)) { mkdirSync(dirname(join(held, f)), { recursive: true }); writeFileSync(join(held, f), h) }
+    const all = () => readdirSync(held, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(held.length + 1)).sort().join(' '), before = all()
+    for (const more of [{}, { slides: true }, { only: 'guestbook.html' }]) await buildSite({ out: held, suite: { ...base, slides: 'out', site: 'next' }, log: (m) => said.push(m), ...more })
+    ok(all() === before && Object.entries(was).every(([f, h]) => readFileSync(join(held, f), 'utf8') === h) && said.length === 3 && said.every((m) => /^pages: held/.test(m)), 'while the pages are held, a release and a guestbook roll leave the published ones alone', [all(), ...said])
+    await buildSite({ out: held, suite: { ...base, slides: 'out' } }); ok(/<title>/.test(readFileSync(join(held, 'index.html'), 'utf8')) && existsSync(join(held, 'assets/css/site.css')), 'and with "site" out they are built'); rmSync(held, { recursive: true, force: true }) }
   let refused = ''; try { await buildSite({ out: dir, suite: { ...base, slides: 'out' } }) } catch (e) { refused = e.message }
   ok(/no release of slides/.test(refused), 'a tree without a release of slides is refused')
   mkdirSync(join(dir, 'releases/slides'), { recursive: true }); writeFileSync(join(dir, 'releases/slides/Bento_Slides.bento.html'), STAND_INS.slides.html); writeFileSync(join(dir, 'releases/slides/manifest.json'), JSON.stringify({ payload: JSON.stringify({ version: '7.8.9' }) }))
