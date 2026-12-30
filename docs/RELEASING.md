@@ -257,6 +257,13 @@ matters. Neither needs the signing key.
      `site/` holds its release; bento/id once it holds `id/privacy/index.html`, and
      bento/home once it holds `releases/home/status.json`. So put those there first,
      and build the pages after them.
+     **The pages are held until launch day** (maintainer, 2026-12-30): while `"site"`
+     in `site-src/suite.json` is not `"out"`, a release of any app and `build-site.mjs`
+     leave the published start page, help, guestbook, 404, `/convert`, `/q` and
+     `/llms.txt` as they are, and `publish-site.mjs` refuses to touch them. On the
+     day, set it to `"out"`, build, and publish. A correction of a page that is out
+     there is made in the published tree (`bento-site`) until then: every release
+     starts from it.
    - `scripts/build-example-decks.mjs` + `scripts/gallery-photos/` — the gallery.
 
    So a content-only change is: edit `site-src/` (or the deck scripts) → rebuild

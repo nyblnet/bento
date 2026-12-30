@@ -27,7 +27,8 @@ function show(state, reason) {
   if (reason) document.body.dataset.reason = reason
   else delete document.body.dataset.reason
   for (const el of document.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== state
-  $('why-backup').hidden = reason !== 'backup'
+  const say = { backup: 'backup', directory: 'now', network: 'now', closed: 'now', mail: 'now', 'no-answer': 'unknown', exists: 'exists' }[reason] ?? 'link'
+  for (const el of document.querySelectorAll('[data-why]')) el.hidden = !el.dataset.why.split(' ').includes(say)
 }
 
 /** The link's fragment, read once and removed. Returns { address, token } or null. */
@@ -51,8 +52,12 @@ let made = null
 
 const SETUP_FAIL = { 409: 'exists', 429: 'busy' }
 const RESET_FAIL = { 404: 'no-account', 409: 'pending', 429: 'busy', 503: 'mail' }
-/** Why the directory refused a link: its token (used, old or wrong), the passkey, or anything else. */
-const why = (r, table) => r.body.error === 'token' ? 'link-used' : r.body.error === 'superseded' ? 'pending' : r.status === 400 && r.body.error !== 'nonce' ? 'passkey' : r.status === 503 && r.body.error === 'backup' ? 'backup' : table[r.status] || 'directory'
+/**
+ * Why the directory refused a link: its token (used, old or wrong), the passkey, or anything else. What is no refusal, a
+ * lost or garbled answer or a fault, is `no-answer`: the link may have gone through (as account-client.js refusalOf).
+ */
+const refused = (r) => r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'backup'].includes(r.body.error)
+const why = (r, table) => !refused(r) ? 'no-answer' : r.body.error === 'token' ? 'link-used' : r.body.error === 'superseded' ? 'pending' : r.status === 400 && r.body.error !== 'nonce' ? 'passkey' : r.status === 503 && r.body.error === 'backup' ? 'backup' : table[r.status] || 'directory'
 
 async function makePasskey() {
   if (busy || !link) return

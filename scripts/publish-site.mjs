@@ -28,7 +28,8 @@ import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gatePackIndex } from './sign-packs.mjs'
-import { walk, plannedDeletions, groupDeletions, supersededPacks } from './site-inventory.mjs'
+import { walk, plannedDeletions, groupDeletions, supersededPacks, heldChanges } from './site-inventory.mjs'
+import { isHeldPage, siteHeld } from './build-site.mjs'
 import { stageHostFiles } from './site-routing.mjs'
 import { APPS, RELEASE_MARKER, tagFor } from './apps.mjs'
 import { appHash, sameApp } from './lib/apphash.mjs'
@@ -325,6 +326,24 @@ if (!existsSync(join(site, 'guestbook.bento.html'))) {
   } else {
     console.log(`• deletion gate: ${published.length} published file(s), none would be removed ✓`)
   }
+}
+
+// ---- gate: while the new pages are held, the published ones stay ----------
+//
+// Until "site" in site-src/suite.json says "out", no publish changes the start page, the help or
+// any other page of the site, nor puts a new one beside them (docs/RELEASING.md). The build leaves
+// them alone; this catches a site/ that was assembled by an older checkout or before the last publish.
+if (siteHeld()) {
+  const moved = heldChanges(walk(dest), walk(site), isHeldPage, (f) => readFileSync(join(site, f)).equals(readFileSync(join(dest, f))))
+  if (moved.length) {
+    die(
+      `the pages of bento.page are held until launch day ("site" in site-src/suite.json), and this publish\n  would touch ${moved.length} of them:\n` +
+      moved.slice(0, 20).map((m) => `    · ${m}`).join('\n') + (moved.length > 20 ? '\n    · …' : '') +
+      '\n\n  Build site/ again with release.mjs from a commit that has the hold and over the newest published tree.\n' +
+      '  A correction of a page that is out there is made in the published tree itself.',
+    )
+  }
+  console.log(`• hold gate: ${walk(dest).filter(isHeldPage).length} published page file(s), all stay as they are ✓`)
 }
 
 // ---- the gh account, BEFORE anything is published ------------------------

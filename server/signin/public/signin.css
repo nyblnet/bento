@@ -66,6 +66,8 @@ h2 { margin: 0 0 8px; font-size: 19px; line-height: 1.3; font-weight: 650; lette
 h1:focus { outline: none; }
 p { margin: 0 0 14px; }
 strong { font-weight: 650; overflow-wrap: anywhere; }
+/* a link inside a text: its ink, told by the underline */
+a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .note { color: var(--soft); font-size: 15px; line-height: 1.5; }
 code, .fp { font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 h1 .fp { font-size: .86em; font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
@@ -119,7 +121,7 @@ button:hover { border-color: var(--ink); }
 button.primary { border-color: transparent; background: var(--go); color: var(--go-ink); }
 button.primary:hover { background: var(--go-over); }
 button.danger { border-color: var(--danger); color: var(--danger); }
-button:focus-visible, input:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
 section > button, .warn > button { margin-top: 10px; }
 .warn > button { min-height: 44px; border-color: transparent; background: var(--warn-ink); color: var(--warn); }
 .warn > button:hover { border-color: transparent; opacity: .88; }
