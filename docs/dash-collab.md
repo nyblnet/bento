@@ -632,6 +632,9 @@ What stands for a value that is missing (`notHere`) is read like the others, but
 Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the end the newest of it is what the cell shows, or its writer was told. It runs in
 `test-dash-value-age.ts`, `test-dash-short-steps.ts` and the lives of `test-dash-sync-apart.ts`.
 
+0. **What nobody changed stands.** A cell of the starting tables that nobody typed in, cleared or deleted, or where all of that was taken back, says in the end what it said, or what the type and
+   the kind of its column make of it (`begins` in the same rig). Without this rule a whole column could go empty in every copy, and both other rules were content. A lookup and a rollup keep no values: whoever
+   makes one of a column clears it, until they take that back. Taken back, every cell is said that it had emptied, also one that shows its value already (`emptied` in `readOnly_`). Made once more of a lookup, it clears nothing.
 1. **A type or a kind says how a column is read, and writes nothing** (`readOnly_`, `mintRead`). It goes out as that word. With it go only the cells that nobody else would read as
    they are at their author: a day in the order of the author's language, and the records of links, which only the author can say. A text among choices is the choices that it says.
 2. **Such a value is just newer than what it was made of** (`on`; `just`): its stamp sorts after that one and before every other. So what somebody typed

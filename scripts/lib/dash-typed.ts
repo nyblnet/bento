@@ -12,7 +12,9 @@ const { readBack = (v: unknown): unknown => v, optionsIn = (): string[] => [] } 
 const { rowLabel } = await import('../../dash/src/links.ts') as any
 
 type Reg = [number, string]
-interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; away?: true; /** the versions put back that took it away (each may be undone, by itself: then by the last edit of that undo, and for whoever has heard it) */ put?: Map<object, any>; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
+/** kinds of a column that show what is elsewhere */
+const KEEPS_NONE = ['lookup', 'rollup']
+interface Said { /** it stood there when it all began, and nobody has written there since */ start?: true; /** a kind that keeps no values (a lookup, a rollup) took it away */ emptied?: true; /** (whose edit it was, where the stamp is that of what it was made of) */ a?: string; by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; away?: true; /** the versions put back that took it away (each may be undone, by itself: then by the last edit of that undo, and for whoever has heard it) */ put?: Map<object, any>; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
 const newer = (x: Reg, y: Reg): boolean => x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
 const READ = ['number', 'percent', 'bool', 'date', 'text']
 
@@ -38,7 +40,25 @@ export class Typed {
   private clashed = new Set<string>()
   /** each window, by who writes or has written in it, and the edits of a version put back that reached it as edits */
   private windows: Array<{ who: Set<string>; got: Set<string> }> = []
-  forget(): void { this.windows = []; this.said = []; this.all.clear(); this.names.clear(); this.clashed.clear() }
+  /** WHAT NOBODY CHANGED STANDS: what each cell of the tables said before anybody did anything. In the end one that nobody typed in, cleared or deleted, or where all of that
+   *  was taken back, says that still, or what the type and the kind of its column make of it. A whole column was empty once after two undos, and nobody had typed anything in it. */
+  private began: Said[] = []
+  begins(doc: any): void {
+    this.began = doc.sheets.filter((t: any) => t.kind === 'table').flatMap((t: any) => { const rids = t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j))
+      return t.columns.flatMap((c: any) => { const d = t.data?.[c.id]; return !d || c.formula || KEEPS_NONE.includes(c.kind) ? [] : rids.map((rid: number, i: number): Said => ({ start: true, by: null, sheet: t.id, rid, col: c.id, v: JSON.parse(JSON.stringify((d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null)), r: [0, ''], s: 0 })) }) })
+  }
+  /** those of them that this window has to show still */
+  private untouched(last: ReadonlyMap<string, Said>): Said[] {
+    if (!this.began.length) return []
+    const dead = new Set<string>()
+    for (const { o } of this.all.values()) {
+      if (o.op === 'rdel') for (const r of o.rids) dead.add(`${o.sh} ${r}`)
+      else if ((o.op === 'del' || (o.op === 'ins' && o.n[0] === 's')) && o.n) dead.add(o.n)
+      else if (o.op === 'cell' && o.a.startsWith('000')) for (const r of o.rids) dead.add(`${o.sh} ${o.col}:${r}`)
+    }
+    return this.began.filter((x) => !last.has(`${x.sheet} ${x.col}:${x.rid}`) && !dead.has(`${x.sheet} ${x.rid}`) && !dead.has(`${x.sheet} ${x.col}:${x.rid}`) && !dead.has(`s\u001f${x.sheet}`) && !dead.has(`c\u001f${x.sheet}\u001f${x.col}`))
+  }
+  forget(): void { this.began = []; this.windows = []; this.said = []; this.all.clear(); this.names.clear(); this.clashed.clear() }
   private here(w: any, x: Said): boolean {
     const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table')
     return !!t?.columns.some((c: any) => c.id === x.col) && t.rids.some(([a, n]: any) => x.rid >= a && x.rid < a + n)
@@ -61,6 +81,7 @@ export class Typed {
   }
   /** what came over it */
   why(x: Said, is: unknown = undefined): string {
+    if (x.start) return 'nobody has changed it'
     // (their last act on this cell: an undo may have brought back what they had typed before)
     const act = Math.max(x.s, ...[...this.all.values()].flatMap(({ o }) => (o.a === x.r[1] && !o.re && (o.op === 'cell' ? o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) : o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? [o.s] : [])))
     if (this.returned && !this.returned(x.r[1], act, x)) return 'who typed it has left for good'
@@ -100,6 +121,9 @@ export class Typed {
         if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => mine.push({ by: w, sheet: o.sh, rid, col: o.col, v: o.v[i] ?? null, r: [o.l, o.a], s: o.s }))
         else if (o.op === 'rins') for (const [col, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => mine.push({ by: w, sheet: o.sh, rid, col, v: v[i] ?? null, r: [o.l, o.a], s: o.s }))
       }
+      // (a lookup or a rollup keeps no values: whoever makes one of a column clears it, until they take that back)
+      const derived = (o: any): boolean => KEEPS_NONE.includes(w.doc.sheets.find((t: any) => t.id === o.sh)?.columns?.find((c: any) => c.id === o.col)?.kind)
+      if (!mine.length) for (const o of ops) if (o.op === 'cell' && derived(o)) { const on = (o.on ?? []).flatMap(([n, a, b]: any) => Array.from({ length: n }, () => [Math.max(1, a), `${String(b).split('!')[0]}!${String(o.l).padStart(16, '0')}.${o.a}`])); o.rids.forEach((rid: number, i: number) => { if ((o.v[i] ?? null) === null) mine.push({ emptied: true, a: o.a, by: w, sheet: o.sh, rid, col: o.col, v: null, r: on[i] ?? [o.l, o.a], s: o.s }) }) }
       this.said.push(...mine)
       if (long()[0] !== n || ops.length) { steps.push(mine); back.length = 0 }
     }
@@ -201,10 +225,11 @@ export class Typed {
     const last = new Map<string, Said>(), out: string[] = []; this.causes = []
     // (what never reached this window, as its writer closed before anybody heard of it, is not lost by anybody here)
     const heard = (a: string): number => w.session.state.vv[a] ?? 0
-    for (const x of this.said) { if ([...x.put?.values() ?? []].some((by) => !by || heard(by.a) < by.s) || (x.gone && !(x.goneAt && heard(x.by.session.actor) < x.goneAt)) || heard(x.r[1]) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
+    for (const x of this.said) { if ([...x.put?.values() ?? []].some((by) => !by || heard(by.a) < by.s) || (x.gone && !(x.goneAt && heard(x.by.session.actor) < x.goneAt)) || heard(x.a ?? x.r[1]) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
+    for (const x of this.untouched(last)) last.set(`${x.sheet} ${x.col}:${x.rid}`, x)
     for (const [k, x] of last) {
       const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table'), col = t?.columns.find((c: any) => c.id === x.col), d = t?.data?.[x.col]
-      if (!t || !col || col.formula || !d) continue
+      if (!t || !col || col.formula || KEEPS_NONE.includes(col.kind) || !d) continue
       // (two windows of this rig have put in a column under one id, by chance: it is another column)
       if ([...this.all.values()].some(({ o, undo }) => o.op === 'ins' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && !undo && !o.re && !o.hv && newer([o.l, o.a], x.r))) continue
       // (…or whoever typed it took that column out themselves, and then somebody put in a new one that got the same id)
@@ -212,6 +237,7 @@ export class Typed {
       if (own && edits.some(({ o, undo }) => o.op === 'ins' && o.n === node && !undo && !o.re && !o.a.startsWith('000') && newer([o.l, o.a], [own.o.l, own.o.a]))) continue
       const i = t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(x.rid); if (i < 0) continue
       const is = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, shown = this.text(w, t, col, is), typed = this.text(w, t, col, x.v)
+      if (x.emptied && is !== null) continue // (it says more than whoever emptied it expects: nothing is lost)
       // (a text among choices is the choices that it says, each of them once)
       const each = (s: string): string => [...new Set(s.split(',').map((x) => x.trim()).filter(Boolean))].join()
       // (records in a link that is empty now are lost, whatever they are called)
@@ -232,10 +258,11 @@ export class Typed {
       if (is === null && plain && typed !== '' && [...this.all.values()].some(({ o }) => { const l = o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? o.v[o.rids.indexOf(x.rid)] : null; return Array.isArray(l) && l.length > 0 && l.every((q: any) => typeof q === 'number' && (this.dead(w, x, q) || this.called(w, x.sheet, q, true).has('')) && [typed, ...typed.split(',')].some((y) => [...this.called(w, x.sheet, q)].some((z) => z.trim().toLowerCase() === y.trim().toLowerCase()))) })) continue
       // (nor has a record that nobody ever gave a name)
       if (is === null && plain && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && (this.called(w, x.sheet, q, true).has('') || ![...this.called(w, x.sheet, q, true)].some(Boolean) || Object.values(this.all.get(`${x.r[1]}:${x.s}`)?.o.names ?? {}).some((y: any) => y?.of?.[q] === '')))) continue
+      if (x.by === null) { this.causes.push(this.why(x)); out.push(`[${this.why(x)}] ${k}: ${JSON.stringify(x.v)} was there from the start, and ${JSON.stringify(is)} is shown`); continue }
       const said = told.get(x.by) ?? told.set(x.by, [...x.by.toldOf ?? []]).get(x.by)!, at = said.findIndex((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))
       if (at >= 0) { said.splice(at, 1); continue }
       const why = this.why(x, is); this.causes.push(why)
-      out.push(`[${why}] ${k}: ${JSON.stringify(x.v)} was typed last (${x.r.join('.')}), and ${JSON.stringify(is)} is shown; nobody was told`)
+      out.push(`[${why}] ${k}: ${JSON.stringify(x.v)} ${x.start ? 'was there from the start' : `was typed last (${x.r.join('.')})`}, and ${JSON.stringify(is)} is shown; nobody was told`)
     }
     return out
   }

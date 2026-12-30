@@ -183,7 +183,7 @@ let atOnce = false, again = false
 /** copies that wrote again what the person of their file had typed */
 let wrote = 0
 function one(name: string, ahead: string): boolean {
-  ages.forget(); typed.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G')
+  ages.forget(); typed.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G'); typed.begins(based(name[0] === 'I' ? BARE : F))
   const two = live(name, ahead)
   if (!two) return false
   tried++

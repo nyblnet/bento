@@ -2738,17 +2738,20 @@ export class DashSync {
    * and with it only the cells that nobody else would read as they are here (a day in the order of this person's language, a word in a guessed column). It went out as
    * all values of the column, newer than whatever a colleague had typed in it meanwhile, and that was gone. Null: the column has to go out whole.
    */
-  private readOnly_(doc: DashDoc, sh: string, c: string, l: ReadonlyArray<Extract<Patch, { op: 'setColumn' | 'setCells' }>>): { column: Column; odd: Array<[number, unknown]> } | null {
+  private readOnly_(doc: DashDoc, sh: string, c: string, l: ReadonlyArray<Extract<Patch, { op: 'setColumn' | 'setCells' }>>): { column: Column; odd: Array<[number, unknown, true?]> } | null {
     const sheet = tableOf(doc, sh), was = sheet?.data[c], from = sheet?.columns.find((x) => x.id === c)
     if (!sheet || !was || was.enc === 'pack' || !from) return null
     const scratch = { sheets: [{ ...sheet, columns: [clone(from)], data: { [c]: clone(was) } }] } as unknown as DashDoc
     for (const p of l) applyPatch(scratch, structuredClone(p)) // (a field that goes is one that is undefined)
-    const t = scratch.sheets[0] as TableSheet, data = t.data[c], column = t.columns[0], odd: Array<[number, unknown]> = [], notes: Array<[string, Val]> = []
+    const t = scratch.sheets[0] as TableSheet, data = t.data[c], column = t.columns[0], odd: Array<[number, unknown, true?]> = [], notes: Array<[string, Val]> = []
     if (data.enc === 'pack') return null
-    const cells = new Set(l.flatMap((p) => (p.op === 'setCells' ? p.rids : []))), whole = l.some((p) => p.op === 'setColumn' && p.data), named = (rid: number): boolean => whole || cells.has(rid)
+    const cells = new Set(l.flatMap((p) => (p.op === 'setCells' ? p.rids : []))), whole = l.some((p) => p.op === 'setColumn' && p.data), named = (rid: number): boolean => whole || cells.has(rid), emptied = !!this.undoing && (from.kind === 'lookup' || from.kind === 'rollup')
     rleExpand(sheet.rids).forEach((rid, i) => {
       const n = rowNode(sh, rid), now = readCell(data, i) ?? null, then = readCell(was, i) ?? null
       if (then === null && now === null) return
+      // (a lookup or a rollup keeps no values: whoever made one has said that every cell is empty. Taken back, a cell where a colleague's undo has put the older value is said too,
+      // though it is right here: with the others the emptiness is newer than that value)
+      if (emptied && now !== null && this.ageOf(n, vKey(c)) && byOf(this.reg(n, vKey(c))!) !== this.actor) { odd.push([rid, now, true]); return }
       const x = this.standing(sheet, c, i, rid)
       // (records that become text are written as they are called now: they may be deleted, or called something else, later)
       // (a row that came after this window had made something else of the column, and an undo makes choices or links of it again: the undo says nothing of that row, whose
@@ -2761,7 +2764,7 @@ export class DashSync {
     return { column, odd }
   }
   /** …and it is sent: what the column is now, and those cells, each as old as what it was made from (what somebody typed there meanwhile is newer, and goes back in) */
-  private mintRead(sh: string, c: string, patch: Partial<Column>, odd: ReadonlyArray<readonly [number, unknown]>, push: <T extends Op>(o: T) => T, anew = false): void {
+  private mintRead(sh: string, c: string, patch: Partial<Column>, odd: ReadonlyArray<readonly [number, unknown, true?]>, push: <T extends Op>(o: T) => T, anew = false): void {
     const n = colNode(sh, c)
     this.ends.set(n, { ...this.ends.get(n), ...patch })
     for (const [k, v] of Object.entries(patch)) {
@@ -2778,7 +2781,10 @@ export class DashSync {
     // (as old as the insert of its row, its column or its dataset, where nobody has written in it since)
     const older_ = [this.births[n], this.births[shNode(sh)]]
     const of = odd.map(([rid]): Reg => older_.reduce<Reg>((r, b) => (b && regNewer(b, r) ? b : r), this.cellAuth(sh, rid, vKey(c), this.rowNames(rowNode(sh, rid), c)) ?? [0, ''])), ages = odd.map(([rid], i): Reg | undefined => { const w = rowNode(sh, rid), e = this.knew.get(w); return this.ageOf(w, vKey(c)) ?? (e && cmpReg(e.r, of[i]) === 0 ? ((x: Reg): Reg => (byOf(x) === this.actor ? x : [0, '']))(this.ageHere(w, vKey(c), rid)) : undefined) }) // (of another's the stamp may have come since, without the value: they look after it themselves)
-    const o: CellOp = { ...this.stamp(), op: 'cell', sh, col: c, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), on: runsOf(of), ...(ages.some(Boolean) ? { from: runsOf(ages.map((x, i) => x ?? of[i])) } : {}) }, at = stampsOf(o)
+    const st = this.stamp()
+    // (said again though it is right here: this reading of it is newer than the one that emptied the cell)
+    odd.forEach(([, , again], i) => { if (again && ages[i]) ages[i] = just(ages[i]!, st.l, st.a) })
+    const o: CellOp = { ...st, op: 'cell', sh, col: c, rids: odd.map(([rid]) => rid), v: odd.map(([, v]) => clone(v)), on: runsOf(of), ...(ages.some(Boolean) ? { from: runsOf(ages.map((x, i) => x ?? of[i])) } : {}) }, at = stampsOf(o)
     odd.forEach(([rid], i) => this.setReg(rowNode(sh, rid), vKey(c), at[i]))
     push<CellOp>(o)
     this.dated(o)
@@ -7059,7 +7065,8 @@ export class DashSync {
   /** by stamp, for this person's own edits: how old the values were that they took the place of */
   private was_ = new Map<string, { op: Op; from: NonNullable<OpBase['from']>; n: number; gone: boolean; undo: boolean }>()
   private wasSize = 0
-  private tookAt: { k: string; at: Map<string, Reg> } | null = null // (of the edit last asked for: an undo asks for all of one)
+  /** by edit, for as long as one step is made: its cells may be of several, in turns, and to build it for each cell anew took a minute at 16,000 rows */
+  private tookAt = new Map<string, Map<string, Reg>>()
   /** a delete that was made again: as old as the one it repeats */
   private buried(n: string, op: Op): void { const d = this.tombs[n]; if (d && cmpReg(d, [op.l, op.a]) === 0) this.aged.set(`${n} \u2020`, { r: d, o: writtenAt(op, 1)[0] }) }
   /** Is this column or row deleted only because an earlier edit than this one was made again? */
@@ -7246,8 +7253,9 @@ export class DashSync {
   private took(x: Reg, n: string, k: string): Reg | undefined {
     const id = x.join(' '), e = this.was_.get(id)
     if (!e) return undefined
-    if (this.tookAt?.k !== id) { const l = placesIn(e.op), w = writtenAt({ ...e.op, l: MAX_L, from: e.from } as Op, l.length); this.tookAt = { k: id, at: new Map(l.map(([m, c], i) => [`${m} ${c}`, w[i]])) } }
-    return this.tookAt.at.get(`${n} ${k}`)
+    let at = this.tookAt.get(id)
+    if (!at) { const l = placesIn(e.op), w = writtenAt({ ...e.op, l: MAX_L, from: e.from } as Op, l.length); this.tookAt.set(id, at = new Map(l.map(([m, c], i) => [`${m} ${c}`, w[i]]))) }
+    return at.get(`${n} ${k}`)
   }
   /** this person's own edit took the place of values that were so old */
   private replaced(op: Op, was: Reg[], gone = false, undo = !!this.undoing): void {
@@ -7255,6 +7263,7 @@ export class DashSync {
     const light = (op.op === 'cell' ? { op: 'cell', sh: op.sh, col: op.col, rids: op.rids } : { op: 'ovr', sh: (op as OvrOp).sh, keys: (op as OvrOp).keys }) as unknown as Op
     this.was_.set(`${op.l} ${op.a}`, { op: light, from: runsOf(then), n: places.length, gone, undo })
     this.wasSize += places.length
+    this.tookAt.clear()
     for (const [k, e] of this.was_) { if (this.was_.size <= 2000 && (this.wasSize <= 1e6 || this.was_.size < 2)) break; this.was_.delete(k); this.wasSize -= e.n }
     if (undo) this.dated(op)
   }
@@ -7455,6 +7464,8 @@ export class DashSync {
           if (stood && w && regNewer(stood, w) && [n, shNode(nodeSheet(n))].some((y) => this.births[y] && (!x || regNewer(this.births[y], x)))) return false
           if (!x || cmpReg(x, [op.l, op.a]) === 0) return true
           if (w && n[0] === 'r' && isVKey(k) && this.withdrawn.has(nodeSheet(n), keyCol(k), Number(nodeTail(n)), w)) return false
+          // (nor where somebody else has said something newer in the meantime: whose value this is has taken it back, say)
+          if (g.mine && w && n[0] === 'r' && isVKey(k) && byOf(x) !== this.actor && regNewer(this.ageAt(n, k), w)) return false
           if (g.mine) return true
           // (what was written there after the value that is given back, an emptied cell too, stands)
           const of = g.of?.get(`${n} ${k}`); if (of && regNewer(this.ageOf(n, k) ?? x, of)) return false

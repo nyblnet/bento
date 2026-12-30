@@ -25620,3 +25620,10 @@ Guarded by `scripts/test-dash-doors.ts`, `scripts/test-dash-restore-browser.mjs`
 - An undo of "Start from scratch" is refused, as any undo of a sheet that was replaced, also when what somebody else has in the new one was written before it and heard of since.
 
 Guarded by `scripts/test-dash-doors.ts` and `scripts/test-dash-sync-apart.ts`.
+
+## 2026-12-30 — dash: a third rule for the rigs, and every rig at its release size before a candidate
+
+- **What nobody changed stands,** beside "copies agree" and "what was typed last stands". A column that had stood there from the start was emptied for everybody by two undos; all copies agreed, and nobody had typed anything in it.
+- **Every rig runs once at its release size before anything is called a candidate.** That fault was in 7 of 15,000 runs; the quick check does 400.
+
+Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives, and by `scripts/test-dash-alone.ts`.
