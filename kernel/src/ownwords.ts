@@ -59,7 +59,7 @@ const less = (a: Reg, b: Reg): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] 
 const MOST_WAS = 40, MOST_STAMPS = 8
 
 /** Somebody who had seen mine wrote on in it (`now`), and now somebody puts `theirs` there who had not seen that: mine went with it. */
-export const wentAlong = (lent: Mine | undefined, now: string | null, theirs: string | null, knew: Knew): boolean => !!lent?.v && !!theirs && !knew && !!now?.includes(lent.v) && !theirs.includes(lent.v)
+export const wentAlong = (lent: Mine | undefined, now: string | null, theirs: string | null, knew: Knew): boolean => !!lent?.v && !knew && !!now?.includes(lent.v) && !theirs?.includes(lent.v)
 
 /** One place: what I wrote there, the stamps it went out under, and what stood there before. */
 export class Mine {
