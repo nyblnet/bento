@@ -1492,7 +1492,7 @@ export class DashSync {
   keepBack(): void {
     this.own = new Map(Object.entries(this.attic))
     for (const [n, st] of Object.entries(this.stash)) for (const [k, e] of Object.entries(st)) if (k !== CM_GONE) this.own.set(`${n} ${k}`, e)
-    this.lay.clear(); this.owed.clear() // (the steps of this window know it by themselves)
+    this.lay.clear(); this.owed.clear(); this.gaveBack.clear() // (the steps of this window know it by themselves)
   }
   /**
    * A workbook that is shared for the first time starts from what it shows. What was typed and is read as something else now, or is not shown at all (beneath a lookup), is this
@@ -2482,6 +2482,8 @@ export class DashSync {
           this.replaced(c, was)
           this.dated(c)
           this.localBack.push({ sh: p.sheet, col, rids: c.rids, vals: clone(c.v), said })
+          // (somebody may be putting the column back at this moment, and not know of these rows: `layBack`)
+          if (c.rids.length <= 1000) c.rids.forEach((rid, i) => { if (was[i][1] === '' && was[i][0] <= 0) this.given_(p.sheet, rid, col, this.inOp(c, col, i, said)) })
         }
         this.rids[p.sheet] = rleCompress(flat)
         this.mintOverrides(p.sheet, p.overrides, push)
@@ -3461,7 +3463,7 @@ export class DashSync {
         this.parkVal(node, op.col, this.inOp(op, op.col, i, at))
         continue
       }
-      if (!sheet || superseded) { this.setReg(node, key, at); continue }
+      if (!sheet || superseded) { this.setReg(node, key, at); if (sheet && superseded) this.passed_(op.sh, rid, op.col, this.inOp(op, op.col, i, at), (ages ??= writtenAt(op, op.rids.length))[i]); continue }
       if (colDead) {
         // Buried HERE — but an undo may already have revived it elsewhere, and
         // this write may out-stamp that revival, in which case the replicas
@@ -4256,9 +4258,10 @@ export class DashSync {
       const r = this.reg(node, key)
       const b = this.rowNames(node, col) ? this.births[node] : undefined
       const auth = r && (!b || regNewer(r, b)) ? r : b
-      if (!auth || !regNewer(auth, birth)) continue
-      // what is parked under that very write (it may not be in the document yet), or the document if the column is here
       const ent = this.stash[node]?.[key]
+      if (!auth) continue
+      if (!regNewer(auth, birth)) { const o = this.ageOf(node, key); if (o) this.passed_(sheet.id, rid, col, ent && cmpReg(ent.r, auth) === 0 ? ent as Val : this.stoodThere(sheet, col, at, rid, auth), o); continue }
+      // what is parked under that very write (it may not be in the document yet), or the document if the column is here
       const x = ent && cmpReg(ent.r, auth) === 0 ? ent as Val : this.stoodThere(sheet, col, at, rid, auth)
       if (ent) {
         delete this.stash[node][key]
@@ -4309,6 +4312,22 @@ export class DashSync {
   private layAt(sh: string, rid: number, c: string): Val | undefined { const of = this.lay.get(sh), n = rowNode(sh, rid); return !of || this.reg(n, vKey(c)) || this.rowNames(n, c) ? undefined : of.rows.get(rid)?.get(c) ?? of.cols.get(c)?.get(rid) }
   /** …by cell, while the other of the two is still away. It is said only when both are there again: a deleted column or row is nobody's business until somebody puts it back. */
   private owed = new Map<string, { sh: string; rid: number; c: string }>()
+  /** …or what this window has put back with a row, as old as the file, and a column that comes back without it has covered: whoever put that back had not heard of the row. */
+  private given_(sh: string, rid: number, c: string, x: Val): void { if (this.gaveBack.size > 20_000) return; this.gaveBack.set(`${rowNode(sh, rid)} ${c}`, { sh, rid, c, x: clone(x) }) }
+  /** …and in two states that come together, on either side */
+  private overlooked(rdoc: DashDoc, rstate: SyncStateJSON): void {
+    const over = (n: string, k: string, r: Reg, o: Reg, doc: DashDoc, b: Reg | undefined, theirs: boolean): void => {
+      if (o[0] > 0 || o[1] !== '' || n[0] !== 'r' || !isVKey(k) || !b || !regNewer(b, r)) return
+      const sh = nodeSheet(n), rid = Number(nodeTail(n)), c = keyCol(k), t = tableOf(doc, sh), i = t?.data[c] ? rleIndex(t.rids, rid) : -1; if (!t || i < 0) return
+      const x = theirs ? this.theirs_(rstate, t, c, i, rid) : this.standing(t, c, i, rid); if (cmpReg(x.r, r) === 0 && !b[1].startsWith('000')) this.passed_(sh, rid, c, x, o)
+    }
+    const col = (n: string, k: string): string => colNode(nodeSheet(n), keyCol(k))
+    if (Object.keys(this.births).some((n) => n[0] === 'c')) this.eachAge(rstate.ages, rstate.regs, (n, k, r, o) => over(n, k, r, o, rdoc, isVKey(k) ? this.births[col(n, k)] : undefined, true))
+    if (Object.keys(rstate.births ?? {}).some((n) => n[0] === 'c')) for (const [at, { r, o }] of this.aged) { const j = at.indexOf(' '), n = at.slice(0, j), k = at.slice(j + 1); if (isVKey(k)) over(n, k, r, o, this.doc, rstate.births?.[col(n, k)], false) }
+  }
+  /** (whoever hears of both looks after it: the person of the row may be gone. A version that was put back says itself what is in the column) */
+  private passed_(sh: string, rid: number, c: string, x: Val, age: Reg): void { if (age[0] <= 0 && age[1] === '' && x.v !== null && x.v !== undefined && !this.births[colNode(sh, c)]?.[1].startsWith('000')) this.given_(sh, rid, c, x) }
+  private gaveBack = new Map<string, { sh: string; rid: number; c: string; x: Val }>()
   /** (`rids`: rows that this person puts back, whose columns are away; else the column `col`, whose rows are) */
   private layThere(doc: DashDoc, sh: string, rids: readonly number[] | null, col: string | null): void {
     const of = this.lay.get(sh), t = tableOf(doc, sh); if (!of || !t) return
@@ -4336,8 +4355,15 @@ export class DashSync {
   }
   /** Somebody else has put the other of the two back, and did not know the value. */
   private layBack(doc: DashDoc): Op[] {
-    if (!this.owed.size) return []
+    if (!this.owed.size && !this.gaveBack.size) return []
     const by = new Map<string, { sh: string; c: string; l: Array<[number, Val]> }>()
+    for (const [k, { sh, rid, c, x }] of this.gaveBack) {
+      const n = rowNode(sh, rid), r = this.reg(n, vKey(c)); if (!r || cmpReg(r, x.r) !== 0) { this.gaveBack.delete(k); continue } // (written over)
+      const b = this.births[colNode(sh, c)]; if (!b || !regNewer(b, r)) continue
+      const t = tableOf(doc, sh), i = t?.columns.some((y) => y.id === c) && t.data[c] ? rleIndex(t.rids, rid) : -1; if (!t || i < 0) continue
+      this.gaveBack.delete(k); if ((readCell(t.data[c], i) ?? null) !== null) continue
+      const e = by.get(`${sh} ${c}`) ?? { sh, c, l: [] }; e.l.push([rid, x]); by.set(`${sh} ${c}`, e)
+    }
     for (const [k, { sh, rid, c }] of this.owed) {
       const t = tableOf(doc, sh), i = t?.columns.some((x) => x.id === c) && t.data[c] ? rleIndex(t.rids, rid) : -1; if (!t || i < 0) continue
       this.owed.delete(k)
@@ -4891,6 +4917,7 @@ export class DashSync {
   }
   private mergeAll(doc: DashDoc, rdoc: DashDoc, rstate: SyncStateJSON): ApplyResult {
     const res: ApplyResult = { changed: false, structure: false }
+    this.overlooked(rdoc, rstate)
     // (one that this copy left out when it was saved comes from somebody who may know less than it did)
     const behind = Object.entries(this.vv).some(([a, n]) => a !== this.actor && n > (typeof rstate.vv?.[a] === 'number' ? rstate.vv[a] : 0))
     const poor = new Set<unknown>(Array.isArray(rstate.thin) ? rstate.thin : [])
@@ -7626,7 +7653,7 @@ export class DashSync {
     // (a new name after the inserts, which say the old one)
     if (this.look) this.mineAgain(doc)
     const all = this.late.splice(0), late = [...all.filter(({ op }) => op.op !== 'set'), ...all.filter(({ op }) => op.op === 'set')], rows = this.rowsBack(doc)
-    if (this.owed.size) rows.push(...this.layBack(doc))
+    if (this.owed.size || this.gaveBack.size) rows.push(...this.layBack(doc))
     if (this.revived.size) rows.push(...this.revive(doc))
     if (!late.length) return rows
     return [...rows, ...this.whole(doc, () => {

@@ -254,6 +254,8 @@ export class Typed {
       if (this.versions(x).some((o) => [...this.all.values()].some(({ o: q }) => q.a === x.r[1] && q.op === 'cell' && q.sh === x.sheet && q.col === x.col && q.rids.includes(x.rid) && (q.saw ?? []).flatMap(([n, l, a]: any) => Array.from({ length: n }, () => `${l} ${a}`))[q.rids.indexOf(x.rid)] === `${o.l} ${o.a}`))) continue
       const bare = is === null && col.kind === 'link' && Array.isArray(x.v) && x.v.length > 0
       if (!bare && (shown === typed || (col.kind === 'multi' && Array.isArray(is) && shown.split(', ').join() === each(typed)) || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed))) continue
+      // (what is shown is what somebody typed there later, over which a version was put for a while)
+      if (!x.start && this.said.some((y) => y.put?.size && !y.gone && y.sheet === x.sheet && y.col === x.col && y.rid === x.rid && newer(y.r, x.r) && this.text(w, t, col, y.v) === shown)) continue
       // (it was made choices and is text again: each choice is there once, docs/dash-release.md. Or records were made text and links again, and another record has the same name)
       const been = (kind: string | null): boolean => [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && (o.v ?? null) === kind && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)), names = (q: any): string[] => [...this.called(w, x.sheet, q)].filter(Boolean)
       if (typed !== '' && each(shown) === each(typed) && been('multi')) continue
