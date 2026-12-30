@@ -1386,6 +1386,8 @@ export class DashSync {
   }
   /** By cell: what was beneath when this window made another kind of a lookup, which empties the column, and the edit that said so. Taken back, it is beneath again. */
   private cleared = new Map<string, { x: Val; r?: Reg }>()
+  /** By cell: what was beneath a lookup before an undo wrote there, for each such undo. The step that takes it back has seen only that the cell showed nothing. */
+  private unseen = new Map<string, Array<{ x: Val; r: Reg }>>()
   /** …but where somebody had typed over it when it was taken back: once they take that back too, what they come upon is this emptiness, which nobody means any more (`revive`). */
   private revived = new Map<string, { sh: string; rid: number; c: string; x: Val; r: Reg }>()
   /** Lookups that this person made and took back. If one is a lookup all the same, as a colleague's undo at that moment made it one again, another kind shows the values and does not empty it. */
@@ -1509,7 +1511,7 @@ export class DashSync {
     }
     const doc = this.doc as unknown as Record<string, unknown>, regs = this.regs[DOC_NODE] ?? {}
     for (const k of Object.keys(regs)) { const [of, name] = [k.slice(0, k.indexOf('.')), k.slice(k.indexOf('.') + 1)]; const bag = doc[of]; if (k.includes('.') && !(typeof bag === 'object' && bag !== null && Object.hasOwn(bag, name))) delete regs[k] }
-    this.cleared.clear(); this.revived.clear()
+    this.cleared.clear(); this.unseen.clear(); this.revived.clear()
   }
 
   /** What was deleted is in nothing that leaves this window: no file, no invite, and not what somebody who joins is sent
@@ -2250,7 +2252,7 @@ export class DashSync {
         // (in a lookup the step knows only that nothing was shown before it: taken back, what was beneath is beneath again)
         const covers = this.undoing && keepsNone(tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col)) ? p.rids.map((rid) => this.beneath_(p.sheet, rid, p.col)) : []
         const o = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.col, rids: p.rids.slice(), v: clone(p.v), ...(this.remade?.has(`${p.sheet} ${p.col}`) ? this.heardOf() : {}), ...(old ? { from: runsOf(old), back: runsOf(has.map((x): Reg => (x[1].split('!')[0] === this.actor ? [x[0], this.actor] : [0, '']))) } : sawOf(has, this.actor)) })
-        covers.forEach((x, i) => { if (x) this.cleared.set(`${nodes[i]} ${k}`, { x: clone(x), r: [o.l, o.a] }) })
+        covers.forEach((x, i) => { if (x) { const at = `${nodes[i]} ${k}`; this.unseen.set(at, [...(this.unseen.get(at) ?? []).slice(-UNDOS_KEPT), { x: clone(x), r: [o.l, o.a] }]) } })
         nodes.forEach((n) => this.setReg(n, k, [o.l, o.a]))
         const said = ops[ops.length - 1] as CellOp // (with what it says of its type and its records)
         this.takesBack(said)
@@ -6866,8 +6868,10 @@ export class DashSync {
         if (news.has(rid)) return [[rid, this.readsAs(this.standing(t, c, i, rid), to) ?? null]]
         // (a lookup wrote nothing: what is beneath it is what there is. And a step that was made while the column was one has seen only that it shows nothing)
         if (v === null && (keepsNone(col) || unseen)) {
-          if (keepsNone(col) && m.back) return [] // (another kind of a lookup, done again: it empties the column again)
-          const x = this.readsAs(this.standing(t, c, i, rid), to) ?? null; if (x !== null) return [[rid, x]]
+          const at = this.standing(t, c, i, rid), x = this.readsAs(at, to) ?? null
+          // (another kind of a lookup, done again: it empties the column again, of what it had emptied, and not of what somebody has typed since)
+          if (keepsNone(col) && m.back) return x === null || same(this.cleared.get(`${n} ${vKey(c)}`)?.x.v ?? null, at.v ?? null) ? [] : [[rid, x]]
+          if (x !== null) return [[rid, x]]
         }
         // (`step`: what stands there is what this very step made of a value, also when a colleague wrote over it and took that back: `whose`)
         // (`since`: somebody else's undo has put this person's own older value back there after the step, which knows only what stood there before that)
@@ -6901,9 +6905,9 @@ export class DashSync {
     }
     /** …and a value that was written while the column was a lookup gives way to the one before it, which the step has not seen */
     const covered = (sh: string, c: string, rid: number): unknown => {
-      const n = rowNode(sh, rid), e = this.cleared.get(`${n} ${vKey(c)}`), col = tableOf(doc, sh)?.columns.find((x) => x.id === c)
-      // (…or it is of the very step that is taken back, whatever has come over it since)
-      return e?.r && col && (cmpReg(e.r, this.reg(n, vKey(c)) ?? [0, '']) === 0 || ([m.actor, this.actor].includes(byOf(e.r)) && whenOf(e.r) >= m.from && whenOf(e.r) <= m.l)) ? clone(keepsNone(col) ? e.x.v : this.readsAs(e.x, col)) ?? null : null
+      // (only of the very step that is taken back, whatever has come over it since: what a step before it saw was so)
+      const e = this.unseen.get(`${rowNode(sh, rid)} ${vKey(c)}`)?.filter(({ r }) => [m.actor, this.actor].includes(byOf(r)) && whenOf(r) >= m.from && whenOf(r) <= m.l).pop(), col = tableOf(doc, sh)?.columns.find((x) => x.id === c)
+      return e && col ? clone(keepsNone(col) ? e.x.v : this.readsAs(e.x, col)) ?? null : null
     }
     // (…and so does a column, which may have been a lookup when it was deleted)
     const deep = (p: Extract<Patch, { op: 'addColumn' }>): { data?: ColumnData } => {
@@ -7725,7 +7729,8 @@ export class DashSync {
     const shown = this.names(), cx = (): Codec => new Codec(this.lines, asTable(shown, s, [...beside, ...to.columns]))
     const column = (c: Column): Column => (typeof c.formula === 'string' ? { ...c, formula: cx().decProp(s.id, formulaKey(c.id), c.formula).v as string } : c)
     for (const o of late) {
-      if (o.a === this.actor) continue
+      // (this window's own is in the step; but not what somebody else had typed, and this window has only passed on)
+      if (o.a === this.actor && !(o.op === 'cell' && o.re && o.from?.length && o.from.every(([, , a]) => a !== '' && a.split('!')[0] !== this.actor))) continue
       if (o.op === 'cell') { const on = to.data[o.col] ? o.rids.flatMap((r, i) => (rleHas(to.rids, r) ? [i] : [])) : []; if (on.length) applyPatch(doc, { op: 'setCells', sheet: s.id, col: o.col, rids: on.map((i) => o.rids[i]), v: on.map((i) => clone(this.readsAs(this.inOp(o, o.col, i), to.columns.find((c) => c.id === o.col)) ?? null)) }) }
       else if (o.op === 'ovr') o.keys.forEach((k, i) => {
         const col = k.slice(0, k.indexOf(':'))
