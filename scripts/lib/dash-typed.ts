@@ -207,6 +207,9 @@ export class Typed {
       if (!t || !col || col.formula || !d) continue
       // (two windows of this rig have put in a column under one id, by chance: it is another column)
       if ([...this.all.values()].some(({ o, undo }) => o.op === 'ins' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && !undo && !o.re && !o.hv && newer([o.l, o.a], x.r))) continue
+      // (…or whoever typed it took that column out themselves, and then somebody put in a new one that got the same id)
+      const node = `c\u001f${x.sheet}\u001f${x.col}`, edits = [...this.all.values()], own = edits.find(({ o }) => o.op === 'del' && o.n === node && o.a === x.r[1] && newer([o.l, o.a], x.r))
+      if (own && edits.some(({ o, undo }) => o.op === 'ins' && o.n === node && !undo && !o.re && !o.a.startsWith('000') && newer([o.l, o.a], [own.o.l, own.o.a]))) continue
       const i = t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(x.rid); if (i < 0) continue
       const is = (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null, shown = this.text(w, t, col, is), typed = this.text(w, t, col, x.v)
       // (a text among choices is the choices that it says, each of them once)

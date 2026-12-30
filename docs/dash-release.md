@@ -28,7 +28,8 @@ list of August is done but for the points below; it is in this file's history.
 - **Two people type in the same cell at the same moment, or while one of them is away.** One value stands, the same for both, and it is not always the later one: no clock is asked. The other person is told what they had
   written, and can put it back with one click. For cells of a spreadsheet and names of columns only while that window is open.
 - **An earlier version put back while others are away.** Whoever wrote in the same place unheard is told, but for two cases. They hear of it by a state of the room alone, which knows both values (63 of 50,000
-  random lives that put versions back all the time). Or several people take several steps around it: a version put back and undone, then another one, each unheard of the other (36 of 50,000).
+  random lives that put versions back all the time). Or several people take several steps around it: a version put back and undone, then another one, each unheard of the other (36 of 50,000). After 0.3.0: `VERS=0.05 STEPS=140 SEED_ONLY=…` with 900020058, 900040648, 900080480,
+  900140470, 900160066, 900200122, 900220017, 900260174, 900280414 in `test-dash-sync-apart.ts --lives`.
 - **Sharing stopped, and the state does not fit into the file** (16 MB): what is typed then reaches nobody once the file has been closed. The notice about the full file does not say that.
 - **Sharing stopped, and “Go live” pressed without a connection,** then saved and closed: if the room has gone by the time it is live, who wrote in the same place is not told.
 - **A history of changes over 16 MB** (hundreds of thousands of rows written or brought back) is not in the file any more. What nobody else has yet still is. The person is told once, and to save a new workbook and share that: whoever opens the file later may see something else than the others.
