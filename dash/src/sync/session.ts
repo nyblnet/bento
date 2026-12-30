@@ -212,6 +212,8 @@ export class SyncSession {
   /** Others may have this workbook: it is shared, or it was, and was stopped. Then what is done here is kept so that it can reach them when it is live again. */
   get onceShared(): boolean { return this.wasShared || collabOf(this.store.doc)?.on === true }
   private wasShared = false
+  /** the room has been read since this file was opened */
+  private wasLive = false
 
   /** What a file says of its formulas is looked through while nobody does anything, a few milliseconds at a
    *  time: the first key in a file of a hundred thousand of them waited for all of it. */
@@ -231,6 +233,7 @@ export class SyncSession {
     this.explicitShare = false
     if (!doc.collab) void this.ensureCollab()
     const saved = this.savedState(doc)
+    this.wasLive = false
     this.sinceStopped = saved && collabOf(doc)?.on === false ? { had: saved.had ?? { ...saved.vv }, ...(saved.ver ? { ver: saved.ver } : {}) } : {}
     this.wasShared = !!saved || (!!collabOf(doc) && collabOf(doc)!.on !== false)
     // it belongs in the file; here, `state` is the one that is kept up to date
@@ -600,7 +603,8 @@ export class SyncSession {
       this.emitNotice({ code: 'patch-refused', permanent: true, ops: patches.length - list.length })
     }
     if (!list.length) return list
-    if (this.inRoom() && !this.replaying) this.sinceStopped = {} // (they have heard of more by now)
+    // (they have heard of more by now, also when they have stopped again; of the version the others have heard only when it is live)
+    if (this.wasLive && !this.replaying) this.sinceStopped = this.inRoom() || !this.sinceStopped.ver ? {} : { ver: this.sinceStopped.ver }
     this.edited = true
     this.begin()
     const ops = this.state.local(doc, list)
@@ -1503,6 +1507,7 @@ export class SyncSession {
    * only its state still tells of them.
    */
   onRelayReady(seen: Set<string>, whole = false): boolean {
+    this.wasLive = true
     const held = this.held
     this.held = null
     if (whole) { this.stored.clear(); this.roomHas = {} }
