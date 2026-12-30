@@ -240,6 +240,11 @@ once somebody else has worked in the new version.
 **Deleted before the workbook was shared** is nobody else's business. When sharing begins, what this
 window keeps of deleted rows and sheets is marked (`keepBack`): it serves the undo here, and is in no
 file and no message. Undoing such a delete puts the sheet in, for everybody.
+**The first share starts from what the workbook shows.** What lies beneath a lookup that was made before, what was typed where a type shows something else now, and the names of measures
+and defined names that are gone are this window's own too (`keepBeneath`): the steps know them, and send them if they are taken back. The edits up to the first share go to nobody:
+whoever gets the workbook gets its state, as from a file that was closed and opened again (`SyncSession.keepBack`). Whether it was ever shared is asked of its keys (`neverShared`); a second window on
+this computer, which goes live with the first, has those of the first share by then and remembers what it had before (`firstTime`).
+Rig: `scripts/test-dash-put-away.ts`, a word for each thing that can be put away.
 
 **What was on a deleted sheet leaves no window** (2026-12-25). It is in no file, no invite, no view-only copy and
 not in what somebody who joins is sent (`toJSON`, `withoutSheets`). That there was a sheet with that id, and which
@@ -632,6 +637,15 @@ What stands for a value that is missing (`notHere`) is read like the others, but
 Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the end the newest of it is what the cell shows, or its writer was told. It runs in
 `test-dash-value-age.ts`, `test-dash-short-steps.ts` and the lives of `test-dash-sync-apart.ts`.
 
+0. **What nobody changed stands.** A cell of the starting tables that nobody typed in, cleared or deleted, or where all of that was taken back, says in the end what it said, or what the type and
+   the kind of its column make of it (`begins` in the same rig). Without this rule a whole column could go empty in every copy, and both other rules were content.
+   A lookup and a rollup show nothing of what is in the column, and write nothing: it stays beneath, unseen (`keepsNone` in `value.ts`, `asTyped`), in the saved file too. Whoever takes the kind back sees it
+   again, with what others typed or took back meanwhile. Whoever makes another kind of it by choice has an empty column before them, and so it is written (`readOnly_`), until they take that back (`cleared`).
+   A lookup that its maker has taken back, or could not as somebody had changed the column since, shows the values under another kind and does not empty them (`tookBack`).
+   What somebody types into the emptied column, and takes back after the choice was, comes upon an emptiness that nobody means any more: who had made the choice says the value again (`revive`). A step that was
+   made while the column was a lookup knows of a cell only that it showed nothing (`unseen`).
+   A value that no edit has, only the file, would be lost where a row and a column that were both deleted cross, when one person puts back the row and another the column. So it is said, as
+   old as the file, once both are there again, and not before: by whoever puts the second one back, or by who had put back the first (`layOf`, `layThere`, `layBack`).
 1. **A type or a kind says how a column is read, and writes nothing** (`readOnly_`, `mintRead`). It goes out as that word. With it go only the cells that nobody else would read as
    they are at their author: a day in the order of the author's language, and the records of links, which only the author can say. A text among choices is the choices that it says.
 2. **Such a value is just newer than what it was made of** (`on`; `just`): its stamp sorts after that one and before every other. So what somebody typed
@@ -639,6 +653,8 @@ Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the
 3. **An undo is as old as what it puts back** (`from`) **and says what it takes back** (`back`). What a colleague typed under the value that is taken back shows again (`beneath`). Whoever hears
    later of a value that was taken back, in somebody else's undo or in an old file, reads what stands instead (`withdrawn`, `takeOut`), by itself and at once. Only the writer of a value can take it back. A state and a file say it too, never with a value that was itself taken back. Where somebody
    has typed since they say only that it was (`taken`: which cell, which stamp), and neither what was taken back nor what stood there: whoever comes to need that asks for it, as for any value that is missing (`gaps`), and that the cell is empty is an answer. It is said for rows, columns and datasets that are deleted, too, since somebody who has not heard of the undo may bring them back; of a deleted dataset without the column, whose id may be made from its name (a stamp is of one edit, and that is of one column), also in the edits of it that a file keeps for later (`un`). An undo is remembered as one thing, never cell by cell with a limit of cells (`undone.ts`): each copy forgot others first, and they stayed different. A state says all of them, as rows in runs; of more than 20,000 cells what stands instead is asked for. Whoever answers says how old the value is, and one that was itself taken back is no answer: it is asked for again. Done again it is new. A row that is put back says what is in it as cells, each with its age, as a column does, and never in the insert, which is new: whoever hears of it needs nobody who deleted it to know what was taken back or typed over meanwhile. An undo that finds a colleague's value there, because the one before it brought that back, leaves it. An undo of a value whose row or column is deleted at that moment is refused, and says so: the value is there when the row is back.
+   Whether a cell still holds what a step made of it is asked by the whole stamp: a value that the step only read anew has the step in the second part of it, not in its count (`step` in `asTypedNow`, `whose`).
+   Asked by the count alone, somebody who took back a type after a colleague had written there and taken that back left the cells as they were, a whole column of them empty.
 4. **What I typed, and what somebody who had not heard of it has covered with an older state, my window writes again** (`mine`, `mineAgain`): a row, a column or a dataset that is
    put back, an undo. It says how far its author had heard (`hv`, in a state `knew`). It comes to rest by four rules: only what its own person typed; into what is there by now;
    only over what had not heard of it; never over what another person typed. The person's own file says which cells they typed in, by stamp and without the values, so it holds after closing and opening:

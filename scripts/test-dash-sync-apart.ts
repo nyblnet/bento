@@ -804,7 +804,7 @@ console.log('\nrandom lives')
       if (live.length && flat.length) return w.commit({ op: 'setOverrides', sheet: t.id, keys: [`${pick(live as any[]).id}:${pick(flat)}`], v: [rnd() < 0.5 ? { bold: true } : { v, why: 'w' }] })
     }
     open(start)
-    ages.forget(); typed.forget(); unsound = ''
+    ages.forget(); typed.forget(); typed.begins(start); unsound = ''
     let broke = ''
     /** a number that stands as a text among numbers, in the spelling that a change of type writes: in no sum (test-dash-number-texts.ts) */
     const asText = (w: any): string | null => { for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) if (['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi') { const d = t.data[c.id], v = (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: any) => { if (typeof v !== 'string') return false; const x = reads(v, c.type); return typeof x === (c.type === 'bool' ? 'boolean' : 'number') && String(x) === v }); if (v !== undefined) return `${t.id} ${c.id}: ${JSON.stringify(v)} is a text in a column of the type ${c.type}` } return null }

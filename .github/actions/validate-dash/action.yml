@@ -429,6 +429,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-doors.ts
 
+    - name: dash, the first share starts from what the workbook shows
+      shell: bento-step {0}
+      run: node scripts/test-dash-put-away.ts
+
     - name: dash, silence after the last act (three and four people, clocks apart)
       shell: bento-step {0}
       run: node scripts/test-dash-rest.ts

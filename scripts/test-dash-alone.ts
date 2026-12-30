@@ -61,7 +61,7 @@ const retype = (s: Any, t: string): Any[] => { const l: Any[] = []; setColumnTyp
 const type = (t: string): Act => ({ say: `type ${t}`, do: (s) => (!col(s) || (!col(s).kind && col(s).type === t) ? null : [...(col(s).kind ? kindPatches(s.doc, sheet(s, 'o'), col(s), null) : []), ...(col(s).type === t ? [] : retype(s, t))]) })
 const row = (s: Any, i: number, id = 'o'): number => { const l = rids(sheet(s, id)); return l[i % l.length] }
 const type_ = (at: number, v: Any, pick: number): Act => ({ say: `cell ${at} ${JSON.stringify(v)} ${pick}`, do: (s) => { const t = sheet(s, 'o'), c = col(s); if (!c || c.formula || c.kind === 'lookup' || c.kind === 'rollup') return null; const cl = rids(sheet(s, 'cl'))
-  return c.kind === 'link' ? setLinkPatches(s.doc, t, c, row(s, at), cl.filter((_, i) => pick >> i & 1)) : [{ op: 'setCells', sheet: 'o', col: 'c', rids: [row(s, at)], v: [c.kind === 'multi' ? ['Ada', 'B', 'x'].filter((_, i) => pick >> i & 1) : v] }] } })
+  return c.kind === 'link' ? setLinkPatches(s.doc, t, c, row(s, at), cl.filter((_, i) => pick >> i & 1)) : [{ op: 'setCells', sheet: 'o', col: 'c', rids: [row(s, at)], v: [c.kind === 'multi' ? ((l) => (l.length ? l : null) /* (as the picker, a paste and Delete write it: nothing chosen is an empty cell) */)(['Ada', 'B', 'x'].filter((_, i) => pick >> i & 1)) : v] }] } })
 let fresh = 7000
 const act = (R: () => number): Act => {
   const pick = <T,>(l: readonly T[]): T => l[Math.floor(R() * l.length)], x = R(), i = Math.floor(R() * 4), n = ++fresh
@@ -153,6 +153,16 @@ console.log('\nTwo at one moment: what it should be, not only the same')
   two('names made links, and at that moment an address column by a colleague: whoever is later, the names or the links', START[0](), (a, b) => { does(a, kind('link')); does(b, kind('url')) }, { ann: ['Ada', 'Bo, Cy', 'x', null], bob: [[1], [2, 3], 'x', []] })
   two('numbers made links while a colleague makes them money: no record is linked', START[1](), (a, b) => { does(a, kind('link')); b.c({ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: 'money' } }) }, ['2', '1', '5', []])
   two('numbers made links while a colleague makes them money, and the links taken off: text, which can be made money again', START[1](), (a, b, say) => { does(a, kind('link')); late(b, 3); b.c({ op: 'setColumn', sheet: 'o', col: 'c', patch: { type: 'money' } }); say(); does(a, kind(null)); say(); if (col(a.store).type !== 'text') return; does(b, type('money')) }, [2, 1, 5, null])
+  // (what nobody changed stands: both columns were empty for everybody once, or the cell where the two cross)
+  const z = (p: Any): void => { p.store.undo() }, types = (p: Any, rid: number, v: Any): void => p.c({ op: 'setCells', sheet: 'o', col: 'c', rids: [rid], v: [v] }), noCol = (p: Any): void => p.c({ op: 'removeColumn', sheet: 'o', col: 'c' }), noRow = (p: Any): void => p.c({ op: 'deleteRows', sheet: 'o', rids: [2] })
+  two('a cell typed and taken back while a colleague makes a lookup, and the other way round: what was there', START[0](), (a, b, say) => { types(a, 4, '2'); say(); z(a); does(b, kind('lookup')); say(); z(b); does(a, kind('lookup')); say(); z(a) }, ['Ada', 'Bo, Cy', 'x', null])
+  two('typed while a colleague makes a lookup of the column, who takes that back: what was typed', START[0](), (a, b, say) => { types(a, 2, 'new'); does(b, kind('lookup')); say(); z(b) }, ['Ada', 'new', 'x', null])
+  two('typed twice in an empty cell, a colleague makes a lookup, both taken back, and the lookup too: empty', START[0](), (a, b, say) => { types(a, 4, 'one'); types(a, 4, 'two'); say(); does(b, kind('lookup')); say(); z(a); z(a); say(); z(b) }, ['Ada', 'Bo, Cy', 'x', null])
+  two('the same, and done again both: the second', START[0](), (a, b, say) => { types(a, 4, 'one'); types(a, 4, 'two'); say(); does(b, kind('lookup')); say(); z(a); z(a); say(); z(b); say(); a.store.redo(); a.store.redo() }, ['Ada', 'Bo, Cy', 'x', 'two'])
+  two('a lookup made one of plain text, by choice: empty for both, and as it was when both steps are taken back', START[0](), (a, b, say) => { does(a, kind('lookup')); say(); does(a, kind(null)); say(); if (!is(b).every((x: Any) => x === null)) return types(b, 1, 'NOT EMPTY'); z(a); say(); z(a) }, ['Ada', 'Bo, Cy', 'x', null])
+  two('links under a lookup that a colleague makes and takes back: the same records', START[5](), (a, b, say) => { const was = JSON.stringify(is(a)); does(b, kind('lookup')); say(); z(b); say(); if (JSON.stringify(is(a)) !== was || JSON.stringify(is(b)) !== was) types(a, 1, 'NOT THE SAME') }, is({ sh: (id: string) => START[5]().sheets.find((x: Any) => x.id === id), store: { doc: START[5]() } }))
+  two('a column deleted, back while a colleague deletes a row, deleted again, the row back, the column back: all of it', START[0](), (a, b, say) => { noCol(a); say(); z(a); noRow(b); say(); noCol(a); say(); z(b); say(); z(a) }, ['Ada', 'Bo, Cy', 'x', null])
+  two('a row deleted, back while a colleague deletes the column, deleted again, the column back, the row back: all of it', START[0](), (a, b, say) => { noRow(a); say(); z(a); noCol(b); say(); noRow(a); say(); z(b); say(); z(a) }, ['Ada', 'Bo, Cy', 'x', null])
   two('a row with choices deleted, the column made links by a colleague, and the row back: its text is there', START[6](), (a, b, say) => { a.c({ op: 'deleteRows', sheet: 'o', rids: [2] }); say(); does(b, kind('link')); say(); a.store.undo() }, [[1], [1, 2], 'x', []])
   // (the records were deleted once and are back: they had their names when the edits were made)
   const again = (p: Any): void => { p.c({ op: 'deleteRows', sheet: 'cl', rids: [1, 2] }); p.store.undo(); p.c({ op: 'setSheet', id: 'cl' }); p.store.undo() }
@@ -195,7 +205,9 @@ console.log('\nAt random')
 for (const [turns, what] of [[false, 'by one person: with sync, for a colleague and by the state'], [true, 'by two who take turns: for both of them and by the state']] as Array<[boolean, string]>) {
   refused = places = 0
   const bad: string[] = [], N = turns ? Math.ceil(RUNS / 2) : RUNS, FROM = ONLY || (turns ? SEED + 2e8 : SEED)
-  for (let n = FROM; n < (ONLY ? ONLY + 1 : FROM + N); n++) {
+  // (…and those that were wrong once: a whole column was empty after a colleague's undo and one's own; a lookup deleted and back)
+  const ONCE = ONLY ? [] : turns ? [200000859, 200001206, 200004850, 200005745, 200006307, 200014476, 200012213, 200009148] : [1537, 1595, 1718, 4895, 6080, 18705, 19835, 4390, 22884, 24996]
+  for (const n of [...ONCE, ...Array.from({ length: ONLY ? 1 : N }, (_, i) => FROM + i)]) {
     const { R } = dice(n), i = Math.floor(R() * START.length); let acts = Array.from({ length: ACTS }, () => act(R)), how = run(START[i](), acts, turns)
     if (!how) continue
     for (let k = 0; k < acts.length;) { const less = acts.filter((_, j) => j !== k), h = run(START[i](), less, turns); if (h) { acts = less; how = h; k = 0 } else k++ }

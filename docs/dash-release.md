@@ -32,7 +32,7 @@ list of August is done but for the points below; it is in this file's history.
   900140470, 900160066, 900200122, 900220017, 900260174, 900280414 in `test-dash-sync-apart.ts --lives`.
 - **Sharing stopped, and the state does not fit into the file** (16 MB): what is typed then reaches nobody once the file has been closed. The notice about the full file does not say that.
 - **Sharing stopped, and “Go live” pressed without a connection,** then saved and closed: if the room has gone by the time it is live, who wrote in the same place is not told.
-- **A history of changes over 16 MB** (hundreds of thousands of rows written or brought back) is not in the file any more. What nobody else has yet still is. The person is told once, and to save a new workbook and share that: whoever opens the file later may see something else than the others.
+- **A history of changes over 16 MB** (hundreds of thousands of rows written or brought back; a lookup or a rollup in a table of 100,000 rows brings it nearer, about 6 MB for the first) is not in the file any more. What nobody else has yet still is. The person is told once, and to save a new workbook and share that: whoever opens the file later may see something else than the others.
 - **Links, undone in a large column:** making 100,000 rows links takes about two seconds, taking that back 1.4.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in
@@ -88,9 +88,21 @@ For after 0.3.0:
   before the step, it seems). No place in the app makes such a step; a script could.
 - First: when two copies are merged by their states alone, a new name and a new type of a column can be lost to a colleague's change of type that was
   taken back (above, “merged without their edits”). It is something a person did that is gone without a word.
+- With that, the edits that go out twice after the last act, by the two ways that stand side by side: life 32136 of `test-dash-rest.ts` says 169 where 150 are expected. Then none may say more than three for each person and place again.
 - Also first: what somebody typed in a row that was deleted and brought back meanwhile (the first of the known limits above). To begin with the
   notice in the two silent cases; then their own window writes it again. For that the edit that puts a row back has to say what its author had heard (`hv`),
   as that of a column does.
+- A text made choices and text again by somebody (not undone) loses repeated phrases. A long text read back as text should be as it was typed.
+- Before a column becomes a lookup or a rollup, the form should say that its own values are put away until that is undone, and that another kind chosen instead leaves the column empty.
+- A text like `2024-03-01 14:00, x` is made the date 2024-03-01 by the type "date", without a word about the rest. It should be left as it is and counted among what cannot be read.
+- A version that was put back and undone by somebody else, and whose value a third person passes on without having heard of the undo: a value typed before it is gone (`VERS=0.05 STEPS=140 SEED_ONLY=960071102`, 1 of 50,000 lives with versions).
+- A version put back from a file that was opened again after a row of a spreadsheet had been deleted: what somebody had typed in that row comes back with it, also where the version had an empty cell. Everybody sees the same.
+- A link made plain text goes on showing the name of a record that is deleted afterwards, the same in every copy, where the rig expects an empty cell (1 of 20,000 random lives, `SEED_ONLY=142903141224 STEPS=140`; also before 30 December).
+- Somebody types in the very moment in which another person, whose sharing was stopped, goes live again, and that person then writes over it on purpose: a notice too many (about 3 in 100 of just that case). Nothing is lost.
+- What is beneath a lookup is written cell by cell in the state: 100,000 rows of short text with one lookup make a file of 10 MB instead of 4.4, with two 13 MB. A packed form would do.
+- "Text to columns" in a shared dataset: the values reach everybody, the record of how they were made (`steps`) stays with whoever split. A table on a spreadsheet then grows by typing below it for the others and not for them.
+- A notice about a link says the number of the record and not its name (`yours`, `theirs` in `clash.ts`; `said` in `crdt.ts`).
+- Two more places compare a link's numbers with a text by their bare words, and so may leave out a notice: `applyCell` (a column that is put in again) and `notThere`, both in `sync/crdt.ts`.
 - A quiet mark at a cell whose newest value is known to be missing and that nobody can give, the same for all.
 - A percent or a duration made text should be what the cell showed (`12%`, `1:30`), by the reader's locale; it is `0.12` and the number of
   seconds now. Both together: text is read back the right way since 0.3.0, so nothing is lost by it.

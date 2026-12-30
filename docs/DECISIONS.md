@@ -25620,3 +25620,21 @@ Guarded by `scripts/test-dash-doors.ts`, `scripts/test-dash-restore-browser.mjs`
 - An undo of "Start from scratch" is refused, as any undo of a sheet that was replaced, also when what somebody else has in the new one was written before it and heard of since.
 
 Guarded by `scripts/test-dash-doors.ts` and `scripts/test-dash-sync-apart.ts`.
+
+## 2026-12-30 — dash: a third rule for the rigs, and every rig at its release size before a candidate
+
+- **What nobody changed stands,** beside "copies agree" and "what was typed last stands". A column that had stood there from the start was emptied for everybody by two undos; all copies agreed, and nobody had typed anything in it.
+- **Every rig runs once at its release size before anything is called a candidate.** That fault was in 7 of 15,000 runs; the quick check does 400.
+
+Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives, and by `scripts/test-dash-alone.ts`.
+
+## 2026-12-30 — dash: a lookup and a rollup write nothing into the cells
+
+- **What was in the column stays beneath, unseen,** as under any kind that cannot show a value. They wrote "empty" into every cell, and an undo between two people had to give all of it back; each mend of that left another way to empty the column.
+- **Another kind chosen for a lookup, without undo, leaves an empty column,** as in a workbook that is not shared.
+- **So the values are still in the file of a column that is a lookup now.** "Save as new workbook…" makes one without.
+- **The first share starts from what the workbook shows,** and without the edits before it. What was deleted, emptied or made something else before is this window's own. Its undo may bring it back, and then what it shows goes out.
+- **A lookup whose maker took it back, or was refused that,** gives its values back when another kind is chosen: they are never out of reach.
+- **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
+
+Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).

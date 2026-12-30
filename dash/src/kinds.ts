@@ -208,7 +208,8 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
 
   // 2. clear what a derived kind would hide (nothing to clear on an inverse)
   const nextDerived = isDerivedKind(kind)
-  if (nextDerived && t.data[col.id] && n) {
+  // (one that is one already keeps none: cleared again, that was an edit of every cell, newer than what an undo of the first gives back)
+  if (nextDerived && t.data[col.id] && n && !(isDerivedKind(col.kind) && values().every((v) => v === null))) {
     out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: Array(n).fill(null) })
     current = Array(n).fill(null)
   }
