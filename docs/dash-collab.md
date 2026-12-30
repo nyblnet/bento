@@ -633,8 +633,11 @@ Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the
 `test-dash-value-age.ts`, `test-dash-short-steps.ts` and the lives of `test-dash-sync-apart.ts`.
 
 0. **What nobody changed stands.** A cell of the starting tables that nobody typed in, cleared or deleted, or where all of that was taken back, says in the end what it said, or what the type and
-   the kind of its column make of it (`begins` in the same rig). Without this rule a whole column could go empty in every copy, and both other rules were content. A lookup and a rollup keep no values: whoever
-   makes one of a column clears it, until they take that back. Taken back, every cell is said that it had emptied, also one that shows its value already (`emptied` in `readOnly_`). Made once more of a lookup, it clears nothing.
+   the kind of its column make of it (`begins` in the same rig). Without this rule a whole column could go empty in every copy, and both other rules were content.
+   A lookup and a rollup show nothing of what is in the column, and write nothing: it stays beneath, unseen (`keepsNone` in `value.ts`, `asTyped`), in the saved file too. Whoever takes the kind back sees it
+   again, with what others typed or took back meanwhile. Whoever makes another kind of it by choice has an empty column before them, and so it is written (`readOnly_`), until they take that back (`cleared`).
+   A value that no edit has, only the file, would be lost where a row and a column that were both deleted cross, when one person puts back the row and another the column. So whoever puts one of them back says it, as
+   old as the file, while the other is still away (`layOf`, `layThere`).
 1. **A type or a kind says how a column is read, and writes nothing** (`readOnly_`, `mintRead`). It goes out as that word. With it go only the cells that nobody else would read as
    they are at their author: a day in the order of the author's language, and the records of links, which only the author can say. A text among choices is the choices that it says.
 2. **Such a value is just newer than what it was made of** (`on`; `just`): its stamp sorts after that one and before every other. So what somebody typed

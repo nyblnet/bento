@@ -67,9 +67,15 @@ export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayR
 /** A text among choices is the choices that it says. (Among links it stays the text it is: which record is meant, only who made them links has said) */
 export const choices = (v: unknown): string[] | null => { const l = optionsIn(wordOf(v)); return l.length ? l : null }
 
+/** A lookup and a rollup show what is elsewhere. What was in the column stays, unseen, as under any kind that cannot show a value: whoever takes the kind back sees it again.
+ *  They wrote “empty” into every cell, and each undo between two people had to give all of it back, which went wrong in five ways on 2026-12-30. */
+export const keepsNone = (col: Pick<Column, 'kind'> | undefined): boolean => col?.kind === 'lookup' || col?.kind === 'rollup'
+/** Does a value read the same in both? */
+export const readsLike = (a: Pick<Column, 'type' | 'kind'>, b: Pick<Column, 'type' | 'kind'>): boolean => typeIn(a) === typeIn(b) && isList(a) === isList(b) && keepsNone(a) === keepsNone(b)
 /** What stands in the column as it is now. `called`: what this record is called there, if it has a name (`DashSync.nameOf`). */
 export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, called: (to: string, rid: number) => string | undefined): unknown {
   if (x.v === null || x.v === undefined || !col) return x.v
+  if (keepsNone(col)) return null
   const type = typeIn(col)
   if (Array.isArray(x.v)) {
     // (once the column is no link, nobody can tell from the numbers which records they are: their names. A list of choices is text as it is)

@@ -29,7 +29,7 @@ const real = Math.random, warn = console.warn; if (!ONLY) console.warn = () => {
 const apart: string[] = [], texts: string[] = [], gone: string[] = [], typed = new Typed(); let acted = 0
 const text = (w: any): string => { const c = C(w), d = T(w).data.b; return c ? `${c.kind ?? c.type} ${JSON.stringify(d?.enc === 'dict' ? d.idx.map((i: any) => (i === null ? null : d.dict[i])) : d?.v)}` : 'no column' }
 // (…and those that were wrong once: a link to record 3 taken for the text "3"; a value whose writer is told; a lookup taken back, and what had stood there from the start was gone)
-const ONCE = ONLY || PEOPLE !== 2 || GONE ? [] : [28654, 169571, 1014551, 1008148, 1022380, 1031860, 1005306]
+const ONCE = ONLY || PEOPLE !== 2 || GONE ? [] : [28654, 169571, 1014551, 1008148, 1022380, 1031860, 1005306, 2023325, 2027229, 2023827, 2036611, 2038496]
 const MORE = ONLY || FROM !== 1 ? 0 : Math.ceil(RUNS / 2) // (…and half as many with lookups, more undo, and every other pair live)
 for (const seed of [...ONCE, ...Array.from({ length: ONLY ? 1 : RUNS }, (_, i) => FROM + i), ...Array.from({ length: MORE }, (_, i) => LOOK + i)]) {
   const r = prng(seed), pick = <X>(l: X[]): X => l[Math.floor(r() * l.length)], f = copy(F), c0 = T({ doc: f }).columns[1], [type, v] = pick(V); c0.type = type; if (r() < 0.7) c0.seen = type; T({ doc: f }).data.b = { enc: 'raw', v }

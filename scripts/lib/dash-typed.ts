@@ -51,9 +51,11 @@ export class Typed {
   private untouched(last: ReadonlyMap<string, Said>): Said[] {
     if (!this.began.length) return []
     const dead = new Set<string>()
-    for (const { o } of this.all.values()) {
-      if (o.op === 'rdel') for (const r of o.rids) dead.add(`${o.sh} ${r}`)
-      else if ((o.op === 'del' || (o.op === 'ins' && o.n[0] === 's')) && o.n) dead.add(o.n)
+    for (const { o, undo } of this.all.values()) {
+      // (what was deleted and is there again says what it said: only what is not there is not asked for, `lost`. A dataset that was put in anew, or a new column that got the id of one that was deleted, is another)
+      // (a version that was put back says its own values, with the rows and columns that it brings too)
+      if (o.op === 'ins' && ((!undo && !o.re) || o.a.startsWith('000'))) dead.add(o.n)
+      else if (o.op === 'rins' && o.a.startsWith('000')) for (const r of o.rids) dead.add(`${o.sh} ${r}`)
       else if (o.op === 'cell' && o.a.startsWith('000')) for (const r of o.rids) dead.add(`${o.sh} ${o.col}:${r}`)
     }
     return this.began.filter((x) => !last.has(`${x.sheet} ${x.col}:${x.rid}`) && !dead.has(`${x.sheet} ${x.rid}`) && !dead.has(`${x.sheet} ${x.col}:${x.rid}`) && !dead.has(`s\u001f${x.sheet}`) && !dead.has(`c\u001f${x.sheet}\u001f${x.col}`))
@@ -116,13 +118,14 @@ export class Typed {
     const during = (f: () => unknown): { ops: any[]; is: unknown } => { const had = this.ops; this.ops = []; try { const is = f(); return { ops: this.ops, is } } finally { this.ops = had } }
     const commit = s.commit.bind(s), undo = s.undo.bind(s), redo = s.redo.bind(s)
     s.commit = (p: any): void => {
+      const none = (): Set<string> => new Set(w.doc.sheets.flatMap((t: any) => (t.columns ?? []).filter((c: any) => KEEPS_NONE.includes(c.kind)).map((c: any) => `${t.id} ${c.id}`))), were = none()
       const l = [p].flat(), n = long()[0], { ops } = during(() => commit(p)), mine: Said[] = []
       if (l.length && l.every((x: any) => x.op === 'setCells' || x.op === 'insertRows')) for (const o of ops) {
         if (o.op === 'cell') o.rids.forEach((rid: number, i: number) => mine.push({ by: w, sheet: o.sh, rid, col: o.col, v: o.v[i] ?? null, r: [o.l, o.a], s: o.s }))
         else if (o.op === 'rins') for (const [col, v] of Object.entries(o.vals ?? {}) as any) o.rids.forEach((rid: number, i: number) => mine.push({ by: w, sheet: o.sh, rid, col, v: v[i] ?? null, r: [o.l, o.a], s: o.s }))
       }
-      // (a lookup or a rollup keeps no values: whoever makes one of a column clears it, until they take that back)
-      const derived = (o: any): boolean => KEEPS_NONE.includes(w.doc.sheets.find((t: any) => t.id === o.sh)?.columns?.find((c: any) => c.id === o.col)?.kind)
+      // (a lookup or a rollup shows no values: whoever makes another kind of it, by choice, has an empty column before them, and it is that until they take it back)
+      const are = none(), derived = (o: any): boolean => were.has(`${o.sh} ${o.col}`) && !are.has(`${o.sh} ${o.col}`)
       if (!mine.length) for (const o of ops) if (o.op === 'cell' && derived(o)) { const on = (o.on ?? []).flatMap(([n, a, b]: any) => Array.from({ length: n }, () => [Math.max(1, a), `${String(b).split('!')[0]}!${String(o.l).padStart(16, '0')}.${o.a}`])); o.rids.forEach((rid: number, i: number) => { if ((o.v[i] ?? null) === null) mine.push({ emptied: true, a: o.a, by: w, sheet: o.sh, rid, col: o.col, v: null, r: on[i] ?? [o.l, o.a], s: o.s }) }) }
       this.said.push(...mine)
       if (long()[0] !== n || ops.length) { steps.push(mine); back.length = 0 }
@@ -135,7 +138,9 @@ export class Typed {
     s.redo = (): unknown => {
       // (one that dash refuses, and says so, brings nothing back)
       const st = w.session.state, heard = st.onRefused; let refused = false; st.onRefused = (...x: any[]): void => { refused = true; heard?.(...x) }
-      const n = long()[1], { ops, is } = during(() => redo()); st.onRefused = heard
+      const n = long()[1], had = long()[0], { ops, is } = during(() => redo()); st.onRefused = heard
+      // (…nor does one of which nothing is left to do: there is no step to take back then)
+      if (!ops.length && long()[1] < n && long()[0] === had) { back.pop(); return is }
       if (refused && !ops.length) { if (long()[1] < n) steps.push(back.pop() ?? []); return is }
       if (long()[1] < n) { const l = back.pop() ?? [], r: Reg = [Math.max(0, ...ops.map((o) => o.l)), w.session.actor], again = ops.length ? l.map((x) => ({ ...x, r: ops.some((o) => o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? x.r : r /* (a row that is put in again brings what was in it, as old as it was) */, s: Math.max(...ops.map((o) => o.s)), gone: false })) : l; if (!ops.length) for (const x of l) x.gone = false; else this.said.push(...again); steps.push(again) }
       return is
@@ -226,7 +231,9 @@ export class Typed {
     // (what never reached this window, as its writer closed before anybody heard of it, is not lost by anybody here)
     const heard = (a: string): number => w.session.state.vv[a] ?? 0
     for (const x of this.said) { if ([...x.put?.values() ?? []].some((by) => !by || heard(by.a) < by.s) || (x.gone && !(x.goneAt && heard(x.by.session.actor) < x.goneAt)) || heard(x.a ?? x.r[1]) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
-    for (const x of this.untouched(last)) last.set(`${x.sheet} ${x.col}:${x.rid}`, x)
+    // (nor of a cell where a version took away what somebody had typed: what it says there is the version's)
+    const put = new Set(this.said.flatMap((x) => (x.put?.size ? [`${x.sheet} ${x.col}:${x.rid}`] : [])))
+    for (const x of this.untouched(last)) if (!put.has(`${x.sheet} ${x.col}:${x.rid}`)) last.set(`${x.sheet} ${x.col}:${x.rid}`, x)
     for (const [k, x] of last) {
       const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table'), col = t?.columns.find((c: any) => c.id === x.col), d = t?.data?.[x.col]
       if (!t || !col || col.formula || KEEPS_NONE.includes(col.kind) || !d) continue
@@ -247,6 +254,10 @@ export class Typed {
       if (this.versions(x).some((o) => [...this.all.values()].some(({ o: q }) => q.a === x.r[1] && q.op === 'cell' && q.sh === x.sheet && q.col === x.col && q.rids.includes(x.rid) && (q.saw ?? []).flatMap(([n, l, a]: any) => Array.from({ length: n }, () => `${l} ${a}`))[q.rids.indexOf(x.rid)] === `${o.l} ${o.a}`))) continue
       const bare = is === null && col.kind === 'link' && Array.isArray(x.v) && x.v.length > 0
       if (!bare && (shown === typed || (col.kind === 'multi' && Array.isArray(is) && shown.split(', ').join() === each(typed)) || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed))) continue
+      // (it was made choices and is text again: each choice is there once, docs/dash-release.md. Or records were made text and links again, and another record has the same name)
+      const been = (kind: string | null): boolean => [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && (o.v ?? null) === kind && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)), names = (q: any): string[] => [...this.called(w, x.sheet, q)].filter(Boolean)
+      if (typed !== '' && each(shown) === each(typed) && been('multi')) continue
+      if (Array.isArray(x.v) && Array.isArray(is) && x.v.length === is.length && been('link') && x.v.every((q: any, i: number) => typeof q === 'number' && typeof is[i] === 'number' && names(q).some((y) => names(is[i]).includes(y)))) continue
       // (a change of type or kind that somebody made of this very value: its edit says of which stamp each value was made (`on`), and that is what is shown)
       if (this.madeOf(w, x, is, typed, shown)) continue
       const plain = col.kind !== 'link' || [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)) // (or it was none in between)
