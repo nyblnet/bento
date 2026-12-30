@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// THE NOTE OF WHAT A PERSON WROTE, and where it goes: into that person's own file, and nowhere else.
+//
+//   node --no-warnings scripts/test-ownwords-file.ts
+//
+// kernel/src/ownwords.ts keeps marks of a person's own words, and a saved file has them (`collab.own`), so that words typed
+// away are looked after when the file is opened again. A row for each way a document leaves: an invite, a view-only copy, a
+// new space, a template, an export, the JSON, what goes over the wire. Then its size; a large table; and the ways a file
+// comes back that no random run takes (test-ownwords.ts has the random ones).
+import { errors, Net, Person, soon, pass } from './lib/own-people.ts'
+const g = globalThis as Record<string, any>
+// nothing here may reach a relay
+g.WebSocket = class { constructor() { throw new Error('no socket in this rig') } }
+g.fetch = async () => { throw new Error('no network in this rig') }
+const keep = new Map<string, string>()
+g.localStorage = g.window.localStorage = { getItem: (k: string) => keep.get(k) ?? null, setItem: (k: string, v: string) => { keep.set(k, String(v)) }, removeItem: (k: string) => { keep.delete(k) }, key: () => null, length: 0 }
+const { inviteCopy, readerCopy, duplicateAsNew } = await import('../spaces/src/share.ts') as any
+const { tableOf, writeTable, docForExport } = await import('../spaces/src/model.ts') as any
+const { makeTemplate } = await import('../spaces/src/templates.ts') as any
+const { pageToHtml } = await import('../spaces/src/exporthtml.ts') as any
+const { docxParts } = await import('../spaces/src/exportdocx.ts') as any
+const { recordRevision, restoredDoc } = await import('../spaces/src/history.ts') as any
+const { restoreVersion } = await import('../spaces/src/restoregate.ts') as any
+const { mintCollab, rotateKeys, stopSharing } = await import('../kernel/src/sync/online.ts') as any
+
+let checks = 0, failures = 0
+const ok = (c: unknown, m: string): void => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
+console.warn = () => {}
+const J = JSON.stringify, first = (n: number): number => (n, 0)
+const KEYS = { ...await mintCollab(), on: true }, PLAIN = { room: 'wss://none.test/d/r', key: 'k', on: true, v: 2 }
+const base = (rows = [['a', 'b'], ['c', 'd'], ['e', 'f']], collab: object = PLAIN): any => ({
+  format: 'bento/spaces', version: 1, docId: `own-${Math.random()}`, title: 'Space', home: 'p0', theme: {}, collab: { ...collab }, footnotes: {}, templates: [],
+  pages: [{ id: 'p0', title: 'Page', blocks: [{ id: 'b1', type: 'p', html: 'line' }, { id: 'tb', type: 'table', rows, html: '' }] }],
+})
+const table = (p: Person): any => p.doc.pages[0].blocks.find((b: any) => b.id === 'tb')
+const grid = (p: Person): string[][] => tableOf(table(p)).rows
+const step = (p: Person, f: (rows: string[][]) => void): void => {
+  p.me().store.goToPage('p0')
+  const t = tableOf(table(p)); f(t.rows)
+  p.store.commit(() => writeTable(table(p), t), { scope: 'page' })
+  p.session.flush(); soon()
+}
+const cell = (p: Person, r: number, c: number, v: string): void => step(p, (t) => { t[r][c] = v })
+const two = (doc = base()): { net: Net; ann: Person; bob: Person } => {
+  const net = new Net(), ann = new Person(net, 'Ann', doc), bob = new Person(net, 'Bob', doc)
+  net.people = [ann, bob]; net.settle(first)
+  return { net, ann, bob }
+}
+/** all are there and have heard all: a greeting with keys is signed first, which takes a moment */
+const settle = async (net: Net): Promise<void> => { for (let i = 0; i < 4; i++) { net.settle(first); for (let k = 0; k < (net.people[0].doc.collab.ownerPriv ? 1500 : 1); k++) await new Promise((r) => setImmediate(r)); soon() } net.settle(first) }
+const meet = async (net: Net): Promise<void> => { for (const p of net.people) if (p.away) net.back(p); await settle(net) }
+const alike = (net: Net): boolean => new Set(net.people.map((p) => p.body())).size === 1
+
+console.log('\nwho gets the note\n')
+{
+  const { net, ann, bob } = two(base(undefined, KEYS)), wire: string[] = [], post = net.post.bind(net)
+  net.post = (from, f) => { wire.push(J(f)); post(from, f) }
+  net.leave(ann)
+  cell(ann, 1, 1, 'SECRETIVE'); ann.me().store.commit(() => { ann.doc.pages[0].title = 'SECRETIVE too' }, { scope: 'doc' })
+  const file = ann.file(), own = file.collab.own
+  ok(Array.isArray(own) && own.length >= 2, `Ann's own file has it (${J(own).length} characters for two changes)`)
+  ok(!/SECRETIVE|Page|"d"/.test(J(own)), 'it has none of the words in it, hers or anybody else\'s')
+  const has = (x: unknown): boolean => /"own"\s*:/.test(typeof x === 'string' ? x : J(x))
+  ok(has(file), '(and this rig can see it)')
+  const live = ann.doc // as it is after a save: the note is still in the document
+  ok(has(live), '(the document has it after a save, too)')
+  ok(!has(await inviteCopy(live)) && !!(await inviteCopy(live)), 'an invite has none')
+  ok(!has(await inviteCopy(live, { withHistory: false })), 'nor one without the history')
+  ok(!has(readerCopy(live)) && !!readerCopy(live), 'a view-only copy has none')
+  ok(!has(duplicateAsNew(live, 'new')), 'a new space made of it has none')
+  ok(!has(docForExport(live)), 'the JSON has none')
+  ok(!has(makeTemplate(live.pages[0], 'T')), 'a template has none')
+  ok(!has(pageToHtml(live, 'p0', { subtree: false }).html ?? J(pageToHtml(live, 'p0', { subtree: false }))), 'an HTML export has none')
+  ok(!docxParts(live, 'p0').parts.some((p: any) => has(typeof p.data === 'string' ? p.data : new TextDecoder().decode(p.data ?? new Uint8Array()))), 'a Word export has none')
+  recordRevision(live)
+  ok(!has(live.revisions ?? []), 'a version kept in the file has none')
+  await meet(net); cell(bob, 0, 0, 'x'); ann.session.stampInto(ann.doc); await settle(net)
+  const kept = bob.file(); bob.close(); bob.open(kept); await settle(net) // (one who opens a file sends all of it)
+  ok(wire.length > 4 && wire.some((f) => f.includes('"snap"')) && !wire.some(has), `nothing that went over the wire has it (${wire.length} messages, with whole copies)`)
+  ok(grid(bob)[1][1] === 'SECRETIVE' && alike(net), '(and the words themselves arrived)')
+}
+
+console.log('\nits size\n')
+{
+  const { ann, net } = two(base(Array.from({ length: 200 }, (_, i) => Array.from({ length: 10 }, (_, k) => `${i} ${k}`))))
+  net.leave(ann)
+  step(ann, (t) => { for (const r of t) for (let k = 0; k < r.length; k++) r[k] += ' mine' })
+  for (let i = 0; i < 300; i++) ann.me().store.commit(() => { ann.doc.pages[0].blocks.push({ id: `im${i}`, type: 'image', src: '', caption: '' }) }, { scope: 'page' })
+  ann.session.flush()
+  for (let i = 0; i < 300; i++) { ann.me().store.commit(() => { ann.doc.pages[0].blocks.find((b: any) => b.id === `im${i}`).caption = `caption ${i}` }, { scope: 'page' }); ann.session.flush() }
+  const own = ann.file().collab.own ?? []
+  ok(J(own).length <= 66_000 && own.length >= 300, `2,000 cells and 300 captions of hers: ${J(own).length} characters of note, ${own.length} values in it`)
+}
+
+console.log('\na large table\n')
+{
+  const rows = Array.from({ length: 250 }, (_, i) => Array.from({ length: 6 }, (_, k) => (i % 7 === 3 ? '' : `r${i} c${k}`)))
+  const { net, ann, bob } = two(base(rows.map((r) => [...r])))
+  net.leave(ann); net.leave(bob)
+  let worst = 0
+  const timed = (f: () => void): void => { const t = performance.now(); f(); worst = Math.max(worst, performance.now() - t) }
+  timed(() => step(ann, (t) => { for (let i = 100; i < 140; i++) t[i] = t[i].map((_, k) => `pasted ${i} ${k}`) }))
+  timed(() => step(ann, (t) => { t.splice(200, 0, ...Array.from({ length: 100 }, (_, i) => [`new ${i}`, '', '', '', '', ''])) }))
+  timed(() => step(ann, (t) => { t.push(...Array.from({ length: 40 }, () => ['', '', '', '', '', ''])) }))
+  timed(() => { ann.me().store.undo(); ann.session.flush(); soon() })
+  timed(() => cell(bob, 240, 2, 'BOB')); timed(() => cell(bob, 3, 0, 'BOB in an empty row')); timed(() => step(bob, (t) => { t.splice(0, 1) })); timed(() => step(bob, (t) => { t.forEach((r) => r.splice(3, 1)) }))
+  await meet(net)
+  const all = grid(ann).map((r) => r.join('|')), at = (s: string): number => all.filter((r) => r.includes(s)).length
+  ok(alike(net) && all.length === 349, `both have the same ${all.length} rows`)
+  ok(at('pasted') === 40 && at('new ') === 100 && at('BOB') === 2 && at('r0 c0') === 0, 'what was pasted, put in, typed and taken out on both sides is so, each once')
+  // a space's table has 400 rows at most: both fill it up apart
+  net.leave(ann); net.leave(bob)
+  step(ann, (t) => { t.push(...Array.from({ length: 45 }, (_, i) => [`ANN${i}.`, '', '', '', '', ''].slice(0, t[0].length))) })
+  step(bob, (t) => { t.push(...Array.from({ length: 45 }, (_, i) => [`BOB${i}.`, '', '', '', '', ''].slice(0, t[0].length))) })
+  await meet(net)
+  const full = grid(ann).map((r) => r.join('|')), said = [...ann.told, ...bob.told].map((l) => String(l.mine)).join(' ')
+  const gone = ['ANN', 'BOB'].flatMap((w) => Array.from({ length: 45 }, (_, i) => `${w}${i}.`)).filter((w) => !full.some((r) => r.includes(w)))
+  ok(alike(net) && full.length === 400 && gone.length === 39 && gone.every((w) => said.includes(w)), `both fill it up to its 400 rows: ${full.length}, and the writers of the ${gone.length} that find no room are told`)
+  ok(worst < 4000, `the slowest of it took ${Math.round(worst)} ms`)
+}
+
+console.log('\nways a file comes back\n')
+/** Ann typed away, and Bob, in another cell; then `door`. Her word and his are there, once, or whoever wrote it is told. */
+const door = async (name: string, f: (x: { net: Net; ann: Person; bob: Person }) => void | Promise<void>, lost = false, keys: object = PLAIN): Promise<void> => {
+  const x = two(base(undefined, keys))
+  net0 = x.net
+  await f(x)
+  await meet(x.net)
+  const flat = x.net.people.map((p) => grid(p).flat()), once = (w: string): boolean => flat.every((l) => l.filter((v) => v === w).length === 1)
+  const told = (w: string): boolean => x.net.people.some((p) => p.told.some((l) => String(l.mine).includes(w)))
+  const words = ['ANN', 'BOB', ...(flat[0].includes('LATER') || !lost ? ['LATER'] : [])]
+  ok(alike(x.net) && words.every((w) => once(w) || told(w)), `${name}${words.every(once) ? '' : ` (told: ${words.filter((w) => !once(w))}; ${J(grid(x.net.people[0]))})`}`)
+}
+let net0: Net
+const reopen = (p: Person, f: any): void => { const was = p.away; p.close(); p.open(f); p.away = was }
+await door('closed and opened again while away', async ({ net, ann, bob }) => {
+  net.leave(ann); cell(ann, 0, 0, 'ANN'); cell(bob, 1, 1, 'BOB'); reopen(ann, ann.file()); cell(ann, 2, 0, 'LATER')
+})
+await door('an older file of her own is opened, twice', async ({ net, ann, bob }) => {
+  net.leave(ann); cell(ann, 0, 0, 'ANN'); const old = ann.file(); cell(ann, 2, 0, 'LATER')
+  const again = new Person(net, 'Ann', old); again.away = true; net.people.push(again)
+  cell(bob, 1, 1, 'BOB'); net.back(ann); await settle(net); net.back(again); await settle(net)
+  reopen(again, old); again.session.hello(); await settle(net)
+})
+await door('the same file open twice, typing in both', async ({ net, ann, bob }) => {
+  cell(ann, 0, 1, 'seen'); await settle(net); net.leave(ann)
+  const f = ann.file(), second = new Person(net, 'Ann', f); second.away = true; net.people.push(second)
+  cell(ann, 0, 0, 'ANN'); cell(second, 2, 0, 'LATER'); cell(bob, 1, 1, 'BOB')
+})
+await door('a copy recovered after a crash', async ({ net, ann, bob }) => {
+  net.leave(ann); cell(ann, 0, 0, 'ANN'); const kept = ann.file(); cell(ann, 0, 0, 'ANN 2'); cell(ann, 0, 0, 'ANN')
+  cell(bob, 1, 1, 'BOB'); net.leave(bob); reopen(ann, kept); cell(ann, 2, 0, 'LATER')
+})
+await door('an earlier version is put back while away, and she types on', async ({ net, ann, bob }) => {
+  recordRevision(ann.doc); net.leave(ann); cell(ann, 2, 1, 'gone with the version')
+  ok(restoreVersion(ann.store, J(restoredDoc(ann.doc, 0))), '(the version is back)'); ann.session.flush(); soon()
+  cell(ann, 0, 0, 'ANN'); cell(ann, 2, 0, 'LATER'); cell(bob, 1, 1, 'BOB')
+})
+await door('sharing stopped and started, with a close in between', async ({ net, ann, bob }) => {
+  ann.file() // (going live writes a copy)
+  cell(ann, 0, 0, 'ANN'); net.leave(ann); stopSharing(ann.session, ann.store)
+  cell(ann, 2, 0, 'LATER'); const f = ann.file(); reopen(ann, f); ann.doc.collab.on = true
+  cell(bob, 1, 1, 'BOB')
+})
+await door('access reset just after she typed', async ({ net, ann, bob }) => {
+  net.leave(ann); cell(ann, 0, 0, 'ANN'); cell(bob, 1, 1, 'BOB'); net.leave(bob)
+  const room = ann.doc.collab.room
+  await rotateKeys(ann.session, ann.store).catch(() => {})
+  soon(); pass(1000)
+  ok(ann.doc.collab.room !== room, '(it is another room)')
+  cell(ann, 2, 0, 'LATER'); reopen(ann, ann.file())
+  bob.doc.collab = { ...ann.doc.collab, sync: undefined } // he has the new file's keys
+}, false, KEYS)
+ok(!errors.length, `nothing went wrong inside${errors.length ? `: ${errors[0]}` : ''}`)
+void net0!
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

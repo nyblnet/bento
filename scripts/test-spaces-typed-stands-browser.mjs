@@ -9,7 +9,7 @@
 // Bob does something to the same place without having seen it; the clocks move on; they meet. Real mouse and keys. Read: is
 // the word there, for both, once; and every sentence either of them was shown from the moment they met.
 //
-// SILENT names the cases in which the word is gone and Ann is told nothing, as of 29 December 2026. In every other case it is
+// SILENT names the cases in which the word is gone and Ann is told nothing, as of 30 December 2026. In every other case it is
 // there or she is shown it. One of SILENT that is never silent any more is red as well: take it out.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -81,7 +81,7 @@ const CASES = [
   ['the title; Bob types in it and takes it back', title(W), then(title('bob'), undo)],
   ['a remark on the page; Bob remarks, too', remark(W), remark('bob')],
 ]
-const SILENT = (name) => !/joins it to the line above$|pastes it below$/.test(name)
+const SILENT = (name) => /^a word in a line; .*takes it back$|types another value$|types in it, too$/.test(name)
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 

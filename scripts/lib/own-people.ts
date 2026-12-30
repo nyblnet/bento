@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// People in one space, each with spaces' own Store and SyncSession, on a line this file runs: what one sends the others get
+// one by one in the order it was sent, late, or not at all while they are away. No timers, no relay: a seed plays the same
+// again. And the record that says whether what was typed stands, kept outside the app's code (test-ownwords.ts).
+import { memory } from '../../kernel/src/gridwords.ts'
+const g = globalThis as Record<string, any>
+/** what the app draws by lot, by a seed as well: the names of the copies decide which of two values stands */
+let lot = 1
+export const lots = (seed: number): void => { timers = []; later.length = 0; lot = (seed * 48271 + 7) & 0x7fffffff }
+Math.random = () => { lot = (Math.imul(lot, 1103515245) + 12345) & 0x7fffffff; return (lot >>> 4) / 2 ** 27 }
+crypto.getRandomValues = ((a: Uint8Array) => { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); return a }) as typeof crypto.getRandomValues
+crypto.randomUUID = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)) as ReturnType<typeof crypto.randomUUID>
+/** time in here passes when `pass` says so, and what waits for a time runs then */
+let clock = Date.now(), timers: Array<{ at: number; f: () => void; id: number; who: Map<string, string[]> }> = [], ids = 0
+Date.now = () => clock
+g.setTimeout = (f: () => void, ms = 0) => { timers.push({ at: clock + ms, f, id: ++ids, who: memory.stood }); return ids }
+g.clearTimeout = (id: number) => { timers = timers.filter((t) => t.id !== id) }
+export function pass(ms: number): void {
+  for (const end = clock + ms; ;) {
+    const t = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0]
+    if (!t) { clock = end; return }
+    timers = timers.filter((x) => x !== t); clock = Math.max(clock, t.at); memory.stood = t.who; t.f(); soon()
+  }
+}
+g.window ??= { setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: () => 0, clearInterval() {}, addEventListener() {} }
+g.document ??= { hidden: false, addEventListener() {} }
+g.BroadcastChannel = class { onmessage = null; postMessage() {} close() {} addEventListener() {} }
+/** what the app leaves for a moment later: done after each frame and each act */
+const later: Array<() => void> = []
+globalThis.queueMicrotask = (f) => { later.push(f) }
+export const soon = (): void => { while (later.length) later.shift()!() }
+/** what the app says went wrong inside */
+export const errors: string[] = []
+console.error = (...a: unknown[]) => { errors.push(a.map(String).join(' ').slice(0, 300)) }
+const { register } = await import('node:module')
+register('./ts-resolve-hooks.mjs', import.meta.url)
+const { Store } = await import('../../spaces/src/store.ts')
+const { SyncSession } = await import('../../spaces/src/sync/session.ts')
+
+const C = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+/** the words of a space: a number between two signs, so that each is found once and is a part of no other */
+export const WORD = /⟨\d+⟩/g
+
+export class Person {
+  store: any; session: any; name: string; net: Net; away = false; told: any[] = []; gone = ''; send: ((f: any) => void) | null = null
+  constructor(net: Net, name: string, file: any) { this.net = net; this.name = name; this.open(file) }
+  private stood = new Map<string, string[]>()
+  /** what the app does now it does on this person's page: what a page remembers is theirs */
+  me(): this { memory.stood = this.stood; return this }
+  open(file: any): void {
+    this.stood = new Map(); this.me()
+    this.store = new Store(C(file)); this.session = new SyncSession(this.store)
+    this.session.onWordsLost = (l: any[]) => { this.told.push(...l) }
+    this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
+  }
+  nodes(): Map<string, string> { return new Map(this.doc.pages.flatMap((p: any) => [[p.id, JSON.stringify({ ...p, blocks: 0 })], ...p.blocks.map((b: any) => [b.id, JSON.stringify(b)])])) }
+  /** as saved now */
+  file(): any { this.me(); this.store.endRun(); const d = this.store.doc; this.session.stampInto(d); return C(d) }
+  close(): void { this.me(); this.session.stop?.(); this.send = null; this.net.drop(this) }
+  get doc(): any { return this.store.doc }
+  body(): string { const { collab: _c, modified: _m, trail: _t, revisions: _r, ...rest } = this.store.doc; return JSON.stringify(rest, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)) }
+}
+
+export class Net {
+  people: Person[] = []
+  /** as through a relay: everybody gets all that is sent in the order it was sent. Else each line has a pace of its own, and
+   *  an answer may come before what it answers (two tabs of one person and the relay). */
+  relay = true
+  private q = new Map<string, any[]>()
+  /** edits sent, in all, each counted once */
+  private sent = new Set<string>()
+  get edits(): number { return this.sent.size }
+  post(from: Person, f: any): void {
+    if (from.away || !this.people.includes(from)) return
+    if (f.t === 'ops') for (const o of f.ops) this.sent.add(`${o.a} ${o.s}`)
+    for (const p of this.people) if (p !== from && !p.away) { const k = `${this.relay ? '' : this.people.indexOf(from)}>${this.people.indexOf(p)}`; if (!this.q.has(k)) this.q.set(k, []); this.q.get(k)!.push(C(f)) }
+  }
+  get waiting(): boolean { return [...this.q.values()].some((v) => v.length) }
+  drop(p: Person): void { const i = this.people.indexOf(p); for (const k of [...this.q.keys()]) if (k.startsWith(`${i}>`) || k.endsWith(`>${i}`)) this.q.delete(k) }
+  leave(p: Person): void { p.away = true; this.drop(p) }
+  back(p: Person): void { p.away = false; pass(60_000); for (const x of this.people) if (!x.away) x.me().session.hello() }
+  /** One frame arrives, of a line chosen by `pick`. */
+  step(pick: (n: number) => number): boolean {
+    const l = [...this.q].filter(([, v]) => v.length)
+    if (!l.length) return false
+    const [k, v] = l[pick(l.length)], p = this.people[Number(k.split('>')[1])], f = v.shift()
+    const nodes = p.nodes()
+    p.me().send?.(f); soon(); pass(5)
+    // a line or a page that goes is told of by the page itself, with the words in it (test-spaces-lost-words-browser.mjs)
+    const left = p.nodes()
+    for (const [id, says] of nodes) if (!left.has(id)) p.gone += says
+    return true
+  }
+  /** Everybody is there and hears everything. How many frames that took; -1: it does not end. */
+  settle(pick: (n: number) => number, most = 6000): number {
+    let n = 0
+    for (let r = 0; r < 3; r++) {
+      pass(60_000)
+      for (const p of this.people) if (!p.away) { p.me().store.endRun(); p.session.flush(); soon(); p.session.hello() }
+      do { while (this.step(pick)) if (++n > most) return -1; pass(3000) } while (this.waiting)
+    }
+    return n
+  }
+}
+
+/** Every word there is, and how often. */
+export function wordsIn(doc: any): Map<string, number> {
+  const { collab: _c, trail: _t, revisions: _r, ...rest } = doc, n = new Map<string, number>()
+  const add = (v: unknown): void => { for (const w of JSON.stringify(v ?? '').match(WORD) ?? []) n.set(w, (n.get(w) ?? 0) + 1) }
+  for (const p of rest.pages) {
+    const { blocks, ...head } = p; add(head)
+    // a table and a property say their words a second time in `html`
+    for (const b of blocks) { const { html, ...own } = b; add(own); if (!b.rows && b.type !== 'prop') add(html) }
+  }
+  const { pages: _p, ...top } = rest; add(top)
+  return n
+}
+
+const homeOf = (doc: any, w: string): string => { for (const p of doc.pages) { for (const b of p.blocks) if (JSON.stringify(b).includes(w)) return b.id; if (JSON.stringify({ ...p, blocks: 0 }).includes(w)) return p.id } return '' }
+
+/**
+ * The rule, told without a word of the app's: what somebody wrote is there in the end, once. Or it was taken out by somebody
+ * who had it before them. Or its writer was told. Anything else is a loss.
+ */
+export class Record {
+  private by = new Map<string, string>()
+  private out = new Map<string, Set<string>>()
+  /** the line, or the page, each word was written in */
+  private home = new Map<string, string>()
+  wrong: string[] = []
+  /** `act` of `p` is done: what appeared is theirs, what went they took out. `undo`: they may take out only their own. */
+  after(p: Person, before: Map<string, number>, undo: boolean, what: string): void {
+    const now = wordsIn(p.doc)
+    for (const w of now.keys()) if (!before.has(w) && !this.by.has(w)) { this.by.set(w, p.name); this.home.set(w, homeOf(p.doc, w)) }
+    for (const w of before.keys()) if (!now.has(w)) {
+      if (undo && this.by.get(w) !== p.name && !this.out.get(w)?.has(p.name)) this.wrong.push(`${what} of ${p.name} took out ${w} of ${this.by.get(w)}`)
+      if (!this.out.has(w)) this.out.set(w, new Set()); this.out.get(w)!.add(p.name)
+    }
+  }
+  /** `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
+  end(people: Person[]): { lost: string[]; twice: string[]; told: number; idle: number; with: number } {
+    const doc = wordsIn(people[0].doc), said = new Map<string, Set<string>>()
+    for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => String(l.mine).match(WORD) ?? [])]))
+    // whoever wrote on in it, with the word before them, is told of the whole
+    const told2 = new Set([...said.values()].flatMap((x) => [...x]))
+    const lost: string[] = [], twice: string[] = []
+    let told = 0, idle = 0, gone = 0
+    const there = new Set(people[0].doc.pages.flatMap((p: any) => [p.id, ...p.blocks.map((b: any) => b.id)]))
+    for (const [w, by] of this.by) {
+      const n = doc.get(w) ?? 0
+      if (n > 1) twice.push(w)
+      if (said.get(by)!.has(w)) { told++; if (n) idle++ }
+      if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.includes(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else lost.push(`${w} of ${by}`) }
+    }
+    return { lost, twice, told, idle, with: gone }
+  }
+}

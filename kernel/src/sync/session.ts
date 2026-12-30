@@ -49,6 +49,7 @@ import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type Id
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
 import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
+import { OwnWords, type LostWords, type WordsHost } from '../ownwords.ts'
 
 /**
  * The store the session drives, reduced to what it actually touches.
@@ -154,6 +155,8 @@ export interface SyncHost {
   /** Items name pictures by key (pictures.ts), and files are saved without those nothing
    *  names: a picture that is named again travels again, and one that is missing is asked for. */
   readonly namesPictures?: boolean
+  /** Where people write words in values that travel whole (ownwords.ts); this copy looks after its own person's. */
+  readonly words?: WordsHost
   /** Structural probe: does this refused batch carry embedded media? */
   carriesMedia(ops: Op[]): boolean
   /**
@@ -1064,6 +1067,15 @@ export class SyncSession {
       this.state = new this.host.engine(this.actor)
     }
     this.state.adopt(doc)
+    this.own = this.host.words && new OwnWords(this.host.words, {
+      item: (n) => this.state.nodeAt(this.store.doc as never, n),
+      held: (n, k) => this.state.heldAt(n, k),
+      said: (n, k) => { const r = this.state.regs[`${n} ${k}`], h = this.state.heldAt(n, k); 
+        // a node put back: its value stands under the node's stamp, with the parts it had (gridwords.ts takes them if they fit)
+        return !r || (r[0] === h[0] && r[1] === h[1]) ? r : [h[0], h[1], undefined, r[3]] },
+    })
+    // the file's private note of them: read, and out of the document that others may be sent
+    if (doc.collab && 'own' in doc.collab) { this.own?.load(doc.collab.own); delete doc.collab.own }
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.roomVV = {}
@@ -1351,12 +1363,13 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v, back) => this.own?.nameParts(n, k, was, v, back) })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()
       return
     }
+    if (ops.length) try { this.own?.wrote(ops, DOC_NODE, (n) => this.state.nodeAt(before as never, n)) } catch (err) { console.error('[bento-sync] looking after words failed', err) }
     // the edit itself goes out whatever happens here
     if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
     this.shadow = JSON.stringify(this.store.doc)
@@ -1547,7 +1560,9 @@ export class SyncSession {
     // Before the document moves, not after: see captureView on the host shape.
     const view = this.host.captureView?.()
     try {
+      this.own?.hear(ops, DOC_NODE)
       const res = this.state.apply(this.store.doc, ops)
+      if (res.changed) this.putBack()
       if (res.changed) this.afterRemoteChange(res.structure, view)
     } finally {
       this.applying = false
@@ -1562,6 +1577,28 @@ export class SyncSession {
     if (this.state.gapKey && this.isNew(this.state.gapKey)) {
       this.send({ t: 'need', a: this.actor, ...this.have })
     }
+  }
+
+  private own: OwnWords | undefined
+  /** Words of this person's that somebody replaced with others, not having seen them. */
+  onWordsLost: ((lost: LostWords[]) => void) | null = null
+
+  /**
+   * What came lacks something this person wrote, and nobody meant it to (ownwords.ts): it goes in again, as an edit of this
+   * copy's own, before anybody is told that the document changed. So the page is drawn once, and undo knows of nothing.
+   */
+  private putBack(): void {
+    if (!this.own || this.store.readOnly) return
+    try {
+      const { put, lost } = this.own.look()
+      if (put.length) {
+        this.shadow = JSON.stringify(this.store.doc)
+        for (const p of put) p()
+        this.applying = false
+        try { this.flush() } finally { this.applying = true }
+      }
+      if (lost.length) queueMicrotask(() => this.onWordsLost?.(lost))
+    } catch (err) { console.error('[bento-sync] putting words back failed', err) }
   }
 
   private afterRemoteChange(structure: boolean, view?: unknown) {
@@ -2149,7 +2186,7 @@ export class SyncSession {
     const cfg = this.showCfg, was = this.showSent
     if (!cfg || !was) return
     // what a writer had before them is for writers: an audience has no value of its own to look for
-    const old = ops.map((op) => (op.op === 'set' && op.pr ? { ...op, pr: undefined } : op)).flatMap((op) => cfg.projectOp(op) ?? [])
+    const old = ops.map((op) => (op.op === 'set' && op.pr ? { ...op, pr: undefined, nm: undefined } : op)).flatMap((op) => cfg.projectOp(op) ?? [])
     this.keepShowOps(old)
     if (this.showAway) return
     // the differ leaves such a picture to the room's blob store, which the audience has
@@ -2397,6 +2434,7 @@ export class SyncSession {
       const had = JSON.stringify(this.have)
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
       if (res.changed) {
+        this.putBack()
         this.afterRemoteChange(true, view)
         // We absorbed register-only state a snapshot carried — it isn't in our
         // log, so a peer that joins later can't learn it from our catch-up. Carry
@@ -2462,6 +2500,9 @@ export class SyncSession {
     if (doc.collab.on === false && !doc.collab.sync && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
     doc.collab.sync = copy(this.state.toJSON())
+    // for this person's own file only: copies for others take over what they know of `collab`, and this is not in it
+    const own = this.own?.save() ?? []
+    if (own.length) doc.collab.own = own; else delete doc.collab.own
   }
 
   // --- plumbing -------------------------------------------------------------

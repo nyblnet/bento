@@ -13,7 +13,7 @@
 // the editor's commit does, by the app's own functions where it has them. Every case is played in all orders: who comes back
 // first, who wrote more elsewhere meanwhile (the later clock wins a value), and with Ann's file closed and opened in between.
 //
-// LOSES names the cases in which her word is gone as of 29 December 2026. A case that is not in it must keep the word in every
+// LOSES names the cases in which her word is gone as of 30 December 2026. A case that is not in it must keep the word in every
 // order; one that is in it and loses nothing any more is red as well: take it out. Whether the app tells her is the editor's
 // matter: test-spaces-typed-stands-browser.mjs.
 import { Client as Base, OnlineTransport, Relay, settle, sharedDoc, until } from './lib/live-room.ts'
@@ -156,13 +156,8 @@ await Promise.all(Array.from({ length: 12 }, async () => { while (todo.length) a
 const LOSES = (name: string): boolean => {
   const [, what, does] = /^Ann: (.*?)\. Bob (.*)$/.exec(name)!
   if (what === 'a word in a line') return /joins|cuts|deletes/.test(does)
-  if (/^a word in a (cell|new row)$/.test(what)) return /cell|row|adds a column|deletes the table/.test(does)
-  if (what === 'a property') return /another value|deletes the property/.test(does)
-  if (what === 'the title of the page') return /another title|for good/.test(does)
-  if (what === 'a remark on a line') return /remarks|deletes/.test(does)
-  if (what === 'a remark on the page') return /remarks/.test(does)
-  if (what === 'a caption') return /takes it back/.test(does)
-  return ['a reply to a remark', 'another name of the page', 'a template', 'a footnote'].includes(what)
+  // both typed in one place: one stands, and the other is told (test-ownwords.ts)
+  return /^(types (in the same cell|another value|another title|another))$/.test(does) && what !== 'a word in a new row'
 }
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) failures++; if (!c || LOUD) console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }

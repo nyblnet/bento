@@ -23,7 +23,6 @@ import { Store } from './store'
 import { takeDownRemote } from './remotemedia.ts'
 import { renderPage, renderBlock, renderBlocks, renderFootnotes, toneLabel, paintCode, type RenderOpts } from './render'
 import { htmlUnits, matchTokens, writtenSince } from './remotetext.ts'
-import { TableWatch } from './tablewatch.ts'
 import { tokenize } from '../../kernel/src/sync/crdt.ts'
 import { RemotePaint, pointAt, type RemotePaintHost, type Seat } from './remotepaint.ts'
 import type { Arrival } from './arrival.ts'
@@ -448,7 +447,7 @@ export class Editor {
     this.store.on('page', () => { if (!this.store.arriving) { this.paintPage(); this.paintTree() } })
     this.store.on('incoming', () => { this.mineBefore(); this.remote.before() })
     this.store.on('remote', () => this.onRemote())
-    this.store.on('doc', () => { this.noteGrids(); this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon() })
+    this.store.on('doc', () => { this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon() })
     // A REMOTE change moves the unsaved dot without claiming you made it —
     // 'doc' paints "Edited", 'dirty' paints only the dot. See store.setDirty.
     this.store.on('dirty', () => this.syncDirty())
@@ -1758,7 +1757,7 @@ export class Editor {
       this.redrawTimer = setTimeout(() => this.onRemote(), 120)
       return
     }
-    if (a) { this.keepCells(a); this.wordsGone(a) }
+    if (a) this.wordsGone(a)
     this.remote.after(a)
     s.arriving = true
     try { s.emit('page') } finally { s.arriving = false }
@@ -1983,34 +1982,6 @@ export class Editor {
     })
     if (first && first !== s.pageId) s.goToPage(first)
     this.repaint()
-  }
-
-  /** Two people in one table: each copy looks after what it wrote (tablewatch.ts). */
-  private readonly tables = new Map<string, TableWatch>()
-  private noteGrid(b: Block): void {
-    const rows = tableOf(b).rows
-    const w = this.tables.get(b.id)
-    if (w) w.local(rows, Date.now())
-    else this.tables.set(b.id, new TableWatch(rows))
-  }
-  /** Every table of the page as this copy has just left it. */
-  private noteGrids(): void {
-    for (const b of this.store.page?.blocks ?? []) if (b.type === 'table') this.noteGrid(b)
-  }
-  private keepCells(a: Arrival): void {
-    if (!this.session || this.store.readOnly) return
-    for (const ch of a.pages.flatMap((p) => p.blocks)) {
-      const b = this.store.block(ch.id)
-      const w = this.tables.get(ch.id)
-      if (!b || !w || !ch.before || b.type !== 'table') continue
-      const was = tableOf(JSON.parse(ch.before) as Block), t = tableOf(b)
-      w.local(was.rows, Date.now())
-      const out = w.arrive(t.rows, a.by ?? '', this.session.peers().length < 2, Date.now())
-      if (!out) continue
-      writeTable(b, { ...(out[0].length === t.w ? t : was), rows: out })
-      this.store.mended = true
-      this.flushSoon()
-    }
   }
 
   /** `aside`: the pane of a split without the focus (split.ts) — the bar is not over it. */
@@ -4074,10 +4045,6 @@ export class Editor {
    * contradict it, which is the exact mistake the callout chip made once.
    */
   private wireTables(view: HTMLElement): void {
-    for (const el of view.querySelectorAll<HTMLElement>('.sp-b-table')) {
-      const b = this.store.block(el.dataset.blockId!)
-      if (b) this.noteGrid(b)
-    }
     const s = this.store
 
     for (const td of view.querySelectorAll<HTMLElement>('[data-cell]')) {
@@ -4099,7 +4066,6 @@ export class Editor {
           if (!t.rows[r]) return
           t.rows[r][c] = readInline(td)
           writeTable(b, t)
-          this.noteGrid(b)
         })
       })
       td.addEventListener('blur', () => {

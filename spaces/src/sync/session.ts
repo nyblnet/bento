@@ -25,6 +25,7 @@ import type { Store } from '../store.ts'
 import { keepFields } from '../fields.ts'
 import { presentingSel } from '../presentmark.ts'
 import { capture, compare, type Capture } from '../arrival.ts'
+import { placesOf } from '../ownplaces.ts'
 
 /** Where this tab was looking, recorded BEFORE a remote change lands. */
 interface ViewSnapshot {
@@ -202,6 +203,7 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void, touc
     stateBeforeSharing: true,
 
     namesPictures: true,
+    words: placesOf(() => store.doc),
     carriesMedia,
   }
 }

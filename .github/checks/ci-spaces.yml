@@ -310,6 +310,17 @@ jobs:
         run: node --no-warnings scripts/test-spaces-typed-stands.ts --few
       - name: What somebody typed stands (spaces, node, all eight orders)
         run: node --no-warnings scripts/test-spaces-typed-stands.ts
+      - name: What somebody wrote stands, or they are told (spaces, node, short)
+        # Two to four people at random in tables, properties, titles, remarks
+        # and names, away and back, files closed and opened. A record outside
+        # the app says of each word who wrote it and who took it out.
+        run: node --no-warnings scripts/test-ownwords.ts --lives 120
+      - name: What somebody wrote stands, or they are told (spaces, node, long)
+        run: node --no-warnings scripts/test-ownwords.ts --lives 4000 --from 1000
+      - name: The note of what a person wrote stays in their own file (spaces, node)
+        # A row for each way a document leaves; its size; a large table; and the
+        # ways a file comes back.
+        run: node --no-warnings scripts/test-ownwords-file.ts
       - name: Which words somebody may not have seen (spaces, node)
         # What a file remembers of its writers: how much, for how long, and
         # that anything else in its place is dropped.

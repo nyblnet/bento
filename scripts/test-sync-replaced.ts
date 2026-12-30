@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// A value says which one it replaced, and that changes nothing else.
+// A value says which one it stands on, and that changes nothing else.
 //
 //   node --no-warnings scripts/test-sync-replaced.ts      (SEEDS=400 for more)
 //
 // Two people who are apart both write one value, and one of the two stands. Whether the writer of the one that stands had seen
-// the other is what a copy must know before it puts anything back, so each `set` carries `pr`, the stamp of what it replaced,
+// the other is what a copy must know before it puts anything back, so each `set` carries `pr`, the stamp of the newest value of somebody else's that its writer had,
 // and the state keeps it beside the value's own stamp (kernel/src/sync/crdt.ts). Held here: it is right; every copy orders and
 // says the same as without it; an engine as in the files already out there (lib/sync-baseline-frozen.ts) reads such edits,
 // whole copies and files, agrees, and hands on what it was given; and what is no stamp, or newer than the value, is left out.
@@ -40,18 +40,20 @@ console.log('\nwhat it says\n')
 {
   const a = new Copy('aa', table()), b = new Copy('bb', table())
   const [x] = a.edit(rows(2)), [y] = a.edit(rows(3))
-  ok(J(x.pr) === '[0,""]' && J(y.pr) === J([x.l, 'aa']), `the first one replaces a value never written, the second the first (${J(x.pr)}, ${J(y.pr)})`)
+  ok(J(x.pr) === '[0,""]' && J(y.pr) === '[0,""]', `a value never written stands under the first, and under the second of the same person's (${J(x.pr)}, ${J(y.pr)})`)
   ok(J(Object.keys(x)) === '["a","s","l","op","sl","el","k","v","pr"]', 'at the end of the edit, which is otherwise as it was')
-  ok(J(a.reg(`${E} rows`)) === J([y.l, 'aa', [x.l, 'aa']]), 'and beside the stamp of the value')
+  ok(J(a.reg(`${E} rows`)) === J([y.l, 'aa', [0, '']]), 'and beside the stamp of the value')
   b.hear([x]); const [z] = b.edit(rows(9))
   ok(J(z.pr) === J([x.l, 'aa']), 'somebody who has heard only the first says so')
-  b.hear([y]); a.hear([z])
+  const [z2] = b.edit(rows(10)); ok(J(z2.pr) === J(z.pr), 'and again with their next')
+  b.hear([y]); a.hear([z, z2])
   ok(J(a.doc) === J(b.doc) && J(a.reg(`${E} rows`)) === J(b.reg(`${E} rows`)), `both keep the same one, with what it replaced (${J(a.reg(`${E} rows`))})`)
   const [t] = a.edit((d) => { d.title = 'U' }), [n] = a.edit((d) => { d.slides[0].notes = 'n' }), [p] = a.edit((d) => { d.assets = { k: 'data:,x' } })
   ok([t, n, p].every((o) => J(o.pr) === '[0,""]'), 'a value of the document, of a slide, and one of a map alike')
   const [ins] = a.edit((d) => { d.slides[0].elements.push({ id: 'f', type: 'table', rows: [1] }) }).filter((o: any) => o.op === 'ins')
   const [f] = a.edit((d) => { d.slides[0].elements[1].rows = [2] })
-  ok(J(f.pr) === J([ins.l, 'aa']) && !('pr' in ins), 'a value that came with its element was written when the element was')
+  b.hear([t, n, p, ins]); const [q] = b.edit((d) => { d.slides[0].elements[1].rows = [2] })
+  ok(J(q.pr) === J([ins.l, 'aa']) && J(f.pr) === J([ins.l, 'aa']) && !('pr' in ins), 'a value that came with its element was written when the element was')
   const quiet = new Copy('cc', table()), was = C(quiet.doc); rows(2)(quiet.doc)
   ok(!/"pr"/.test(J(quiet.st.diff(was, quiet.doc, { text: true, places: true }))) && quiet.reg(`${E} rows`).length === 2, 'an engine that is not asked says nothing')
 }

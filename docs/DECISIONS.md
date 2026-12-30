@@ -25450,3 +25450,25 @@ The start page and the page of each app are built by `scripts/build-site.mjs` fr
 
 Guarded by `scripts/test-site.mjs` (links, the anchors that people linked, app states, foreign requests, sizes, words) and
 `scripts/test-site-browser.mjs` (thirteen screen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, weight and speed).
+
+## 2026-12-30 — what a person wrote stands, or they are told: values that travel whole
+
+A table, a list of remarks, a title and a property travel as one value each, and of two written apart one stands. `kernel/src/ownwords.ts`
+looks after what this copy's own person wrote in the other. It replaces `spaces/src/tablewatch.ts`; spaces is its first user (`ownplaces.ts`).
+
+- **Four rules.** A copy puts back only its own person's words; into the newest value it holds, taking over the rest; only against a write
+  whose writer had not seen them; never where another person wrote something else (then `onWordsLost` says so). No clock takes part.
+- **Whether they had seen it is said by the write**: `pr`, the stamp of the newest value of somebody else's that it stands on, in the edit and
+  as the third part of the stamp in the state. It is not used for the order, which is unchanged. Copies on earlier versions keep it in whole
+  copies and files and leave it out of edits; against a write that does not say, words are put back once, and then their writer is told.
+- **Rows and columns have names, beside the stamp** (`nm`, the fourth part; `gridwords.ts`), not in the document. To find a row by what it
+  says gave words twice. Where nobody gave names they are found by content, and undo looks up what the lines were called when that table
+  stood here.
+- **The note is in the person's own file only** (`collab.own`): stamps and hashes, no words, 64 KB and 14 days at most. The copies for others
+  take over what they know of `collab` and so never have it. An audience gets neither `pr` nor `nm`.
+- **A node put back sends the names of its table again**, as an ordinary edit with the same value.
+- **A whole copy in which a node is deleted still brings what was written in it since it was put back elsewhere** (`mergeSnapshot`): without
+  that two copies stayed different.
+
+Guarded by `scripts/test-ownwords.ts` (people at random; its record of who wrote and who took out is no part of the app),
+`scripts/test-ownwords-file.ts`, `scripts/test-sync-replaced.ts` and `scripts/test-spaces-typed-stands.ts`.

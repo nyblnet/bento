@@ -8,6 +8,7 @@
 // the DOM an editable host shows (whose chips carry their source text, tags.ts
 // readInline).
 
+import { nameGrid, namesOf, type Grid } from '../../kernel/src/gridwords.ts'
 import { tokenize } from '../../kernel/src/sync/crdt.ts'
 
 /** How many units one html token is. */
@@ -143,47 +144,18 @@ export function rebaseText(before: string, after: string, mine: string): string 
   return out
 }
 
-// ---- tables ----------------------------------------------------------------
-//
-// A table travels as one value (Block.rows); where a row or a column went, for
-// a caret in it and for an undo. (Two people typing in it: tablewatch.ts.)
+// ---- values that are one -----------------------------------------------------
 
-export type Grid = readonly (readonly string[])[]
+/** Their change `before` → `after` of a cell, a title, a note, made in `mine`. Each is one value: where they wrote on in what
+ *  stood there, their letters stay around it; where they wrote something else, it is theirs as it is. */
+export function rebaseValue(before: string, after: string, mine: string): string {
+  const at = before ? after.indexOf(before) : -1
+  return before === after ? mine : at < 0 ? after : after.slice(0, at) + mine + after.slice(at + before.length)
+}
+
 /** Where each row and column of one grid is in another; -1 when it is not. */
 export interface Align { row: number[]; col: number[] }
-
-const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i)
-/** 0…n-1 around a line put in at `at` (by = 1) or taken out there (by = -1). */
-const around = (n: number, at: number, by: number): number[] =>
-  range(n).map((i) => (i < at ? i : by > 0 ? i + 1 : i === at ? -1 : i - 1))
-
-const differ = (a: Grid, b: Grid, al: Align): number => {
-  let n = 0
-  a.forEach((row, r) => row.forEach((v, c) => { if (al.row[r] >= 0 && al.col[c] >= 0 && b[al.row[r]]?.[al.col[c]] !== v) n++ }))
-  return n
-}
-
-/** The same grid, or one with a single row or column more or less; with how many other cells differ. */
-export function alignGrids(a: Grid, b: Grid): (Align & { cells: number }) | null {
-  const h = a.length, w = a[0]?.length ?? 0, H = b.length, W = b[0]?.length ?? 0
-  const all: Align[] = []
-  if (h === H && w === W) all.push({ row: range(h), col: range(w) })
-  else if (w === W && Math.abs(H - h) === 1) for (let i = 0; i <= Math.max(h, H) - 1; i++) all.push({ row: around(h, i, H - h), col: range(w) })
-  else if (h === H && Math.abs(W - w) === 1) for (let i = 0; i <= Math.max(w, W) - 1; i++) all.push({ row: range(h), col: around(w, i, W - w) })
-  let best: (Align & { cells: number }) | null = null
-  for (const al of all) { const cells = differ(a, b, al); if (!best || cells < best.cells) best = { ...al, cells } }
-  return best
-}
-
-/** Make their change `before` → `after` in `mine`, cell by cell. Null when the grids cannot be laid over each other. */
-export function rebaseGrid(before: Grid, after: Grid, mine: Grid): string[][] | null {
-  if (mine.length !== before.length || mine[0]?.length !== before[0]?.length) return null
-  const al = alignGrids(before, after)
-  if (!al) return null
-  const out = after.map((r) => [...r])
-  before.forEach((row, r) => row.forEach((v, c) => {
-    const to = al.row[r], tc = al.col[c]
-    if (to >= 0 && tc >= 0) out[to][tc] = rebaseText(v, after[to][tc], mine[r][c])
-  }))
-  return out
+export function alignGrids(a: Grid, b: Grid): Align {
+  const to = namesOf(b, nameGrid(a, undefined, b, []))
+  return { row: a.map((_, i) => to.r.indexOf(String(i))), col: (a[0] ?? []).map((_, k) => to.c.indexOf(String(k))) }
 }
