@@ -25409,6 +25409,8 @@ Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `
 - **A deletion alone does not wait for ever for a mail that is refused:** after 14 days it takes effect. Everything else waits.
 - **Another offline key is made with `backup.mjs newoffline`,** which keeps the signing keys and the names' key, and the old key beside the new one.
 - **A new `BACKUP_EPOCH` starts the list afresh.** Records of accounts struck from it before are not written again.
+- **The privacy notice says of the backup what is so on the day:** the fact `BACKUP` picks "running" or "Planned", and the build refuses when it
+  is not what `[vars] BACKUP` says. The notice changes before the deploy that switches it on.
 
 Guarded by `scripts/test-directory-backup.ts`, `scripts/test-directory-backup-writes.ts`, `scripts/test-directory-restore.ts` and the end of
 `scripts/test-id-local-e2e.mjs`.
@@ -25513,3 +25515,16 @@ Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was tol
 - **A remark's tick is a place of its own:** who ticks a remark has not written it.
 - **Known:** undo in a line that somebody put back anew in between can mix two words (one of 15,000 random lives at dd5af9dcf: seed 6001251 of
   `scripts/test-ownwords.ts` as it was there; seed 1204773 as it is now).
+
+## 2026-12-30 — bento.page: the new pages are held until launch day
+
+The pages of `site-src/` are in main and not on bento.page (maintainer, 2026-12-30). An app may still be released before that day.
+
+- **`"site"` in `site-src/suite.json` holds them.** Until it says `"out"`, `build-site.mjs` writes nothing into a real tree, whoever calls it
+  (a release of any app, a guestbook roll, a build by hand), and `release.mjs` leaves `/convert` and `/q` as well: a release starts from
+  the published tree, so what is not written stays as it is published. A preview is always built.
+- **`publish-site.mjs` refuses a publish that would change, add or take away one of these pages,** should site/ come from an older checkout.
+- **What an app brings itself is not held:** `/spaces/` is the app, opened with its first space, as `/slides/` is.
+- **A release of slides before that day** therefore leaves the help, the converter and `/llms.txt` as they are published now.
+
+Guarded by rows in `scripts/test-site.mjs`, `scripts/test-publish-gate.mjs` and `scripts/test-release-channel.mjs` (each app, held and out).

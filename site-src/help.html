@@ -143,9 +143,10 @@
       <h2><span class="ix">9</span>Live collaboration</h2>
       <p>Choose <b>Share → Invite to edit…</b> and send the copy it saves — <b>the file itself is the invitation</b>. Anyone who opens that copy joins the room; edits merge in real time, and offline changes merge back when they return.</p>
       <ul>
-        <li><b>End-to-end encrypted:</b> the keys live inside your file. The relay only ever sees ciphertext — it can't read your deck.</li>
+        <li><b>End-to-end encrypted:</b> the keys live inside your file. The relay passes on and stores what is encrypted and can't read your deck. It does see timing, sizes and your IP address.</li>
         <li><b>No account:</b> sharing is just sharing the file.</li>
-        <li><b>Sending a plain file connects nobody.</b> A deck gets its keys when you first share it, so a plain copy you gave away before is a deck of its own. Save your own file after sharing too, so you are there the next time you open it, on any computer.</li>
+        <li><b>Until you share a deck, sending the file connects nobody.</b> A deck gets its keys when you first share it, so a copy you gave away before is a deck of its own and does not join.</li>
+        <li><b>Keep your own file for yourself.</b> Once a deck is shared, it is the owner’s file: whoever has it can invite people and remove them. Save it after sharing too, so you are there the next time you open it, on any computer.</li>
         <li><b>Decks saved by version 1.3.2 or earlier</b> connect whenever they are opened, shared or not. To stop one, choose <b>Share → Stop sharing</b>, then save. Or turn on <b>Offline mode</b> in Preferences (the gear, top right); that covers this browser only. The relay keeps the encrypted copy it already has for about 30 days after the last connection.</li>
         <li>Set your name in the Share panel so your cursor has one. "Reset access…" there cuts off the copies you sent before. Save the deck afterwards, or no file has the new keys, and send new copies from it.</li>
       </ul>

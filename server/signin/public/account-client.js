@@ -178,7 +178,7 @@ export async function completeLink(kind, address, token) {
   if (c.status !== 200 || typeof dirNonce !== 'string' || !SEALED.test(dirNonce)) throw new Refused('directory')
   const cred = await newPasskey(address, dirNonce, [])
   const reg = { clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.getAuthenticatorData()) }
-  const r = await post(kind === 'reset' ? ROUTES.reset : ROUTES.setup, { email: address, token, dirNonce, reg })
+  const r = await send(kind === 'reset' ? ROUTES.reset : ROUTES.setup, { email: address, token, dirNonce, reg })
   return { ...r, credId: new Uint8Array(cred.rawId) }
 }
 

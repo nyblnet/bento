@@ -84,6 +84,7 @@ const NEVER = [/unhackable/i, /zero[- ]knowledge/i, /military[- ]grade/i, /bank[
 const text = (html) => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, ' ').replace(/<div class="src"[\s\S]*?<\/pre>\s*<\/div>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ')
 const words = (html, name) => NEVER.filter((r) => r.test(text(html))).map((r) => `${name}: says ${r}: …${text(html).match(new RegExp(`.{0,40}${r.source}.{0,20}`, r.flags))?.[0]}…`)
 
+const PLAIN_COPY = /\ba plain copy is\b|sending a plain file connects nobody/i
 console.log('\n── the pages of the suite as it stands in suite.json')
 const suite = readSuite(), site = await builtSite({ suite, slides: true }), ALL = { ...PAGES, ...SLIDES_PAGES }
 {
@@ -96,6 +97,16 @@ const suite = readSuite(), site = await builtSite({ suite, slides: true }), ALL 
   const d = Object.entries(site.pages).flatMap(([k, h]) => document(h, k)); ok(!d.length, 'title, description, language, one h1, headings in steps, pictures described and sized', d)
   // (the help and the guestbook are older texts, with the dash that new pages do without)
   const w = Object.entries(site.pages).flatMap(([k, h]) => words(/^(?:help|guestbook)\//.test(k) ? h.replaceAll('—', ',') : h, k)); ok(!w.length, 'none of the words the site must not use', w)
+  // sharing, as the apps have it: only the copy that Share makes is for others, and the file it was made from is the owner's
+  const t = Object.fromEntries(Object.entries(site.pages).map(([k, h]) => [k, text(h)])), plain = Object.keys(t).filter((k) => PLAIN_COPY.test(t[k]) || (/send the copy|a copy to send|send the copy it saves/i.test(t[k]) && !/keep your own/i.test(t[k])))
+  ok(!plain.length && ['index.html', 'help/index.html', ...SHOWN.map((k) => `apps/${k}/index.html`)].every((k) => /keep your own/i.test(t[k])), 'every page that says how to share says to keep the own file, and none calls every plain copy a file of its own', plain)
+  // the relay cannot read, and it does see that somebody is there (docs/security.md, "What the relay sees")
+  const MORE = /learns nothing|only ever sees ciphertext/i, said = [...Object.entries(t), ...['scripts/build-announcement-deck.mjs', 'README.md'].map((f) => [f, readFileSync(join(SRC, '..', f), 'utf8')])].filter(([, x]) => MORE.test(x)).map(([f]) => f)
+  ok(!said.length && MORE.test('stores ciphertext, learns nothing'), 'no page, deck or README says more of the relay than docs/security.md', said)
+  ok(!/session and send the file|send the file[^.]{0,40}joins/i.test(readFileSync(join(SRC, '../scripts/build-announcement-deck.mjs'), 'utf8')), 'the announcement deck says to send the copy that Share makes')
+  ok(/changed offline comes in when they are back\. Where two people changed the same number, colour or cell, one version stands/.test(t['index.html']), 'the start page says what becomes of two changes to one thing')
+  const llms = readFileSync(join(site.out, 'llms.txt'), 'utf8').split('\n'), line = (n) => llms.find((l) => l.startsWith(`- [${n}]`)) ?? ''
+  ok(['Bento Spaces', 'Bento Dash'].every((n) => /`collab\.sync`: change it through `window\.bento` in an open page|`collab\.sync`, shared or not: change it through `window\.bento` in an open page/.test(line(n))) && llms.some((l) => /bento-edit.*Bento Slides files only/.test(l)), 'llms.txt: a file that holds collab.sync is changed with bento-edit in Bento Slides, and in an open page in the others')
   const map = readFileSync(join(site.out, 'sitemap.xml'), 'utf8'), miss = Object.values(PAGES).filter((p) => p.endsWith('index.html') && !map.includes(`<loc>https://bento.page${addressOf(p)}</loc>`)); ok(!miss.length && map === sitemap(), 'the sitemap names every page', miss)
   const files = readdirSync(site.out, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => posix.join(e.parentPath.slice(site.out.length + 1).split('\\').join('/'), e.name)), rules = workersHeaders(files).split('\n').filter((l) => l.startsWith('/')).length
   ok(rules <= 30, `every file has a type the host knows, in ${rules} rules (the host allows 100 for the whole site)`)
@@ -128,7 +139,7 @@ console.log('\n── every app in every state')
     if (s.home !== 'out' && Object.values(b.pages).some((h) => h.includes('href="https://home.bento.page'))) wrong.push(`bento/home is offered: ${name}`)
     b.done(); return b.pages
   }
-  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup'].map((k) => [k, 'later'])); let n = 0
+  const base = Object.fromEntries([...KINDS, 'id', 'home', 'homeapps', 'id_in_spaces', 'id_in_dash', 'id_backup'].map((k) => [k, 'later'])); base.site = 'out'; let n = 0
   for (const a of state) for (const b of state) for (const c of state) { await tryOut({ ...base, slides: 'out', spaces: a, dash: b, id: c, home: c }); n++ }
   await tryOut(Object.fromEntries(Object.keys(base).map((k) => [k, 'out']))); n++
   ok(!wrong.length, `${n} suites build, and none offers what is not out`, wrong)
@@ -138,6 +149,13 @@ console.log('\n── every app in every state')
   ok(/bento\/spaces and bento\/dash do not show it yet/.test(seen('later', 'later')) && /in bento\/slides and bento\/spaces,.*bento\/dash does not show it yet/.test(seen('out', 'next')) && !/not show/.test(seen('out', 'out')), 'the page of bento/id says which apps show its ✓, and which do not yet')
   // the real tree: a line that says "out" is not enough, the release must be there
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os'), dir = mkdtempSync(join(tmpdir(), 'bento-tree-'))
+  // held: the pages that are published stay as they are, whoever builds, and nothing new lies beside them
+  { const was = { 'index.html': 'the start page of today', 'guestbook/index.html': 'its guestbook', 'releases/slides/Bento_Slides.bento.html': STAND_INS.slides.html }, held = mkdtempSync(join(tmpdir(), 'bento-held-')), said = []
+    for (const [f, h] of Object.entries(was)) { mkdirSync(dirname(join(held, f)), { recursive: true }); writeFileSync(join(held, f), h) }
+    const all = () => readdirSync(held, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(held.length + 1)).sort().join(' '), before = all()
+    for (const more of [{}, { slides: true }, { only: 'guestbook.html' }]) await buildSite({ out: held, suite: { ...base, slides: 'out', site: 'next' }, log: (m) => said.push(m), ...more })
+    ok(all() === before && Object.entries(was).every(([f, h]) => readFileSync(join(held, f), 'utf8') === h) && said.length === 3 && said.every((m) => /^pages: held/.test(m)), 'while the pages are held, a release and a guestbook roll leave the published ones alone', [all(), ...said])
+    await buildSite({ out: held, suite: { ...base, slides: 'out' } }); ok(/<title>/.test(readFileSync(join(held, 'index.html'), 'utf8')) && existsSync(join(held, 'assets/css/site.css')), 'and with "site" out they are built'); rmSync(held, { recursive: true, force: true }) }
   let refused = ''; try { await buildSite({ out: dir, suite: { ...base, slides: 'out' } }) } catch (e) { refused = e.message }
   ok(/no release of slides/.test(refused), 'a tree without a release of slides is refused')
   mkdirSync(join(dir, 'releases/slides'), { recursive: true }); writeFileSync(join(dir, 'releases/slides/Bento_Slides.bento.html'), STAND_INS.slides.html); writeFileSync(join(dir, 'releases/slides/manifest.json'), JSON.stringify({ payload: JSON.stringify({ version: '7.8.9' }) }))
@@ -167,6 +185,7 @@ console.log('\n── controls: each rule finds what it looks for')
   const p = (body) => ({ 'index.html': `<!DOCTYPE html>\n<html lang="en"><title>bento</title><main id="main"><h1>x</h1>${body}</main>` })
   ok(links(p('<a href="/nowhere/">x</a>'), site.out).length === 1, 'a dead link'); ok(links(p('<a href="#gone">x</a>'), site.out).length === 1, 'a dead anchor'); ok(links(p('<a href="https://example.com/">x</a>'), site.out).length === 1, 'a place the site does not name'); ok(links(p('<a href="https://github.com/nyblnet/bento/blob/main/docs/nothing.md">x</a>'), site.out).length === 1, 'a file that is not in the repository')
   ok(foreign('<img src="https://example.com/x.png">', 'x').length === 1 && foreign('@import url(//example.com/a.css)', 'x').length === 1 && foreign("fetch('https://example.com')", 'x').length === 1 && foreign('localStorage.a = 1', 'x').length === 1, 'a foreign picture, style and request, and a kept value')
+  ok(PLAIN_COPY.test('A plain copy is a space of its own.') && PLAIN_COPY.test('Sending a plain file connects nobody.') && !PLAIN_COPY.test('Until you share a deck, sending the file connects nobody.'), 'the two sentences that hold only before the first share')
   ok(document(p('<img src="/x.png"><h3>y</h3>')['index.html'], 'x').length >= 4, 'a picture without words and size, a skipped heading, a missing description')
   ok(words('<p>It is unhackable — and seamless.</p>', 'x').length === 3, 'words')
 }

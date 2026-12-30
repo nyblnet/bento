@@ -361,7 +361,7 @@ export const ENTRIES = [
   { rig: 'test-bento-check.ts', tier: 'full', why: '18 s: the bento-check CLI against built shells' },
   { rig: 'test-seal-gate.mjs', tier: 'full', why: '16 s: builds the sealed test shell first' },
   { rig: 'test-webext-id.ts', tier: 'full', why: '15 s: the extension\'s identity agent end to end' },
-  { rig: 'test-release-channel.mjs', tier: 'full', why: '12 s: rehearses release.mjs with a throwaway key; the sweep a release needs runs it' },
+  { rig: 'test-release-channel.mjs', tier: 'full', why: '10 to 30 s, slides about a minute: rehearses release.mjs three times with a throwaway key (alone, and over a published tree with the pages held and out); the sweep a release needs runs it' },
   { rig: 'test-convert.ts', tier: 'full', why: '12 s: PowerPoint round trips' },
   { rig: 'test-stage0-probes.mjs', tier: 'full', why: '10 s: the stage-0 probe pages against a local server' },
   { rig: 'test-media-autoplay.ts', tier: 'full', why: '9 s: media playback across slide changes' },

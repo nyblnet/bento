@@ -82,3 +82,13 @@ export function groupDeletions(deletions) {
   }
   return [...groups]
 }
+
+/**
+ * While the new pages of bento.page are held ("site" in site-src/suite.json): every page the hold is
+ * about that this publish would change, add or take away. `isHeld` is build-site.mjs's isHeldPage,
+ * `same` says whether both trees hold the same bytes at a path. Empty is what a publish must give.
+ */
+export function heldChanges(published, staged, isHeld, same) {
+  const was = new Set(published.filter(isHeld)), is = new Set(staged.filter(isHeld))
+  return [...new Set([...was, ...is])].sort().flatMap((f) => (!is.has(f) ? [`${f} would go`] : !was.has(f) ? [`${f} would be new`] : same(f) ? [] : [`${f} would change`]))
+}
