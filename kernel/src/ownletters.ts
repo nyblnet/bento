@@ -24,7 +24,7 @@ export interface LettersView {
   rebase(before: string, after: string, mine: string): string
   put(id: string, html: string): void
 }
-const MOST = 300, NAMES = 20, KEEP_MS = 14 * 86_400_000
+const MOST = 300, NAMES = 60, KEEP_MS = 365 * 86_400_000
 
 /**
  * Is `text` this line without what `me` typed from some moment on? It may still have letters that are deleted here: then whoever
@@ -110,17 +110,8 @@ export class OwnLetters {
   }
   private has(l: Line | undefined): l is Line { return !!l?.toks.some((k) => !k.d && this.mine(k.id.split('.')[1])) }
 
-  /** what a line said when I deleted it */
-  private went = new Map<string, string>()
-  /** I put this line in. It was here before, and I have typed in it in the same moment: what of it I typed nobody can tell. */
-  came(id: string): void {
-    const was = this.went.get(id), html = this.view.text(id)
-    if (was !== undefined && html && was !== html) this.own.set(id, { html, toks: [], born: { line: '', letters: '' }, whole: true })
-  }
   /** I delete this line. */
   going(id: string, html: string): void {
-    this.went.delete(id); this.went.set(id, html)
-    if (this.went.size > MOST) this.went.delete(this.went.keys().next().value!)
     const l = this.line(id, html)
     this.own.delete(id)
     if (this.has(l)) this.own.set(id, l)

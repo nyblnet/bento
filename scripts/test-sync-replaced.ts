@@ -71,6 +71,21 @@ for (const [name, pr] of [['a word', 'x'], ['a number', 7], ['null', null], ['an
   ok(J(b.reg(`${E} rows`)) === '[5,"zz",[2,"yy"]]', 'only the stamp itself is kept, nothing that hangs on it')
 }
 
+console.log('\nwhat the parts of a value are called (nm)\n')
+{
+  const nm = ['r1 r2', 'c1'], op = (x: unknown, pr: unknown = [2, 'yy']): any => ({ a: 'zz', s: 1, l: 5, op: 'set', sl: 's', el: E, k: 'rows', v: [4], pr, nm: x })
+  const b = new Copy('bb', table()); b.hear([op(nm)])
+  ok(J(b.reg(`${E} rows`)) === J([5, 'zz', [2, 'yy'], nm]) && J(b.doc.slides[0].elements[0]) === '{"id":"e","type":"table","rows":[4]}', 'kept behind what it stands on, and not in the document')
+  for (const [name, bad] of [['a word', 'x'], ['numbers', [1, 2]], ['a list of lists', [['a'], ['b']]], ['an object', { 0: 'a' }], ['null', null]] as Array<[string, unknown]>) {
+    const c = new Copy('cc', table()); c.hear([op(bad)]); const d = new Copy('dd', table()), [doc, j] = b.whole(); j.regs[`${E} rows`] = [5, 'zz', [2, 'yy'], bad]; d.st.mergeSnapshot(d.doc, doc, j)
+    ok([c, d].every((k) => J(k.reg(`${E} rows`)) === '[5,"zz",[2,"yy"]]' && J(k.doc) === J(b.doc)), `${name}: left out, the value and its stamp stand`)
+  }
+  const lone = new Copy('cc', table()); lone.hear([op(nm, null)]); ok(lone.reg(`${E} rows`).length === 2, 'names without what the value stands on: left out as well')
+  const old = new Copy('oo', table(), Before), next = new Copy('nn', table()); old.st.mergeSnapshot(old.doc, ...b.whole()); old.reopen(); next.st.mergeSnapshot(next.doc, ...old.whole())
+  ok(J(next.reg(`${E} rows`)) === J(b.reg(`${E} rows`)) && J(next.doc) === J(b.doc), 'through a copy on the engine before this one, by whole copies and a file: still there')
+  const heard = new Copy('hh', table(), Before); heard.hear([op(nm)]); ok(J(heard.doc) === J(b.doc) && heard.reg(`${E} rows`).length === 2, 'heard there as an edit: the value is right, the names are not kept')
+}
+
 console.log('\nthrough a copy on the engine before this one\n')
 {
   const a = new Copy('aa', table()), old = new Copy('bb', table(), Before), c = new Copy('cc', table())

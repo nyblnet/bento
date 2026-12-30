@@ -23,7 +23,7 @@ const { pageToHtml } = await import('../spaces/src/exporthtml.ts') as any
 const { docxParts } = await import('../spaces/src/exportdocx.ts') as any
 const { recordRevision, restoredDoc } = await import('../spaces/src/history.ts') as any
 const { restoreVersion } = await import('../spaces/src/restoregate.ts') as any
-const { knewOf, NamedWatch, single } = await import('../kernel/src/ownwords.ts')
+const { knewOf, mark, NamedWatch, single } = await import('../kernel/src/ownwords.ts')
 const { mintCollab, rotateKeys, stopSharing } = await import('../kernel/src/sync/online.ts') as any
 
 let checks = 0, failures = 0
@@ -86,12 +86,12 @@ console.log('\nwho gets the note\n')
 console.log('\nhad they seen it? the chain of what stands on what\n')
 {
   type R = [number, string]
-  const mine: R[] = [[4, 'me']], chain = (l: Array<[R, R | null]>) => (r: R): R | null | undefined => l.find(([x]) => J(x) === J(r))?.[1]
+  const mine: R = [4, 'me'], chain = (l: Array<[R, R | null]>) => (r: R): R | null | undefined => l.find(([x]) => J(x) === J(r))?.[1]
   const asks = (from: R, l: Array<[R, R | null]>): unknown => knewOf(from, mine, chain(l))
   ok(asks([7, 'b'], [[[7, 'b'], [6, 'c']], [[6, 'c'], [4, 'me']]]) === true, 'over two others, back to mine: they had')
   ok(asks([7, 'b'], [[[7, 'b'], [6, 'c']], [[6, 'c'], [3, 'd']]]) === false, 'past mine to an older one: they had not')
   ok(asks([7, 'b'], [[[7, 'b'], [6, 'c']]]) === null && asks([7, 'b'], [[[7, 'b'], [6, 'c']], [[6, 'c'], null]]) === undefined, 'a link that is not here, and one that says nothing: not known, and which of the two')
-  ok(knewOf([9, 'me2'], mine, () => undefined, ['me', 'me2', 'me3']) === true && knewOf([9, 'me'], [[4, 'me2']], () => undefined, ['me', 'me2']) === null, 'a later one of mine, of the window this file was opened in after that one: they had; of the one before, which may be open still: not known')
+  ok(knewOf([9, 'me2'], mine, () => undefined, ['me', 'me2', 'me3']) === true && knewOf([9, 'me'], [4, 'me2'], () => undefined, ['me', 'me2']) === null, 'a later one of mine, of the window this file was opened in after that one: they had; of the one before, which may be open still: not known')
   // then mine goes in again where the place reads as before I wrote: once against one that says nothing, and then I am told
   const w = new NamedWatch(single, 'old', [1, 'x'])
   w.local('MINE', [4, 'me'])
@@ -100,6 +100,22 @@ console.log('\nhad they seen it? the chain of what stands on what\n')
   const v = new NamedWatch(single, 'old', [1, 'x']); v.local('MINE', [4, 'me'])
   const other = v.meet('theirs', [7, 'b'], () => undefined)
   ok(!('value' in other) && other.clash[0]?.theirs === 'theirs', 'not known, and another person\'s words are there: theirs stand, and I am told')
+}
+
+console.log('\nput away before anybody shared it\n')
+{
+  const net = new Net(), ann = new Person(net, 'Ann', base(undefined, { ...KEYS, on: false, shared: false })); net.people = [ann]
+  cell(ann, 1, 0, 'PUTAWAY'); cell(ann, 1, 0, ''); step(ann, (t) => { t.push(['PUTAWAY', 'x']) }); const names = J(ann.session.state.regs).match(/"nm"|[a-z0-9]{5}x/g) ?? []
+  step(ann, (t) => { t.pop() }); step(ann, (t) => { t.forEach((r, i) => r.push(i ? '' : 'PUTAWAY')) }); step(ann, (t) => { t.forEach((r) => r.pop()) })
+  ann.me().store.commit(() => { ann.doc.pages[0].title = 'PUTAWAY' }, { scope: 'doc' }); ann.session.flush(); ann.me().store.commit(() => { ann.doc.pages[0].title = 'Page' }, { scope: 'doc' }); ann.session.flush(); soon()
+  // saved, closed and opened, as the changelog asks for; then she goes live and invites somebody
+  const kept = ann.file(); ann.close(); ann.open(kept); ann.doc.collab.on = true; delete ann.doc.collab.shared
+  const wire: string[] = [], post = net.post.bind(net); net.post = (from, f) => { wire.push(J(f)); post(from, f) }
+  cell(ann, 0, 0, 'open'); ann.session.stampInto(ann.doc)
+  const invite = await inviteCopy(ann.doc), bob = new Person(net, 'Bob', invite); net.people.push(bob); await settle(net)
+  const out = [J(invite), J(readerCopy(ann.doc)), ...wire], hash = mark('PUTAWAY')
+  ok(names.length > 0 && wire.length > 2 && out.every((x) => !x.includes('PUTAWAY') && !x.includes(hash) && !names.some((n) => x.includes(n))), `neither the word, nor its hash, nor the names of the row it stood in go to anybody (${out.length} copies and messages)`)
+  ok(grid(bob)[0][0] === 'open' && alike(net), '(and they are together)')
 }
 
 console.log('\nshort words, that are a part of others\n')
@@ -162,8 +178,8 @@ console.log('\nits size\n')
 {
   const { ann, net } = two()
   net.leave(ann); cell(ann, 1, 1, 'mine'); const DAY = 86_400_000
-  pass(13 * DAY); const soonEnough = ann.file().collab.own; pass(2 * DAY); const late = ann.file().collab.own
-  ok(!!soonEnough?.marks && !late?.marks, 'it is kept for two weeks, as the changelog says')
+  pass(360 * DAY); const soonEnough = ann.file().collab.own; pass(10 * DAY); const late = ann.file().collab.own
+  ok(!!soonEnough?.marks && !late?.marks, 'it is kept for a year, as the changelog says')
 }
 
 console.log('\na large table\n')
@@ -236,12 +252,18 @@ await door('sharing stopped and started, with a close in between', async ({ net,
   cell(ann, 2, 0, 'LATER'); const f = ann.file(); reopen(ann, f); ann.doc.collab.on = true
   cell(bob, 1, 1, 'BOB')
 })
+await door('typed away, sharing stopped, saved, opened, and shared again; and he wrote more often', async ({ net, ann, bob }) => {
+  ann.file(); net.leave(ann); cell(ann, 0, 0, 'ANN'); cell(ann, 2, 0, 'LATER'); stopSharing(ann.session, ann.store)
+  reopen(ann, ann.file()); ann.doc.collab.on = true
+  for (const w of ['q', 'r', 's', 't', 'BOB']) cell(bob, 1, 1, w)
+})
 await door('access reset just after she typed', async ({ net, ann, bob }) => {
   net.leave(ann); cell(ann, 0, 0, 'ANN'); cell(bob, 1, 1, 'BOB'); net.leave(bob)
   const room = ann.doc.collab.room
   await rotateKeys(ann.session, ann.store).catch(() => {})
   soon(); pass(1000)
   ok(ann.doc.collab.room !== room, '(it is another room)')
+  ok(!ann.file().collab.own, 'the file saved then has no note')
   cell(ann, 2, 0, 'LATER'); reopen(ann, ann.file())
   bob.doc.collab = { ...ann.doc.collab, sync: undefined } // he has the new file's keys
 }, false, KEYS)

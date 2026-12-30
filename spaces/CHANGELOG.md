@@ -78,9 +78,10 @@ Good to know before you rely on it:
   written in, the deletion wins, but you are shown your words and can put them back.
   If they then undo that deletion, what you had typed in the line is in it again;
   what you had only taken out of it is back as well.
-  A file remembers for two weeks which words are yours. If you stay away longer,
-  somebody else's change to the same table, title or property may replace yours
-  without a word.
+  A file remembers which words are yours for a year, up to some thousands of cells
+  and values, and for two weeks which lines you wrote in. Beyond that, somebody
+  else's change to the same table or a deleted line may take yours along without a
+  word.
 - **What you deleted can still be sent.** When you go live, or invite somebody,
   the edits made since you opened the file go along, including text you wrote
   and deleted again in that time. Save, close and open the file first if that

@@ -17,8 +17,8 @@
 // Two copies that both put back at once: one of their values stands, it has all that was there and one person's words
 // more, and the other does it again on top. So with n people it is over after n rounds at most. (scripts/test-ownwords.ts)
 //
-// A mark holds stamps, and hashes of what stood there before. It has no word of anybody's in it, so what a file keeps of
-// it (`save`) says nothing to a reader; still it is for the person's own file only.
+// A mark holds stamps, and hashes of what stands there and stood there before: no words, but whoever has the file can try a
+// short one ("yes", a number) against its hash. So it is for the person's own file only.
 import { holds } from './wordsin.ts'
 import { contentHash, type Op, type Reg } from './sync/crdt.ts'
 
@@ -36,11 +36,9 @@ export interface Watch {
   /** This person wrote it: the value as it is now, under that stamp. */
   local(value: unknown, r: Reg, names?: string[]): void
   /** A value has come, under `r`. `value`: the one to have instead, with what is mine in it. */
-  meet(value: unknown, r: Reg, knew: (rs: readonly Reg[]) => Knew, names?: string[]): { value?: unknown; clash: Clash[] }
-  /** All of it went out once more, under this stamp. */
-  sent(r: Reg): void
+  meet(value: unknown, r: Reg, knew: (r: Reg) => Knew, names?: string[]): { value?: unknown; clash: Clash[] }
   /** the words of this person's in it whose replacing nobody had seen */
-  mine(knew: (rs: readonly Reg[]) => Knew): string[]
+  mine(knew: (r: Reg) => Knew): string[]
   /** …and that place now */
   place(part: string): PlaceNow
   /** The value as it is now with what I had written in those places: an edit of mine like any other. */
@@ -59,7 +57,7 @@ const J = JSON.stringify
 export const mark = (v: string | null): string => (v === null ? '-' : `${v.length.toString(36)}${contentHash(v)}`)
 const same = (a: Reg, b: Reg): boolean => a[0] === b[0] && a[1] === b[1]
 const less = (a: Reg, b: Reg): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
-const MOST_WAS = 40, MOST_STAMPS = 8
+const MOST_WAS = 40
 
 /** Somebody who had seen mine wrote on in it (`now`), and now somebody puts `theirs` there who had not seen that: mine went with it. */
 export const wentAlong = (lent: Mine | undefined, now: string | null, theirs: string | null, knew: Knew): boolean => !!lent?.v && !knew && holds(lent.v, now ?? '') && !holds(lent.v, theirs ?? '')
@@ -67,13 +65,14 @@ export const wentAlong = (lent: Mine | undefined, now: string | null, theirs: st
 /** One place: what I wrote there, the stamps it went out under, and what stood there before. */
 export class Mine {
   v: string | null
-  rs: Reg[]
+  /** the stamp it went out under first: every later one of mine has it as well */
+  r: Reg
   was: Set<string>
   /** what stood there before the first of my writes: back at that, nothing of mine is there */
   from: string
   /** how often it was put back although nobody could say whether they had seen it */
   tried = 0
-  constructor(v: string | null, before: string, r: Reg, was: Iterable<string> = []) { this.v = v; this.from = before; this.rs = [r]; this.was = new Set(was); this.was.add(before) }
+  constructor(v: string | null, before: string, r: Reg, was: Iterable<string> = []) { this.v = v; this.from = before; this.r = r; this.was = new Set(was); this.was.add(before) }
   /** I wrote again here; undefined: it is as it was before me. */
   static next(old: Mine | undefined, before: string | null, v: string | null, r: Reg, past: Iterable<string> = []): Mine | undefined {
     if (!old) { const m = new Mine(v, mark(before), r, past); m.was.delete(mark(v)); m.was.add(m.from); return m }
@@ -83,30 +82,25 @@ export class Mine {
     for (const w of m.was) { if (m.was.size <= MOST_WAS) break; if (w !== m.from) m.was.delete(w) }
     return m
   }
-  /** The same value went out once more. */
-  again(r: Reg): void { this.rs.push(r); if (this.rs.length > MOST_STAMPS) this.rs.splice(1, 1) }
   /** Something else stands there now. */
-  judge(theirs: string | null, knew: (rs: readonly Reg[]) => Knew): 'mine' | 'theirs' | 'clash' {
-    const k = knew(this.rs)
+  judge(theirs: string | null, knew: (r: Reg) => Knew): 'mine' | 'theirs' | 'clash' {
+    const k = knew(this.r)
     if (k) return 'theirs'
     if (!this.was.has(mark(theirs))) return this.v ? 'clash' : 'theirs'
     if (k === undefined || k === null) { if (!mayGuess(k, this.tried)) return this.v ? 'clash' : 'theirs'; this.tried++ }
     return 'mine'
   }
-  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), this.rs.map((r) => [r[0], r[1]]), ...(this.tried ? [this.tried] : [])] }
+  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried ? [this.tried] : [])] }
   static load(v: string | null, s: unknown): Mine | null {
     if (!Array.isArray(s) || s[0] !== mark(v) || typeof s[1] !== 'string') return null
-    const rs = stamps(s[3])
-    if (!rs || !Array.isArray(s[2]) || s[2].length > MOST_WAS || !s[2].every((w) => typeof w === 'string')) return null
-    const m = new Mine(v, s[1], rs[0], s[2] as string[])
-    m.rs = rs; m.tried = Number(s[4]) || 0
+    const r = stamp(s[3])
+    if (!r || !Array.isArray(s[2]) || s[2].length > MOST_WAS || !s[2].every((w) => typeof w === 'string')) return null
+    const m = new Mine(v, s[1], r, s[2] as string[])
+    m.tried = Number(s[4]) || 0
     return m
   }
 }
-export function stamps(v: unknown): Reg[] | null {
-  if (!Array.isArray(v) || !v.length || v.length > MOST_STAMPS) return null
-  return v.every((r) => Array.isArray(r) && Number.isSafeInteger(r[0]) && r[0] >= 0 && typeof r[1] === 'string') ? v.map((r) => [r[0], r[1]] as Reg) : null
-}
+export const stamp = (v: unknown): Reg | null => (Array.isArray(v) && Number.isSafeInteger(v[0]) && v[0] >= 0 && typeof v[1] === 'string' ? [v[0], v[1]] : null)
 
 /** How a value is made of places, each with a name that stays with it. */
 export interface Parts {
@@ -125,14 +119,12 @@ export class NamedWatch implements Watch {
   private first: Reg
   /** what somebody replaced who had seen it: mine again when it is back (they took theirs back) */
   private lent = new Map<string, Mine>()
-  private owed: Mine[] = []
   private now: unknown
   private readonly parts: Parts
   constructor(parts: Parts, value: unknown, r: Reg) { this.parts = parts; this.now = value; this.first = r }
   get idle(): boolean { return !this.marks.size }
 
   local(value: unknown, r: Reg): void {
-    for (const m of this.owed.splice(0)) m.again(r)
     const a = this.parts.read(this.now), b = this.parts.read(value)
     this.now = value
     for (const k of new Set([...a.keys(), ...b.keys()])) {
@@ -145,12 +137,12 @@ export class NamedWatch implements Watch {
   }
 
   /** What stands here now, and what stood here until now. */
-  private look(value: unknown, r: Reg, knew: (rs: readonly Reg[]) => Knew): void {
+  private look(value: unknown, r: Reg, knew: (r: Reg) => Knew): void {
     const a = this.parts.read(this.now), b = this.parts.read(value)
     for (const k of new Set([...a.keys(), ...b.keys()])) {
       const v = a.get(k) ?? null
       if ((b.get(k) ?? null) === v) continue
-      if (knew([this.since.get(k) ?? this.first])) this.passed(k, v)
+      if (knew(this.since.get(k) ?? this.first)) this.passed(k, v)
       this.since.set(k, r)
       if (this.since.size > 300) this.since.delete(this.since.keys().next().value!)
     }
@@ -164,11 +156,11 @@ export class NamedWatch implements Watch {
     if (this.past.size > 300) this.past.delete(this.past.keys().next().value!)
   }
 
-  meet(value: unknown, r: Reg, knew: (rs: readonly Reg[]) => Knew): { value?: unknown; clash: Clash[] } {
+  meet(value: unknown, r: Reg, knew: (r: Reg) => Knew): { value?: unknown; clash: Clash[] } {
     const theirs = this.parts.read(value), puts = new Map<string, string | null>(), clash: Clash[] = []
     for (const [k, m] of this.lent) if ((theirs.get(k) ?? null) === m.v) { this.lent.delete(k); if (!this.marks.has(k)) this.marks.set(k, m) }
     const here = this.parts.read(this.now)
-    for (const [k, m] of this.lent) if (!this.marks.has(k) && wentAlong(m, here.get(k) ?? null, theirs.get(k) ?? null, knew([this.since.get(k) ?? this.first]))) { this.lent.delete(k); clash.push({ part: k, mine: m.v!, theirs: theirs.get(k) ?? null }) }
+    for (const [k, m] of this.lent) if (!this.marks.has(k) && wentAlong(m, here.get(k) ?? null, theirs.get(k) ?? null, knew(this.since.get(k) ?? this.first))) { this.lent.delete(k); clash.push({ part: k, mine: m.v!, theirs: theirs.get(k) ?? null }) }
     for (const [k, m] of this.marks) {
       const t = theirs.get(k) ?? null
       if (t === m.v) continue
@@ -186,11 +178,10 @@ export class NamedWatch implements Watch {
       this.marks.delete(k); puts.delete(k)
     }
     this.look(puts.size ? out.value : value, r, knew)
-    for (const k of puts.keys()) this.owed.push(this.marks.get(k)!)
     return puts.size ? { value: out.value, clash } : { clash }
   }
 
-  mine(knew: (rs: readonly Reg[]) => Knew): string[] { return [...this.marks.values()].flatMap((m) => (m.v && !knew(m.rs) ? [m.v] : [])) }
+  mine(knew: (r: Reg) => Knew): string[] { return [...this.marks.values()].flatMap((m) => (m.v && !knew(m.r) ? [m.v] : [])) }
   place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: this.marks.has(part) } }
   mend(lost: readonly Clash[]): unknown {
     const puts = new Map(lost.map((c) => [c.part, c.mine])), out = this.parts.write(this.now, puts, this.now)
@@ -198,7 +189,6 @@ export class NamedWatch implements Watch {
     return out.left.length ? this.parts.write(out.value, new Map(out.left.map((k) => [k.slice(k.indexOf('/') + 1), puts.get(k)!])), this.now).value : out.value
   }
 
-  sent(r: Reg): void { for (const m of this.marks.values()) m.again(r) }
 
   save(): unknown { return [...this.marks].map(([k, m]) => [k, ...m.save()]) }
   load(value: unknown, saved: unknown): boolean {
@@ -307,17 +297,16 @@ export interface LostWords extends Clash { node: string; k: string }
 
 interface Kept { node: string; k: string; watch: Watch; last: Reg; links: Map<string, Reg | null>; at: number }
 const NAME = (r: Reg): string => `${r[0]} ${r[1]}`
-const MOST_LINKS = 2000, MOST_KEPT = 4000, SAVE_SIZE = 64_000, KEEP_MS = 14 * 86_400_000
+const MOST_LINKS = 2000, MOST_KEPT = 4000, SAVE_SIZE = 64_000, KEEP_MS = 365 * 86_400_000
 
-/** Had the writer of what stands under `from` seen one of these? */
-export function knewOf(from: Reg, rs: readonly Reg[], link: (r: Reg) => Reg | null | undefined, me: readonly string[] = []): Knew {
-  const least = rs.reduce((a, b) => (less(b, a) ? b : a))
+/** Had the writer of what stands under `from` seen this one of mine? */
+export function knewOf(from: Reg, mine: Reg, link: (r: Reg) => Reg | null | undefined, me: readonly string[] = []): Knew {
   let r: Reg | null | undefined = from
   for (let n = 0; r && n < MOST_LINKS; r = link(r), n++) {
-    // mine, or a later one of mine: what is in a mark is in all I wrote since, in this window and in those the file had before it
+    if (less(r, mine)) return false
+    // it, or a later one of mine: what is in a mark is in all I wrote since, in this window and in those the file had before it
     const at = me.indexOf(r[1])
-    if (rs.some((x) => x[0] <= r![0] && (x[1] === r![1] || (at >= 0 && me.includes(x[1]) && me.indexOf(x[1]) < at)))) return true
-    if (less(r, least)) return false
+    if (r[1] === mine[1] || (at >= 0 && me.includes(mine[1]) && me.indexOf(mine[1]) < at)) return true
   }
   return r === undefined ? null : undefined
 }
@@ -366,7 +355,7 @@ export class OwnWords {
   /** These edits have just been made here, from a document in which `was` finds a node. */
   wrote(ops: readonly Op[], doc: string, was: (node: string) => Record<string, unknown> | undefined, now = Date.now()): void {
     for (const o of ops) {
-      if (o.op === 'ins') { this.madeAnew(o.id, [o.l, o.a], now); continue }
+      if (o.op === 'ins') { this.madeAnew(o.id, [o.l, o.a]); continue }
       if (o.op === 'del') for (const id of [o.id, ...(o.cas ?? [])]) {
         const old = was(id)
         for (const k of old ? Object.keys(old) : []) if (this.host.keys.has(k) && this.host.watch(k, old!, id)) {
@@ -398,16 +387,10 @@ export class OwnWords {
     for (const idle of [true, false]) for (const [k, w] of this.kept) { if (this.kept.size <= MOST_KEPT * 0.9) return; if (w.watch.idle === idle) this.kept.delete(k) }
   }
   /** I put a node back: what it has now is what I say, words of mine or not. */
-  private madeAnew(id: string, r: Reg, now: number): void {
-    // changed since it was deleted, in the same step: I wrote in it
-    for (const [key, { value, had }] of this.last) if (!this.kept.has(key) && (key.startsWith(`${id} `) || key.startsWith(`${id}\u001f`))) {
-      const cut = key.lastIndexOf(' '), node = key.slice(0, cut), k = key.slice(cut + 1), item = this.view.item(node)
-      const make = item && J(item[k]) !== J(value) ? this.host.watch(k, item, node) : undefined
-      if (make) this.kept.set(key, { node, k, watch: make(value, [0, ''], had), last: r, links: new Map(), at: now })
-    }
+  private madeAnew(id: string, r: Reg): void {
     for (const w of this.kept.values()) if (w.node === id || w.node.startsWith(`${id}\u001f`)) {
       const item = this.view.item(w.node)
-      if (item && this.host.watch(w.k, item, w.node)) { w.watch.local(copy(item[w.k]), r); w.watch.sent(r); w.last = r }
+      if (item && this.host.watch(w.k, item, w.node)) { w.watch.local(copy(item[w.k]), r); w.last = r }
     }
   }
   private link(w: Kept, r: Reg, pr: Reg | undefined): void {
@@ -444,10 +427,10 @@ export class OwnWords {
       const said = this.view.said(w.node, w.k)
       if (said) this.link(w, r, said[2])
       w.last = r
-      // (many places ask the same: one answer for each set of stamps)
-      const asked = new Map<string, Knew>(), knew = (rs: readonly Reg[]): Knew => {
-        const id = rs.join(' ')
-        if (!asked.has(id)) asked.set(id, knewOf(r, rs, (x) => w.links.get(NAME(x)), this.view.names?.()))
+      // (many places ask the same: one answer for each stamp)
+      const asked = new Map<string, Knew>(), knew = (mine: Reg): Knew => {
+        const id = NAME(mine)
+        if (!asked.has(id)) asked.set(id, knewOf(r, mine, (x) => w.links.get(NAME(x)), this.view.names?.()))
         return asked.get(id)
       }
       // one value that cannot be read must not keep the others from being looked after
@@ -497,7 +480,7 @@ export class OwnWords {
     if (!Array.isArray(saved) || J(saved).length > SAVE_SIZE * 2) return
     for (const s of saved) {
       if (!Array.isArray(s) || typeof s[0] !== 'string' || typeof s[1] !== 'string') continue
-      const [node, k, at] = s as [string, string, unknown], last = stamps([s[3]])?.[0], item = this.view.item(node)
+      const [node, k, at] = s as [string, string, unknown], last = stamp(s[3]), item = this.view.item(node)
       if (!last || !item || typeof at !== 'number' || !(now - at < KEEP_MS) || !same(last, this.view.held(node, k))) continue
       const make = this.host.watch(k, item, node), value = copy(item[k]), watch = make?.(value, last, this.view.said(node, k)?.[3])
       let fits = false

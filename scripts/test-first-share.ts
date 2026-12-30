@@ -172,8 +172,11 @@ for (const third of [false, true]) {
     for (const t of [A, B]) { free(); t.s.enableSharing(); ls.clear(); const k = await nextKeys(f.collab); await startSharing(t.s, t.host, k); if (i % 3) t.s.tellTabs() }
     const apart = keys(A.c) !== keys(B.c); if (apart) rooms++
     if (!(i % 3)) { B.s.tellTabs(); A.s.tellTabs() }
-    storing = true; await settle(60); const all = [A, B, C].filter(Boolean)
-    if (!all.every((t: any) => t.c.on && keys(t.c) === keys(A.c)) || A.c.room > B.c.room) bad++
+    storing = true; const all = [A, B, C].filter(Boolean), one = (): boolean => all.every((t: any) => t.c.on && keys(t.c) === keys(A.c))
+    // (they open each other's keys first: how long that takes is this machine's matter)
+    for (let n = 0; n < 100 && !one(); n++) await settle()
+    await settle(60)
+    if (!one() || A.c.room > B.c.room) bad++
     const late = open(f); await settle(); if (keys(late.c) !== keys(A.c)) { if (apart) late1++; else bad++ } await done()
   }
   ok(!bad, `two tabs at once, each with keys of its own: they end with the same${third ? ', and a third tab' : ''} (${bad} of ${i} do not; ${rooms} began apart${late1 ? `; NOTE: ${late1} opened right after took the other room` : ''})`)

@@ -107,6 +107,17 @@ are versioned (`SYNC_V = 2`: `pv` on frames, `v` in `SyncStateJSON`);
 pre-v2 frames, room snapshots, and `doc.collab.sync` blobs are discarded
 on sight — an old-scheme file simply rejoins as a never-synced adopt.
 
+**What a `set` says besides its value (December 2026).** Two optional keys, in the edit and, for the value that stands, behind its
+stamp in the saved state (`regs`: `[lamport, actor, pr?, nm?]`):
+
+- `pr`: `[lamport, actor]` of the newest value of somebody else's that the writer had there; `[0, ""]` for none.
+- `nm`: what the unnamed parts of the value are called, for a table `["row names", "column names"]`, each a list with spaces between:
+  short and random, no text. Only with `pr`.
+
+Neither takes part in the order: which value stands is decided by `(lamport, actorId)` alone, with and without them. A copy that does not
+know them takes the edit as it is, hands both on in whole copies and files, and leaves them out of what it writes and of single edits it
+passes on. What is not of this form is dropped and the value stands. An audience gets neither. What they are for: `kernel/src/ownwords.ts`.
+
 **Ops** (all JSON, ~one line each):
 
 ```jsonc

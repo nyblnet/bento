@@ -51,7 +51,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
     const grid = (f: (g: any) => void): void => { const g = tableOf(t); f(g); step(() => writeTable(t, g)) }
     const host = (): any => { const l = [pg, ...pg.blocks.filter((b: any) => b.id === 'b1')]; return pick(l) }
     if (!undo && !pg) return
-    if (k >= 34 && k < 52) p.session.flush()
+    if (k >= 34) p.session.flush()
     const line = rnd(5) === 0 && pg?.blocks.filter((b: any) => b.type === 'p')
     if (!undo && line?.length) {
       const b = pick(line as any[]), at = pg.blocks.indexOf(b), w = word(), j = rnd(8)
@@ -87,8 +87,8 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
     else if (k < 86 && pg.blocks.length) { const b = pick(pg.blocks as any[]); step(() => { pg.blocks = pg.blocks.filter((x: any) => x !== b) }); what = `deletes ${b.id}` }
     else if (k < 97) { const n = 1 + rnd(2); for (let i = 0; i < n; i++) st.undo(); what = `takes back ${n}` }
     else { st.redo(); what = 'does it again' }
-    // the session sends after 90 ms: words typed one after the other may go together, two changes to a table's lines by hand do not
-    if (k >= 34 && k < 52 || rnd(4)) p.session.flush()
+    // the session sends after 90 ms: words typed one after the other may go together, an undo and what comes after it by hand do not
+    if (k >= 34 || line?.length || rnd(4)) p.session.flush()
     soon()
     rec.after(p, before, undo, what)
     story.push(`${p.name}${p.away ? ' (away)' : ''} ${what}`)

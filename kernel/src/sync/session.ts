@@ -861,6 +861,8 @@ export class SyncSession {
     const at = Math.max(Date.now(), (this.choice(room)?.at ?? 0) + 1)
     this.keepReset(room, at)
     this.toTabs(this.resetFrame(room, at))
+    // nobody has a copy for the new room yet: there is nothing to look after, and a file for others is made from this one
+    this.lookAfter()
   }
   private keepReset(room: string, at: number) {
     const its = this.resets.get(this.docId) ?? new Map<string, number>()
@@ -1033,6 +1035,29 @@ export class SyncSession {
     this.explicitShare = true
   }
 
+  /** Look after what this person writes from here on, and what `note` says they wrote before. */
+  private lookAfter(note?: { marks?: unknown; letters?: unknown }) {
+    this.own = this.host.words && new OwnWords(this.host.words, {
+      item: (n) => this.state.nodeAt(this.store.doc as never, n),
+      held: (n, k) => this.state.heldAt(n, k),
+      names: () => this.ownLetters?.all() ?? [],
+      said: (n, k) => { const r = this.state.regs[`${n} ${k}`], h = this.state.heldAt(n, k); 
+        // a node put back: its value stands under the node's stamp, with the parts it had (gridwords.ts takes them if they fit)
+        return !r || (r[0] === h[0] && r[1] === h[1]) ? r : [h[0], h[1], undefined, r[3]] },
+    })
+    this.ownLetters = this.host.words && new OwnLetters({
+      toks: (id) => this.state.txt[id]?.toks,
+      text: (id) => this.state.textAt(this.store.doc as never, id)?.html,
+      born: (id) => ({ line: String(this.state.births[id]), letters: String(this.state.txt[id]?.sd ?? '') }),
+      put: (id, html) => this.state.putText(this.store.doc as never, id, html),
+      rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
+    }, this.actor, note?.letters)
+    this.own?.load(note?.marks)
+    this.wroteHere = false
+  }
+  /** this person wrote something, since `lookAfter` */
+  private wroteHere = false
+
   private attach() {
     this.docId = this.store.doc.docId
     const doc = this.store.doc
@@ -1068,24 +1093,10 @@ export class SyncSession {
       this.state = new this.host.engine(this.actor)
     }
     this.state.adopt(doc)
-    this.own = this.host.words && new OwnWords(this.host.words, {
-      item: (n) => this.state.nodeAt(this.store.doc as never, n),
-      held: (n, k) => this.state.heldAt(n, k),
-      names: () => this.ownLetters?.all() ?? [],
-      said: (n, k) => { const r = this.state.regs[`${n} ${k}`], h = this.state.heldAt(n, k); 
-        // a node put back: its value stands under the node's stamp, with the parts it had (gridwords.ts takes them if they fit)
-        return !r || (r[0] === h[0] && r[1] === h[1]) ? r : [h[0], h[1], undefined, r[3]] },
-    })
     // the file's private note of them: read, and out of the document that others may be sent
     const note = doc.collab?.own as { marks?: unknown; letters?: unknown } | undefined
-    if (doc.collab && 'own' in doc.collab) { this.own?.load(note?.marks); delete doc.collab.own }
-    this.ownLetters = this.host.words && new OwnLetters({
-      toks: (id) => this.state.txt[id]?.toks,
-      text: (id) => this.state.textAt(this.store.doc as never, id)?.html,
-      born: (id) => ({ line: String(this.state.births[id]), letters: String(this.state.txt[id]?.sd ?? '') }),
-      put: (id, html) => this.state.putText(this.store.doc as never, id, html),
-      rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
-    }, this.actor, note?.letters)
+    if (doc.collab && 'own' in doc.collab) delete doc.collab.own
+    this.lookAfter(note)
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.roomVV = {}
@@ -1379,10 +1390,10 @@ export class SyncSession {
       this.projectToAudience()
       return
     }
+    if (ops.length) this.wroteHere = true
     if (ops.length) try { this.own?.wrote(ops, DOC_NODE, (n) => this.state.nodeAt(before as never, n)) } catch (err) { console.error('[bento-sync] looking after words failed', err) }
     // the edit itself goes out whatever happens here
     if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
-    for (const o of ops) if (o.op === 'ins') for (const id of this.state.comings([o])) this.ownLetters?.came(id)
     this.shadow = JSON.stringify(this.store.doc)
     if (this.tooLargeAt && !this.tooLarge) { this.tooLargeAt = 0; this.storeSoon() } // made smaller: once more
     // A slide this copy just (re)inserted gets back the elements others added
@@ -2530,7 +2541,7 @@ export class SyncSession {
     if (waits.length) { for (const p of waits) p(); this.flush() }
     doc.collab.sync = copy(this.state.toJSON())
     // for this person's own file only: copies for others take over what they know of `collab`, and this is not in it
-    const marks = this.own?.save() ?? [], letters = this.ownLetters?.save(!!this.state.vv[this.actor]) ?? {}, some = Object.keys(letters).length > 0
+    const marks = this.own?.save() ?? [], letters = this.ownLetters?.save(this.wroteHere) ?? {}, some = Object.keys(letters).length > 0
     if (marks.length || some) doc.collab.own = { ...(marks.length && { marks }), ...(some && { letters }) }; else delete doc.collab.own
   }
 

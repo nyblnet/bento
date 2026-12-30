@@ -6,13 +6,13 @@
 // that a cell is the same cell for everybody, whatever was put in, taken out or moved around it. A table nobody named (never
 // written, put back by undo, or written by a copy on an older version) has its places for names; what it is to one with names
 // is then found by what the lines say (`pair`).
-import { mark, mayGuess, Mine, stamps, wentAlong, type Clash, type Gone, type Knew, type PlaceNow, type Watch } from './ownwords.ts'
+import { mark, mayGuess, Mine, stamp, wentAlong, type Clash, type Gone, type Knew, type PlaceNow, type Watch } from './ownwords.ts'
 import type { Reg } from './sync/crdt.ts'
 
 export type Grid = readonly (readonly string[])[]
 export interface Names { r: string[]; c: string[] }
 /** A row or a column this person put in, or took out. */
-interface Line { rs: Reg[]; tried?: number }
+interface Line { r: Reg; tried?: number }
 interface Cell {
   v: string
   /** since when it says that */
@@ -29,7 +29,6 @@ interface Col { id: string; own?: Line }
 interface Out { id: string; was: Map<string, Set<string>>; own: Line }
 
 const J = JSON.stringify
-const again = (l: Line, r: Reg): void => { l.rs.push(r); if (l.rs.length > 8) l.rs.splice(1, 1) }
 const before = (c: Cell): Set<string> => { const p = new Set(c.past); p.delete(mark(c.v)); p.add(mark(c.v)); if (p.size > 24) p.delete(p.values().next().value!); return p }
 const wide = (g: Grid): number => g[0]?.length ?? 0
 const places = (n: number): string[] => Array.from({ length: n }, (_, i) => String(i))
@@ -80,26 +79,14 @@ function lay(a: Grid, b: Grid, i0: number, x: number, j0: number, y: number, out
     else out.push([-1, j0 + j++])
   }
 }
-/** The same for all lines: what is equal at both ends first, then around the lines that are there once on each side. */
+/** The same for all lines: what is equal at both ends first. */
 export function pair(a: Grid, b: Grid): Pair[] {
   const n = a.length, m = b.length, s = a.map((r) => J(r)), t = b.map((r) => J(r)), out: Pair[] = []
   let head = 0, tail = 0
   while (head < n && head < m && s[head] === t[head]) out.push([head, head++])
   while (tail < n - head && tail < m - head && s[n - 1 - tail] === t[m - 1 - tail]) tail++
-  const N = n - tail, M = m - tail, mid: Pair[] = []
-  if ((N - head) * (M - head) > 2500) {
-    const once = (l: string[], end: number): Map<string, number> => { const x = new Map<string, number>(); for (let i = head; i < end; i++) x.set(l[i], x.has(l[i]) ? -1 : i); return x }
-    const p = once(s, N), q = once(t, M)
-    let last = head - 1
-    for (const [k, i] of p) { const j = q.get(k); if (i >= 0 && j !== undefined && j > last) { mid.push([i, j]); last = j } }
-  }
-  let i = head, j = head
-  if (N - head === 1 && M - head === 1) { out.push([head, head]); i = j = head + 1 }
-  for (const [x, y] of [...mid, [N, M] as Pair]) {
-    lay(a, b, i, x, j, y, out)
-    if (x < N) out.push([x, y])
-    i = x + 1; j = y + 1
-  }
+  const N = n - tail, M = m - tail
+  if (N - head === 1 && M - head === 1) out.push([head, head]); else lay(a, b, head, N, head, M, out)
   for (let k = tail; k > 0; k--) out.push([n - k, m - k])
   // between two lines that are there on both sides, as many left over here as there: those, whatever they say now
   for (let i = 0; i < out.length; i++) {
@@ -109,10 +96,7 @@ export function pair(a: Grid, b: Grid): Pair[] {
     if (x.length && x.length === y.length) { out.splice(i, j - i, ...x.map((p, k): Pair => [p[0], y[k][1]])); j = i + x.length }
     i = j
   }
-  if (n !== m) return out
-  // as many lines as before: one left over on both sides in the same place is that line, whatever it says now
-  const mine = new Set(out.flatMap(([i, j]) => (j < 0 ? [i] : []))), both = new Set(out.flatMap(([i, j]) => (i < 0 && mine.has(j) ? [j] : [])))
-  return [...out.filter(([i, j]) => !(j < 0 && both.has(i)) && !(i < 0 && both.has(j))), ...[...both].map((k): Pair => [k, k])]
+  return out
 }
 
 /** Which line of `b` is which of `a`: one that says something and says it once on each side is the same wherever it stands now;
@@ -148,10 +132,6 @@ function columnsOf(a: Grid, b: Grid): [string[][], string[][]] {
   return [places(wide(a)).map((_, k) => rows.map(([i]) => a[i][k])), places(wide(b)).map((_, k) => rows.map(([, j]) => b[j][k]))]
 }
 
-/** One line, some of it written on since. */
-const nearly = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length === b.length && a.some((v, i) => v && b[i] && (v.includes(b[i]) || b[i].includes(v))) && alike(a, b) > 0
-
 /** What the lines of the tables that stood here were called: undo puts back what stood here once. `id`: of the table. */
 export const memory = { stood: new Map<string, string[]>() } // (a page has one; a rig with several people in it gives each their own)
 const keyOf = (id: string, g: Grid): string => `${id} ${mark(J(g))}`
@@ -163,6 +143,10 @@ function remember(id: string, g: Grid, nm: string[]): void {
 }
 const recall = (id: string, g: Grid): string[] | undefined => (id ? memory.stood.get(keyOf(id, g)) : undefined)
 
+/** One line, some of it written on since. */
+const nearly = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.some((v, i) => v && b[i] && (v.includes(b[i]) || b[i].includes(v))) && alike(a, b) > 0
+
 const fresh = (): string => `${Math.random().toString(36).slice(2, 7)}x`
 /** What the lines of `b` are called, from `a` and its names, by one step of one person: the same line, one that moved, one
  *  that was taken out before and is back, or a new one. `was`, `is`: all that each says, where `a` and `b` are a part of it. */
@@ -172,7 +156,7 @@ function nameLines(a: Grid, names: readonly string[], b: Grid, gone: Gone[], wha
   s.forEach((k, j) => { if (!out[j]) out[j] = left.get(k)?.shift() ?? '' })
   s.forEach((k, j) => {
     if (out[j]) return
-    // as it was when it went, or nearly: more may have been written in it in the step that took it out
+    // as it was when it went, or nearly: somebody may have written in it since (test-spaces-remote-text.ts)
     const back = (ok: (is: string) => boolean): number => { for (let i = gone.length - 1; i >= 0; i--) if (gone[i].is[0] === what && !out.includes(gone[i].name) && ok(gone[i].is.slice(1))) return i; return -1 }
     let at = back((is) => is === k)
     if (at < 0 && is[j].some(Boolean)) at = back((k) => nearly(JSON.parse(k) as string[], is[j]))
@@ -243,7 +227,6 @@ export class GridWatch implements Watch {
   private rows: Row[]
   private cols: Col[]
   private out: Out[] = []
-  private owed: Array<Mine | Line> = []
   /** as many rows and columns as the app takes */
   private readonly most: readonly [number, number]
   private readonly id: string
@@ -256,7 +239,6 @@ export class GridWatch implements Watch {
 
   local(value: unknown, r: Reg, nm?: string[]): void {
     const grid = this.read(value)
-    for (const m of this.owed.splice(0)) if (m instanceof Mine) m.again(r); else again(m, r)
     const n = this.fit(grid, nm), rows = new Map(this.rows.map((x) => [x.id, x])), at = new Map(this.cols.map((c, k) => [c.id, k]))
     for (const x of this.rows) if (!n.r.includes(x.id)) this.take(x.id, x.cells.map((c, k) => [this.cols[k].id, c]), r)
     this.cols.forEach((c, k) => { if (!n.c.includes(c.id)) this.take(`|${c.id}`, this.rows.map((x) => [x.id, x.cells[k]]), r) })
@@ -268,14 +250,14 @@ export class GridWatch implements Watch {
         if (c?.v === v) return c
         const own = Mine.next(c?.own, c?.v ?? '', v, r, c?.past)
         return { v, at: r, ...(own && (c || v) && { own }), ...(c && { past: before(c) }) }
-      }), ...(old ? old.own && { own: old.own } : { own: { rs: [r] } }) }
+      }), ...(old ? old.own && { own: old.own } : { own: { r } }) }
     })
-    this.cols = n.c.map((id) => { const k = at.get(id); return k === undefined ? { id, own: { rs: [r] } } : this.cols[k] })
+    this.cols = n.c.map((id) => { const k = at.get(id); return k === undefined ? { id, own: { r } } : this.cols[k] })
     this.stands()
   }
   private take(id: string, cells: Array<[string, Cell]>, r: Reg): void {
     if (!cells.some(([, c]) => c.v)) return
-    this.out.push({ id, was: new Map(cells.map(([k, c]) => [k, new Set([mark(c.v), ...(c.past ?? []), ...(c.own?.was ?? [])])])), own: { rs: [r] } })
+    this.out.push({ id, was: new Map(cells.map(([k, c]) => [k, new Set([mark(c.v), ...(c.past ?? []), ...(c.own?.was ?? [])])])), own: { r } })
     if (this.out.length > 200) this.out.shift()
   }
   /** The names of a table that came. One nobody named: ours are given its names, line by line. */
@@ -293,11 +275,11 @@ export class GridWatch implements Watch {
     return n
   }
 
-  mine(knew: (rs: readonly Reg[]) => Knew): string[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.v && !knew(c.own.rs) ? [c.v] : []))) }
-  meet(value: unknown, r: Reg, knew: (rs: readonly Reg[]) => Knew, nm?: string[]): { value?: Grid; clash: Clash[] } {
-    const grid = this.read(value), n = this.fit(grid, nm), clash: Clash[] = [], kept: Array<Mine | Line> = [], keep = <T extends Mine | Line>(x: T): T => { kept.push(x); return x }
+  mine(knew: (r: Reg) => Knew): string[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.v && !knew(c.own.r) ? [c.v] : []))) }
+  meet(value: unknown, r: Reg, knew: (r: Reg) => Knew, nm?: string[]): { value?: Grid; clash: Clash[] } {
+    const grid = this.read(value), n = this.fit(grid, nm), clash: Clash[] = []
     // one that is mine alone stays, or stays out, unless they had seen it, or it was so once on a guess
-    const holds = (l: Line | undefined): boolean => { if (!l) return false; const k = knew(l.rs); if (k || (k !== false && !mayGuess(k, l.tried))) return false; if (k !== false) l.tried = (l.tried ?? 0) + 1; keep(l); return true }
+    const holds = (l: Line | undefined): boolean => { if (!l) return false; const k = knew(l.r); if (k || (k !== false && !mayGuess(k, l.tried))) return false; if (k !== false) l.tried = (l.tried ?? 0) + 1; return true }
     const lines = <T extends { id: string; own?: Line }>(mine: T[], theirs: string[], make: (id: string) => T, off: (id: string) => boolean): { list: T[]; lost: T[] } => {
       const at = new Map(mine.map((x) => [x.id, x])), list = theirs.filter((id) => at.has(id) || !off(id)).map((id) => at.get(id) ?? make(id)), lost: T[] = [], there = new Set(theirs)
       mine.forEach((x, i) => {
@@ -324,7 +306,7 @@ export class GridWatch implements Watch {
     const fit = <T extends { id: string }>(x: { list: T[]; lost: T[] }, there: Map<string, number>, most: number): void => { for (let i = x.list.length - 1; i >= 0 && x.list.length > most; i--) if (!there.has(x.list[i].id)) x.lost.push(...x.list.splice(i, 1)) }
     fit(rows, tr, this.most[0]); fit(cols, tc, this.most[1])
     // a row or a column they took out, with words of mine in it that they had not seen
-    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.filter((c) => c?.own?.v && !knew(c.own.rs)).map((c) => c.v); if (w.length) clash.push({ part: name, mine: w.join(' · '), theirs: null, line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
+    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.filter((c) => c?.own?.v && !knew(c.own.r)).map((c) => c.v); if (w.length) clash.push({ part: name, mine: w.join(' · '), theirs: null, line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
     for (const x of rows.lost) words(`${x.id} `, x.cells, this.cols.map((c) => c.id))
     for (const c of cols.lost) words(` ${c.id}`, rows.list.map((r) => r.cells[mc.get(c.id)!]), rows.list.map((r) => r.id))
     const next = rows.list.map((x): Row => {
@@ -334,10 +316,10 @@ export class GridWatch implements Watch {
         if (t === undefined) return c ?? { v: '', at: r }
         if (!c || c.v === t) return c ?? { v: t, at: r }
         const what = c.own?.judge(t, knew) ?? 'theirs'
-        if (what === 'mine') { keep(c.own!); return c }
+        if (what === 'mine') return c
         if (what === 'clash') clash.push({ part: `${x.id} ${col.id}`, mine: c.v, theirs: t })
-        if (!c.own && wentAlong(c.lent, c.v, t, knew([c.at]))) { clash.push({ part: `${x.id} ${col.id}`, mine: c.lent!.v!, theirs: t }); c.lent = undefined }
-        const lent = c.lent ?? (what === 'theirs' && c.v ? c.own : undefined), past = knew([c.at]) ? before(c) : c.past
+        if (!c.own && wentAlong(c.lent, c.v, t, knew(c.at))) { clash.push({ part: `${x.id} ${col.id}`, mine: c.lent!.v!, theirs: t }); c.lent = undefined }
+        const lent = c.lent ?? (what === 'theirs' && c.v ? c.own : undefined), past = knew(c.at) ? before(c) : c.past
         return lent && lent.v === t ? { v: t, at: r, own: lent, past } : { v: t, at: r, lent, past }
       }) }
     })
@@ -346,7 +328,6 @@ export class GridWatch implements Watch {
     this.stands()
     const all = this.grid
     if (J(all) === J(grid)) return { clash }
-    this.owed = kept
     return { value: all, clash }
   }
 
@@ -380,27 +361,22 @@ export class GridWatch implements Watch {
     return g
   }
 
-  sent(r: Reg): void {
-    for (const x of this.rows) { if (x.own) again(x.own, r); for (const c of x.cells) c.own?.again(r) }
-    for (const l of [...this.cols, ...this.out]) if (l.own) again(l.own, r)
-  }
-
   save(): unknown {
     const cells: unknown[] = []
     this.rows.forEach((r, i) => r.cells.forEach((c, k) => { if (c.own) cells.push([i, k, ...c.own.save()]) }))
-    const own = (l: Array<{ own?: Line }>): unknown[] => l.flatMap((x, i) => (x.own ? [[i, x.own.rs]] : []))
-    return [cells, own(this.rows), own(this.cols), this.out.slice(-20).map((o) => [o.id, [...o.was].map(([k, w]) => [k, [...w].slice(0, 6)]), o.own.rs])]
+    const own = (l: Array<{ own?: Line }>): unknown[] => l.flatMap((x, i) => (x.own ? [[i, x.own.r]] : []))
+    return [cells, own(this.rows), own(this.cols), this.out.slice(-20).map((o) => [o.id, [...o.was].map(([k, w]) => [k, [...w].slice(0, 6)]), o.own.r])]
   }
   /** (the names are those this was made with) */
   load(_: Grid, saved: unknown): boolean {
     const [cells, rows, cols, out] = (Array.isArray(saved) ? saved : []).map((x) => (Array.isArray(x) ? x.filter(Array.isArray) : [])) as unknown[][][]
     const num = Number.isSafeInteger
     for (const s of cells ?? []) { const c = !num(s[0]) || !num(s[1]) ? undefined : this.rows[s[0] as number]?.cells[s[1] as number], m = c && Mine.load(c.v, s.slice(2)); if (m) c.own = m }
-    const own = (l: Array<{ own?: Line }>, from: unknown[][] = []): void => { for (const s of from) { const x = num(s[0]) ? l[s[0] as number] : undefined, rs = stamps(s[1]); if (x && rs) x.own = { rs } } }
+    const own = (l: Array<{ own?: Line }>, from: unknown[][] = []): void => { for (const s of from) { const x = num(s[0]) ? l[s[0] as number] : undefined, at = stamp(s[1]); if (x && at) x.own = { r: at } } }
     own(this.rows, rows); own(this.cols, cols)
     for (const [id, was, r] of out ?? []) {
-      const rs = stamps(r)
-      if (rs && typeof id === 'string' && Array.isArray(was) && was.every((w) => Array.isArray(w) && typeof w[0] === 'string' && Array.isArray(w[1]) && w[1].every((x) => typeof x === 'string'))) this.out.push({ id, was: new Map(was.map(([k, w]) => [k, new Set(w as string[])])), own: { rs } })
+      const at = stamp(r)
+      if (at && typeof id === 'string' && Array.isArray(was) && was.every((w) => Array.isArray(w) && typeof w[0] === 'string' && Array.isArray(w[1]) && w[1].every((x) => typeof x === 'string'))) this.out.push({ id, was: new Map(was.map(([k, w]) => [k, new Set(w as string[])])), own: { r: at } })
     }
     return !this.idle
   }

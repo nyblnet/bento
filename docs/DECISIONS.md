@@ -25461,14 +25461,18 @@ looks after what this copy's own person wrote in the other. It replaces `spaces/
 - **Whether they had seen it is said by the write**: `pr`, the stamp of the newest value of somebody else's that it stands on, in the edit and
   as the third part of the stamp in the state. It is not used for the order, which is unchanged. Copies on earlier versions keep it in whole
   copies and files and leave it out of edits; against a write that does not say, words are put back once, and then their writer is told.
+  So with a copy on an earlier version in the room, a deletion somebody meant can be undone once; deleted again, it is final.
 - **Rows and columns have names, beside the stamp** (`nm`, the fourth part; `gridwords.ts`), not in the document. To find a row by what it
   says gave words twice. Where nobody gave names they are found by content, and undo looks up what the lines were called when that table
   stood here.
-- **The note is in the person's own file only** (`collab.own`): stamps and hashes, no words, 64 KB and 14 days at most. The copies for others
+- **The note is in the person's own file only** (`collab.own`): stamps and hashes, no words, 64 KB and a year at most (the size is the
+  limit that counts; the year keeps out what nobody can still be waiting with). A short word can be tried against its hash. After *Reset access* a
+  file has none; with sharing stopped it has, or what was typed before would be lost when sharing starts again. The copies for others
   take over what they know of `collab` and so never have it. An audience gets neither `pr` nor `nm`.
 - **A node put back sends the names of its table again**, as an ordinary edit with the same value.
 - **A whole copy in which a node is deleted still brings what was written in it since it was put back elsewhere** (`mergeSnapshot`): without
-  that two copies stayed different. The same for a value taken out while the node was deleted here.
+  that two copies stayed different (deleted by A, put back by B, written in by C, and C's whole copy to A). The same for a value taken out
+  while the node was deleted here. Released versions, slides 1.4.0 among them, have both faults.
 
 Guarded by `scripts/test-ownwords.ts` (people at random; its record of who wrote and who took out is no part of the app),
 `scripts/test-ownwords-file.ts`, `scripts/test-sync-replaced.ts` and `scripts/test-spaces-typed-stands.ts`.
@@ -25483,7 +25487,7 @@ told. `kernel/src/ownletters.ts` puts it in again, on the copy of whoever typed 
   the notice there is for a deleted line.
 - **Letters of an earlier window of the same file wait for a turn** of 1.5 s per window that is here: several windows may have the same
   letters, and each would put them in. They go in at once when the file is saved.
-- **The file keeps the names a person wrote under**, for 14 days and 20 windows, and which lines they put back themselves
+- **The file keeps the names a person wrote under**, for a year and 60 windows, and which lines they put back themselves
   (`collab.own.letters`). No text.
 - **In spaces, a line that stood for a deleted one goes when that one is back** with the words in it; what was written on in it goes along.
   The words stood twice before, with both people online.
@@ -25500,9 +25504,12 @@ Guarded by `scripts/test-ownwords.ts` (lines typed in, deleted, joined and put b
   clash: theirs may have changed since, and a place its person has written in again needs no notice.
 - ***Put mine back* is an ordinary edit** that has seen theirs, so it is final for them, and one undo takes it back. A row or a column that is
   gone comes as a new one at the end; a reply whose remark is gone comes as a remark.
-- **What the notice cannot cover is in the changelog:** the note is kept for two weeks.
+- **What the notice cannot cover is in the changelog:** how long the note is kept. Which lines somebody wrote in is kept for two weeks
+  (`collab.away`, lostwords.ts), not longer: it does not know what others have seen, and would ask about every old line that is deleted.
 
 Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was told puts theirs back) and `scripts/test-spaces-lost-words-browser.mjs`.
 - **"Are my words in there?" is asked of whole words, at the start or the end of a text** (`kernel/src/wordsin.ts`), or of letters by their
   names. A "5" is in no "15". A notice goes only when exactly what its person wrote stands there again, or they wrote there themselves.
 - **A remark's tick is a place of its own:** who ticks a remark has not written it.
+- **Known:** undo in a line that somebody put back anew in between can mix two words (one of 15,000 random lives at dd5af9dcf: seed 6001251 of
+  `scripts/test-ownwords.ts` as it was there; seed 1204773 as it is now).
