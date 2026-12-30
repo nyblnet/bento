@@ -1315,6 +1315,7 @@ export const zhHans: Catalog = {
   "Resolved": "已解决",
   "Restore": "恢复",
   "Restored the unsaved changes from {when}.": "已恢复 {when} 的未保存更改。",
+  "The others do not get this version: they go on seeing the workbook as it was. To work on it together, choose “{command}” and share that one.": "其他人不会收到此版本：他们看到的仍是原来的工作簿。要一起使用此版本，请选择“{command}”，然后共享那个工作簿。",
   "Restored the version from {when}.": "已恢复 {when} 的版本。",
   "Right": "右对齐",
   "Right-click a cell for the clipboard, rows, columns, fill and conditional formatting. Right-click a row number or a column header for the whole row or column — insert, delete and clear, counted from the selection.": "右键单击单元格可获得剪贴板、行、列、填充和条件格式。右键单击行号或列标题，可对整行或整列插入、删除和清除，数量按选区计算。",

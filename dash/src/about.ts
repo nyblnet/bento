@@ -335,6 +335,10 @@ export function openAbout(hooks: AboutHooks): void {
 // Opened from the Save ▾ menu (saveui.ts), where slides keeps the same three
 // commands. Each is its own small dialog rather than a section of About.
 
+/** Is this workbook shared? Content that takes the place of its own is no edit, so nobody else hears of it (sync/session.ts, `tainted`), and two people would work in different ones without knowing. */
+const live = (doc: DashDoc): boolean => { const c = (doc as { collab?: { on?: boolean } }).collab; return !!c && c.on !== false }
+const notForOthers = (): string => t('The others do not get this version: they go on seeing the workbook as it was. To work on it together, choose “{command}” and share that one.', { command: t('Save as new workbook…') })
+
 /** The local timeline: restore an earlier auto-saved version. */
 export function openVersionHistory(hooks: AboutHooks): void {
   const { store } = hooks
@@ -382,7 +386,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
         close()
         // THE SAME OFFER THE RECOVERY BANNER MAKES, from the same function —
         // a way back AFTER, when the reader can see what they agreed to.
-        offerUndoRestore(hooks, before, t('Restored the version from {when}.', { when: stamp }))
+        offerUndoRestore(hooks, before, [t('Restored the version from {when}.', { when: stamp }), ...(live(store.doc) ? [notForOthers()] : [])].join(' '))
       })
       // SHOW CHANGES (cellhistoryui.ts): mark the cells that differ from this
       // version, without restoring anything. Beside the row, not inside it —
@@ -438,7 +442,7 @@ export function openReplaceJson(hooks: AboutHooks): void {
   card.append(ta)
   // SAY WHAT IT KEEPS: the paste replaces the content and not the room.
   if ((store.doc as { collab?: { on?: boolean } }).collab?.on) {
-    card.append(note(t('Sharing stays with this workbook: the pasted JSON replaces the content, not the live session or its keys.')))
+    card.append(note(t('Sharing stays with this workbook: the pasted JSON replaces the content, not the live session or its keys.')), note(notForOthers()))
   }
   if (store.readOnly) card.append(note(t('This workbook is open read-only.')))
   const go = d.button(t('Replace workbook'), () => {

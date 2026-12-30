@@ -1315,6 +1315,7 @@ export const zhHant: Catalog = {
   "Resolved": "已解決",
   "Restore": "還原",
   "Restored the unsaved changes from {when}.": "已還原 {when} 的未儲存變更。",
+  "The others do not get this version: they go on seeing the workbook as it was. To work on it together, choose “{command}” and share that one.": "其他人不會收到此版本：他們看到的仍是原來的活頁簿。若要一起使用此版本，請選擇「{command}」，然後共用那個活頁簿。",
   "Restored the version from {when}.": "已還原 {when} 的版本。",
   "Right": "靠右",
   "Right-click a cell for the clipboard, rows, columns, fill and conditional formatting. Right-click a row number or a column header for the whole row or column — insert, delete and clear, counted from the selection.": "以右鍵點按儲存格可取得剪貼簿、列、欄、填滿與條件式格式。以右鍵點按列號或欄標題，可對整列或整欄插入、刪除與清除，數量依選取範圍計算。",

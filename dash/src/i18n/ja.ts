@@ -1315,6 +1315,7 @@ export const ja: Catalog = {
   "Resolved": "解決済み",
   "Restore": "復元",
   "Restored the unsaved changes from {when}.": "{when} の未保存の変更を復元しました。",
+  "The others do not get this version: they go on seeing the workbook as it was. To work on it together, choose “{command}” and share that one.": "ほかの人にはこのバージョンは届かず、これまでどおりのブックが表示されます。一緒に作業するには、「{command}」を選び、そのブックを共有してください。",
   "Restored the version from {when}.": "{when} のバージョンを復元しました。",
   "Right": "右揃え",
   "Right-click a cell for the clipboard, rows, columns, fill and conditional formatting. Right-click a row number or a column header for the whole row or column — insert, delete and clear, counted from the selection.": "セルを右クリックするとクリップボード、行、列、フィル、条件付き書式が出ます。行番号や列ヘッダーを右クリックすると、その行または列全体に対する挿入・削除・クリアが、選択範囲の数で出ます。",

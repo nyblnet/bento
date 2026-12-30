@@ -1315,6 +1315,7 @@ export const de: Catalog = {
   "Resolved": "Erledigt",
   "Restore": "Wiederherstellen",
   "Restored the unsaved changes from {when}.": "Die nicht gespeicherten Änderungen von {when} wurden wiederhergestellt.",
+  "The others do not get this version: they go on seeing the workbook as it was. To work on it together, choose “{command}” and share that one.": "Die anderen bekommen diese Version nicht: Sie sehen die Arbeitsmappe weiter so, wie sie war. Um gemeinsam daran zu arbeiten, wählen Sie „{command}“ und teilen Sie diese.",
   "Restored the version from {when}.": "Version vom {when} wiederhergestellt.",
   "Right": "Rechts",
   "Right-click a cell for the clipboard, rows, columns, fill and conditional formatting. Right-click a row number or a column header for the whole row or column — insert, delete and clear, counted from the selection.": "Rechtsklick auf eine Zelle für Zwischenablage, Zeilen, Spalten, Füllen und bedingte Formatierung. Rechtsklick auf eine Zeilennummer oder einen Spaltenkopf für die ganze Zeile oder Spalte — einfügen, löschen und leeren, gezählt aus der Auswahl.",

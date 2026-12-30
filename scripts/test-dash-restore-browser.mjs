@@ -122,6 +122,15 @@ try {
   ok(await p.evaluate(() => window.__sent.length) === n, '…and what is typed in it goes to nobody')
   await p.close()
 
+  console.log('an earlier version is put back')
+  for (const [name, doc] of [['shared', { ...on, docId: 'ver-1' }], ['not shared', { ...file, docId: 'ver-2', collab: { ...file.collab, on: false } }]]) {
+    p = await open(write(`version-${doc.docId}.bento.html`, doc)); await set(p, { A2: { v: 'kept' } }); await p.waitForTimeout(4000); await set(p, { A2: { v: 'later' } })
+    await p.locator('.dxs-caret').click(); await p.locator('.dxs-menu .dxs-item', { hasText: 'Version history…' }).click(); await p.locator('.dx-about-verline > button').first().click(); await bar(p).waitFor()
+    const text = await bar(p).textContent(), back = (await cells(p)).A2; if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/version-${doc.docId}.png` })
+    ok(back === 'kept' && /^Restored the version from/.test(text) && /others do not get this version.*Save as new workbook…/.test(text) === (name === 'shared'), `${name}: ${name === 'shared' ? 'it says that the others do not get it, and how to work on it together' : 'it says nothing of others'} (${text.slice(0, 220)})`)
+    await p.close()
+  }
+
   console.log('the offer is not answered')
   const wait = write('wait.bento.html', { ...on, docId: 'wait-1' })
   const inStore = (p) => p.evaluate(async () => {
