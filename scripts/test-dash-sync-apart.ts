@@ -730,6 +730,7 @@ console.log('\nrandom lives')
     upload(w: any) { if (w.tr?.box.length) return; this.snap = { q: this.seq, ...copy(w.session.snapshot()) }; sound(w, undefined, this.snap.state); this.ops = this.ops.filter((o) => o.q > this.seq) }
   }
   const shown: string[] = []
+  let unput = 0
   let bad = 0, rebuilt = 0, merged = 0
   const realRandom = Math.random, realWarn = console.warn
   const was = (DashSync as any).replay
@@ -765,7 +766,11 @@ console.log('\nrandom lives')
     const whose = new WeakMap<object, Array<[string, number]>>(), CUT = Number(process.env.CUT ?? 0), keep = (w: any): any => { if (CUT) w.noRoom = rnd() < CUT; const f = w.file(); whose.set(f, [[w.session.actor, w.session.state.vv[w.session.actor] ?? 0], ...w.whose]); return f }
     const open = (f: any) => { const w: any = new Win(copy(f)); w.whose = whose.get(f) ?? []; w.was = w.whose.map(([a]: any) => a); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync, true); typed.watch(w); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
     const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
+    // (VERS, or 0.05 in the seeds from 300,000,000 on: an earlier version is put back now and then, for everybody, and undone: about.ts, recovery.ts `versionForAll`)
+    const VERS = Number(process.env.VERS ?? (seed >= 300e6 && seed < 400e6 ? 0.05 : 0)), version = (w: any): boolean => { const x = rnd(); w.kept ??= []; if (x < VERS) { w.kept.push(copy(w.doc)); return false } if (x < 1.4 * VERS && w.unput) { const f = w.unput; w.unput = null; typed.putBack(w, () => f(), true); return true }
+      if (x < 2.2 * VERS && w.kept.length) { const v = pick(w.kept as any[]), ops = w.session.planVersion({ ...copy(v), collab: copy(w.doc.collab), docId: w.doc.docId }); if (say) say('puts back a version', ops ? ops.map((o: any) => o.op).join() : 'none', w); if (ops?.length) typed.putBack(w, () => { w.unput = w.session.restore(copy(ops), { at: 1 }) }); else if (!ops) unput++; return true } return false }
     const edit = (w: any) => {
+      if (VERS && version(w)) return
       const d = w.doc, t = pick(d.sheets.filter((s: any) => s.kind === 'table') as any[]), g = pick(d.sheets.filter((s: any) => s.kind === 'canvas') as any[])
       const flat = t ? t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, i) => a + i)) : []
       if (seed >= RICH && t && t.columns.length && rnd() < 0.35) {
@@ -903,13 +908,15 @@ console.log('\nrandom lives')
     process.exit(0)
   }
   if (!ONLY) { const again = ONCE.filter(([seed, steps]) => life(seed, steps, { tell: true })); ok(!again.length, `${ONCE.length} lives that ended apart once end the same${again.length ? ` (NOT ${again.join(' ')})` : ''}`); rebuilt = merged = 0; typedLost.length = typedLater = 0 }
-  for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
+  // (…and a fifth as many with versions put back among the acts)
+  const seeds = Array.from({ length: ONLY ? 1 : SEEDS }, (_, i) => FROM + i); if (FROM === 1 && !ONLY) seeds.push(...Array.from({ length: Math.ceil(SEEDS / 5) }, (_, i) => 300_000_001 + i))
+  for (const seed of seeds) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
-  console.log(`TYPED LOST in ${typedLost.length} of ${SEEDS}; and in ${typedLater} once this rig had shown every deleted dataset again`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
+  console.log(`TYPED LOST in ${typedLost.length} of ${seeds.length}; and in ${typedLater} once this rig had shown every deleted dataset again`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
   // (Two limits are left, docs/dash-release.md: nobody has opened its writer's file again; or it stood in something that was deleted when its writer closed. Nothing else may be lost without a word, not once.)
   { const of = (what: string): string[] => typedLost.filter((x) => (x.match(/\[[^\]]*\] \S+ \S+: /g) ?? []).some((y) => y.startsWith(what))), other = typedLost.filter((x) => (x.match(/\[[^\]]*\] \S+ \S+: /g) ?? []).some((y) => !/^\[(?:who typed it has left for good|it stood in something deleted when its writer closed|its writer was told that somebody else wrote there too)\]/.test(y)))
-    const shut = of('[it stood in something deleted'); ok(ONLY > 0 || !other.length, `what was typed last stands: ${other.length} of ${SEEDS} lives lose something in another way than the two that are known${other.length ? ` (${other.slice(0, 5).map((x) => x.slice(0, 200)).join(' | ')})` : ''}`); console.log(`        (${of('[its writer was told').length} of which its writer was told that somebody else wrote there too)`); console.log(`        (${shut.length} because it stood in something deleted when its writer closed: the limit that is known)`) }
-  ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
+    const shut = of('[it stood in something deleted'); ok(ONLY > 0 || !other.length, `what was typed last stands: ${other.length} of ${seeds.length} lives lose something in another way than the two that are known${other.length ? ` (${other.slice(0, 5).map((x) => x.slice(0, 200)).join(' | ')})` : ''}`); console.log(`        (${of('[its writer was told').length} of which its writer was told that somebody else wrote there too)`); console.log(`        (${shut.length} because it stood in something deleted when its writer closed: the limit that is known)`) }
+  ok(bad === 0, `${seeds.length} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
   console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, or with the old and the new name of a record that was deleted for a while${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart (docs/dash-release.md)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)
 }

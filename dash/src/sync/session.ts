@@ -35,7 +35,7 @@ import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
 import { stampFits } from '../sheetfilter.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
-import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
+import { presenceName, actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
 export interface PresenceInfo {
   name: string
@@ -348,12 +348,29 @@ export class SyncSession {
   }
 
   /**
+   * ANOTHER VERSION OF A SHARED WORKBOOK, as edits of what is there now: an earlier one that is put back, or content that is pasted. In place of the content it
+   * reached nobody, two people went on in different workbooks, and what was typed after it could stand in another cell for the others. Null when edits
+   * cannot say it. What this person had heard of is taken back; whoever wrote something they had not heard of is told, as always (clash.ts).
+   */
+  planVersion(target: DashDoc): Op[] | null {
+    this.begin()
+    return mintDiff(this.store.doc, JSON.parse(JSON.stringify(this.state.toJSON(true))) as SyncStateJSON, heard(this.state.lamport) + 1, target)
+  }
+  /** somebody else has put another version here */
+  onVersion?: (v: { name: string; at: number | null }) => void
+  private versionBy(ops: Op[]) {
+    const o = ops.find((x) => Array.isArray(x.ver) && x.s > (this.state.vv[x.a] ?? 0)), [name, at] = o?.ver ?? []
+    if (o) this.onVersion?.({ name: presenceName(name), at: typeof at === 'number' && Number.isFinite(at) && Math.abs(at) < 8.64e15 ? at : null })
+  }
+
+  /**
    * Make those edits: here, for everybody, and in what is kept for a room that is not
    * connected. Returns the way back, or null when nothing on screen changed. It is
    * edits too, as old as the ones it takes back, so what anybody did since stays, and
    * so does what the room turns out to have held already.
    */
-  restore(ops: Op[]): (() => boolean) | null {
+  restore(ops: Op[], when?: { at: number | null }): (() => boolean) | null {
+    if (when && ops.length) ops[0].ver = [this.presence().name, when.at]
     const before = JSON.stringify(this.store.doc), open = this.store.doc
     this.makeHere(ops)
     const after = JSON.parse(JSON.stringify(this.store.doc)) as DashDoc
@@ -1046,6 +1063,7 @@ export class SyncSession {
   }
 
   applyRemote(ops: Op[]) {
+    this.versionBy(ops)
     this.remember(ops)
     if (this.clash.heard(ops)) this.clashLater()
     if (this.held) { this.held.tail.push(...ops); return }

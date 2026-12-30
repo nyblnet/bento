@@ -425,6 +425,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-clash.ts
 
+    - name: dash, what was typed around the doors in the menus (stop sharing, save as new, a version put back)
+      shell: bento-step {0}
+      run: node scripts/test-dash-doors.ts
+
     - name: dash, silence after the last act (three and four people, clocks apart)
       shell: bento-step {0}
       run: node scripts/test-dash-rest.ts

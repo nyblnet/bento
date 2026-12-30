@@ -429,6 +429,21 @@ Found by it: a newer insert of a row that is already there moved the row and dro
 its overrides, but left older values standing that the insert names, and dropped one
 whose column was deleted at that moment (`applyRins`).
 
+### 6.5b An earlier version put back
+
+"Version history…" and "Replace from JSON…" in a shared workbook are EDITS of what is there now (`SyncSession.planVersion`, `restore`; recovery.ts
+`versionForAll`), for everybody, and so is taking them back. In place of the content they reached nobody: two people went on in two workbooks, and what was
+typed afterwards could stand in another cell for the others.
+
+- What the one who puts it back had HEARD OF is taken back. What a colleague typed that they had not heard of stands by the usual rule, or its writer is
+  told (§6.9g). Cells of a column that the version brings back come along with its insert; that insert says what its maker had heard of (`hv`), and
+  clash.ts reads it there.
+- A cell that the version has just as it is gets no edit.
+- The first edit has `ver: [name, time of the version | null]`: whoever hears it is told once who did this. It decides nothing; a copy that does not know it
+  loses the notice only.
+- Where edits cannot say the version (mintDiff gives null), nothing is changed, and it is offered as a separate workbook.
+- A row that was deleted before, comes back afterwards as it last stood: with what the version had in it, also when the version was taken back in between.
+
 ### 6.6 Bulk column adds cost one register per cell
 
 Because a column insert carries no values (§3), adding a fully-populated column

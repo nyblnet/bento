@@ -490,6 +490,29 @@ function keptText(kept: Overlap[]): string {
   return t('Not put back, because the workbook already has another version: {list}.', { list: list.join(', ') })
 }
 
+/** An earlier version, or content that is pasted, in a shared workbook: as edits, so that everybody has the same one, and undone for everybody. `at`: of when it is */
+export async function versionForAll(host: WorkbookHost, target: DashDoc, said: string, at: number | null): Promise<void> {
+  const session = host.session!, open = host.store.doc
+  await new Promise((r) => setTimeout(r, 20)) // a large workbook takes a while: show the press
+  if (host.store.readOnly || host.store.doc !== open) return
+  let ops: Op[] | null = null
+  try { ops = session.planVersion(target) } catch (err) { console.warn('[dash] the version cannot be made into edits:', err) }
+  if (!ops) { offerApart(host, target, at ?? Date.now(), t('This version can’t be put into this shared workbook. You can open it as a separate workbook.')); return }
+  const undo = ops.length ? session.restore(ops, { at }) : null
+  host.afterSwap?.(host.store.doc)
+  const { bar, msg } = newBar(said)
+  if (undo) {
+    const back = btn(t('Undo restore'))
+    back.addEventListener('click', () => {
+      if (undo()) { host.afterSwap?.(host.store.doc); bar.remove(); return }
+      msg.textContent = t('Too much has changed since to undo this in one step.')
+      back.remove()
+    })
+    bar.append(back)
+  }
+  bar.append(closeBtn(bar, t('Dismiss — keep the restored workbook')))
+}
+
 const OTHER_VERSION = (): string => t('Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.')
 const CANNOT = (): string => t('The unsaved changes from {when} can’t be added to this shared workbook. You can open them as a separate workbook.')
 

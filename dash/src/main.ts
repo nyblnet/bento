@@ -2083,6 +2083,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     else if (n.code === 'newer-dash') toast(t('This workbook is also open in a newer version of dash. What is written there does not arrive here, nor the other way round. Open it here with that version.'), true)
     else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
   })
+  // Half the workbook may be another at once: who did that, and what it is.
+  sync.onVersion = ({ name, at }) => { const who = name || t('Somebody else'); toast(at === null ? t('{name} replaced the content of this workbook.', { name: who }) : t('{name} put back the version from {when}.', { name: who, when: new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }), true) }
   // A table that grows (growthui.ts). Only its own line in the strip is taken away again.
   installGrowth({ store, grid, names: () => sync.state, say: (m, stands) => toast(m, stands), strip: (of, n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = of } else if (findingsEl.dataset.of === of) showFindings(findingsEl, []) }, showing: () => (findingsEl.hidden ? null : findingsEl.dataset.of ?? '') })
   // Rows and columns that come and go under this person's hands (gridshift.ts).

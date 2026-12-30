@@ -25602,3 +25602,12 @@ Guarded by `scripts/test-dash-nothing-blank.ts`.
 - Sync version 8: no dash has been published.
 
 Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives.
+
+## 2026-12-30 — dash: an earlier version is put back for everybody
+
+- **In a shared workbook, "Version history…" and "Replace from JSON…" are edits** (`versionForAll`, `dash/src/recovery.ts`), and so is taking them back. They replaced the content of one window, and nobody
+  else heard of it: two people went on in two workbooks. A workbook that is not shared is replaced as before.
+- **What whoever does it had heard of is taken back; what they had not heard of stands, or its writer is told.** The dialog says before the click that the others get it, and each of them is told once who did it (`ver` on the first edit, additive, decides nothing).
+- **Where edits cannot say a version, nothing is changed,** and it is offered as a separate workbook.
+
+Guarded by `scripts/test-dash-doors.ts`, `scripts/test-dash-restore-browser.mjs` and the random lives from seed 300,000,000 on.

@@ -46,7 +46,7 @@ The first release of bento/dash: spreadsheets, tables and dashboards, in one fil
   damaged in places opens all the same where it can.
 - **Comments, notes and version history.** Threads on cells, short notes, and earlier
   versions kept in your browser. In a shared workbook an earlier version is put back for
-  you alone; to work on it together, save it as a new workbook.
+  everybody, and one click undoes it for everybody.
 - **It prints.** With page setup, titles on every page and a print area.
 - **A password, if you want one.** The file is then encrypted, and no readable
   copy stays in the browser.

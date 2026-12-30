@@ -12,7 +12,7 @@ const { readBack = (v: unknown): unknown => v, optionsIn = (): string[] => [] } 
 const { rowLabel } = await import('../../dash/src/links.ts') as any
 
 type Reg = [number, string]
-interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
+interface Said { by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; away?: true; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
 const newer = (x: Reg, y: Reg): boolean => x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
 const READ = ['number', 'percent', 'bool', 'date', 'text']
 
@@ -99,6 +99,18 @@ export class Typed {
       if (long()[1] < n) { const l = back.pop() ?? [], r: Reg = [Math.max(0, ...ops.map((o) => o.l)), w.session.actor], again = ops.length ? l.map((x) => ({ ...x, r: ops.some((o) => o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? x.r : r /* (a row that is put in again brings what was in it, as old as it was) */, s: Math.max(...ops.map((o) => o.s)), gone: false })) : l; if (!ops.length) for (const x of l) x.gone = false; else this.said.push(...again); steps.push(again) }
       return is
     }
+  }
+  /** This window's person puts an earlier version back (`f`), and with it takes back all that they had heard of by then; `undone`: and that is taken back itself */
+  putBack(w: any, f: () => unknown, undone = false): void {
+    const vv = { ...w.session.state.vv }
+    if (undone) { f(); for (const x of w.putAway ?? []) x.gone = !!x.away; w.putAway = []; return }
+    // (a cell that the version has just as it is keeps what was typed there)
+    const at = (x: Said): string => { const t = w.doc.sheets.find((q: any) => q.id === x.sheet && q.kind === 'table'), d = t?.data?.[x.col], i = d ? t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, j) => a + j)).indexOf(x.rid) : -1; return i < 0 ? 'none' : JSON.stringify((d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null) }
+    const heard = this.said.filter((x) => !x.gone && x.s <= (vv[x.r[1]] ?? 0)), was = heard.map(at); f()
+    w.putAway = heard.filter((x, i) => was[i] === 'none' || at(x) !== was[i])
+    // (a row or column that was deleted by then comes back, if ever, as it last stood: with what the version had there)
+    heard.forEach((x, i) => { if (was[i] === 'none' && at(x) !== 'none') x.away = true })
+    for (const x of w.putAway) { x.gone = true; x.goneAt = undefined }
   }
   private taking(f: () => unknown): unknown { this.undoing = true; try { return f() } finally { this.undoing = false } }
   private text(w: any, t: any, col: any, v: any): string {
