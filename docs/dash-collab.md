@@ -240,6 +240,8 @@ once somebody else has worked in the new version.
 **Deleted before the workbook was shared** is nobody else's business. When sharing begins, what this
 window keeps of deleted rows and sheets is marked (`keepBack`): it serves the undo here, and is in no
 file and no message. Undoing such a delete puts the sheet in, for everybody.
+So are the values beneath a lookup that was made before (`keepBeneath`): the step that made it knows them, and sends them if it is taken back. The edits up to the first share go to nobody:
+whoever gets the workbook gets its state, as from a file that was closed and opened again (`SyncSession.keepBack`).
 
 **What was on a deleted sheet leaves no window** (2026-12-25). It is in no file, no invite, no view-only copy and
 not in what somebody who joins is sent (`toJSON`, `withoutSheets`). That there was a sheet with that id, and which
@@ -636,6 +638,7 @@ Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the
    the kind of its column make of it (`begins` in the same rig). Without this rule a whole column could go empty in every copy, and both other rules were content.
    A lookup and a rollup show nothing of what is in the column, and write nothing: it stays beneath, unseen (`keepsNone` in `value.ts`, `asTyped`), in the saved file too. Whoever takes the kind back sees it
    again, with what others typed or took back meanwhile. Whoever makes another kind of it by choice has an empty column before them, and so it is written (`readOnly_`), until they take that back (`cleared`).
+   A lookup that its maker has taken back, or could not as somebody had changed the column since, shows the values under another kind and does not empty them (`tookBack`).
    A value that no edit has, only the file, would be lost where a row and a column that were both deleted cross, when one person puts back the row and another the column. So whoever puts one of them back says it, as
    old as the file, while the other is still away (`layOf`, `layThere`).
 1. **A type or a kind says how a column is read, and writes nothing** (`readOnly_`, `mintRead`). It goes out as that word. With it go only the cells that nobody else would read as

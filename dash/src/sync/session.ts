@@ -868,7 +868,12 @@ export class SyncSession {
   }
 
   /** Sharing begins: what was deleted before that is nobody else's business (`DashSync.keepBack`). */
-  keepBack() { this.state.keepBack() }
+  keepBack() {
+    // (Never shared: nobody else has this workbook, and whoever gets it gets it with its state. So the edits up to here are for nobody, as in a file that was closed and opened again:
+    // whoever asks for one of them, another window from an older file, is sent the state, `tell`.)
+    if (!this.wasShared) { this.state.keepBeneath(); this.log = []; this.known.clear() }
+    this.state.keepBack()
+  }
 
   /** Ask for what is missing — not once per frame that arrives meanwhile, or a
    *  large edit on its way would be sent again for each of them.

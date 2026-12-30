@@ -231,8 +231,8 @@ export class Typed {
     // (what never reached this window, as its writer closed before anybody heard of it, is not lost by anybody here)
     const heard = (a: string): number => w.session.state.vv[a] ?? 0
     for (const x of this.said) { if ([...x.put?.values() ?? []].some((by) => !by || heard(by.a) < by.s) || (x.gone && !(x.goneAt && heard(x.by.session.actor) < x.goneAt)) || heard(x.a ?? x.r[1]) < x.s) continue; const k = `${x.sheet} ${x.col}:${x.rid}`, y = last.get(k); if (!y || newer(x.r, y.r)) last.set(k, x) }
-    // (nor of a cell where a version took away what somebody had typed: what it says there is the version's)
-    const put = new Set(this.said.flatMap((x) => (x.put?.size ? [`${x.sheet} ${x.col}:${x.rid}`] : [])))
+    // (nor of a cell where a version took away what somebody had typed, and stands: what it says there is the version's)
+    const put = new Set(this.said.flatMap((x) => ([...x.put?.values() ?? []].some((by) => !by) ? [`${x.sheet} ${x.col}:${x.rid}`] : [])))
     for (const x of this.untouched(last)) if (!put.has(`${x.sheet} ${x.col}:${x.rid}`)) last.set(`${x.sheet} ${x.col}:${x.rid}`, x)
     for (const [k, x] of last) {
       const t = w.doc.sheets.find((s: any) => s.id === x.sheet && s.kind === 'table'), col = t?.columns.find((c: any) => c.id === x.col), d = t?.data?.[x.col]
