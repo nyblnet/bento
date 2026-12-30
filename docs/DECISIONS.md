@@ -25450,3 +25450,16 @@ The start page and the page of each app are built by `scripts/build-site.mjs` fr
 
 Guarded by `scripts/test-site.mjs` (links, the anchors that people linked, app states, foreign requests, sizes, words) and
 `scripts/test-site-browser.mjs` (thirteen screen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, weight and speed).
+
+## 2026-12-30 — bento.page: the new pages are held until launch day
+
+The pages of `site-src/` are in main and not on bento.page (maintainer, 2026-12-30). An app may still be released before that day.
+
+- **`"site"` in `site-src/suite.json` holds them.** Until it says `"out"`, `build-site.mjs` writes nothing into a real tree, whoever calls it
+  (a release of any app, a guestbook roll, a build by hand), and `release.mjs` leaves `/convert` and `/q` as well: a release starts from
+  the published tree, so what is not written stays as it is published. A preview is always built.
+- **`publish-site.mjs` refuses a publish that would change, add or take away one of these pages,** should site/ come from an older checkout.
+- **What an app brings itself is not held:** `/spaces/` is the app, opened with its first space, as `/slides/` is.
+- **A release of slides before that day** therefore leaves the help, the converter and `/llms.txt` as they are published now.
+
+Guarded by rows in `scripts/test-site.mjs`, `scripts/test-publish-gate.mjs` and `scripts/test-release-channel.mjs` (each app, held and out).
