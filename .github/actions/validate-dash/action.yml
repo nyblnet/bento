@@ -421,6 +421,18 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-short-steps.ts
 
+    - name: dash, two write in one place unheard of each other, and who is told
+      shell: bento-step {0}
+      run: node scripts/test-dash-clash.ts
+
+    - name: dash, what was typed around the doors in the menus (stop sharing, save as new, a version put back)
+      shell: bento-step {0}
+      run: node scripts/test-dash-doors.ts
+
+    - name: dash, silence after the last act (three and four people, clocks apart)
+      shell: bento-step {0}
+      run: node scripts/test-dash-rest.ts
+
     - name: bento/dash no way in empties a cell that holds something
       # A code, a word or an error among numbers, from an .xlsx, a .csv, a range
       # made a dataset, a split and a paste: it comes in as the text it is.

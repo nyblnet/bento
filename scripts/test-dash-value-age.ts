@@ -21,6 +21,7 @@
 
 import { Win, copy, sharedBook } from './lib/dash-live-room.ts'
 import { Ages } from './lib/dash-ages.ts'
+import { Typed, later } from './lib/dash-typed.ts'
 const { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
 const { linkCells } = await import('../dash/src/links.ts') as any
 const { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any
@@ -120,11 +121,11 @@ function act(w: any, a: string, n: { x: number }): boolean {
   return true
 }
 
-const ages = new Ages()
+const ages = new Ages(), typed = new Typed()
 /** whose name is the greater one decides between two stamps of one number */
 let first = 'p'
 const chance = Math.random
-const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.random = () => ((who === first ? 0.1 : 0.7) + (++k % 7) / 100); const w: any = new Win(copy(base)); Math.random = chance; w.who = who; w.did = 0; return w })
+const people = (base: any): any[] => ['p', 'q'].map((who) => { let k = 0; Math.random = () => ((who === first ? 0.1 : 0.7) + (++k % 7) / 100); const w: any = new Win(copy(base)); Math.random = chance; w.who = who; w.did = 0; typed.watch(w); return w })
 /** Every value of the column is as its type keeps it: no 'true' among checkboxes, no '0.12' among percents. */
 function asKept(w: any): string | null {
   const t = table(w), as = typeOf(t, 'b'), d = t.data.b
@@ -135,7 +136,7 @@ function asKept(w: any): string | null {
     return no === undefined ? null : `${JSON.stringify(no)} in a column of the kind ${as}`
   }
   const good = (v: unknown): boolean => v === null || typeof v === (as === 'bool' ? 'boolean' : ['number', 'money', 'percent'].includes(as) ? 'number' : 'string') && (as !== 'date' || /^\d{4}-\d\d-\d\d$/.test(v as string))
-  const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v) && !(odd && (v === 1 || v === ODD[type])))
+  const bad = rids(w).map((_, i) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v?.[i]) ?? null).find((v) => !good(v) && !(odd && (v === 1 || v === '1' || v === ODD[type])))
   return bad === undefined ? null : `${JSON.stringify(bad)} in a column of the type ${as}`
 }
 /** lives the acts; null when one of them cannot be done */
@@ -179,11 +180,14 @@ function notAsSaid(l: any[]): string {
 /** The two hear each other act by act, and what they write on that goes round edit by edit. Then, if there was any of that (`again`), once more as after a
  *  time apart: all that the one has goes to the other, who sends back all of its own with what it wrote on hearing that, and so on */
 let atOnce = false, again = false
+/** copies that wrote again what the person of their file had typed */
+let wrote = 0
 function one(name: string, ahead: string): boolean {
-  ages.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G')
+  ages.forget(); typed.forget(); odd = name.includes('W'); listed = name.includes('K'); guessed = name.includes('G')
   const two = live(name, ahead)
   if (!two) return false
   tried++
+  if (process.env.APART !== '0') later(10) // (they were apart for a while)
   const [A, B] = two, a = own(A), b = own(B)
   const file = [copy(A.file()), copy(B.file())], snap = [A, B].map((w) => copy(w.session.snapshot()))
   const all: Array<[string, any]> = []
@@ -224,6 +228,8 @@ function one(name: string, ahead: string): boolean {
       ways++
       const got = told(w)
       if (got === want || (when === 'at first' && w.session.state.wants.length)) continue // (it knows that something is missing, and has to have it in the end)
+      // (Opened from the file of who typed, and it has written that again itself, which nobody here hears of: nothing that was typed may be lost in it, and in the end it shows the same as the others)
+      if (own(w).length && !typed.lost(w).length && (when === 'at first' || told(w, false) === told(l[0][1], false))) { wrote++; continue }
       failures++
       const kind = `${when}: ${how.replace(/^edits [pq]\d.*/, 'edits').replace(/\b[pq]\b/g, '_')}`
       kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
@@ -239,6 +245,9 @@ function one(name: string, ahead: string): boolean {
     for (const [how, z] of [['edits', w], ['edits one by one', edits(fresh(), [...a, ...b, ...x.more])], ['edits, and that one’s echo by itself', once(once(fresh(), [...a, ...b]), x.more)], ['the file of the other, then edits', v]] as Array<[string, any]>) {
       ways++
       const got = told(z), kind = `when _ has closed: ${how}`
+      if (z === v && got !== x.told && own(v).length && !typed.lost(v).length) { // (…and whoever hears what it wrote shows the same as it)
+        const y = once(fresh(), [...a, ...b, ...x.more, ...own(v)]); if (told(y, false) === told(v, false)) { wrote++; y.close(); z.close(); continue } y.close()
+      }
       if (got !== x.told && !z.session.state.wants.length) { failures++; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); if (kinds.get(kind)! <= 3) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], when ${'pq'[1 - i]} has closed, ${how}:\n        ${got}\n        ${x.told} (${'pq'[i]})`) }
       z.close()
     }
@@ -256,6 +265,9 @@ function one(name: string, ahead: string): boolean {
   }
   asked()
   if (same('at first', all.slice(2))) { for (const [, w] of all.slice(2)) edits(w, rest); asked(); same('in the end', all); for (const [how, w] of all) texts(w, how) }
+  // what was typed last stands, for the two of them
+  const lost = [...new Set([A, B].flatMap((w) => typed.lost(w)))]
+  if (lost.length) { failures++; const why = 'what was typed last is not there'; kinds.set(why, (kinds.get(why) ?? 0) + 1); if (kinds.get(why)! <= (Number(process.env.SHOWN) || 6)) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name]${atOnce ? ' heard at once' : ''}: ${lost.join('; ')}`) }
   if (broke) { failures++; kinds.set('an age without its value', (kinds.get('an age without its value') ?? 0) + 1); if (kinds.get('an age without its value')! <= 6) wrong.push(`${label()}${name}${ahead && ` (${ahead} ahead)`} [${first} first by name], ${broke}`) }
   for (const [, w] of all) w.close()
   return true
@@ -273,7 +285,8 @@ function count(n: number, of: string): void {
   const s = by(n - 1)
   for (const a of s) for (const b of s) if (a.length + b.length && a.length + b.length < n) for (const how of '=><') for (const c of s) for (const d of s) if (c.length + d.length && a.length + b.length + c.length + d.length <= n && (how !== '>' || a) && (how !== '<' || b)) check(`${a}/${b}${how}${c}/${d}`)
 }
-if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
+if (process.env.LETTERS) for (const l of process.env.LETTERS.split(',')) count(ACTS, l)
+else if (ONLY) { const m = ONLY.match(/^(?:(~?)(\w+):)?(.*)$/)!; asText = !!m[1]; type = m[2] ?? 'number'; check(m[3], ['p', 'q']) }
 else {
   // the longer ones that were wrong once: a row put back twice, and a column that only one of the two knew
   for (const name of ['DU/XDU', 'DU/XEDU', 'XDU/DU', 'D/XDU>U/', 'D/XDU>/DU', 'DU/XDUDU', '/XE>DU/DU', 'X/=DU/EDU', 'DUDU/XDU', 'EC/DU>U/', 'D/XDU=U/', 'DU/C=/U', 'DU/C</U', 'I/C=/U', 'I/CU', 'IDU/C=/U', 'IE/C=/U', 'D/T>U/U', '/T>DU/U', 'D/>U/TU', 'I/T=/U', 'TU/TU', 'T/TU>U/', 'TU/T</U', 'TU/K</U', 'KU/T</U', 'TU/KU', 'K/TU>U/', 'KU/K=/U']) check(name, ['p', 'q'])
@@ -287,11 +300,11 @@ else {
     if (ACTS > 2) for (const l of KINDS.includes(type) ? ['DUVT'] : ['DUVT', 'CUWT']) count(Math.min(ACTS, 3), l) // (four of these for each type would take days)
   }
 }
-if (!ONLY && !process.env.OF && PART === 1) {
+if (!ONLY && !process.env.OF && !process.env.LETTERS && PART === 1) {
   // two records of one name, and one that gets another name meanwhile: the records count while the column is a link, the name its author saw when it is none
   type = 'link'; asText = false; first = 'q' // (the greater name is the one who picks)
   const F2 = based(F); F2.sheets.find((s: any) => s.id === 'z').data.n.v[2] = 'Bo'
-  const two = (then: (A: any, B: any) => void): any[] => { const [A, B] = people(F2); then(A, B); const a = own(A), b = own(B); for (let i = 0; i < 2; i++) { const x = own(A), y = own(B); A.session.applyRemote(copy(y)); B.session.applyRemote(copy(x)) } const C = new Win(copy(F2)); C.session.applyRemote(copy([...b, ...a])); const l = [A, B, C].map((w) => { const t = table(w), c = t.columns.find((x: any) => x.id === 'b'); return JSON.stringify([linkCells(w.doc, t, c)[1], (table(w).data.b.v ?? [])[1]]) }); for (const w of [A, B, C]) w.close(); return l }
+  const two = (then: (A: any, B: any) => void): any[] => { const [A, B] = people(F2); then(A, B); for (let i = 0; i < 2; i++) { const x = own(A), y = own(B); A.session.applyRemote(copy(y)); B.session.applyRemote(copy(x)) } const a = own(A), b = own(B), C = new Win(copy(F2)); C.session.applyRemote(copy([...b, ...a])); const l = [A, B, C].map((w) => { const t = table(w), c = t.columns.find((x: any) => x.id === 'b'); return JSON.stringify([linkCells(w.doc, t, c)[1], (table(w).data.b.v ?? [])[1]]) }); for (const w of [A, B, C]) w.close(); return l }
   const pick = (w: any, v: any): void => w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [v] }), turn_ = (w: any): void => w.store.commit(kindPatches(w.doc, table(w), table(w).columns.find((c: any) => c.id === 'b'), null)), call = (w: any, v: string): void => w.commit({ op: 'setCells', sheet: 'z', col: 'n', rids: [3], v: [v] })
   const is = (what: string, l: any[], want: string): void => { tried++; if (l.some((x) => x !== want)) { failures++; wrong.push(`${what}: ${l.join(' ')}, not ${want}`) } }
   is('the second of two records called Bo is picked while the other renames it', two((A, B) => { pick(A, [3]); call(B, 'Cy') }), '[{"rids":[3]},[3]]')
@@ -308,7 +321,10 @@ if (!ONLY && !process.env.OF && PART === 1) {
   }
   // …each of what 94,000 lives found (2026-12-28), by itself. `all`: two people, what they do apart, and a third who hears it all, or takes over a state
   const all = (f: any, one: (w: any) => void, other: (w: any) => void, look: (w: any) => unknown): string[] => {
-    const [A, B] = people(f); one(A); other(B); const a = own(A), b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a))
+    const [A, B] = people(f); one(A); other(B); let a = own(A), b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a))
+    // (and what each of them writes on hearing the other)
+    for (let i = 0; i < 2; i++) { a = own(A); b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a)) }
+    a = own(A); b = own(B)
     const C = new Win(copy(f)), D = new Win(copy(f)), E: any = new Win(A.file()); C.session.applyRemote(copy([...b, ...a])); for (const w of [B, A]) { const z = copy(w.session.snapshot()); D.session.applySnapshot(z.doc, z.state) }
     const l = [A, B, C, D, E].map((w) => JSON.stringify(look(w))); for (const w of [A, B, C, D, E]) w.close(); return l
   }
@@ -327,11 +343,9 @@ if (!ONLY && !process.env.OF && PART === 1) {
   is('a link whose one record is deleted, while the other makes the column plain', all(F2, (w) => { pick(w, [3, 1]); less(w) }, (w) => kind(w, null), cell), '"Bo"')
   is('…and is put back by an undo', all(F2, (w) => { pick(w, [3, 1]); less(w); w.store.undo() }, (w) => kind(w, null), cell), '"Bo"')
   is('…and deleted by the other, who made the column plain before', all(F2, () => {}, (w) => { kind(w, null); less(w) }, cell), '"Kim, Bo"')
-  // an undo that cannot be: it says so, and stays
-  { type = 'number'; const [A, B] = people(based(F)); type = 'link'; const told: string[] = []; A.store.say = (m: string) => told.push(m); typed(A, 'number'); B.session.state.lamport = 5; typed(B, 'text'); put(B, 'ten'); A.session.applyRemote(copy(own(B)))
-    let threw = ''; const press = (): void => { try { A.store.undo() } catch (e) { threw = String(e).slice(0, 60) } }; press()
-    const after = `${threw} ${told.length} ${/ten/.test(told[0] ?? '')} ${A.store.canUndo} ${JSON.stringify(cell(A))}`; put(B, '10'); A.session.applyRemote(copy(own(B).slice(-1))); press()
-    is('the type that a column has is chosen again, while a colleague makes the column text and types a word in it: undoing that says why it cannot be, and works once the word is gone', [`${after} ${table(A).columns[1].type} ${JSON.stringify(cell(A))}`], ' 1 true true "ten" number 10'); A.close(); B.close() }
+  // an undo that cannot be says what stands: the colleague's type, and what they typed under it
+  { type = 'number'; const [A, B] = people(based(F)); type = 'link'; const told: string[] = []; A.session.onRefused = (x: any) => told.push(`${x?.column} ${x?.type}`); typed(A, 'number'); B.session.state.lamport = 5; typed(B, 'text'); put(B, 'ten'); A.session.applyRemote(copy(own(B)))
+    A.store.undo(); is('the type that a column has is chosen again, while a colleague makes the column text and types a word in it: undoing that is refused, says which type stands, and changes nothing', [`${told.join()} | ${table(A).columns[1].type} ${JSON.stringify(cell(A))}`], `${table(A).columns[1].name} text | text "ten"`); A.close(); B.close() }
   // (an edit that nobody has got yet is in the file as it was made; the name of a record of a deleted table is not even there; a room’s random keys may spell a name)
   for (const [what, gone, of] of [['record', { op: 'deleteRows', sheet: 'z', rids: [1] }, (f: any) => f.collab.sync.asTyped], ['table', { op: 'setSheet', id: 'z' }, (f: any) => ({ ...f, collab: f.collab.sync })]] as Array<[string, any, (f: any) => any]>) {
     const [A] = people(F2); pick(A, [3, 1])
@@ -343,5 +357,5 @@ if (!ONLY && !process.env.OF && PART === 1) {
 console.warn = warn
 for (const w of wrong) console.log(`  FAIL  ${w}`)
 if (failures) console.log(`\n${[...kinds].map(([k, n]) => `  ${n} × ${k}`).join('\n')}`)
-console.log(`\n${failures ? 'FAILED' : 'ok'}: ${tried} sequences of up to ${ACTS} acts, ${ways} copies: ${failures} sequences end apart`)
+console.log(`\n${failures ? 'FAILED' : 'ok'}: ${tried} sequences of up to ${ACTS} acts, ${ways} copies: ${failures} sequences end apart (${wrote} copies wrote again what the person of their file had typed)`)
 process.exit(failures ? 1 : 0)

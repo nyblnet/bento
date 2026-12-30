@@ -103,7 +103,9 @@ for (const guess of [true, false]) {
     T({ doc: f }).data.b = { enc: 'raw', v: FROM[type] ?? ['2024-03-01', '2024-03-02', '2024-03-03', '2024-03-04'] }
     const [A, B] = pair(f, first), C: any = new Win(copy(f)), D: any = new Win(copy(f)); ways++
     setColumnType(A.store, 't', 'b', to, () => {}, readAs); B.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [3], v: [v] })
-    const a = own(A), b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a)); C.session.applyRemote(copy([...b, ...a])); const z = copy(B.session.snapshot()); D.session.applySnapshot(z.doc, z.state)
+    const a = own(A), b = own(B); A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a))
+    for (let i = 0, n = [a.length, b.length]; i < 2; i++) { const x = own(A).slice(n[0]), y = own(B).slice(n[1]); n[0] += x.length; n[1] += y.length; A.session.applyRemote(copy(y)); B.session.applyRemote(copy(x)) } // (what the one puts back on hearing the other)
+    C.session.applyRemote(copy([...own(B), ...own(A)])); const z = copy(B.session.snapshot()); D.session.applySnapshot(z.doc, z.state)
     const E: any = new Win(copy(A.file())), l = [A, B, C, D, E].map((w) => `${T(w).columns[1].type} ${js(read(T(w).data.b))}`)
     if (new Set(l).size > 1) apart.push(`${type} to ${to}, ${js(v)}: ${[...new Set(l)].join(' | ')}`)
     for (const w of [A, B, C, D, E]) w.close()

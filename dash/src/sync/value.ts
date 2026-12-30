@@ -10,7 +10,7 @@
  * So a `Val` is made only by `valOf`, which has to be told the note, and is read only by `readVal`. Nothing else in sync calls
  * `readBack`; `scripts/test-dash-one-value.ts` holds both.
  */
-import { mayRead, readBack, wordOf } from '../import.ts'
+import { mayRead, optionsIn, readBack, wordOf } from '../import.ts'
 import type { Column, ColumnData, ColumnType, TableSheet } from '../model.ts'
 import type { Reg } from './crdt.ts'
 
@@ -23,9 +23,11 @@ export type Val = { v?: unknown; r: Reg } & Note & { readonly [made]: true }
 
 export const valOf = (v: unknown, r: Reg, { in: was, as }: Note): Val => ({ ...(v === undefined ? {} : { v }), r, ...(was === undefined || Array.isArray(v) ? {} : { in: was }), ...(as === undefined ? {} : { as }) } as unknown as Val)
 
+/** the same value, as another edit has it */
+export const asOf = (x: Val, r: Reg): Val => ({ ...x, r })
 /** the records in one value of a link */
 export const recordsIn = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : typeof v === 'number' ? [v] : [])
-export const ofThese = (x: Naming, v: readonly unknown[]): Naming => (x.of ? { ...x, of: Object.fromEntries(Object.entries(x.of).filter(([rid]) => v.includes(Number(rid)))) } : x)
+export const ofThese = (x: Naming, v: readonly unknown[]): Naming => { if (!x.of) return x; const of: Record<string, string> = {}; for (const rid of v) if (typeof rid === 'number' && Object.hasOwn(x.of, rid)) of[rid] = x.of[rid]; return { ...x, of } }
 /** the note of one value in an edit, which has it by column */
 export const noteIn = (o: { in?: Record<string, ColumnType>; names?: Record<string, Naming> }, col: string, v: unknown): Note => ({ in: o.in?.[col], as: Array.isArray(v) && o.names?.[col] ? ofThese(o.names[col], recordsIn(v)) : undefined })
 
@@ -46,7 +48,8 @@ const COUNTED = new Set<ColumnType | undefined>(['number', 'money', 'percent', '
 export function asWritten(v: unknown, col: Pick<Column, 'type' | 'kind'> | undefined): unknown {
   if (typeof v !== 'string' || !col || !COUNTED.has(col.type) || isList(col) || !mayRead(v)) return v
   const x = readBack(v, col.type)
-  return typeof x !== 'string' && wordOf(x) === v ? x : v
+  // (the column's own kind of value: a text `5` among checkboxes, or `true` among numbers, may be meant as the text)
+  return typeof x === (col.type === 'bool' ? 'boolean' : 'number') && wordOf(x) === v ? x : v
 }
 /** …for all that a column holds: the same object, if there is no such text in it */
 export function columnAsWritten(d: ColumnData, col: Pick<Column, 'type' | 'kind'> | undefined): ColumnData {
@@ -61,21 +64,28 @@ export function sheetAsWritten(t: Pick<TableSheet, 'columns' | 'data'>): void {
 /** Would a column of this type make something else of it, by its text, that somebody may have meant as it is? */
 export const isOdd = (v: unknown, type: ColumnType | undefined): boolean => mayRead(v) && readBack(v, type) !== v && !(type && asWritten(v, { type }) !== v)
 
+/** A text among choices is the choices that it says. (Among links it stays the text it is: which record is meant, only who made them links has said) */
+export const choices = (v: unknown): string[] | null => { const l = optionsIn(wordOf(v)); return l.length ? l : null }
+
 /** What stands in the column as it is now. `called`: what this record is called there, if it has a name (`DashSync.nameOf`). */
 export function readVal(x: Val, col: Pick<Column, 'type' | 'kind'> | undefined, called: (to: string, rid: number) => string | undefined): unknown {
   if (x.v === null || x.v === undefined || !col) return x.v
   const type = typeIn(col)
   if (Array.isArray(x.v)) {
     // (once the column is no link, nobody can tell from the numbers which records they are: their names. A list of choices is text as it is)
+    // (attachments, or things that a later dash keeps in a list: neither records nor choices, and no text says them)
+    if (col.kind === 'attachment' || x.v.some((y) => y !== null && typeof y === 'object')) return x.v
     if (!x.v.length) return isList(col) ? x.v : null
     const as = x.v.some((y) => typeof y === 'number') ? x.as : {}
     if (!as || col.kind === (as.to === undefined ? 'multi' : 'link')) return x.v
     const text = (as.to === undefined ? x.v : recordsIn(x.v).map((rid) => called(as.to!, rid)).filter(Boolean)).join(', ')
-    return text === '' ? null : readBack(text, type)
+    return text === '' ? null : col.kind === 'multi' ? choices(text) : readBack(text, type)
   }
+  if (col.kind === 'multi') return choices(x.v)
   if (isList(col) && typeof x.v !== 'string') return readBack(x.v, type) // (also one that was typed as a number)
   const own = asWritten(x.v, col); if (own !== x.v) return own
   return x.in === type || (isText(x.in) && isText(type)) || !mayRead(x.v) ? x.v : readBack(x.v, type)
 }
-/** Does it have to be kept beside what is shown of it? */
-export const isKept = (x: Val, shown: unknown): boolean => x.as !== undefined || shown !== x.v || (x.in !== undefined && isOdd(x.v, x.in))
+const words = (v: unknown): string | null => (v === null || v === undefined ? null : Array.isArray(v) ? v.join(', ') : wordOf(v))
+/** Does it have to be kept beside what is shown of it? (Not where both are the same words: `2` and 2, `Bo` and the one choice Bo. Every type reads those alike.) */
+export const isKept = (x: Val, shown: unknown): boolean => x.as !== undefined || words(shown) !== words(x.v) || (x.in !== undefined && isOdd(x.v, x.in))

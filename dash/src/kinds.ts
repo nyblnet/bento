@@ -14,6 +14,8 @@
 
 import type { Column, ColumnKind, ColumnType, DashDoc, RollupAgg, TableSheet } from './model.ts'
 import { KIND_BASE } from './model.ts'
+import { optionsIn } from './import.ts'
+export { optionsIn }
 import { readCell, type Patch, type Store } from './store.ts'
 import type { Vec } from './formula.ts'
 import { derivedVectors, linkCells, materialize, linkRids, linkTarget, namesOf, readsNames, ridAt, ridsIn, rowOf, setManyLinkPatches } from './links.ts'
@@ -104,18 +106,6 @@ export function safeHref(kind: unknown, v: unknown): string | null {
 }
 
 // ---------------------------------------------------------------- multi
-
-/** A multi-select cell as its options — tolerant of a lone string and of junk. */
-export function optionsIn(v: unknown): string[] {
-  const list = Array.isArray(v) ? v : typeof v === 'string' && v.trim() !== '' ? v.split(',') : []
-  const out: string[] = []
-  for (const x of list) {
-    if (typeof x !== 'string' && typeof x !== 'number') continue
-    const s = String(x).trim()
-    if (s && !out.includes(s)) out.push(s)
-  }
-  return out
-}
 
 /** Which of the FIXED palette's slots an option wears — its index in the
  *  column's options. Never a colour from the document. */
@@ -214,7 +204,7 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
   // …and both leave text. Where a colleague gave the column a type of numbers at the same moment it was made links, that type
   // would stand over texts, and a sum would leave them out: it becomes text with them, in this step.
   let type = col.type
-  if (current && type !== 'text' && type !== 'enum') { type = 'text'; out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type }, bare: true }) }
+  if (current && type !== 'text' && type !== 'enum') { type = 'text'; out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type } }) }
 
   // 2. clear what a derived kind would hide (nothing to clear on an inverse)
   const nextDerived = isDerivedKind(kind)

@@ -343,6 +343,13 @@ state, `h`, a hash of the content it describes, and `log`, the edits the relay i
 not known to hold. `SyncSession.attach` takes it out of the open document, and
 ignores one whose hash or shape is wrong. DECISIONS 2026-12-23 says who carries it.
 
+**Asking for a value, in three sentences** (2026-12-29; the code is held against them, and a mend that does not fit them is the wrong mend).
+1. A copy ASKS when it knows which edit stands in a cell and not what that edit wrote, and it names the cell and the stamp of that edit, nothing else (`gaps`, `wants`).
+2. Who holds that very edit ANSWERS with what it wrote, an empty cell of a dataset included, and how old that is; who lacks it too, or has something else there, or has the line deleted, says nothing (`give`).
+3. The one who asked STOPS at the first answer that has not been taken back since, or when something newer is written there, and else after two times, until somebody else comes (`receive`, `checkGaps`, `SyncSession.want`).
+
+A dataset that nobody has is asked for twice as well, and an edit that others wait for six times. After that there is silence: `test-dash-sync-apart.ts` counts every kind of message over half an hour.
+
 **What was written in deleted rows and columns leaves no window** (2026-12-25), nor in deleted comments, nor on an older
 version of a sheet (docs/PLATFORM.md, section 5). It is in no file, no invite and no snapshot (`withoutText`). Of each
 such value the state says that there was one, and since which edit (`gaps`: register and stamp). The open window keeps it, for
@@ -422,6 +429,35 @@ Found by it: a newer insert of a row that is already there moved the row and dro
 its overrides, but left older values standing that the insert names, and dropped one
 whose column was deleted at that moment (`applyRins`).
 
+### 6.5b An earlier version put back
+
+"Version history…" and "Replace from JSON…" in a shared workbook are EDITS of what is there now (`SyncSession.planVersion`, `restore`; recovery.ts
+`versionForAll`), for everybody, and so is taking them back. In place of the content they reached nobody: two people went on in two workbooks, and what was
+typed afterwards could stand in another cell for the others.
+
+- What the one who puts it back had HEARD OF is taken back. What a colleague typed that they had not heard of stands by the usual rule, or its writer is
+  told (§6.9g). Cells of a column that the version brings back come along with its insert; that insert says what its maker had heard of (`hv`), and
+  clash.ts reads it there.
+- A cell that the version has just as it is gets no edit.
+- A sheet that was deleted and is in the version is shown again as the undo of the delete does it (`und`, §6.3), and then changed where the version differs; so too when
+  a version is undone that a sheet went with (`putAwaySheets`). Put in anew over a delete that others hold, copies ended with the columns in another order (4 of 50,000 random lives).
+- The first edit has `ver: [name, time of the version | null]`, and with `true` after them the first edit of its undo: whoever hears it is told who did this,
+  once in a browser (`bento-dash-versions-told`), of many at once only the last. It decides nothing; a copy that does not know it loses the notice only.
+- Who put it back is told of nothing that went by it, also when the room replays those edits.
+- An empty cell of the version, in a row that was deleted since with something in it, is said in a second round (`mintDiff`): the row brings back what was last in it.
+- Where edits cannot say the version (mintDiff gives null), nothing is changed, and it is offered as a separate workbook.
+- A row that was deleted before, comes back afterwards as it last stood: with what the version had in it, also when the version was taken back in between.
+
+### 6.5c Sharing stopped
+
+A file whose sharing was stopped keeps its state, brought up to date, and no edits (`stampInto`): an edit has the text of what was typed and removed again, a
+state has not. Opened and live again, the window sees that it knows more than the room (`onlyInState`) and sends its state. Until 2026-12-30 such a file had
+nothing, and what was typed while it was stopped reached nobody once the file had been closed. A workbook that nobody ever shared carries none.
+A version put back meanwhile is edits too (`onceShared`).
+The others hear of all that by a state alone. So that whoever wrote in the same place is told all the same (§6.9g), it says how far its author had heard (`had`), and
+which version they put back (`ver`), until they write again. Neither decides anything.
+What does not fit into the file (16 MB) is not in it, and then what was typed while it was stopped reaches nobody; the person is told that when it is saved.
+
 ### 6.6 Bulk column adds cost one register per cell
 
 Because a column insert carries no values (§3), adding a fully-populated column
@@ -430,9 +466,19 @@ entries in the sync state, and in `collab.sync` if the file is saved during the
 session. Bulk data arrives through IMPORT in practice, and import creates a
 whole SHEET, whose insert carries its rows wholesale for one op.
 
-The session refuses to stamp a sync state larger than `SYNC_STAMP_BUDGET`
-(2 MB) into the file; only the clock goes in. Such a copy rejoins as a fresh adopt: it loses two-way
-fork merge and loses nothing else.
+What many rows have in common is said once in a FILE (`rows`, `runs.ts`, 2026-12-29): which edit stands in the cells of a
+column, and which one put rows in or took them out, as runs of rows. `foldRows` writes it, `readState` writes it out again, at
+most 1,000,000 cells. In the window, in a snapshot and between copies every cell says it by itself, as before, and a state
+that somebody sends with `rows` is refused. 10,000 rows
+of four columns brought back by an undo are 0.5 MB and were 2.3; 100,000 are 5 MB, and open in about two seconds.
+
+The session refuses to stamp a sync state larger than `SYNC_STAMP_BUDGET` (16 MB, and 2 MB before that) into the file. Then
+the clock goes in, and THE EDITS THAT NOBODY ELSE HAS (`log`), whatever their size: without them the person saw what they had
+typed away from the room, and nobody else ever did. Such a copy rejoins as a fresh adopt, which is no whole answer: it knows
+what is in the workbook and not since when, so what others deleted or moved meanwhile may stay in it, and its copy and theirs
+differ until somebody opens a newer file. (`CUT=0.3 node scripts/test-dash-sync-apart.ts --lives` lets files go without their
+state. Taking the room's state whole in place of its own was tried and lost more.) So it must stay rare, and the
+person is told, once while the workbook is open (`file-full`): save it as a new workbook and share that one.
 
 ### 6.7 Ops too large for the relay
 
@@ -484,7 +530,7 @@ block has arrived. A sync state is still O(edits).
 
 **Where a line is written down.** On the sheet itself, `CanvasSheet.lines`, in every file,
 shared or not. Not in `collab.sync`: an unshared file has none, an earlier build drops it, and
-past 2 MB it is left out. A field of a sheet that a build does not know is kept by every
+past the limit for files (§6.6) it is left out. A field of a sheet that a build does not know is kept by every
 build, and no earlier build can move a spreadsheet's rows, so it stays true. It holds no text.
 About 40 bytes an insert or delete; rows deleted one after another are one entry.
 
@@ -561,14 +607,12 @@ A value is read by the type that its column has, as the change of type reads its
 keeps that by cell, with the stamp of the edit, and counts as long as the cell is of that edit. What a column of its own type would
 not have so (`001` among numbers) says so (`in`: the type), and stays as it is there.
 **A text in the very spelling that a change of type writes is the value that it was made of** (`asWritten` in `value.ts`): `2`, `0.12`, `true`, in a column that is one of
-numbers or checkboxes now, whatever its note says. So it does not matter in what order two people's changes of a type and their undos came, and a note that is wrong
+numbers or checkboxes now, whatever its note says (`true` among checkboxes, `5` among numbers; a text `5` among checkboxes or days, or `true` among numbers, may be meant and stays text until somebody changes the type). So it does not matter in what order two people's changes of a type and their undos came, and a note that is wrong
 does no harm. It holds from the beginning and without sync: when a workbook is opened (`parseDoc`), and for every step that is made here (`withNumbers`, store.ts). That one looks at the column
 as it is at the end of the step, and the numbers are an edit of the same step like any other: undone with it, and heard by everybody. Never made unseen by a patch, and never in the
 middle of a step, where a column can still be one of numbers that is one of links by the end. Not in a column of text, choices or links,
 and not for another spelling (`007`, `1,200.5`), which may be meant and has its note. A file of a later dash is left as it is.
 
-**Its type is said once, when it is written, by the step that writes it.** An undo of a type writes the values from before that first, and gives
-the column its type back after them: those say nothing of a type (`turnsLater`), as the column may have got another one from a colleague by then.
 What is sent again (`returned`) goes out as it was written, with what it said, and never as the column shows it by now.
 
 The three are one record, `Val` (`value.ts`), wherever a value waits or comes from: `inOp` in an edit, `standing` in the document,
@@ -582,6 +626,37 @@ address) reads nothing again. A record has its name in every edit that was made 
 and in none while it is deleted (`nameless`, for what is shown and for what leaves the window). A file saved meanwhile lacks it: when the record is back it is
 called what it is called then (`nameOf`).
 What stands for a value that is missing (`notHere`) is read like the others, but no note is kept of it.
+
+### 6.9g What was typed last stands
+
+Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the end the newest of it is what the cell shows, or its writer was told. It runs in
+`test-dash-value-age.ts`, `test-dash-short-steps.ts` and the lives of `test-dash-sync-apart.ts`.
+
+1. **A type or a kind says how a column is read, and writes nothing** (`readOnly_`, `mintRead`). It goes out as that word. With it go only the cells that nobody else would read as
+   they are at their author: a day in the order of the author's language, and the records of links, which only the author can say. A text among choices is the choices that it says.
+2. **Such a value is just newer than what it was made of** (`on`; `just`): its stamp sorts after that one and before every other. So what somebody typed
+   meanwhile is newer than it, in every copy, and nobody has to come back to repair it. When it was written is still in the stamp (`whenOf`), for the names of records.
+3. **An undo is as old as what it puts back** (`from`) **and says what it takes back** (`back`). What a colleague typed under the value that is taken back shows again (`beneath`). Whoever hears
+   later of a value that was taken back, in somebody else's undo or in an old file, reads what stands instead (`withdrawn`, `takeOut`), by itself and at once. Only the writer of a value can take it back. A state and a file say it too, never with a value that was itself taken back. Where somebody
+   has typed since they say only that it was (`taken`: which cell, which stamp), and neither what was taken back nor what stood there: whoever comes to need that asks for it, as for any value that is missing (`gaps`), and that the cell is empty is an answer. It is said for rows, columns and datasets that are deleted, too, since somebody who has not heard of the undo may bring them back; of a deleted dataset without the column, whose id may be made from its name (a stamp is of one edit, and that is of one column), also in the edits of it that a file keeps for later (`un`). An undo is remembered as one thing, never cell by cell with a limit of cells (`undone.ts`): each copy forgot others first, and they stayed different. A state says all of them, as rows in runs; of more than 20,000 cells what stands instead is asked for. Whoever answers says how old the value is, and one that was itself taken back is no answer: it is asked for again. Done again it is new. A row that is put back says what is in it as cells, each with its age, as a column does, and never in the insert, which is new: whoever hears of it needs nobody who deleted it to know what was taken back or typed over meanwhile. An undo that finds a colleague's value there, because the one before it brought that back, leaves it. An undo of a value whose row or column is deleted at that moment is refused, and says so: the value is there when the row is back.
+4. **What I typed, and what somebody who had not heard of it has covered with an older state, my window writes again** (`mine`, `mineAgain`): a row, a column or a dataset that is
+   put back, an undo. It says how far its author had heard (`hv`, in a state `knew`). It comes to rest by four rules: only what its own person typed; into what is there by now;
+   only over what had not heard of it; never over what another person typed. The person's own file says which cells they typed in, by stamp and without the values, so it holds after closing and opening:
+   the latest 2,000, and only where that value still stands. No invitation, no other copy, no state that is sent and no edit says it (`mineOut`; a row for each in `test-dash-sync-apart.ts`).
+   That nobody goes on answering is held by `test-dash-rest.ts`: at most three edits for each person and place after the last act of anybody.
+5. **A delete stands against a type, a name or a value that somebody gives meanwhile.** They are told, and undoing the delete brings the column back with all of it.
+6. **It is told until it has been.** Every delete says how far its author had heard (`hv`): whoever typed something that they had not heard of is told, however long
+   ago that was, and the notice stays until it is answered (`tell`, main.ts). What they had heard of is told within two minutes only.
+   A state brings a delete without the edit that made it: what this person typed is looked at before and after (`typedThere`, `typedGone`), and it is told if whoever sent the state had not heard of it. What is lost in one way goes together in one notice.
+7. **Two write in one place, and neither has heard of the other.** Which value stands is decided by the count of edits, and where that is equal by the names of the two windows: the same in every copy, and no clock is
+   asked, as clocks are wrong. So it is not always the one that was written last. The person whose value does not stand is told what they had written and what stands, is shown the place, and can put theirs back, which is an edit
+   like any other (`clash.ts`). An edit says whose value it took the place of (`saw`): who had seen it and wrote over it did that on purpose, and nobody is told. The same for emptying a cell, for a paste (one notice) and for the
+   name of a column; not where both wrote the same. Of datasets that holds over a saved file; of spreadsheets and names while the window is open. Heard of only by a state that knows both values, it cannot be told apart from a change on purpose, and nobody is told.
+
+What is left: who typed something and never opens their file again, when it was covered by somebody who had not heard; what stood in a row or a column that was deleted when its
+writer closed the file (a file holds nothing that is deleted). A name typed among links in another spelling than the record's comes back as the record's name when a colleague makes the column plain.
+The older repair (`returned`, `gave`, `handBack`) still carries columns and datasets that are put back, corrections and looks: to do without it, what is put
+back would have to stop counting as new, in about thirty places.
 
 ### 6.9b What is deleted keeps its text: the rules
 
@@ -702,9 +777,8 @@ relay. `test-dash-addresses.ts` holds the list. In the browser rigs `lib/dash-ex
 formula on screen with a calculation from nothing after every step.
 
 **Limits.** Undoing "convert to range" does not bring back that a colleague moved a column, changed a colour rule or renamed the tab at that
-moment; undoing the delete of a column not that they changed its type. When the undo is heard of only by a snapshot, what they typed meanwhile is
-gone too (they are told). Changing the type of a column writes its values anew: what a colleague types in it at that very moment is lost, and they are
-told what it was; undoing the new type does not bring it back. A defined name written in a cell of a dataset, while a colleague gives a
+moment; When the undo is heard of only by a snapshot, what they typed meanwhile is
+gone too (they are told, if they typed it within two minutes). A defined name written in a cell of a dataset, while a colleague gives a
 column that name, is read as the column by everybody.
 A formula that names a tab which a colleague makes, moves rows in or renames at that very
 moment keeps the text. By the words, and not by identity: a defined name in a formula (renaming one writes the formulas that say

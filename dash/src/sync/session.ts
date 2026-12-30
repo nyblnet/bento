@@ -24,16 +24,18 @@ import { linesMoved } from '../edition.ts'
 import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, takesBack, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { Clashes, text, type Clash } from './clash.ts'
 import { collabOf, copyCanWrite, mintCollab, switchOff, type CollabBlock } from './online.ts'
 import { offlineEnabled } from '../../../kernel/src/net.ts'
 import { cameFrom, hasOldKeys, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, ownCopy, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
 import { contentHash, readState, sameContent, sheetHash, type SavedSync } from './origin.ts'
+import { foldRows } from './runs.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
 import { stampFits } from '../sheetfilter.ts'
-import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
-import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
+import { lsGet, lsJson, lsSetJson } from '../../../kernel/src/storage.ts'
+import { presenceName, actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
 export interface PresenceInfo {
   name: string
@@ -91,7 +93,8 @@ export interface Transport {
 export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-limited'
 
 export interface SyncNotice {
-  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back' | 'older-dash' | 'older-room' | 'newer-dash'
+  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back' | 'file-full' | 'older-dash' | 'older-room' | 'newer-dash'
+  /** 'file-full': a file was written without the state, which had no room in it (`stampInto`). Told once, for as long as the workbook is open */
   /** 'not-back': an undo brought these back without what somebody else had written there */
   cells?: string[]
   /** 'left-out': some of what was written on this sheet is nowhere any more */
@@ -128,9 +131,13 @@ const tabActor = (): string => Math.random().toString(36).slice(2, 10)
 
 const HEARTBEAT_MS = 5000
 const ASK_AGAIN_MS = 10_000
+/** …how often for an edit that somebody's later ones wait for, and that nobody may have */
+const EDIT_ASKS = 6
 /** …how often for a sheet, and how long one who has not all of it leaves the answer to others */
 const ASKS = 2, LEND_AFTER_MS = 1000, WANT_MS = 2500, GIVE_MAX = 20_000_000
 const TELL_AGAIN_MS = 60_000
+/** which versions put back this browser has told of, or made; and how long the next notice about one waits */
+const VERSIONS_TOLD = 'bento-dash-versions-told', VERSION_PAUSE_MS = 3_000
 const keyOf = (o: Op): string => `${o.a}:${o.s}`
 const PEER_TTL_MS = 13000
 /** a backup is at most a few saves old */
@@ -165,6 +172,8 @@ export class SyncSession {
   private held: { doc: DashDoc; state: SyncStateJSON; tail: Op[] } | null = null
   /** this document changed in a way no edit says: its state describes another one */
   private tainted = false
+  /** …and the edits that there were until then: what they say was put away with the content */
+  private putAway = new Set<string>()
   private bornWithCollab = false
   private explicitShare = false
   /** the current sheet, for presence — view state, never in the document */
@@ -197,7 +206,14 @@ export class SyncSession {
 
   enableSharing() {
     this.explicitShare = true
+    this.wasShared = true
   }
+
+  /** Others may have this workbook: it is shared, or it was, and was stopped. Then what is done here is kept so that it can reach them when it is live again. */
+  get onceShared(): boolean { return this.wasShared || collabOf(this.store.doc)?.on === true }
+  private wasShared = false
+  /** the room has been read since this file was opened */
+  private wasLive = false
 
   /** What a file says of its formulas is looked through while nobody does anything, a few milliseconds at a
    *  time: the first key in a file of a hundred thousand of them waited for all of it. */
@@ -217,6 +233,9 @@ export class SyncSession {
     this.explicitShare = false
     if (!doc.collab) void this.ensureCollab()
     const saved = this.savedState(doc)
+    this.wasLive = false
+    this.sinceStopped = saved && collabOf(doc)?.on === false ? { had: saved.had ?? { ...saved.vv }, ...(saved.ver ? { ver: saved.ver } : {}) } : {}
+    this.wasShared = !!saved || (!!collabOf(doc) && collabOf(doc)!.on !== false)
     // it belongs in the file; here, `state` is the one that is kept up to date
     // (a new object: a swap can hand the same one in twice)
     if (collabOf(doc)?.sync !== undefined) { const { sync: _s, ...c } = collabOf(doc)!; doc.collab = c as DashDoc['collab'] }
@@ -228,11 +247,14 @@ export class SyncSession {
     if (this.askTimer) clearTimeout(this.askTimer)
     if (this.lendTimer) clearTimeout(this.lendTimer)
     if (this.wantTimer) clearTimeout(this.wantTimer)
+    if (this.clashTimer) clearTimeout(this.clashTimer)
     if (this.askedTimer) clearTimeout(this.askedTimer)
     this.askTimer = this.lendTimer = this.wantTimer = this.askedTimer = null
     this.asked.clear()
     for (const l of [this.gaveNow, this.wantedFor, this.leftOut, this.gaveUp, this.heardHas, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
+    this.putAway.clear()
+    this.toldFull = false
     this.begun = false
     this.edited = false
     this.versions = saved?.h ? [saved.h] : []
@@ -266,7 +288,7 @@ export class SyncSession {
       for (const f of this.seatListeners) f(s)
     }
     this.state.onKept = (s) => this.onKept?.(s)
-    this.state.onRefused = () => this.onRefused?.()
+    this.state.onRefused = (x) => this.onRefused?.(x)
     this.readAhead(this.state)
     this.peersMap.clear()
     this.emitPeers()
@@ -285,9 +307,9 @@ export class SyncSession {
    *  untrusted: whatever is wrong with it, the workbook opens. */
   private savedState(doc: DashDoc): SavedSync | null {
     const c = collabOf(doc)
-    if (!c?.sync || c.on === false) return null
+    if (!c?.sync) return null
     try {
-      const saved = readState(c.sync)
+      const saved = readState(c.sync, true)
       return saved && saved.h === contentHash(doc) ? saved : null
     } catch (err) {
       console.warn('[bento-sync] the file’s sync state cannot be read; opening without it:', String((err as Error)?.message ?? err))
@@ -338,21 +360,72 @@ export class SyncSession {
   }
 
   /**
+   * ANOTHER VERSION OF A SHARED WORKBOOK, as edits of what is there now: an earlier one that is put back, or content that is pasted. In place of the content it
+   * reached nobody, two people went on in different workbooks, and what was typed after it could stand in another cell for the others. Null when edits
+   * cannot say it. What this person had heard of is taken back; whoever wrote something they had not heard of is told, as always (clash.ts).
+   */
+  planVersion(target: DashDoc): Op[] | null {
+    this.begin()
+    return mintDiff(this.store.doc, JSON.parse(JSON.stringify(this.state.toJSON(true))) as SyncStateJSON, heard(this.state.lamport) + 1, target, [], this.state.putAwaySheets())
+  }
+  /** Of a file whose sharing was stopped: how far this person had heard when it was closed, and the version they put back meanwhile. Sent with the state until they write again (`SyncStateJSON.had`) */
+  private sinceStopped: Pick<SyncStateJSON, 'had' | 'ver'> = {}
+  /** somebody else has put another version here, or has taken that back (`undone`) */
+  onVersion?: (v: { name: string; at: number | null; undone: boolean }) => void
+  /** Told once in this browser, also when an older file is opened again; and of many at once, only the last */
+  private versionBy(ops: Op[]) {
+    for (const o of ops) {
+      if (Array.isArray(o.ver) && o.s > (this.state.vv[o.a] ?? 0) && validOp(o as unknown)) this.versionSaid(keyOf(o), ...o.ver)
+    }
+  }
+  private versionSaid(key: string, name: unknown, at: unknown, undone?: unknown) {
+    if (this.versionNew(key)) {
+      this.versionDue = { name: presenceName(name), at: typeof at === 'number' && Number.isFinite(at) && Math.abs(at) < 8.64e15 ? at : null, undone: undone === true }
+    }
+    if (this.versionDue && !this.versionTimer) this.tellVersion()
+  }
+  private versionDue: { name: string; at: number | null; undone: boolean } | null = null
+  private versionTimer: ReturnType<typeof setTimeout> | null = null
+  private tellVersion() {
+    const v = this.versionDue
+    this.versionDue = this.versionTimer = null
+    if (!v) return
+    this.onVersion?.(v)
+    this.versionTimer = setTimeout(() => this.tellVersion(), VERSION_PAUSE_MS)
+    ;(this.versionTimer as { unref?: () => void }).unref?.()
+  }
+  private versionsTold = new Set<string>()
+  private versionNew(key: string): boolean {
+    const k = key.slice(0, 80), kept = lsJson<unknown>(VERSIONS_TOLD, []), l = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : []
+    if (this.versionsTold.has(k) || l.includes(k)) return false
+    this.versionsTold.add(k)
+    lsSetJson(VERSIONS_TOLD, [...l, k].slice(-50))
+    return true
+  }
+
+  /**
    * Make those edits: here, for everybody, and in what is kept for a room that is not
    * connected. Returns the way back, or null when nothing on screen changed. It is
    * edits too, as old as the ones it takes back, so what anybody did since stays, and
    * so does what the room turns out to have held already.
    */
-  restore(ops: Op[]): (() => boolean) | null {
+  restore(ops: Op[], when?: { at: number | null }): (() => boolean) | null {
+    if (when && ops.length) { ops[0].ver = [this.presence().name, when.at]; this.versionNew(keyOf(ops[0])) }
+    const kept = this.sinceStopped.ver
+    if (when && ops.length && collabOf(this.store.doc)?.on === false) this.sinceStopped.ver = [keyOf(ops[0]), ...ops[0].ver!.slice(0, 2)] as NonNullable<SyncStateJSON['ver']>
     const before = JSON.stringify(this.store.doc), open = this.store.doc
     this.makeHere(ops)
     const after = JSON.parse(JSON.stringify(this.store.doc)) as DashDoc
     const was = JSON.parse(before) as DashDoc
     if (sameContent(was, after)) return null
-    const state = JSON.stringify(this.state.toJSON())
+    // (sheets that go with these edits are shown again by the way back, as they were when they went)
+    const gone = was.sheets.filter((s) => !after.sheets.some((x) => x.id === s.id)).map((s) => s.id)
+    const state = JSON.stringify(this.state.toJSON(gone.length > 0)), away = JSON.stringify(Object.fromEntries(Object.entries(this.state.putAwaySheets()).filter(([id]) => gone.includes(id))))
     return () => {
       if (this.store.doc !== open || this.store.readOnly) return false
-      const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, ops[0].l, was, ops)
+      const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, ops[0].l, was, ops, JSON.parse(away) as Record<string, Sheet>)
+      if (when && back?.length) { back[0].ver = [this.presence().name, when.at, true]; this.versionNew(keyOf(back[0])) }
+      if (back && this.sinceStopped.ver?.[0] === keyOf(ops[0])) this.sinceStopped.ver = kept
       if (back) this.makeHere(back)
       return !!back
     }
@@ -360,6 +433,7 @@ export class SyncSession {
   /** somebody's edits, made in this window: `restore` and its undo */
   private makeHere(ops: Op[]) {
     this.begin()
+    this.clash.heard(ops, true)
     this.remember(ops)
     this.applying = true
     try {
@@ -377,11 +451,11 @@ export class SyncSession {
   onLines(fn: (s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void) { this.lineListeners.add(fn) }
   private lineListeners = new Set<(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void>()
   /** …with something in them that this person had just typed */
-  onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet' | 'range' | 'type'; at: number; said: string[] }) => void
+  onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet' | 'range' | 'type'; at: number; said: string[]; /** (the names of columns whose type this person has changed) */ retyped?: true }) => void
   /** an undo left rows or columns that somebody else has filled */
   onKept?: (s: { axis: 'row' | 'col' | 'cell'; count: number }) => void
   /** an undo step was not made: it would take away what somebody else did since */
-  onRefused?: () => void
+  onRefused?: DashSync['onRefused']
   /** the room has been replayed into this workbook */
   onJoined?: () => void
 
@@ -493,7 +567,7 @@ export class SyncSession {
       if (!other && !swapping) {
         // (its rows and columns are named as it says)
         if (next !== store.doc) this.state.readLinesOf(next, true)
-        if (next !== store.doc) { this.edited = true; this.tainted = true; this.begun = true; this.state.origin = undefined }
+        if (next !== store.doc) { this.edited = true; this.tainted = true; this.putAway = new Set(this.log.map((o) => `${o.a}:${o.s}`)); this.begun = true; this.state.origin = undefined }
         replace(next)
         return
       }
@@ -531,10 +605,13 @@ export class SyncSession {
       this.emitNotice({ code: 'patch-refused', permanent: true, ops: patches.length - list.length })
     }
     if (!list.length) return list
+    // (they have heard of more by now, also when they have stopped again; of the version the others have heard only when it is live)
+    if (this.wasLive && !this.replaying) this.sinceStopped = this.inRoom() || !this.sinceStopped.ver ? {} : { ver: this.sinceStopped.ver }
     this.edited = true
     this.begin()
     const ops = this.state.local(doc, list)
     if (ops.length) {
+      this.clash.local(ops)
       this.remember(ops)
       this.broadcast({ t: 'ops', a: this.actor, ops })
     }
@@ -543,6 +620,7 @@ export class SyncSession {
 
   /** after the store has applied a local commit: let parked remote ops land */
   private afterLocal() {
+    this.clash.wroteNow()
     const order = [...this.state.untie(this.store.doc), ...this.state.rescue(this.store.doc)]
     if (order.length) {
       this.remember(order)
@@ -804,12 +882,15 @@ export class SyncSession {
     if (first || again) this.asks = 0
     this.askedFor = at
     const more = lack.length > 0 && this.asks < ASKS
-    if (!more && !this.state.gappedActors.length) return
+    const gap = this.state.gappedActors.map((a) => `${a} ${this.state.vv[a] ?? 0}`).sort().join()
+    if (gap !== this.gapFor) { this.gapFor = gap; this.gapAsks = 0 }
+    if (!more && (!gap || this.gapAsks >= EDIT_ASKS)) return
     const wait = first ? 0 : this.askedAt + ASK_AGAIN_MS - Date.now()
     if (wait <= 0) {
       this.askedAt = Date.now()
       this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(more ? { lack, has: this.hashes(lack) } : {}) })
       if (more) this.asks++
+      if (gap) this.gapAsks++
     }
     if (more || wait > 0) this.askLater(wait > 0 ? wait : ASK_AGAIN_MS)
   }
@@ -828,6 +909,9 @@ export class SyncSession {
     }, ms)
   }
   private asks = 0
+  /** the edits that are waited for, and how often they were asked for */
+  private gapFor = ''
+  private gapAsks = 0
   /** who said to have a sheet that is not here, and which */
   private heardHas = new Set<string>()
   /** …and nobody had the rest */
@@ -848,6 +932,17 @@ export class SyncSession {
   }
 
   /** Lines are back in which something was written that this copy has not got (`DashSync.gaps`): who has it sends that. */
+  private clash = new Clashes(() => this.state, () => this.actor)
+  private clashTimer: ReturnType<typeof setTimeout> | null = null
+  /** This person wrote something at the same moment as somebody else, and theirs stands (clash.ts) */
+  onClash?: (l: Clash[]) => void
+  private clashLater() { this.clashTimer ??= setTimeout(() => this.clashNow(), 2000) }
+  /** …and is told in a moment: nothing else need say it */
+  get clashing(): boolean { return this.clashTimer !== null }
+  clashNow() { if (this.clashTimer) clearTimeout(this.clashTimer); this.clashTimer = null; const l = this.clash.take(); if (l.length) this.onClash?.(l) }
+  /** …how it is there by now (`at`: a cell of a spreadsheet as `A1`; `own`: this person has written there since), if the place is still there */
+  placeNow(c: Clash): { at?: string; text: string; own: boolean } | undefined { const x = this.state.nowAt(c); return x && { at: x.at, text: x.f ?? text(x.v), own: !!x.r && x.r[1].split('!')[0] === this.actor } }
+
   private want(again = false, due = false) {
     const l = this.state.wants, first = l.some(([n, k, r]) => !this.wantedFor.has(`${n} ${k} ${r}`))
     if (!l.length) return
@@ -965,7 +1060,7 @@ export class SyncSession {
       case 'hello': {
         // (somebody else is here, who may have what nobody had)
         if (!this.peersMap.has(f.a) && this.state.lacking.length) this.askLater(LEND_AFTER_MS * (1 + Math.random()), true)
-        if (!this.peersMap.has(f.a)) this.want(true)
+        if (!this.peersMap.has(f.a)) { this.gapAsks = 0; this.want(true) }
         this.touchPeer(f.a, f.p)
         // answer so the newcomer learns us, catch them up from our log, AND
         // tell them our vv so ops they minted before connecting flow back
@@ -1004,6 +1099,7 @@ export class SyncSession {
         break
       case 'snap':
         this.applySnapshot(f.doc, f.state)
+        this.sayOwn()
         this.sent(f)
         if (!this.held && this.state.lacking.length) this.ask()
         if (!this.held) this.want()
@@ -1016,7 +1112,11 @@ export class SyncSession {
   }
 
   applyRemote(ops: Op[]) {
+    this.versionBy(ops)
+    // (what this window has had is replayed by the room: it is no news)
+    const news = ops.filter((o) => !this.known.has(keyOf(o)))
     this.remember(ops)
+    if (this.clash.heard(news)) this.clashLater()
     if (this.held) { this.held.tail.push(...ops); return }
     this.begin()
     this.applying = true
@@ -1176,6 +1276,7 @@ export class SyncSession {
     return () => this.noticeListeners.delete(fn)
   }
 
+  private toldFull = false
   private emitNotice(n: SyncNotice) {
     this.noticeListeners.forEach((fn) => fn(n))
   }
@@ -1240,7 +1341,7 @@ export class SyncSession {
     if (docRegs)
       for (const key of Object.keys(docRegs))
         if (LOCAL_ONLY_DOC_KEYS.has(key.split('.')[0])) delete docRegs[key]
-    return { doc: doc as unknown as DashDoc, state }
+    return { doc: doc as unknown as DashDoc, state: { ...state, ...this.sinceStopped } }
   }
 
   /** `replay`: this is the room's own snapshot, and what followed it comes next. */
@@ -1263,7 +1364,8 @@ export class SyncSession {
    * merged register by register, as before.
    */
   private take(rdoc: DashDoc, rstate: SyncStateJSON, tail: Op[]) {
-    const state = readState(rstate)
+    const state = readState(rstate), there = this.state.typedThere(this.store.doc), stood = state?.had ? this.clash.stood(state.had) : []
+    const version = state?.ver && !this.state.vv[state.ver[0].split(':')[0]] ? state.ver : undefined
     this.applying = true
     try {
       if (!state || !isBook(rdoc, state)) { this.applyTail(tail); return } // not one: nothing in it can be believed
@@ -1298,11 +1400,13 @@ export class SyncSession {
       // here on it began where the room did, and can come back as above.
       if (state.o && !this.tainted && state.o !== this.state.origin) {
         const r = this.rebuilt(rdoc, state)
-        if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc, this.state.leaving(r.state, r.doc)); this.state = r.state }
+        if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc, this.state.leaving(r.state, r.doc), this.state.answers(r.state)); this.state = r.state }
       }
     } finally {
       if (this.giveBack()) this.afterRemoteChange()
       this.applying = false
+      // (a state brings a delete without the edit that made it)
+      if (state) { this.state.typedGone(this.store.doc, there, state.vv); if (this.clash.fell(stood) || this.clash.state(state.vv)) this.clashLater(); if (version) this.versionSaid(...version) }
     }
   }
 
@@ -1338,6 +1442,13 @@ export class SyncSession {
   /** this copy's version of these sheets could not be merged, and is a tab of its own */
   onApart?: (names: string[]) => void
 
+  /** A copy that came without its state has the edits that nobody else had (`stampInto`) in its log and its text, and not in what it knows: beside the room's
+   *  version they are made here as they are made everywhere, or what this person had deleted would be back for them alone. */
+  private sayOwn() {
+    if (!this.state.poor || !this.log.length) return
+    this.applying = true
+    try { if (this.state.apply(this.store.doc, JSON.parse(JSON.stringify(this.log)) as Op[]).changed) this.afterRemoteChange() } finally { this.applying = false }
+  }
   private applyTail(tail: Op[]) {
     if (tail.length && this.state.apply(this.store.doc, tail).changed) this.afterRemoteChange()
   }
@@ -1354,11 +1465,11 @@ export class SyncSession {
 
   /** Show the rebuilt document in place of this one, and keep what is this copy's own. */
   private become(r: { doc: DashDoc; state: DashSync }) {
-    const doc = this.store.doc as unknown as Record<string, unknown>, next = r.doc as unknown as Record<string, unknown>, kept = this.state.leaving(r.state, r.doc)
+    const doc = this.store.doc as unknown as Record<string, unknown>, next = r.doc as unknown as Record<string, unknown>, kept = this.state.leaving(r.state, r.doc), known = this.state.answers(r.state)
     for (const k of Object.keys(doc)) if (!LOCAL_ONLY_DOC_KEYS.has(k) && !(k in next)) delete doc[k]
     for (const k of Object.keys(next)) if (!LOCAL_ONLY_DOC_KEYS.has(k)) doc[k] = next[k]
     r.state.lamport = Math.max(r.state.lamport, this.state.lamport)
-    r.state.succeed(this.state, this.store.doc, kept)
+    r.state.succeed(this.state, this.store.doc, kept, known)
     const was = this.state
     this.state = r.state
     // the editor, the selection and what is copied go with their rows, as for any insert
@@ -1398,6 +1509,7 @@ export class SyncSession {
    * only its state still tells of them.
    */
   onRelayReady(seen: Set<string>, whole = false): boolean {
+    this.wasLive = true
     const held = this.held
     this.held = null
     if (whole) { this.stored.clear(); this.roomHas = {} }
@@ -1408,6 +1520,7 @@ export class SyncSession {
       for (const [a, s] of Object.entries(held.state.vv ?? {})) if (typeof s === 'number') this.roomHas[a] = Math.max(this.roomHas[a] ?? 0, s)
       this.take(held.doc, held.state, held.tail)
     }
+    this.sayOwn()
     const missing = this.log.filter((o) => !this.isStored(o))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     this.hello()
@@ -1436,16 +1549,17 @@ export class SyncSession {
    *
    * WHAT WAS ON A DELETED SHEET IS IN NO FILE (`DashSync.toJSON`).
    *
-   * ONLY A SHARED WORKBOOK. The state tells of deleted rows and cells, with their
-   * values; one that nobody shared, or whose sharing was stopped, carries none.
-   * Nor does a copy that cannot write.
+   * ONLY A WORKBOOK THAT IS SHARED, OR WAS. One that nobody shared carries none, nor does a copy that cannot write.
+   * One whose sharing was stopped carries the state, brought up to date, and no edits: an edit has the text that was
+   * typed and removed again, a state has not. Live again, the state is sent (`onlyInState`): what was typed meanwhile
+   * reached nobody once the file had been closed.
    *
    * It is a state, a hash of the content it describes (origin.ts), and the edits
    * the relay does not have. `edits: false` leaves those out, for a copy that is
    * for somebody else: this window delivers them.
    *
-   * Past the budget only the clock is put in, and the copy comes back as one with no
-   * state does: a workbook that will not open is a worse outcome.
+   * Past the budget only the clock is put in, and the edits that nobody else has, whatever their size; the copy comes back
+   * as one with no state does, and says those edits. A workbook that will not open is a worse outcome.
    */
   stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
     // (in every file, shared or not: the text of a total cut short does not say what it was)
@@ -1455,28 +1569,41 @@ export class SyncSession {
     if (refs) doc.refs = JSON.parse(JSON.stringify(refs))
     if (!c) return
     delete c.sync
-    if (c.on === false || !copyCanWrite(c)) return
+    const stopped = c.on === false
+    if ((stopped && !this.onceShared) || !copyCanWrite(c)) return
     const h = contentHash(doc)
     // no edits in it, and no text: only how far the clock had got, so that what is done
     // from this file counts as later than what is in it
     const bare = { v: SYNC_V, lamport: this.state.lamport, vv: {}, regs: {}, pos: {}, births: {}, tombs: {}, rpos: {}, rnamed: {}, base: {}, stash: {}, cut: 1 as const, o: h, h } satisfies SavedSync
-    if (this.tainted) { c.sync = bare; return }
     this.begin()
-    const unsent = edits ? this.log.filter((o) => !this.isStored(o)) : []
+    const unsent = edits && !stopped ? this.log.filter((o) => !this.isStored(o)) : []
     // (a sheet deleted since: that it was is said, and not what had been written on it. The numbers stay, the others count them.)
     const gone = new Set(unsent.map(sheetOf).filter((id): id is string => id !== undefined && this.state.hidden(id)))
     const said = (o: Op): Op => {
       if (!gone.has(sheetOf(o) ?? '') || ['und', 'lin', 'hid', 'rdel'].includes(o.op) || ((o.op === 'del' || o.op === 'ord') && o.n[0] === 's')) return o // (a column's id may be made from its name)
       if (o.op === 'lst') { const { vals: _, ...rest } = o; return rest } // (which rows and columns there were is no content, and later edits count on it)
-      return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o) } // (who shows it again asks for what it was)
+      // (who shows it again asks for what it was. Of an undo it says what it took back: somebody may bring that back with the dataset, and nobody else has heard)
+      const un = takesBack(o)
+      return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o), ...(un.length ? { un } : {}) }
     }
     const log = (gone.size ? unsent.map(said) : unsent).map((o) => this.state.unnamed(o))
+    const alone = (): SavedSync => JSON.parse(JSON.stringify({ ...bare, ...(log.length ? { log } : {}) })) as SavedSync
+    // (an earlier version was put back here: what is known is not about this content, and what was written until then was put away with it, and has only its number, for
+    // which the others wait. What was typed after it nobody else has, and it is said all the same)
+    if (this.tainted) {
+      const old = (o: Op): boolean => this.putAway.has(`${o.a}:${o.s}`)
+      if (log.every(old)) { c.sync = bare; return }
+      for (const [i, o] of log.entries()) if (old(o)) log[i] = { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified' }
+      c.sync = alone(); return
+    }
     const state = this.state.toJSON(false, false)
-    const whole: SavedSync = { ...state, h, ...(log.length ? { log } : {}) }
+    const whole: SavedSync = { ...foldRows(state), ...(stopped ? this.sinceStopped : {}), ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)
     if (text.length > budget) {
+      if (!this.toldFull) { this.toldFull = true; queueMicrotask(() => this.emitNotice({ code: 'file-full', permanent: true, ops: 0 })) }
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
-      c.sync = bare
+      // (but for the edits that nobody else has: without them this person saw what they had typed, and the others never did)
+      c.sync = alone()
       return
     }
     c.sync = JSON.parse(text) as SavedSync
@@ -1500,4 +1627,4 @@ export class SyncSession {
  * exists to keep a workbook small (4.8 bytes/cell); a sync blob that dwarfs it
  * would make the format pay for a feature the file does not need to open.
  */
-export const SYNC_STAMP_BUDGET = 2 * 1024 * 1024
+export const SYNC_STAMP_BUDGET = 16 * 1024 * 1024

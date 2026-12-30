@@ -40,9 +40,9 @@ import { moveRecords } from './sheetfilter.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
-import { encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
+import { alien, encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
-import { asWritten, columnAsWritten } from './sync/value.ts'
+import { asWritten, choices, columnAsWritten, isList } from './sync/value.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
 type Listener = () => void
@@ -120,8 +120,8 @@ export type Patch =
     }
   | { op: 'deleteRows'; sheet: string; rids: number[] }
   | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true; along?: true; fits?: true;
-      /** the declaration alone: its values are what they should be (`setColumnType` has written those that change) */
-      bare?: true;
+      /** its values are the same ones, as this person's language reads them (`setColumnType`) */
+      reads?: true;
       /** the pre-conversion bytes, set only on the INVERSE of a type change */
       data?: ColumnData }
   /** `at` is the position; omitted appends. `data` is omitted for a FORMULA
@@ -405,6 +405,7 @@ const ridIndex = (sheet: TableSheet, rid: number): number => {
  * reason and returns false so the caller can put its control back. A third call
  * site that forgets is the failure mode this function exists to remove.
  */
+const dataHasLists = (d: ColumnData | undefined): boolean => d?.enc === 'raw' && d.v.some((v) => Array.isArray(v))
 export function setColumnType(
   store: Store,
   sheetId: string,
@@ -429,11 +430,9 @@ export function setColumnType(
     const col = kinded?.columns.find((c) => c.id === colId), old = kinded?.data[colId]
     const cut = next === 'date' && col && old && !col.formula && next !== col.type ? timesCut(expandRids(kinded!).map((_, i) => readCell(old, i)), col.name) : ''
     if (read && kinded && typeof col?.seen === 'string' && !col.formula && next !== col.type && next !== 'text' && kinded.data[colId] && kinded.data[colId].enc !== 'pack') {
-      const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was), on = rids.map((_, i) => i).filter((i) => (v[i] ?? null) !== (was[i] ?? null))
-      // Only what reads otherwise is written: what a colleague types meanwhile in the other cells stays.
-      // (a column of repeated texts is kept as a list of them, which holds no numbers: that one is written whole)
-      if (kinded.data[colId].enc === 'raw') store.commit([...(on.length ? [{ op: 'setCells', sheet: sheetId, col: colId, rids: on.map((i) => rids[i]), v: on.map((i) => v[i] ?? null) } as Patch] : []), { op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, bare: true }])
-      else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
+      const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was)
+      // (what goes out is the type, and the cells that nobody else would read so: sync/crdt.ts `readOnly_`)
+      store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, reads: true, data: { enc: 'raw', v: v.map((x) => (next === 'enum' && (typeof x === 'number' || typeof x === 'boolean') ? wordOf(x) : alien(x, next)) ?? null) as Array<string | number | boolean | null> } })
       if (said.length) report(said.join(' '))
     } else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
     if (cut) report(cut)
@@ -464,7 +463,9 @@ export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
   const at = (sheet: string, col: string): string => `${sheet} ${col}`, turned = new Map<string, { sheet: string; col: string }>()
   for (const p of list) if (p.op === 'setColumn' && (p.data !== undefined || 'type' in p.patch || 'kind' in p.patch)) turned.set(at(p.sheet, p.col), { sheet: p.sheet, col: p.col })
   const colOf = (sheet: string, col: string): Column | undefined => (doc.sheets.find((s) => s.id === sheet && s.kind === 'table') as TableSheet | undefined)?.columns.find((c) => c.id === col)
-  const read = (l: unknown[], c: Column | undefined): unknown[] => (c && l.some((v) => asWritten(v, c) !== v) ? l.map((v) => asWritten(v, c)) : l)
+  // (…and a text that is written among choices is those choices, as for everybody who hears of it)
+  const one = (v: unknown, c: Column): unknown => (c.kind === 'multi' && v !== null && v !== undefined && !Array.isArray(v) ? choices(v) : asWritten(v, c))
+  const read = (l: unknown[], c: Column | undefined): unknown[] => (c && l.some((v) => one(v, c) !== v) ? l.map((v) => one(v, c)) : l)
   let out = list.map((p): Patch => {
     if (p.op === 'setCells') { if (turned.has(at(p.sheet, p.col))) return p; const v = read(p.v, colOf(p.sheet, p.col)); return v === p.v ? p : { ...p, v } }
     if (p.op === 'insertRows' && p.values) {
@@ -485,7 +486,7 @@ export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
     const mine = out.filter((p) => ((p.op === 'setCells' || p.op === 'setColumn') && p.sheet === id && p.col === col) || ((p.op === 'insertRows' || p.op === 'deleteRows') && p.sheet === id))
     const one = { sheets: [{ ...s, cells: undefined, columns: s.columns.filter((c) => c.id === col).map((c) => ({ ...c })), data: { [col]: structuredClone(d) } }] } as unknown as DashDoc, t = one.sheets[0] as TableSheet
     try { for (const p of mine) applyPatch(one, structuredClone(p)) } catch { continue } // (the step is refused as a whole, where it is made)
-    const c = t.columns[0], now = c && t.data[col]; if (!c || !now || columnAsWritten(now, c) === now) continue
+    const c = t.columns[0], now = c && t.data[col]; if (!c || !now || now.enc === 'pack') continue
     const rids = expandRids(t), l = rids.flatMap((rid, i) => { const v = readCell(now, i), x = asWritten(v, c); return x === v ? [] : [[rid, x] as const] })
     if (l.length) out = [...out, { op: 'setCells', sheet: id, col, rids: l.map(([rid]) => rid), v: l.map(([, x]) => x) } as Patch]
   }
@@ -914,9 +915,10 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         }
       }
 
-      if (p.bare) {
+      // (of links and choices a type says nothing)
+      if (p.patch.type !== undefined && isList(col) && dataHasLists(sheet.data[p.col])) {
         Object.assign(col, p.patch)
-        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, bare: true }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
+        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
       }
       const nextType = p.patch.type as ColumnType | undefined
       // (a computed column has no values to convert, and is given none)

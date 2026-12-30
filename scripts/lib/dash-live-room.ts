@@ -163,7 +163,7 @@ export class Win {
     if (!r.ok) throw new Error(`fixture: ${JSON.stringify(r).slice(0, 200)}`)
     this.store = new Store(r.doc)
     this.session = new SyncSession(this.store)
-    saving.savingFor(this.store).stamp = (d: any) => this.session.stampInto(d) // as main.ts does
+    saving.savingFor(this.store).stamp = (d: any) => this.session.stampInto(d, (this as any).noRoom ? { budget: 0 } : {}) // as main.ts does (`noRoom`: as if the state were too large for the file)
     this.session.onNotice((n: any) => this.notices.push(n))
   }
   get doc() { return this.store.doc }

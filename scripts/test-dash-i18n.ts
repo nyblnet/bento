@@ -171,6 +171,7 @@ function checkPackedSet(): { ok: boolean; msg: string } {
  */
 const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' | 'items' | 'tuple1' | 'labels' }> = [
   { arg: 'TYPE_LABEL[tp]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  { arg: 'TYPE_LABEL[x.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   { arg: 'AGG_LABEL[v.fn] ?? String(v.fn)', file: 'pivot.ts', name: 'AGG_LABEL', pick: 'values' },
   // The Total picker and the totals menu name each aggregate in words (Sum,
   // Average…); the footer cell labels its number with the short form.

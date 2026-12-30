@@ -671,13 +671,13 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
   { // who says that a cell is empty means that, also to a window that knows what was typed by the same edit
     const a = new Person('ann', book({})), b = new Person('bob', book({})); a.c({ op: 'insertRows', sheet: 't', rids: [2001], at: [1], values: { m: ['651'] } }); const m = a.mail(); later(b, 5); b.c(col('m', { type: 'text' })); const n = b.mail()
     const c = new Person('cat', book({})), d = new Person('dan', book({})); c.hear(m); d.hear(m); d.hear(n); c.merge(d) // (Ann and Bob have left)
-    ok(val(d, 'm', 1) === null && shown(c) === shown(d), 'typed in a new row while its column was given another type, by people who have left: heard of by a state it is what it is by edits', [T(c).data.m, T(d).data.m])
+    ok(val(d, 'm', 1) === '651' && shown(c) === shown(d), 'typed in a new row while its column was given another type, by people who have left: it is there, by a state as by edits', [T(c).data.m, T(d).data.m])
   }
   { // a window that takes over the room’s state keeps what waits for a deleted column, and goes on keeping it
     const a = new Person('ann', book({})), b = new Person('bob', book({})), e = new Person('eve', book({})); later(a, 5); a.c({ op: 'insertRows', sheet: 't', rids: [2001], at: [1], values: { m: ['typed'] } }); const m = a.mail(); b.c({ op: 'removeColumn', sheet: 't', col: 'm' }); const n = b.mail()
     const c = new Person('cat', book({})); c.hear(m); c.hear(n); const room = c.reopen('cat'); room.sync.succeed(c.sync, room.store.doc)
     room.c(cells('k', [1], ['x'])); room.mail(); const was = room.reopen('dan') // (an edit of something else, and saved)
-    e.c(col('m', { type: 'text' })); const u = e.mail(); room.hear(u); was.hear(u) // (Eve has not heard of the delete, and puts the column in anew)
+    e.c({ op: 'removeColumn', sheet: 't', col: 'm' }); e.store.undo(); const u = e.mail(); room.hear(u); was.hear(u) // (Eve has not heard of the row, and puts the column in anew)
     ok(val(room, 'm', 1) === 'typed' && was.sync.wants.length === 1, 'a new row in a column that a colleague deleted: after taking over the room’s state and an edit elsewhere its value still waits, and a file says that there is one', [T(room).data.m, was.sync.wants])
   }
   { // what waited with a deleted row can still be given once it is written over: with the type its column had
@@ -767,8 +767,8 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
       ['a dataset replaced and undone, a value; its row deleted and undone for another', 'c:sheet a:row1 c:then', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'],
       ['two columns back; a value, and its column back again', 'a:other b:col a:col a:then a:col', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'], ['another column back, then the same one for two; a value, and it is back again', 'b:other a:col b:col b:then b:col', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'],
       ...['row2', 'col'].flatMap((x) => [[`a correction of a bold cell; ${x} deleted and undone`, `a:right c:${x}`, '1,2,3,4,5,6 1,2,3,4,5,6 M number  true 77'], [`a formula in a bold cell; ${x} deleted and undone`, `a:sum c:${x}`, '1,2,3,4,5,6 1,2,3,4,5,6 M number  true =1+1']] as Array<[string, string, string]>),
-      // (all the values are there. Its bold cell is not bold any more, a known limit: the correction went with the delete that is made again, and is older than that)
-      ['another type undone, and the column deleted; another type for another', 'b:type b:gone a:text', '1,2,3,4,5,6 1,2,3,4,5,6 M text '],
+      // (a delete stands against a type that somebody gives meanwhile who had not heard of it: test-dash-back.ts has what they are told, and the undo)
+      ['another type undone, and the column deleted; another type for another: it is deleted', 'b:type b:gone a:text', '1,2,3,4,5,6      '],
       // (what somebody emptied stays empty, also when its column comes back)
       ...['col', 'type'].flatMap((x) => [[`a cell emptied, ${x} undone; a value there typed and undone`, `a:else a:else a:empty a:${x} b:oops`, '1,2,3,4,5,6 ,2,3,4,5,6 M number  true'], [`a cell emptied, ${x} undone; an earlier value there`, `a:else a:else a:empty a:${x} b:first`, '1,2,3,4,5,6 ,2,3,4,5,6 M number  true'],
         [`bold taken off, ${x} undone; a colour there given and undone`, `a:else a:else a:nobold a:${x} b:paint`, '1,2,3,4,5,6 1,2,3,4,5,6 M number   ']] as Array<[string, string, string]>),
@@ -995,10 +995,14 @@ const takenBack = (name: string): Part => {
   const bk = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', modified: '2026-01-01T00:00:00Z', sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: {} }, { id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }, { id: 'n', name: 'N', type: 'number' }], rids: [[1, 6]], nextRid: 7, steps: [], cells: copy(over), data: { k: { enc: 'raw', v: [...'abcdef'] }, m: { enc: 'raw', v: [...first.m] }, n: { enc: 'raw', v: [...first.n] } } }] })
   const play = (acts: Any[]): string | null => says(() => {
     const ps = NAMES.slice(0, 3).map((n) => new Person(n, bk())), box: Any[][][] = [[], [], []], last = new Map<string, { l: number; a: string; v: Any }>(), retyped = new Set<string>(); let u = 100
-    const say = (at: string, o: Any, v: Any): void => { const x = last.get(at); if (!x || o.l > x.l || (o.l === x.l && o.a > x.a)) last.set(at, { l: o.l, a: o.a, v }) }
+    const all = new Map<string, Array<{ l: number; a: string; v: Any }>>()
+    const say = (at: string, o: Any, v: Any): void => { (all.get(at) ?? all.set(at, []).get(at)!).push({ l: o.l, a: o.a, v }); newest(at) }
+    // (what its writer has taken back does not count, and what was there before it does again)
+    const unsay = (at: string, l: number, a: string): void => { const x = all.get(at), i = x?.findIndex((e) => e.l === l && e.a === a) ?? -1; if (i >= 0) x!.splice(i, 1); newest(at) }
+    const newest = (at: string): void => { const x = all.get(at)!.slice().sort((p, q) => q.l - p.l || (p.a < q.a ? 1 : -1))[0]; if (x) last.set(at, x); else last.delete(at) }
     const send = (i: number, own = false): void => {
       const m = ps[i].mail()
-      if (own) for (const o of m) if (!o.from && !o.re && !o.with) { if (o.op === 'cell') o.rids.forEach((r: number, j: number) => say(`${o.col}:${r}`, o, o.v[j])); else if (o.op === 'ovr') o.keys.forEach((k: string, j: number) => { if (o.m[j] & 1) say(`${k} content`, o, o.v[j]); if (o.m[j] & 2) say(`${k} look`, o, o.v[j]) }); else if (o.op === 'set' && o.k === 'name') say(`${o.n.slice(-1)} name`, o, o.v) }
+      if (own) for (const o of m) if (o.op === 'cell' && o.back) { let j = 0; for (const [k, l, a] of o.back) for (let q = 0; q < k; q++) { const at = `${o.col}:${o.rids[j++]}`; if (all.has(at)) unsay(at, l, a) } } else if (!o.from && !o.re && !o.with) { if (o.op === 'cell') o.rids.forEach((r: number, j: number) => say(`${o.col}:${r}`, o, o.v[j])); else if (o.op === 'ovr') o.keys.forEach((k: string, j: number) => { if (o.m[j] & 1) say(`${k} content`, o, o.v[j]); if (o.m[j] & 2) say(`${k} look`, o, o.v[j]) }); else if (o.op === 'set' && o.k === 'name') say(`${o.n.slice(-1)} name`, o, o.v) }
       if (m.length) box.forEach((b, j) => { if (j !== i) b.push(m) })
     }, hear = (i: number): void => { const m = box[i].shift(); if (m) { ps[i].hear(m); send(i) } }
     for (const { k, i, x, y, z } of acts) {
@@ -1040,7 +1044,7 @@ const takenBack = (name: string): Part => {
 const rleHasRid = (l: number[][], rid: number): boolean => l.some(([a, n]) => rid >= a && rid < a + n)
 const parts: Record<string, Part> = {
   // (about 3 in 1,000: a cell that was emptied has its value again when others have rows and columns back at that moment; older than this part)
-  back: { ...takenBack('three people, and what one takes back while another edits it: nothing is lost'), known: { 119: 'n:4 is 14 and not null' } },
+  back: { ...takenBack('three people, and what one takes back while another edits it: nothing is lost') },
   alone: alone('one person, every kind of edit', `${MORE} old`, true, 14), long: alone('one person, thirty steps', `${MORE} old`, true, 30), data: alone('one person, and the dataset too', `${MORE} old tcell tcols trows tover ttype cname tform trule`, false, 12),
   dsnap: alone('one person, the dataset, and joining by snapshot', `${MORE} old tcell tcols trows tover ttype cname tform trule`, true, 12), dtwo: several('two people, datasets, snapshots and reopened files', 'type shift tcell tcell trows trows tcols tover ttype cname tform comment', 2, 0.15, 0.1),
   dthree: several('three people, datasets, snapshots and reopened files', 'type tcell tcell trows trows tcols tover convert', 3, 0.15, 0.1), droom: inRoom('two people in a room, datasets, with files', 'type tcell tcell trows trows tcols tover ttype convert', 2, false),

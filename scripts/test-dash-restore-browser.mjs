@@ -122,6 +122,25 @@ try {
   ok(await p.evaluate(() => window.__sent.length) === n, '…and what is typed in it goes to nobody')
   await p.close()
 
+  console.log('an earlier version is put back')
+  for (const [name, doc] of [['shared', { ...on, docId: 'ver-1' }], ['not shared', { ...file, docId: 'ver-2', collab: { ...file.collab, on: false } }]]) {
+    const live = name === 'shared', at = write(`version-${doc.docId}.bento.html`, doc); p = await open(at); const q = live ? await p.context().newPage() : null
+    // (the second window is another person's: this browser has told of nothing yet)
+    if (q) { await q.addInitScript(() => { const get = Storage.prototype.getItem; Storage.prototype.getItem = function (k) { return k === 'bento-dash-versions-told' ? null : get.call(this, k) } }); await q.goto(at); await q.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell')) }
+    await set(p, { A2: { v: 'kept' } }); await p.waitForTimeout(4000); await set(p, { A2: { v: 'later' } }); await p.waitForTimeout(300)
+    await p.locator('.dxs-caret').click(); await p.locator('.dxs-menu .dxs-item', { hasText: 'Version history…' }).click(); await p.locator('.dx-about-verline > button').first().waitFor(); const before = /shared: the others get this too/.test(await p.locator('.dx-about-card, .dx-about-back').first().textContent())
+    if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/version-ask-${doc.docId}.png` })
+    await p.locator('.dx-about-verline > button').first().click(); await bar(p).waitFor(); const text = await bar(p).textContent(), back = (await cells(p)).A2
+    if (q) await q.waitForFunction(() => window.bento.doc.sheets[0].cells.A2?.v === 'kept', null, { timeout: 4000 }).catch(() => {}); const there = q && (await cells(q)).A2, told = q && await q.locator('.dxs-toast').first().textContent().catch(() => ''); if (q && process.env.SHOT) await q.screenshot({ path: `${process.env.SHOT}/version-other.png` })
+    ok(back === 'kept' && /^Restored the version from/.test(text) && before === live, `${name}: it is there, and before the click it is said ${live ? 'that the others get it' : 'nothing of others'}`)
+    if (q) ok(there === 'kept' && /put back the version from/.test(told), `…the others have it, and are told who did it (${there}; ${told})`)
+    await press(p, 'Undo restore'); await p.waitForTimeout(400); ok((await cells(p)).A2 === 'later' && (!q || (await cells(q)).A2 === 'later'), '…and Undo restore takes it back, for everybody')
+    if (q) { await p.waitForTimeout(3200); ok(/undid that: the earlier content is back/.test(await q.locator('.dxs-toast').allTextContents().then((l) => l.join(' '))), '…and they are told that, too')
+      await p.evaluate(() => { window.__json = JSON.stringify({ ...window.bento.doc, collab: undefined }).replace('later', 'pasted') }); await p.locator('.dxs-caret').click(); await p.locator('.dxs-menu .dxs-item', { hasText: 'Replace from JSON…' }).click(); const box = p.locator('.dx-about-card textarea, .dx-about-back textarea').first(); await box.fill(await p.evaluate(() => window.__json)); const says = /shared: the others get this too/.test(await p.locator('.dx-about-card, .dx-about-back').first().textContent()); if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/json-ask.png` })
+      await p.getByRole('button', { name: 'Replace workbook', exact: true }).click(); await q.waitForFunction(() => window.bento.doc.sheets[0].cells.A2?.v === 'pasted', null, { timeout: 4000 }).catch(() => {}); await q.waitForTimeout(3200); const heard = (await q.locator('.dxs-toast').allTextContents()).join(' '); if (process.env.SHOT) await q.screenshot({ path: `${process.env.SHOT}/json-other.png` }); ok(says && (await cells(q)).A2 === 'pasted' && /replaced the content of this workbook/.test(heard), `Replace from JSON: the others get it, and it is said before the click and to them (${heard})`) }
+    await q?.close(); await p.close()
+  }
+
   console.log('the offer is not answered')
   const wait = write('wait.bento.html', { ...on, docId: 'wait-1' })
   const inStore = (p) => p.evaluate(async () => {
@@ -137,7 +156,7 @@ try {
   p = await open(wait); await bar(p).waitFor()
   await p.evaluate(() => {
     const c = new BroadcastChannel('bento-sync-wait-1')
-    c.postMessage({ t: 'ops', a: 'someone', pv: 7, ops: [{ a: 'someone', s: 1, l: 5, op: 'cvc', sh: 'g', keys: ['B1'], v: [{ v: 'theirs' }], m: [3] }] })
+    c.postMessage({ t: 'ops', a: 'someone', pv: 8, ops: [{ a: 'someone', s: 1, l: 5, op: 'cvc', sh: 'g', keys: ['B1'], v: [{ v: 'theirs' }], m: [3] }] })
   })
   await p.waitForTimeout(3300)
   ok((await cells(p)).B1 === 'theirs' && (await inStore(p)).recovery.includes('an hour of work'), 'a colleague’s edit does not write over the backup that is on offer')

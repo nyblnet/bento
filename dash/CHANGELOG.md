@@ -45,7 +45,8 @@ The first release of bento/dash: spreadsheets, tables and dashboards, in one fil
   formula that cannot be read is not entered, and you are told why. A file that is
   damaged in places opens all the same where it can.
 - **Comments, notes and version history.** Threads on cells, short notes, and earlier
-  versions kept in your browser.
+  versions kept in your browser. In a shared workbook an earlier version is put back for
+  everybody, and one click undoes it for everybody.
 - **It prints.** With page setup, titles on every page and a print area.
 - **A password, if you want one.** The file is then encrypted, and no readable
   copy stays in the browser.
@@ -88,14 +89,17 @@ Good to know before you rely on it:
   share, so that it goes on belonging to the shared workbook.
 - **A copy made before you first share a workbook is a workbook of its own.** It does
   not join later; send its reader an invite.
-- **Two people in the same cell at once.** One version wins, and if a text you typed
-  was lost to somebody else's change, dash tells you in nearly every case. The
-  look of a cell and its note count as one thing: change both at the same moment
-  and one is lost.
-- **Typing in a row that somebody else is just deleting.** If they take the delete back
-  and close dash before your change reaches them, the row returns as it was and what
-  you typed there is gone. dash tells you if your window has been open since; look at
-  the row again if you worked offline.
+- **Two people in the same cell at once.** One version stands, the same for both, and it
+  is not always the later one. dash tells the other person what they had written, and
+  puts it back with one click. The notice is there while the window is open: answer it
+  before you close dash. The look of a cell and its note count as one thing: change
+  both at the same moment and one is lost.
+- **Typing in a row that somebody else is just deleting.** The delete stands, and dash
+  tells you what you had typed. If they take the delete back, your text comes back with
+  the row, unless you had closed your window by then.
+- **The file of a workbook that is or was shared can still hold some of what was
+  deleted**, such as the name of a measure or a named range. "Save as new workbook…"
+  makes one without it.
 - **Everybody you invite to edit can edit everything.** Protecting a range guards
   against slips, not against people. For somebody who should only read there is a
   reading copy, or a view-only copy that follows live.

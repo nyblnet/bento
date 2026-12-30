@@ -482,6 +482,8 @@ export class Codec {
     return keyOf(this.lines.recordAt(sheet, this.axis(sheet, 'row').at(r.row), col), col)
   }
   /** the address, or null: its row or column is not there now */
+  /** Is the column of this cell there? (Where the cell is not, its row or its column is gone.) */
+  colHere(sheet: string, key: string): boolean { const id = idsOf(key); return !!id && this.axis(sheet, 'col').pos(id[1]) >= 0 }
   addr(sheet: string, key: string): string | null {
     if (!this.moved(sheet)) return key.indexOf('|') < 0 ? key : null
     const id = idsOf(key)

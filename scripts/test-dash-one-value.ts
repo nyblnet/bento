@@ -44,6 +44,7 @@ const MADE: Record<string, string> = {
   saysInto: 'the author’s own edit, as it goes out: this is where a note begins',
   inOp: 'the note that the edit has', standing: 'the note kept here, or the type of the column it stands in', theirs_: 'the same, in somebody else’s document',
   stoodThere: 'the note kept here; without one it is of the column’s type before', mine_: 'the note kept here, just written',
+  readBy: 'a column that comes back and was given another type meanwhile: its values have the type that it had',
   applyRins: 'a blank: there is nothing to read', mergeCellReg: 'nothing is known of it but its age', asTypedNow: 'a value of a step that is undone, whose column had another type then',
 }
 const makes = (src: string): Hit[] => find(src, /\bvalOf\s*\(/).filter((h) => !(h.where in MADE))

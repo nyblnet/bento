@@ -8,11 +8,11 @@
 // document and carries `collab` along as it found it, so a state is saved with a
 // hash of the content it describes and is ignored beside any other.
 
-import { mayRead } from '../import.ts'
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet, Sheet } from '../model.ts'
 import { readLines } from './lines.ts'
 import { rowCount } from './check.ts'
+import { unfoldRows, type RowRun } from './runs.ts'
 import { LOCAL_ONLY_DOC_KEYS, MAX_L, READS_V, SYNC_V, hasUnsafeKeys, isBook, isNaming, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
@@ -83,6 +83,8 @@ export function sameContent(x: DashDoc, y: DashDoc): boolean {
 export interface SavedSync extends SyncStateJSON {
   /** `contentHash` of the document it was saved with */
   h?: string
+  /** which edit stands in which cells of a dataset, in runs of rows (runs.ts). `readState` writes them out */
+  rows?: RowRun[]
   /** edits the relay is not known to hold, for the next time this copy is live */
   log?: Op[]
 }
@@ -105,7 +107,7 @@ function good(m: unknown, ok: (x: unknown) => boolean): unknown {
 }
 const goodIn = (m: unknown, ok: (x: unknown) => boolean): unknown => (obj(m) ? good(Object.fromEntries(Object.entries(m).map(([k, x]) => [k, good(x, ok)])), obj) : m)
 const goodOps = (l: unknown): unknown => (Array.isArray(l) && !l.every((o) => validOp(o) && !hasUnsafeKeys(o)) ? l.filter((o) => { const y = validOp(o) && !hasUnsafeKeys(o); if (!y) leftOut.count++; return y }) : l)
-const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (Array.isArray(e.v) ? e.as === undefined || isNaming(e.as) : e.as === undefined && mayRead(e.v)) && (e.in === undefined || typeof e.in === 'string')
+const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (Array.isArray(e.v) ? e.as === undefined || isNaming(e.as) : e.as === undefined && ['string', 'number', 'boolean'].includes(typeof e.v)) && (e.in === undefined || typeof e.in === 'string')
 
 /**
  * A state from a file or a peer, or null when it is not one this build can use.
@@ -117,9 +119,11 @@ const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) &
  * of another length kept two tabs from everybody. What says how the document hangs together (stamps, places,
  * lines) is taken whole or not at all, as before.
  */
-export function readState(given: unknown): SavedSync | null {
+export function readState(given: unknown, file = false): SavedSync | null {
   if (!obj(given)) return null
-  const before = leftOut.count, j: Bag = { ...given }
+  const whole = file || given.rows === undefined ? unfoldRows(given) : null // (runs are in files only)
+  if (!whole) return null
+  const before = leftOut.count, j: Bag = { ...whole }
   for (const [k, y] of Object.entries({
     pending: obj(j.pending) ? Object.fromEntries(Object.entries(j.pending).map(([n, l]): [string, unknown] => [n, goodOps(l)]).filter(([, l]) => !Array.isArray(l) || l.length)) : j.pending, log: goodOps(j.log),
     stash: goodIn(j.stash, (e) => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (e.in === undefined || typeof e.in === 'string') && (e.as === undefined || isNaming(e.as))), gaps: goodIn(j.gaps, reg), asTyped: goodIn(j.asTyped, typed),
@@ -128,6 +132,7 @@ export function readState(given: unknown): SavedSync | null {
   if (!READS_V.includes(j.v) || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
   const s = j as unknown as SavedSync
   const fine = each(s.vv, int)
+    && (s.had === undefined || (obj(s.had) && each(s.had, int))) && (s.ver === undefined || (Array.isArray(s.ver) && typeof s.ver[0] === 'string' && s.ver[0].length <= 80))
     && each(s.regs, (n) => each(n, reg))
     && each(s.pos, (p) => obj(p) && typeof p.p === 'string' && typeof p.o === 'string' && reg(p.r))
     && each(s.births, reg) && each(s.tombs, reg) && each(s.backs, reg) && (s.cut === undefined || s.cut === 1)

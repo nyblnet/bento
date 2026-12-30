@@ -25578,3 +25578,45 @@ Guarded by `scripts/test-dash-number-texts.ts` and `scripts/test-dash-short-step
 - **As before:** pasting the *values* of cells whose formula fails gives blanks, and says how many; the cells it was copied from are still there.
 
 Guarded by `scripts/test-dash-nothing-blank.ts`.
+
+## 2026-12-29 — dash: what was typed last stands
+
+- **A change that only says how something is read writes nothing.** A type, links, choices go out as that word. They went out as every value of the column, newer than what a colleague
+  typed there meanwhile, and that was gone: 642 of 1,600 random lives with all types lost something typed, 2 do now (docs/dash-release.md).
+- **Three rules that any app here can use.** (1) A value that is derived from another gets a stamp JUST AFTER that one: it needs a stamp that sorts after one and before every other, here
+  the lamport of the first and, as actor, `first!when.who` (`!` sorts before every letter and digit that an actor's name has). (2) An undo is as old as what it puts back, and says which value it takes back. Every copy
+  then reads what stands without that, whoever is still there. (3) What I typed and an older state has covered, I write again: only mine, only into what is there by now, only over what had not heard
+  of it, never over what another person typed. It comes to rest after as many rounds as there are people.
+- **Not "only once per value".** A value may be covered twice.
+- **Two ways stand side by side in 0.3.0.** The new one (stamps that say how old a value is, `back`, `mine`) carries what is typed in datasets, types, kinds and rows. The old one (`returned`,
+  `gave`, `handBack`: whoever put something back writes again what came late) still carries columns and datasets that are put back, corrections, looks and notes. Taking out the old one is the
+  first thing after 0.3.0: what is put back would have to stop counting as new, in about thirty places. Where the two spoke of one value they once answered each other without end; the age of a value in a row that was put back is its own now.
+- **A delete stands against a type given meanwhile.** Whoever gave it is told.
+- **A notice lasts until it is seen,** and is given however long ago the value was typed, if the one who deleted had not heard of it.
+- **Two write in one place unheard of each other:** the rule for which value stands asks no clock and stays; the one whose value does not stand is told, once for all cells, and can put it back. An edit says whose value it took
+  the place of (`saw`), so that nobody is told of what was done on purpose. An answer to a question for a value says how old the value is, so that one that was taken back is no answer.
+- **An undo is remembered as one thing,** never cell by cell with a limit of cells: copies that forget others first stay different.
+- **Tried and taken out:** a stamp just after the old one for the values of a row that is put back. Where a column is put back at the same moment it is newer than all of them, and the cells were blank.
+- **The limit for a sync state in a file is 16 MB** (it was 2 MB), and what many rows have in common is said once there (`rows`, docs/dash-collab.md §6.6). A copy whose file goes without its state cannot take part
+  as before, so that must stay rare; the edits that nobody else has go into the file in any case.
+- Sync version 8: no dash has been published.
+
+Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives.
+
+## 2026-12-30 — dash: an earlier version is put back for everybody
+
+- **In a shared workbook, "Version history…" and "Replace from JSON…" are edits** (`versionForAll`, `dash/src/recovery.ts`), and so is taking them back. They replaced the content of one window, and nobody
+  else heard of it: two people went on in two workbooks. A workbook that is not shared is replaced as before.
+- **What whoever does it had heard of is taken back; what they had not heard of stands, or its writer is told.** The dialog says before the click that the others get it, and each of them is told once who did it (`ver` on the first edit, additive, decides nothing).
+- **Where edits cannot say a version, nothing is changed,** and it is offered as a separate workbook.
+
+Guarded by `scripts/test-dash-doors.ts`, `scripts/test-dash-restore-browser.mjs` and the random lives from seed 300,000,000 on.
+
+## 2026-12-30 — dash: a file whose sharing was stopped keeps its state
+
+- **As in the other apps** (2026-12-25), and without the list of unsent edits: no text of a cell that was typed and removed again is in the file (ids and names that a live shared file has too, are). Live again, the state is sent, and all that stands arrives.
+  With the state go two notes for the others, how far this person had heard and which version they put back meanwhile (`had`, `ver`): without edits nobody could be told. They decide nothing.
+  Before, what was typed while it was stopped reached nobody once the file had been closed and opened, and nobody was told.
+- An undo of "Start from scratch" is refused, as any undo of a sheet that was replaced, also when what somebody else has in the new one was written before it and heard of since.
+
+Guarded by `scripts/test-dash-doors.ts` and `scripts/test-dash-sync-apart.ts`.

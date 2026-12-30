@@ -235,7 +235,7 @@ const NEWS = await import(pathToFileURL(join(ROOT, 'dash/src/sync/session.ts')).
 const OLDS = await import(pathToFileURL(join(dir, 'dash/src/sync/session.ts')).href)
 const NEWM = await import(pathToFileURL(join(ROOT, 'dash/src/model.ts')).href)
 const OLDM = await import(pathToFileURL(join(dir, 'dash/src/model.ts')).href)
-ok(NEW.crdt.SYNC_V === 7 && OLDB.crdt.SYNC_V === 2, `this build speaks version ${NEW.crdt.SYNC_V}, the old one ${OLDB.crdt.SYNC_V}`)
+ok(NEW.crdt.SYNC_V === 8 && OLDB.crdt.SYNC_V === 2, `this build speaks version ${NEW.crdt.SYNC_V}, the old one ${OLDB.crdt.SYNC_V}`)
 
 const shared = (): any => ({ ...fresh(), collab: { room: 'wR', key: 'k', on: true } })
 class Copy {

@@ -22,13 +22,18 @@ list of August is done but for the points below; it is in this file's history.
 
 ## Known, and not in the way
 
-- **Sync, typing in a row that somebody else is just deleting: for the maintainer to decide whether 0.3.0 goes out with it.** Somebody
-  types in a row while another person deletes it and takes that back, neither having heard the other. While the one who brought the row
-  back is there, their window writes the typed text again and everybody has it. When they have left before it reaches them, the row
-  returns as it was, for everybody, and what was typed in it is gone, also when they come back later. The person who typed is told, with
-  what they had typed, if their window has been open since and hears of the delete as an edit. **They are told nothing** when they have
-  closed the workbook and opened it again since typing, and when their window hears of it only by a merged state. It is the same for a
-  value, a correction and a look.
+- **Sync, what is typed while somebody else, who has not heard of it, takes something back or puts something back.** It stays (docs/dash-collab.md §6.9g). Two cases are left. Its
+  writer closes the file before the others hear, somebody covers it, and that file is never opened again. Or it stood in a row or a column that was deleted when its writer closed. In
+  3,200 random lives, 4 lose a value because its writer never comes back, and 7 by the second (727 of the 3,200 lost one before).
+- **Two people type in the same cell at the same moment, or while one of them is away.** One value stands, the same for both, and it is not always the later one: no clock is asked. The other person is told what they had
+  written, and can put it back with one click. For cells of a spreadsheet and names of columns only while that window is open.
+- **An earlier version put back while others are away.** Whoever wrote in the same place unheard is told, but for two cases. They hear of it by a state of the room alone, which knows both values (63 of 50,000
+  random lives that put versions back all the time). Or several people take several steps around it: a version put back and undone, then another one, each unheard of the other (36 of 50,000). After 0.3.0: `VERS=0.05 STEPS=140 SEED_ONLY=…` with 900020058, 900040648, 900080480,
+  900140470, 900160066, 900200122, 900220017, 900260174, 900280414 in `test-dash-sync-apart.ts --lives`.
+- **Sharing stopped, and the state does not fit into the file** (16 MB): what is typed then reaches nobody once the file has been closed. The notice about the full file does not say that.
+- **Sharing stopped, and “Go live” pressed without a connection,** then saved and closed: if the room has gone by the time it is live, who wrote in the same place is not told.
+- **A history of changes over 16 MB** (hundreds of thousands of rows written or brought back) is not in the file any more. What nobody else has yet still is. The person is told once, and to save a new workbook and share that: whoever opens the file later may see something else than the others.
+- **Links, undone in a large column:** making 100,000 rows links takes about two seconds, taking that back 1.4.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in
   what is shown.
