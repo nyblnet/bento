@@ -25503,3 +25503,6 @@ Guarded by `scripts/test-ownwords.ts` (lines typed in, deleted, joined and put b
 - **What the notice cannot cover is in the changelog:** the note is kept for two weeks.
 
 Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was told puts theirs back) and `scripts/test-spaces-lost-words-browser.mjs`.
+- **"Are my words in there?" is asked of whole words, at the start or the end of a text** (`kernel/src/wordsin.ts`), or of letters by their
+  names. A "5" is in no "15". A notice goes only when exactly what its person wrote stands there again, or they wrote there themselves.
+- **A remark's tick is a place of its own:** who ticks a remark has not written it.

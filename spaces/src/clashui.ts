@@ -60,7 +60,7 @@ export class ClashBar {
   private draw(): void {
     for (const [id, l] of this.list) {
       const now = this.h.place(l)
-      if (now?.own || (now?.says != null && this.says(l, now.says).includes(this.says(l, l.mine)))) this.list.delete(id)
+      if (now?.own || (now && now.says === l.mine)) this.list.delete(id)
     }
     const l = [...this.list.values()]
     if (!l.length) { this.bar?.remove(); this.bar = null; return }

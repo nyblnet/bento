@@ -23,6 +23,8 @@
 //     been on a plane while I wrote, saved and closed;
 //   · anybody, while I come back from being cut off myself: from there on.
 
+import { inWord, wholeAt } from '../../kernel/src/wordsin.ts'
+
 /** A writer, the clock from which on their words count, and when they last wrote (ms). */
 export interface Since { a: string; c: number; t?: number }
 
@@ -149,8 +151,6 @@ export function sayOf(json: string): string {
 export const partsOf = (m: Mine): string[] => (m.words === null ? [sayOf(m.json)] : m.words.map(plain)).filter(Boolean)
 export const saidIn = (m: Mine): string => partsOf(m).join(' … ')
 
-/** A letter of a word. Not in a script that puts no space between words: there a letter stands by itself. */
-const inWord = (c: string | undefined): boolean => !!c && /^[\p{L}\p{M}\p{N}_'’]$/u.test(c) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(c)
 const isTag = (t: string): boolean => t.length > 1 && t[0] === '<'
 
 /** The words I wrote in a line, one entry for each place: two that never stood together are never joined, and a letter put
@@ -181,10 +181,8 @@ export function wordsOf(line: ReadonlyArray<{ t: string; mine: boolean }>): stri
 export function times(words: string, texts: readonly string[]): number {
   let n = 0
   if (!words) return n
-  const all = [...words], first = inWord(all[0]), last = inWord(all[all.length - 1])
   for (const x of texts) for (let i = x.indexOf(words); i >= 0;) {
-    const end = i + words.length, next = x.codePointAt(end)
-    const whole = !(first && inWord([...x.slice(Math.max(0, i - 2), i)].pop())) && !(last && next !== undefined && inWord(String.fromCodePoint(next)))
+    const end = i + words.length, whole = wholeAt(words, x, i)
     if (whole) n++
     i = x.indexOf(words, whole ? end : i + 1)
   }

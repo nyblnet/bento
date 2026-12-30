@@ -8,6 +8,8 @@
 // the DOM an editable host shows (whose chips carry their source text, tags.ts
 // readInline).
 
+import { matchTokens, wroteOn } from '../../kernel/src/wordsin.ts'
+export { matchTokens }
 import { nameGrid, namesOf, type Grid } from '../../kernel/src/gridwords.ts'
 import { tokenize } from '../../kernel/src/sync/crdt.ts'
 
@@ -92,38 +94,6 @@ export function unitAfter(toks: readonly Letter[], id: string): number | null {
   return null
 }
 
-/** For every token of `a`, the token of `b` it still is, or -1: as many as can be paired, in pieces as whole as can be, between the
- *  start and the end the two share. */
-export function matchTokens(a: readonly string[], b: readonly string[]): Int32Array {
-  const map = new Int32Array(a.length).fill(-1)
-  let p = 0
-  while (p < a.length && p < b.length && a[p] === b[p]) { map[p] = p; p++ }
-  let x = a.length, y = b.length
-  while (x > p && y > p && a[x - 1] === b[y - 1]) map[--x] = --y
-  const n = x - p, m = y - p
-  // two whole pages of text that share nothing: not worth the square of it
-  if (!n || !m || n * m > 4_000_000) return map
-  const w = m + 1
-  // two points for a token, and one more if the next is the same on both sides, too: of two ways to pair as many, the one in whole
-  // pieces. Letters found one here and one there are no words.
-  const best = new Uint32Array((n + 1) * w), here = new Uint32Array((n + 1) * w)
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
-    const at = i * w + j, on = at + w + 1
-    if (a[p + i] === b[p + j]) here[at] = 2 + Math.max(best[on], here[on] && here[on] + 1)
-    best[at] = Math.max(here[at], best[at + w], best[at + 1])
-  }
-  for (let i = 0, j = 0, on = false; i < n && j < m;) {
-    const at = i * w + j
-    if (here[at] && (on || here[at] === best[at])) {
-      map[p + i] = p + j
-      on = !!here[at + w + 1] && here[at] === here[at + w + 1] + 3
-      i++; j++
-    } else if (best[at + w] >= best[at + 1]) i++
-    else j++
-  }
-  return map
-}
-
 /**
  * Make the change `before` → `after` in `mine`, a third version of the same
  * text. Used on an undo step: `mine` is the text as the step will put it back,
@@ -158,9 +128,9 @@ export function rebaseText(before: string, after: string, mine: string): string 
 /** Their change `before` → `after` of a cell, a title, a note, made in `mine`. Each is one value: where they wrote on in what
  *  stood there, their letters stay around it; where they wrote something else, it is theirs as it is. */
 export function rebaseValue(before: string, after: string, mine: string): string {
-  const at = before ? after.indexOf(before) : -1
+  const at = wroteOn(before, after)
   // (what mine adds may be there already: they wrote on in it before I took it back and did it again)
-  if (mine !== before && after.includes(mine)) return after
+  if (mine !== before && (after === mine || (wroteOn(before, mine) >= 0 && wroteOn(mine, after) >= 0))) return after
   return before === after ? mine : at < 0 ? after : after.slice(0, at) + mine + after.slice(at + before.length)
 }
 

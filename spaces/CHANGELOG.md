@@ -76,6 +76,8 @@ Good to know before you rely on it:
 - **Written offline.** What you wrote goes in when you are back, also into a table that
   somebody else changed meanwhile. If they deleted the line or the table row you had
   written in, the deletion wins, but you are shown your words and can put them back.
+  If they then undo that deletion, what you had typed in the line is in it again;
+  what you had only taken out of it is back as well.
   A file remembers for two weeks which words are yours. If you stay away longer,
   somebody else's change to the same table, title or property may replace yours
   without a word.

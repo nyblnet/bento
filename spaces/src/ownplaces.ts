@@ -14,7 +14,7 @@ import { titleResolver } from './relations.ts'
 
 type Rec = Record<string, unknown>
 const SEP = '\u001f'
-const remarks = byId('replies'), templates = byId()
+const remarks = byId('replies', ['resolved']), templates = byId()
 /** by who has the value: the space, a page, a block */
 const PLACES: Record<'doc' | 'page' | 'block', Record<string, Parts>> = {
   doc: { title: single, footnotes: byKey, templates },
@@ -27,7 +27,7 @@ export function placesOf(doc: () => SpacesDoc): WordsHost {
   return {
     keys: new Set(['rows', ...Object.values(PLACES).flatMap((p) => Object.keys(p))]),
     watch(k, item, node) {
-      if (k === 'rows') return item.type === 'table' ? (rows, r, names) => new GridWatch(grid({ rows }), r, names, [TABLE_MAX_ROWS, TABLE_MAX_COLS], String(item.id)) : undefined
+      if (k === 'rows') return item.type === 'table' ? (rows, r, names) => new GridWatch(grid({ rows }), r, names, { most: [TABLE_MAX_ROWS, TABLE_MAX_COLS], id: String(item.id), read: (v) => grid({ rows: v }) }) : undefined
       const parts = PLACES[node === DOC_NODE ? 'doc' : node.includes(SEP) ? 'block' : 'page'][k]
       if (!parts || (k === 'value' && item.type !== 'prop')) return undefined
       return (value, r) => new NamedWatch(parts, value, r)

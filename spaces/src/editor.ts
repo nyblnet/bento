@@ -1946,11 +1946,12 @@ export class Editor {
     const here = at && sel?.anchorNode && at.contains(sel.anchorNode) ? unitAt(at, sel.anchorNode, sel.anchorOffset) : 0
     let caret: { id: string; u: number } | null = null, some = false
     const list = this.stand.filter((x) => s.block(x.for) && s.block(x.id))
-    this.stand = this.stand.filter((x) => !list.includes(x))
+    // (one whose words are not back yet waits: they may come a moment later)
+    this.stand = this.stand.filter((x) => s.block(x.id))
     if (!list.length || s.readOnly) return
     this.session?.repair(() => {
       for (const x of list) {
-        const back = s.block(x.for)!, now = s.block(x.id)!, from = String(back.html ?? '').indexOf(x.html), home = s.doc.pages.find((p) => p.blocks.includes(now))
+        const back = s.block(x.for)!, now = s.block(x.id)!, first = String(back.html ?? '').indexOf(x.html), from = first === String(back.html ?? '').lastIndexOf(x.html) ? first : -1, home = s.doc.pages.find((p) => p.blocks.includes(now))
         // words of several places: each is in the line again, and the one that had them all has nothing more
         const each = from < 0 && now.html === x.html && x.words?.every((w) => String(back.html).includes(w.trim()))
         if (each && home && !now.comments?.length) { home.blocks.splice(home.blocks.indexOf(now), 1); some = true; continue }

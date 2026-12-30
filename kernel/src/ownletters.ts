@@ -10,6 +10,7 @@
 // Which letters are mine is in their names, so nothing is marked and nothing is kept but the names this person wrote under.
 
 import { tokenize } from './sync/crdt.ts'
+import { matchTokens, wholeAt } from './wordsin.ts'
 
 export interface Line { html: string; toks: ReadonlyArray<{ id: string; t: string; d?: 1 | undefined }>; born: { line: string; letters: string }; /** I put it back in an earlier window: which letters of it are mine is not known any more, so all may be */ whole?: boolean }
 /** The document and its letters, as the session has them. */
@@ -30,12 +31,16 @@ const MOST = 300, NAMES = 20, KEEP_MS = 14 * 86_400_000
  * put it back had not seen that, either. So it says nothing that is not known here, and lacks nothing but that.
  */
 export function lacksMine(line: Line, me: (a: string) => boolean, text: string): boolean {
-  const when = (id: string): number => { const [c, a] = id.split('.'); return a !== undefined && me(a) && /^\d+$/.test(c) ? Number(c) : -1 }
-  const clocks = [...new Set(line.toks.flatMap((k) => (k.d ? [] : [when(k.id)])))].filter((c) => c >= 0).sort((x, y) => y - x).slice(0, 400)
+  const when = line.toks.map((k) => { const [c, a] = k.id.split('.'); return a !== undefined && me(a) && /^\d+$/.test(c) ? Number(c) : -1 })
+  // the moments that leave as many letters as `text` has, or fewer by what is deleted here
+  const by = new Map<number, number>()
+  let left = 0, over = 0
+  line.toks.forEach((k, i) => { if (k.d) over += k.t.length || 6; else { left += k.t.length; if (when[i] >= 0) by.set(when[i], (by.get(when[i]) ?? 0) + k.t.length) } })
+  const clocks = [...by].sort((x, y) => y[0] - x[0]).flatMap(([c, n]) => { left -= n; return left <= text.length && text.length <= left + over ? [c] : [] })
   let tries = 3000 // (letters deleted here that are like their neighbours can be read in two ways)
   const reads = (since: number, i: number, at: number): boolean => {
     for (; i < line.toks.length; i++) {
-      const k = line.toks[i], mine = when(k.id) >= since
+      const k = line.toks[i], mine = when[i] >= since
       if (!k.d && mine) continue
       // (a deleted letter may have lost its text here (crdt.ts withoutDeleted). Of those only a space counts: a browser drops the
       // one at the end of a line when somebody types there)
@@ -51,6 +56,13 @@ export function lacksMine(line: Line, me: (a: string) => boolean, text: string):
 
 /** A line that stands without letters of mine: as it was with them, and which those are. */
 export interface Missing { node: string; html: string; letters: Array<{ t: string; mine: boolean }> }
+
+/** Which letter of the line each of `now` still is, by its name; '' for one it did not have. */
+function kept(l: Line, now: readonly string[]): string[] {
+  const had = l.toks.filter((k) => !k.d), ids = Array<string>(now.length).fill('')
+  matchTokens(now, had.map((k) => k.t)).forEach((to, i) => { if (to >= 0) ids[i] = had[to].id })
+  return ids
+}
 
 export class OwnLetters {
   /** the names this person wrote under, and when: this window's, and those of the windows the file had before */
@@ -123,11 +135,7 @@ export class OwnLetters {
   private carry(id: string, l: Line, text: string): void {
     this.own.delete(id)
     if (l.whole) { if (text === l.html) this.own.set(id, { html: text, toks: [], born: l.born, whole: true }); return }
-    const had = l.toks.filter((k) => !k.d), now = tokenize(text), ids = Array<string>(now.length).fill('')
-    let a = 0, z = 0
-    while (a < now.length && a < had.length && now[a] === had[a].t) ids[a] = had[a++].id
-    while (z < now.length - a && z < had.length - a && now[now.length - 1 - z] === had[had.length - 1 - z].t) { z++; ids[now.length - z] = had[had.length - z].id }
-    for (let i = a, j = a; i < now.length - z; i++) { const k = had.findIndex((x, n) => n >= j && n < had.length - z && x.t === now[i]); if (k >= 0) { ids[i] = had[k].id; j = k + 1 } }
+    const now = tokenize(text), ids = kept(l, now)
     const next = { html: text, toks: now.map((t, i) => ({ id: ids[i], t })), born: l.born }
     if (this.has(next)) this.own.set(id, next)
   }
@@ -153,14 +161,25 @@ export class OwnLetters {
       this.gone.delete(id)
       this.carry(id, l, text)
       if (text === l.html) continue
-      const runs: string[] = []
-      l.toks.filter((k) => !k.d).forEach((k, i, all) => { if (!this.mine(k.id.split('.')[1])) return; if (i && this.mine(all[i - 1].id.split('.')[1])) runs[runs.length - 1] += k.t; else runs.push(k.t) })
-      if (runs.every((r) => text.includes(r))) continue
+      // is every letter of mine in it, each in its place?
+      const all = (x: string): boolean => {
+        if (l.whole) return x.includes(l.html)
+        // a run of mine, in one piece and as whole a word as it was: a "⟨1⟩" is not there because a "⟨10⟩" is
+        const now = tokenize(x), at = new Map(kept(l, now).map((k, i) => [k, i])), had = l.toks.filter((k) => !k.d), own = had.map((k) => this.mine(k.id.split('.')[1]))
+        const start = (toks: readonly string[], i: number): number => toks.slice(0, i).reduce((n, t) => n + t.length, 0)
+        for (let i = 0; i < had.length; i++) {
+          if (!own[i]) continue
+          let j = i, run = ''
+          for (; j < had.length && own[j]; j++) { if (at.get(had[j].id) !== (at.get(had[i].id) ?? NaN) + j - i) return false; run += had[j].t }
+          if (wholeAt(run, l.html, start(had.map((k) => k.t), i)) && !wholeAt(run, x, start(now, at.get(had[i].id)!))) return false
+          i = j
+        }
+        return true
+      }
       const put = (): boolean => {
         const now = this.view.text(id)
         // (by then somebody may have typed in it, or another window of mine has done it)
-        if (now === undefined || now.includes(l.html)) return false
-        if (now !== text && runs.every((r) => now.includes(r))) return false
+        if (now === undefined || (now !== text && all(now))) return false
         this.view.put(id, this.view.rebase(text, now, l.html))
         return true
       }
@@ -173,7 +192,7 @@ export class OwnLetters {
         }
         this.owed.set(id, l); this.turns.set(id, turn); out.later.push(turn)
       }
-      else out.lost.push({ node: id, html: l.html, letters: l.toks.filter((k) => !k.d).map((k) => ({ t: k.t, mine: this.mine(k.id.split('.')[1]) })) })
+      else if (!all(text)) out.lost.push({ node: id, html: l.html, letters: l.toks.filter((k) => !k.d).map((k) => ({ t: k.t, mine: this.mine(k.id.split('.')[1]) })) })
     }
     while (this.gone.size > MOST) this.gone.delete(this.gone.keys().next().value!)
     return out

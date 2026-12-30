@@ -247,13 +247,15 @@ export class GridWatch implements Watch {
   /** as many rows and columns as the app takes */
   private readonly most: readonly [number, number]
   private readonly id: string
-  constructor(grid: Grid, r: Reg, nm?: string[], most: readonly [number, number] = [Infinity, Infinity], id = '') { this.most = most; this.id = id; const n = namesOf(grid, nm); this.rows = grid.map((x, i) => ({ id: n.r[i], cells: x.map((v) => ({ v, at: r })) })); this.cols = n.c.map((id) => ({ id })); this.stands() }
+  private readonly read: (value: unknown) => Grid
+  constructor(grid: Grid, r: Reg, nm?: string[], { most = [Infinity, Infinity], id = '', read = (v) => v as Grid }: { most?: readonly [number, number]; id?: string; /** the table in a stored value: the same wherever one is read */ read?: (value: unknown) => Grid } = {}) { this.most = most; this.id = id; this.read = read; const n = namesOf(grid, nm); this.rows = grid.map((x, i) => ({ id: n.r[i], cells: x.map((v) => ({ v, at: r })) })); this.cols = n.c.map((id) => ({ id })); this.stands() }
   private stands(): void { remember(this.id, this.grid, packNames({ r: this.rows.map((r) => r.id), c: this.cols.map((c) => c.id) })) }
   get grid(): string[][] { return this.rows.map((r) => r.cells.map((c) => c.v)) }
   get idle(): boolean { return !this.out.length && !this.cols.some((c) => c.own) && !this.rows.some((r) => r.own || r.cells.some((c) => c.own)) }
-  names(value: unknown): string[] | undefined { return J(value) === J(this.grid) ? packNames({ r: this.rows.map((r) => r.id), c: this.cols.map((c) => c.id) }) : undefined }
+  names(value: unknown): string[] | undefined { return J(this.read(value)) === J(this.grid) ? packNames({ r: this.rows.map((r) => r.id), c: this.cols.map((c) => c.id) }) : undefined }
 
-  local(grid: Grid, r: Reg, nm?: string[]): void {
+  local(value: unknown, r: Reg, nm?: string[]): void {
+    const grid = this.read(value)
     for (const m of this.owed.splice(0)) if (m instanceof Mine) m.again(r); else again(m, r)
     const n = this.fit(grid, nm), rows = new Map(this.rows.map((x) => [x.id, x])), at = new Map(this.cols.map((c, k) => [c.id, k]))
     for (const x of this.rows) if (!n.r.includes(x.id)) this.take(x.id, x.cells.map((c, k) => [this.cols[k].id, c]), r)
@@ -291,8 +293,9 @@ export class GridWatch implements Watch {
     return n
   }
 
-  meet(grid: Grid, r: Reg, knew: (rs: readonly Reg[]) => Knew, nm?: string[]): { value?: Grid; clash: Clash[] } {
-    const n = this.fit(grid, nm), clash: Clash[] = [], kept: Array<Mine | Line> = [], keep = <T extends Mine | Line>(x: T): T => { kept.push(x); return x }
+  mine(knew: (rs: readonly Reg[]) => Knew): string[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.v && !knew(c.own.rs) ? [c.v] : []))) }
+  meet(value: unknown, r: Reg, knew: (rs: readonly Reg[]) => Knew, nm?: string[]): { value?: Grid; clash: Clash[] } {
+    const grid = this.read(value), n = this.fit(grid, nm), clash: Clash[] = [], kept: Array<Mine | Line> = [], keep = <T extends Mine | Line>(x: T): T => { kept.push(x); return x }
     // one that is mine alone stays, or stays out, unless they had seen it, or it was so once on a guess
     const holds = (l: Line | undefined): boolean => { if (!l) return false; const k = knew(l.rs); if (k || (k !== false && !mayGuess(k, l.tried))) return false; if (k !== false) l.tried = (l.tried ?? 0) + 1; keep(l); return true }
     const lines = <T extends { id: string; own?: Line }>(mine: T[], theirs: string[], make: (id: string) => T, off: (id: string) => boolean): { list: T[]; lost: T[] } => {
@@ -391,8 +394,9 @@ export class GridWatch implements Watch {
   /** (the names are those this was made with) */
   load(_: Grid, saved: unknown): boolean {
     const [cells, rows, cols, out] = (Array.isArray(saved) ? saved : []).map((x) => (Array.isArray(x) ? x.filter(Array.isArray) : [])) as unknown[][][]
-    for (const s of cells ?? []) { const c = this.rows[s[0] as number]?.cells[s[1] as number], m = c && Mine.load(c.v, s.slice(2)); if (m) c.own = m }
-    const own = (l: Array<{ own?: Line }>, from: unknown[][] = []): void => { for (const s of from) { const x = l[s[0] as number], rs = stamps(s[1]); if (x && rs) x.own = { rs } } }
+    const num = Number.isSafeInteger
+    for (const s of cells ?? []) { const c = !num(s[0]) || !num(s[1]) ? undefined : this.rows[s[0] as number]?.cells[s[1] as number], m = c && Mine.load(c.v, s.slice(2)); if (m) c.own = m }
+    const own = (l: Array<{ own?: Line }>, from: unknown[][] = []): void => { for (const s of from) { const x = num(s[0]) ? l[s[0] as number] : undefined, rs = stamps(s[1]); if (x && rs) x.own = { rs } } }
     own(this.rows, rows); own(this.cols, cols)
     for (const [id, was, r] of out ?? []) {
       const rs = stamps(r)

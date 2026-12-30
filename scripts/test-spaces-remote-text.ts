@@ -147,6 +147,9 @@ console.log('\na table, which travels whole\n')
   ok(keep('a,b/c,d', 'a,b,k/c,d,k', 'a,b/c,dX') === G('a,b,k/c,dX,k'), 'a column of mine')
 
   // (people typing into their own cells, edits crossing at random: test-ownwords.ts)
+  for (const [before, after, mine, want] of [['5', '150', '10', '150'], ['A', 'Annual report', 'Page', 'Annual report'], ['p', 'compare p. 9', 'see p. 12', 'compare p. 9'], ['x', '', 'y', ''],
+    ['Page', 'Page two', 'Start', 'Start two'], ['ship', 'to ship', 'send', 'to send'], ['a', 'a b', 'a b', 'a b'], ['計画', '計画書', '予定', '予定書']])
+    ok(rebaseValue(before, after, mine) === want, `I take back “${mine}” → “${before}”, and they made it “${after}”: “${rebaseValue(before, after, mine)}”`)
   const undo = (base: string, theirs: string, mine: string): string => S(mergeGrid(g(base), g(theirs), g(mine), rebaseValue))
   ok(undo('a1,b/c,d', 'a1,b/n,n/c,dX', 'a,b/c,d') === G('a,b/n,n/c,dX'), 'my cell taken back under a row and a letter of theirs')
   ok(undo('a,b', 'a,b/c,dX', 'a,b/c,d') === G('a,b/c,dX'), 'I take back that I deleted a row, and it was back already: it is there once')

@@ -102,6 +102,51 @@ console.log('\nhad they seen it? the chain of what stands on what\n')
   ok(!('value' in other) && other.clash[0]?.theirs === 'theirs', 'not known, and another person\'s words are there: theirs stand, and I am told')
 }
 
+console.log('\nshort words, that are a part of others\n')
+{
+  const say = (p: Person): string[] => p.told.map((l) => String(l.mine))
+  const doc = (blocks: any[], x = {}): any => { const d = base(); d.pages[0].blocks = [...blocks]; return { ...d, ...x } }
+  const act = (p: Person, f: (b: (id: string) => any, d: any) => void): void => { p.me().store.goToPage('p0'); p.store.commit(() => f((id) => p.doc.pages[0].blocks.find((b: any) => b.id === id), p.doc), { scope: 'doc' }); p.session.flush(); soon() }
+  const html = (p: Person): string => p.doc.pages[0].blocks.find((b: any) => b.id === 'b1').html
+  for (const [mine, theirs] of [['5', '15'], ['No', 'Not decided'], ['Plan', 'Planet trip']]) {
+    const { net, ann, bob } = two()
+    net.leave(ann); cell(ann, 1, 1, mine); for (const w of ['q', 'r', theirs]) cell(bob, 1, 1, w)
+    await meet(net)
+    ok(grid(ann)[1][1] === theirs && say(ann).includes(mine) && ann.told.every((l) => ann.session.lostNow(l).says !== l.mine && !ann.session.lostNow(l).own), `she wrote “${mine}”, he “${theirs}”: she is told, and the notice stays`)
+  }
+  for (const [was, hers] of [['Pay 15 now, 20 later', 'Pay 150 now, 20 later'], ['We can do it, not them', 'We cannot do it, not them'], ['a b', 'a 😀 b'], ['ab ab', 'ab ab ab'], ['مرحبا', 'مرحبا بك'], ['今日は', '今日は雨']]) {
+    const { net, ann, bob } = two(doc([{ id: 'b1', type: 'p', html: was }]))
+    net.leave(ann); act(ann, (b) => { b('b1').html = hers }); act(bob, (_, d) => { d.pages[0].blocks = [] }); bob.me().store.undo(); bob.session.flush(); soon()
+    await meet(net)
+    ok(html(ann) === hers && html(bob) === hers, `“${was}”, she makes it “${hers}”, he deletes the line and takes that back: “${html(bob)}”`)
+  }
+  {
+    // a table that is a line of text again, and a title in the same arrival
+    const { net, ann, bob } = two(doc([{ id: 'tb', type: 'table', rows: [['a', 'b']], html: '' }]))
+    net.leave(bob); cell(bob, 0, 1, 'BOB'); act(bob, (_, d) => { d.pages[0].title = 'bobs' })
+    for (const t of ['1', '2', '3', 'hers']) act(ann, (b, d) => { d.pages[0].title = t; const x = b('tb'); x.type = 'p'; x.html = 'text'; delete x.rows })
+    await meet(net)
+    ok(alike(net) && say(bob).includes('bobs') && say(bob).includes('BOB') && !errors.length, `the writer in the table is told, and of the title as well (${J(say(bob))}${errors.splice(0)})`)
+  }
+  {
+    const { net, ann, bob } = two(doc([{ id: 'tb', type: 'table', rows: [['h'], ['x', 'y', 'z']], html: '' }]))
+    net.leave(ann); cell(ann, 1, 0, 'ANN'); for (const w of ['q', 'r', 'BOB']) act(bob, (b) => { b('tb').rows = [['h'], ['x', w, 'z']] })
+    await meet(net)
+    ok(alike(net) && ['ANN', 'BOB', 'z'].every((w) => grid(ann).flat().includes(w)), `a table whose rows are not equally long: ${J(grid(ann))}`)
+  }
+  {
+    const remark = { id: 'c1', author: 'Bob', at: 't', text: 'his own' }, { net, ann, bob } = two(doc([{ id: 'b1', type: 'p', html: 'x', comments: [remark] }]))
+    net.leave(ann); act(ann, (b) => { b('b1').comments = [{ ...remark, resolved: true }] }); for (const w of ['1', '2', '3']) act(bob, (b) => { b('b1').html = w }); act(bob, (b) => { delete b('b1').comments })
+    await meet(net)
+    ok(!ann.told.some((l) => String(l.mine).includes('his own')) && !ann.doc.pages[0].blocks[0].comments, 'she ticked his remark and he deleted it: it is gone, and not called hers')
+  }
+  for (const bad of [[[['length', 0, 'x']], [], [], []], [[], [['length', [[1, 'a']]]], [], []], [[['__proto__', '__proto__', 'x']], [['__proto__', [[1, 'a']]]], 7, null]]) {
+    const { ann } = two(); cell(ann, 0, 0, 'q'); const f = ann.file(); f.collab.own.marks[0][4] = bad
+    let threw = ''; try { ann.close(); ann.open(f) } catch (e) { threw = String(e) }
+    ok(!threw && grid(ann)[0][0] === 'q', `a damaged note is no note, and the file opens (${J(bad).slice(0, 40)}${threw})`)
+  }
+}
+
 console.log('\nits size\n')
 {
   const { ann, net } = two(base(Array.from({ length: 200 }, (_, i) => Array.from({ length: 10 }, (_, k) => `${i} ${k}`))))
