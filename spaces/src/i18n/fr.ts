@@ -1485,5 +1485,13 @@ export const fr: Catalog = {
   "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "Quelqu’un a supprimé {n} ligne(s) où vous aviez écrit, peut-être sans l’avoir vu : {words}",
   "Put my words back": "Remettre mes mots",
   "Let them go": "Les laisser partir",
+  "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "Quelqu’un d’autre a écrit en même temps au même endroit, et c’est sa valeur qui reste : {theirs}. Vous aviez écrit : {yours}.",
+  "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "Quelqu’un d’autre a écrit en même temps aux mêmes endroits, et ce sont ses valeurs qui restent. Endroits : {n}. Vous aviez écrit : {yours}.",
+  "Put mine back": "Remettre ma saisie",
+  "Show": "Afficher",
+  "OK": "OK",
+  "(empty)": "(vide)",
+  "(deleted)": "(supprimé)",
+  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "Non remis : {n}. L’endroit n’existe plus. Ce que vous aviez écrit reste dans le message.",
   "{n} damaged value(s) did not come along: {what}": "{n} valeur(s) endommagée(s) n’ont pas été reprises : {what}",
 }

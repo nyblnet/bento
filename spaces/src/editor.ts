@@ -18,6 +18,7 @@ import { BlockRefsUi, fillRefRows, refHint } from './blockrefsui.ts'
 import { blockHref, linkWords } from './blockrefs.ts'
 import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
+import { ClashBar } from './clashui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
 import { takeDownRemote } from './remotemedia.ts'
@@ -448,7 +449,7 @@ export class Editor {
     this.store.on('page', () => { if (!this.store.arriving) { this.paintPage(); this.paintTree() } })
     this.store.on('incoming', () => { this.mineBefore(); this.remote.before() })
     this.store.on('remote', () => this.onRemote())
-    this.store.on('doc', () => { this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon() })
+    this.store.on('doc', () => { this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon(); this.clashes.soon() })
     // A REMOTE change moves the unsaved dot without claiming you made it —
     // 'doc' paints "Edited", 'dirty' paints only the dot. See store.setDirty.
     this.store.on('dirty', () => this.syncDirty())
@@ -1151,12 +1152,13 @@ export class Editor {
       linked: (on) => this.unseen?.link(on, session.clock(), Date.now()),
     })
     session.onPeers(() => { this.collab?.onPeersChanged(); look() })
+    session.onWordsLost = (l) => this.clashes.add(l)
     session.onLettersLost = (lines) => { for (const l of lines) this.without.set(l.node, l) }
     const look = (): void => this.unseen?.peers(session.peers(), session.clock(), Date.now())
     setInterval(look, 2500)
     this.unseen = new Unseen(session.actor, session.clock(), takeAway(this.store.doc))
     // the words are only here: closing the window would let them go
-    addEventListener('beforeunload', (e) => { if (this.lost.length) e.preventDefault() })
+    addEventListener('beforeunload', (e) => { if (this.lost.length || this.clashes.waiting) e.preventDefault() })
     session.away = () => (sharingOn(this.store) ? this.unseen?.keep(session.clock(), Date.now()) ?? [] : [])
     this.pres().attachSession(session)
     // The relay refuses things the user can act on — too large, room full. For
@@ -1760,6 +1762,7 @@ export class Editor {
       return
     }
     if (a) this.wordsGone(a)
+    this.clashes.soon()
     this.remote.after(a)
     s.arriving = true
     try { s.emit('page') } finally { s.arriving = false }
@@ -1890,6 +1893,21 @@ export class Editor {
       if (words !== undefined) this.mine!.set(blockKey(p.id, b.id), { page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify(b), words: ['diagram', 'math', 'code'].includes(b.type) ? null : words, prev: p.blocks.slice(0, i).map((x) => x.id).reverse() })
     })
   }
+
+  /** Two wrote in one place at once, and theirs stands (clashui.ts). */
+  private readonly clashes = new ClashBar({
+    doc: () => this.store.doc,
+    place: (l) => this.session?.lostNow(l),
+    mend: (l) => {
+      if (this.store.readOnly) { this.notice(t('This file is open read-only')); return [] }
+      let done: ReturnType<import('./sync/session.ts').SyncSession['mendWords']> = []
+      this.store.commit(() => { done = this.session?.mendWords(l) ?? [] })
+      this.repaint()
+      return done
+    },
+    show: (page, block) => this.goTo(page, block),
+    notice: (x) => this.notice(x),
+  })
 
   /** What every line says, or these. */
   private texts(blocks = this.store.doc.pages.flatMap((p) => p.blocks)): string[] { return blocks.map((b) => sayOf(JSON.stringify(b))) }
@@ -7240,24 +7258,7 @@ export class Editor {
       const hit = hits[at]
       count.textContent = t('{i} of {n}', { i: at + 1, n: hits.length })
 
-      // Unfold FIRST, then navigate — one paint, and no dependence on when a
-      // repaint happens to land. Doing it the other way round meant reveal ran
-      // against whichever page the store had reached by the next frame, and
-      // the fold stayed shut.
-      const opened = this.revealBlock(hit.pageId, hit.blockId)
-      if (hit.pageId !== s.pageId) s.goToPage(hit.pageId)
-      else if (opened) this.paintPage()
-
-      afterPaint(() => {
-        const node = this.main.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(hit.blockId)}"]`)
-        node?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        // two occurrences in one block are two stops: restart the flash, or
-        // the second step looks like the stepper did nothing
-        node?.classList.remove('sp-hit')
-        void node?.offsetWidth
-        node?.classList.add('sp-hit')
-        setTimeout(() => node?.classList.remove('sp-hit'), 1400)
-      })
+      this.goTo(hit.pageId, hit.blockId)
     }
 
     const replaceAll = () => {
@@ -7297,6 +7298,30 @@ export class Editor {
     this.root.append(bar)
     q.focus()
     scan()
+  }
+
+  /** To a line, wherever it is, and say which it is. */
+  private goTo(pageId: string, blockId?: string): void {
+    const s = this.store
+    if (!blockId) { if (pageId !== s.pageId) s.goToPage(pageId); return }
+    // Unfold FIRST, then navigate — one paint, and no dependence on when a
+    // repaint happens to land. Doing it the other way round meant reveal ran
+    // against whichever page the store had reached by the next frame, and
+    // the fold stayed shut.
+    const opened = this.revealBlock(pageId, blockId)
+    if (pageId !== s.pageId) s.goToPage(pageId)
+    else if (opened) this.paintPage()
+
+    afterPaint(() => {
+      const node = this.main.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
+      node?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      // two occurrences in one block are two stops: restart the flash, or
+      // the second step looks like the stepper did nothing
+      node?.classList.remove('sp-hit')
+      void node?.offsetWidth
+      node?.classList.add('sp-hit')
+      setTimeout(() => node?.classList.remove('sp-hit'), 1400)
+    })
   }
 
   /**

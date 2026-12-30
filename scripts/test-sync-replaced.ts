@@ -85,6 +85,23 @@ console.log('\nthrough a copy on the engine before this one\n')
   old2.edit(rows(7)); a.hear(old2.log); ok(a.reg(`${E} rows`).length === 2 && J(a.doc) === J(old2.doc), 'what is written there does not say, and is taken as it is')
 }
 
+console.log('\na node deleted on one copy and there on the other, and a whole copy between them\n')
+{
+  // A deletes it and puts it back; B, who has the deletion only, hears what C writes in it since; then B's whole copy comes to A
+  const el = (d: any): any => d.slides[0].elements
+  const a = new Copy('aa', table()), b = new Copy('bb', table()), c = new Copy('cc', table()), node = C(el(a.doc)[0])
+  const gone = a.edit((d) => { el(d).splice(0, 1) }), back = a.edit((d) => { el(d).push(C(node)) })
+  b.hear(gone); c.hear([...gone, ...back]); b.hear(c.edit(rows(8)))
+  a.st.mergeSnapshot(a.doc, ...b.whole()); b.hear(back)
+  ok(J(el(a.doc)[0]?.rows) === '[8]' && J(a.doc) === J(c.doc) && J(b.doc) === J(c.doc), `written since it was put back: there on all three (${J(el(a.doc)[0]?.rows)})`)
+  // the same the other way: C takes a value out while B has the node deleted, B learns that from C's whole copy, and then the node is back
+  const x = new Copy('aa', table()), y = new Copy('bb', table()), z = new Copy('cc', table())
+  const del = y.edit((d) => { el(d).splice(0, 1) }), out = [...x.edit((d) => { el(d).splice(0, 1) }), ...x.edit((d) => { el(d).push(C(node)) })]
+  for (let i = 0; i < 9; i++) z.edit(rows(i)); const cut = z.edit((d) => { delete el(d)[0].rows })
+  y.st.mergeSnapshot(y.doc, ...z.whole()); y.hear(out); for (const k of [x, z]) k.hear([...del, ...out, ...cut]); x.hear(z.log)
+  ok(!('rows' in el(y.doc)[0]) && J(x.doc) === J(y.doc) && J(z.doc) === J(y.doc), `taken out while it was deleted here: out on all three (${J([x, y, z].map((k) => el(k.doc)[0]?.rows ?? null))})`)
+}
+
 console.log('\nat random: rooms of the new, of both, and of the new without it\n')
 /** Three copies edit at random and hear each other late, by edits, whole copies and files; then all is heard. */
 function room(seed: number, engines: any[], opts: any): { docs: string[]; regs: string[]; said: number } {

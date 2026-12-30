@@ -34,7 +34,7 @@ const base = (k: number): any => ({
     { id: 'p1', title: 'Other', blocks: [{ id: 'q', type: 'p', html: '<a href="#p/p0">Page</a>' }] }],
 })
 
-export function life(seed: number, people = 2 + (seed % 3)): { wrong: string[]; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
+export function life(seed: number, people = 2 + (seed % 3)): { put: number; wrong: string[]; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
   let s = (seed * 7919 + 11) & 0x7fffffff, next = 1, ids = 0
   const rnd = (n: number): number => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 8) % n }
   const pick = <T>(l: T[]): T => l[rnd(l.length)], word = (): string => `⟨${next++}⟩`, story: string[] = [], rec = new Record(), net = new Net()
@@ -110,9 +110,22 @@ export function life(seed: number, people = 2 + (seed % 3)): { wrong: string[]; 
   const end = rec.end(net.people)
   if (end.lost.length) wrong.push(`lost, and nobody told: ${end.lost.join(', ')}`)
   if (end.twice.length) wrong.push(`there twice: ${end.twice.join(', ')}`)
+  // then one who was told puts theirs back (the notice's button), and that stands for everybody
+  const p = net.people.find((x) => x.told.some((l) => l.k && x.session.lostNow(l)))
+  if (p) {
+    const open = p.told.filter((l) => l.k && WORD.test(String(l.mine)) && !(WORD.lastIndex = 0) && !JSON.stringify(p.session.lostNow(l)?.says ?? '').includes(JSON.stringify(l.mine).slice(1, -1))), latest = [...new Map(open.map((l) => [`${l.node} ${l.k} ${l.part}`, l])).values()], count = net.people.map((x) => x.told.length)
+    let back: any[] = []
+    p.me().store.commit(() => { back = p.session.mendWords(latest) }, { scope: 'doc' }); p.session.flush(); soon()
+    if (net.settle(rnd) < 0) wrong.push('put back, it does not come to rest')
+    const now = wordsIn(net.people[0].doc), gone = back.flatMap((l) => String(l.mine).match(WORD) ?? []).filter((w) => !now.has(w) && !rec.takenOut(w, p.name)) // (somebody had read it and taken it out, and that was still on its way)
+    if (gone.length) wrong.push(`put back, and not there: ${gone}`)
+    if (new Set(net.people.map((x) => x.body())).size > 1) wrong.push('put back, and the copies differ')
+    if (net.people.some((x, i) => x.told.length > count[i] && x === p)) wrong.push('put back, and told again')
+    if (errors.length) wrong.push(`inside: ${errors.splice(0)[0]}`)
+  }
   if (LOUD) for (const p of net.people) story.push(`   ${p.name} is told ${J(p.told.map((l) => [l.mine, l.theirs]))}`)
   story.push(J(net.people[0].doc.pages.find((x: any) => x.id === 'p0')))
-  return { wrong, told: end.told, idle: end.idle, words: next - 1, story, edits: net.edits - sent, frames }
+  return { wrong, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next - 1, story, edits: net.edits - sent, frames }
 }
 
 /** People who type at the same time, letter by letter, each into cells of their own, and put a row in: every letter is there. */
@@ -156,17 +169,18 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
     ok(!wrong.length, `${n} people type at once in one table, ${N} times: every letter and every row is there once, and with one order for all nobody is told anything${wrong.slice(0, 4).map((w) => `\n      ${w}`).join('')}`)
   }
   const bad: string[] = [], kinds = new Map<string, number>()
-  let told = 0, idle = 0, words = 0, most = 0
+  let put = 0, told = 0, idle = 0, words = 0, most = 0
   for (let i = 0; i < LIVES; i++) {
     let r
-    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { wrong: [`throws ${String(e).slice(0, 200)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
-    told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits)
+    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, wrong: [`throws ${String(e).slice(0, 200)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
+    put += r.put; told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits)
     for (const w of r.wrong) { const k = w.replace(/:.*|⟨.*/, ''); kinds.set(k, (kinds.get(k) ?? 0) + 1) }
     if (r.wrong.length) bad.push(`life ${FROM + i}: ${r.wrong.join('; ')}${LOUD ? `\n      ${r.story.join('\n      ')}` : ''}`)
   }
   ok(words > LIVES * 4, `${LIVES} lives, ${words} words written`)
   ok(!bad.length, `every word is there once, was taken out by somebody who had seen it, or its writer was told (${told} told; ${bad.length} lives not: ${J([...kinds])})${bad.slice(0, LOUD ? 3 : 6).map((b) => `\n      ${b}`).join('')}`)
   ok(idle <= told / 10, `few are told of a word that is there after all (${idle} of ${told})`)
+  ok(put > LIVES / 5, `in ${put} of them somebody who was told puts theirs back, and it stands for all`)
   ok(most <= 60, `it comes to rest: at most ${most} edits after everybody's last act`)
   console.log(`\n${checks - failures}/${checks} checks passed`)
   process.exit(failures ? 1 : 0)

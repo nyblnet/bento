@@ -6,7 +6,7 @@
 // that a cell is the same cell for everybody, whatever was put in, taken out or moved around it. A table nobody named (never
 // written, put back by undo, or written by a copy on an older version) has its places for names; what it is to one with names
 // is then found by what the lines say (`pair`).
-import { mark, mayGuess, Mine, stamps, wentAlong, type Clash, type Gone, type Knew, type Watch } from './ownwords.ts'
+import { mark, mayGuess, Mine, stamps, wentAlong, type Clash, type Gone, type Knew, type PlaceNow, type Watch } from './ownwords.ts'
 import type { Reg } from './sync/crdt.ts'
 
 export type Grid = readonly (readonly string[])[]
@@ -321,19 +321,19 @@ export class GridWatch implements Watch {
     const fit = <T extends { id: string }>(x: { list: T[]; lost: T[] }, there: Map<string, number>, most: number): void => { for (let i = x.list.length - 1; i >= 0 && x.list.length > most; i--) if (!there.has(x.list[i].id)) x.lost.push(...x.list.splice(i, 1)) }
     fit(rows, tr, this.most[0]); fit(cols, tc, this.most[1])
     // a row or a column they took out, with words of mine in it that they had not seen
-    const words = (l: Cell[]): void => { const w = l.filter((c) => c?.own?.v && !knew(c.own.rs)).map((c) => c.v); if (w.length) clash.push({ part: '', mine: w.join(' · '), theirs: null }) }
-    for (const x of rows.lost) words(x.cells)
-    for (const c of cols.lost) words(rows.list.map((r) => r.cells[mc.get(c.id)!]))
-    const next = rows.list.map((x, i): Row => {
+    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.filter((c) => c?.own?.v && !knew(c.own.rs)).map((c) => c.v); if (w.length) clash.push({ part: name, mine: w.join(' · '), theirs: null, line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
+    for (const x of rows.lost) words(`${x.id} `, x.cells, this.cols.map((c) => c.id))
+    for (const c of cols.lost) words(` ${c.id}`, rows.list.map((r) => r.cells[mc.get(c.id)!]), rows.list.map((r) => r.id))
+    const next = rows.list.map((x): Row => {
       const j = tr.get(x.id)
-      return { ...x, cells: cols.list.map((col, k): Cell => {
+      return { ...x, cells: cols.list.map((col): Cell => {
         const c = x.cells[mc.get(col.id) ?? -1], t = j === undefined ? undefined : grid[j][tc.get(col.id) ?? -1]
         if (t === undefined) return c ?? { v: '', at: r }
         if (!c || c.v === t) return c ?? { v: t, at: r }
         const what = c.own?.judge(t, knew) ?? 'theirs'
         if (what === 'mine') { keep(c.own!); return c }
-        if (what === 'clash') clash.push({ part: `${i},${k}`, mine: c.v, theirs: t })
-        if (!c.own && wentAlong(c.lent, c.v, t, knew([c.at]))) { clash.push({ part: `${i},${k}`, mine: c.lent!.v!, theirs: t }); c.lent = undefined }
+        if (what === 'clash') clash.push({ part: `${x.id} ${col.id}`, mine: c.v, theirs: t })
+        if (!c.own && wentAlong(c.lent, c.v, t, knew([c.at]))) { clash.push({ part: `${x.id} ${col.id}`, mine: c.lent!.v!, theirs: t }); c.lent = undefined }
         const lent = c.lent ?? (what === 'theirs' && c.v ? c.own : undefined), past = knew([c.at]) ? before(c) : c.past
         return lent && lent.v === t ? { v: t, at: r, own: lent, past } : { v: t, at: r, lent, past }
       }) }
@@ -345,6 +345,36 @@ export class GridWatch implements Watch {
     if (J(all) === J(grid)) return { clash }
     this.owed = kept
     return { value: all, clash }
+  }
+
+  place(part: string): PlaceNow {
+    const [r, c] = part.split(' '), row = this.rows.find((x) => x.id === r), k = this.cols.findIndex((x) => x.id === c)
+    if (!r || !c) { // a line that went: it may be back
+      const l = r ? row?.cells : k < 0 ? undefined : this.rows.map((x) => x.cells[k])
+      return { says: l?.map((x) => x.v).filter(Boolean).join(' · '), own: false }
+    }
+    const cell = row?.cells[k]
+    return { says: cell && (cell.v || null), own: !!cell?.own }
+  }
+  mend(lost: readonly Clash[]): Grid {
+    const g = this.grid
+    /** the texts of a line that is gone, in one that is there or a new one: each where it stood, else in the first empty cell */
+    const fill = (at: Array<string>, l: NonNullable<Clash['line']>, ids: string[]): string[] => {
+      const rest: string[] = []
+      for (const [id, v] of l) { const n = ids.indexOf(id); if (n < 0) rest.push(v); else if (!at[n].includes(v)) at[n] = at[n] ? `${at[n]} ${v}` : v }
+      for (const v of rest) { const n = at.indexOf(''); if (n >= 0) at[n] = v; else at[at.length - 1] += ` ${v}` }
+      return at
+    }
+    for (const { part, mine, line } of lost) {
+      const [r, c] = part.split(' '), i = this.rows.findIndex((x) => x.id === r), k = this.cols.findIndex((x) => x.id === c)
+      if (i >= 0 && k >= 0) g[i][k] = mine
+      // a row or a column that is gone comes as a new one, at the end
+      else if (line && r && !c) { const row = fill(i < 0 ? g[0].map(() => '') : g[i], line, this.cols.map((x) => x.id)); if (i < 0) g.push(row) } else if (line && c && !r) {
+        const col = fill(this.rows.map((_, n) => (k < 0 ? '' : g[n][k])), line, this.rows.map((x) => x.id))
+        this.rows.forEach((_, n) => { if (k < 0) g[n].push(col[n]); else g[n][k] = col[n] })
+      }
+    }
+    return g
   }
 
   sent(r: Reg): void {

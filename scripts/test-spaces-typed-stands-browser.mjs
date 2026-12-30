@@ -81,7 +81,7 @@ const CASES = [
   ['the title; Bob types in it and takes it back', title(W), then(title('bob'), undo)],
   ['a remark on the page; Bob remarks, too', remark(W), remark('bob')],
 ]
-const SILENT = (name) => /types another value$|types in it, too$/.test(name)
+const SILENT = () => false
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 

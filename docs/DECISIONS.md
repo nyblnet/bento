@@ -25468,7 +25468,7 @@ looks after what this copy's own person wrote in the other. It replaces `spaces/
   take over what they know of `collab` and so never have it. An audience gets neither `pr` nor `nm`.
 - **A node put back sends the names of its table again**, as an ordinary edit with the same value.
 - **A whole copy in which a node is deleted still brings what was written in it since it was put back elsewhere** (`mergeSnapshot`): without
-  that two copies stayed different.
+  that two copies stayed different. The same for a value taken out while the node was deleted here.
 
 Guarded by `scripts/test-ownwords.ts` (people at random; its record of who wrote and who took out is no part of the app),
 `scripts/test-ownwords-file.ts`, `scripts/test-sync-replaced.ts` and `scripts/test-spaces-typed-stands.ts`.
@@ -25490,3 +25490,16 @@ told. `kernel/src/ownletters.ts` puts it in again, on the copy of whoever typed 
 
 Guarded by `scripts/test-ownwords.ts` (lines typed in, deleted, joined and put back at random), `scripts/test-spaces-typed-stands.ts` and
 `scripts/test-spaces-lost-words-browser.mjs`.
+
+## 2026-12-30 — spaces: two wrote in one place without having seen each other: one notice, in dash's words
+
+`spaces/src/clashui.ts` tells whoever's version does not stand what they had written and what is there now, with *Show*, *Put mine back* and
+*OK*. One notice for all such places; it stays until it is answered, and closing the window asks first. The sentences are bento/dash's.
+
+- **What stands is read when the notice is drawn,** from the same watch that put words back (`OwnWords.place`), never from the moment of the
+  clash: theirs may have changed since, and a place its person has written in again needs no notice.
+- ***Put mine back* is an ordinary edit** that has seen theirs, so it is final for them, and one undo takes it back. A row or a column that is
+  gone comes as a new one at the end; a reply whose remark is gone comes as a remark.
+- **What the notice cannot cover is in the changelog:** the note is kept for two weeks.
+
+Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was told puts theirs back) and `scripts/test-spaces-lost-words-browser.mjs`.

@@ -81,6 +81,8 @@ export class OwnLetters {
     const lines = [...this.own.keys()].filter((id) => this.view.text(id) !== undefined && this.has(this.line(id))).slice(-MOST)
     return { ...(names.length && { names }), ...(lines.length && { lines }) }
   }
+  /** those names, the present one last */
+  all(): string[] { return [...this.names.keys(), this.actor] }
   private mine = (a: string): boolean => a === this.actor || this.names.has(a)
 
   /** A line with its letters: those it had before I deleted it and put it back count as they did. */

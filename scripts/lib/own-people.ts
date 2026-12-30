@@ -135,6 +135,8 @@ export class Record {
   /** Words of a line somebody joined to the one above and took back. Whoever deletes and restores that one in between puts it
    *  back with them, and so they stand twice: two people who undo in one place at once. Nothing is lost. */
   joined = new Set<string>()
+  /** Did somebody other than `by` take this word out, having it before them? */
+  takenOut(w: string, by: string): boolean { return [...this.out.get(w) ?? []].some((x) => x !== by) }
   /** `act` of `p` is done: what appeared is theirs, what went they took out. `undo`: they may take out only their own. */
   after(p: Person, before: Map<string, number>, undo: boolean, what: string): void {
     const now = wordsIn(p.doc), there = p.nodes(), kept = (w: string): boolean => there.has(this.home.get(w)!) || !this.home.get(w)

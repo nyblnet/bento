@@ -1485,5 +1485,13 @@ export const it: Catalog = {
   "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "Qualcuno ha eliminato {n} riga/righe in cui avevi scritto, forse senza averlo visto: {words}",
   "Put my words back": "Rimetti le mie parole",
   "Let them go": "Lasciale andare",
+  "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "Qualcun altro ha scritto nello stesso momento nello stesso punto, e resta il suo valore: {theirs}. Avevi scritto: {yours}.",
+  "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "Qualcun altro ha scritto nello stesso momento negli stessi punti, e restano i suoi valori. Punti: {n}. Avevi scritto: {yours}.",
+  "Put mine back": "Rimetti il mio",
+  "Show": "Mostra",
+  "OK": "OK",
+  "(empty)": "(vuota)",
+  "(deleted)": "(eliminato)",
+  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "Non rimesso: {n}. Il punto non esiste più. Quello che avevi scritto resta nell’avviso.",
   "{n} damaged value(s) did not come along: {what}": "{n} valore/i danneggiato/i non sono stati ripresi: {what}",
 }

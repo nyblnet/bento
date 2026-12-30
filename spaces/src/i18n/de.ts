@@ -1485,5 +1485,13 @@ export const de: Catalog = {
   "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "Jemand hat {n} Zeile(n) gelöscht, in die du geschrieben hattest, vielleicht ohne es gesehen zu haben: {words}",
   "Put my words back": "Meine Worte zurückholen",
   "Let them go": "Weglassen",
+  "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "Jemand anderes hat gleichzeitig an dieselbe Stelle geschrieben, und das gilt: {theirs}. Du hattest geschrieben: {yours}.",
+  "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "Jemand anderes hat gleichzeitig an dieselben Stellen geschrieben, und das gilt. Stellen: {n}. Du hattest geschrieben: {yours}.",
+  "Put mine back": "Meine Eingabe zurückholen",
+  "Show": "Anzeigen",
+  "OK": "OK",
+  "(empty)": "(leer)",
+  "(deleted)": "(gelöscht)",
+  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "Nicht zurückgeholt: {n}. Die Stelle gibt es nicht mehr. Deine Eingabe bleibt im Hinweis stehen.",
   "{n} damaged value(s) did not come along: {what}": "{n} beschädigte(r) Wert(e) wurden nicht übernommen: {what}",
 }

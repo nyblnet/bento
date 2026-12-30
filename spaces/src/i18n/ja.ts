@@ -1485,5 +1485,13 @@ export const ja: Catalog = {
   "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "あなたが書き込んだ {n} 行を、ほかの人がおそらく見ないまま削除しました: {words}",
   "Put my words back": "自分の文章を戻す",
   "Let them go": "戻さない",
+  "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "ほかの人が同じ場所に同時に入力し、その内容が残っています: {theirs}。あなたの入力: {yours}。",
+  "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "ほかの人が同じ場所に同時に入力し、その内容が残っています。箇所: {n}。あなたの入力: {yours}。",
+  "Put mine back": "自分の入力に戻す",
+  "Show": "表示",
+  "OK": "OK",
+  "(empty)": "(空)",
+  "(deleted)": "（削除済み）",
+  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "戻せなかった数: {n}。場所がなくなっています。入力した内容は通知に残っています。",
   "{n} damaged value(s) did not come along: {what}": "破損した値 {n} 個は取り込まれませんでした: {what}",
 }

@@ -1485,5 +1485,13 @@ export const zh_Hant: Catalog = {
   "Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}": "有人刪除了你寫過內容的 {n} 行，可能並未看到這些內容：{words}",
   "Put my words back": "還原我寫的內容",
   "Let them go": "不用了",
+  "Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.": "其他人同時在同一位置輸入了內容，現在保留的是對方的內容：{theirs}。你輸入的是：{yours}。",
+  "Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.": "其他人同時在相同的位置輸入了內容，現在保留的是對方的內容。位置數：{n}。你輸入的是：{yours}。",
+  "Put mine back": "恢復我的內容",
+  "Show": "顯示",
+  "OK": "OK",
+  "(empty)": "（空白）",
+  "(deleted)": "（已刪除）",
+  "Not put back: {n}. The place is gone. What you had written stays in the notice.": "未恢復：{n}。該位置已不存在。你輸入的內容仍保留在提示中。",
   "{n} damaged value(s) did not come along: {what}": "{n} 個損壞的值未被帶入：{what}",
 }

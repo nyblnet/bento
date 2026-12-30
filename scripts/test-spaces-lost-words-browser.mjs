@@ -222,6 +222,42 @@ try {
     const b = await html(B)
     ok(b.filter((h) => /MINE/.test(h)).length === 1 && (await html(A)).join('|') === b.join('|'), `the words are there once (${b.slice(0, 5).join(' | ')})`)
   })
+  // two write in one place, neither having seen the other: one stands, the other is told (spaces/src/clashui.ts)
+  const clash = (p) => p.evaluate(() => document.querySelector('.sp-clash')?.textContent ?? '')
+  const answer = (p, t) => p.locator('.sp-clash button', { hasText: t }).click()
+  const cellOf = async (p, i, w) => { await p.locator('[data-cell="tb"]').nth(i).click(); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type(w); await wait(750); await write(p, 'b0', '') }
+  await row('two people in one cell, apart', async ({ A, B }) => {
+    cut('b'); await cellOf(B, 3, 'HERS');
+    await cellOf(A, 3, 'his'); await write(A, 'b1', ' more'); await write(A, 'b1', ' and more'); await together(A, B); await wait(900)
+    const say = [await clash(A), await clash(B)], who = say[0] ? A : B, other = say[0] ? B : A, [mine, theirs] = say[0] ? ['his', 'HERS'] : ['HERS', 'his'], text = say[0] || say[1]
+    ok(!!say[0] !== !!say[1] && text.includes(`theirs stands: “${theirs}”. You had written: “${mine}”.`), `one of them is told, with both (${text})`)
+    ok(/Show.*Put mine back.*OK/.test(text), 'and may look, put theirs back, or leave it')
+    await write(who, 'b3', ' going on'); await wait(600)
+    ok((await clash(who)).includes(mine), 'it stays until it is answered')
+    await answer(who, 'Put mine back'); await wait(1200)
+    ok((await html(A)).some((h) => h.endsWith(`,${mine}`)) && (await html(A)).join('|') === (await html(B)).join('|') && !(await clash(who)) && !(await clash(other)), `put back, it stands for both, and nobody is told again (${(await html(A)).find((h) => h.includes(',') )})`)
+    await who.keyboard.press('Escape'); await who.evaluate(() => window.bento.undo()); await wait(1000)
+    ok((await html(A)).some((h) => h.endsWith(`,${theirs}`)) && (await html(A)).join('|') === (await html(B)).join('|'), 'one ⌘Z takes that back')
+  })
+  await row('many places, one notice', async ({ A, B }) => {
+    for (const [p, w] of [[A, 'his'], [B, 'HERS']]) { if (p === A) { cut('a'); cut('b') } for (const i of [0, 1, 2, 3]) await cellOf(p, i, `${w}${i}`) }
+    await write(A, 'b1', ' m'); await together(A, B); await wait(900)
+    const say = [await clash(A), await clash(B)], who = say[0] ? A : B, text = say[0] || say[1], n = await who.locator('.sp-clash').count()
+    ok(n === 1 && /Places: 4/.test(text) && / …\./.test(text), `one notice names them (${text})`)
+    await who.evaluate(() => scrollTo(0, 0)); await answer(who, 'Show'); await wait(300)
+    ok(await who.evaluate(() => !!document.querySelector('[data-block-id="tb"].sp-hit')), 'Show goes to the table')
+    await answer(who, 'OK'); await wait(300)
+    ok(!(await clash(who)) && (await html(A)).join('|') === (await html(B)).join('|'), 'OK: it goes, and nothing else changes')
+  })
+  await row('a row deleted that somebody had just written in', async ({ A, B }) => {
+    cut('b'); await cellOf(B, 2, 'HERS')
+    for (const w of 'many') await write(A, 'b1', w); await A.evaluate(() => window.bento.updateBlock('tb', { rows: [['x', 'y']] })); await wait(750)
+    await together(A, B); await wait(900)
+    const said = await clash(B)
+    ok(/stands: \(deleted\)/.test(said) && /HERS/.test(said) && !(await clash(A)), `its writer is told (${said})`)
+    await answer(B, 'Put mine back'); await wait(1200)
+    ok((await html(A)).some((h) => /^x,y,HERS/.test(h)) && (await html(A)).join('|') === (await html(B)).join('|') && !(await clash(B)), `it comes as a row again (${(await html(A)).find((h) => h.startsWith('x,y'))})`)
+  })
   await row('written, saved and closed while the one who deleted was away', async (w) => {
     const { A, B, cb } = w
     cut('a'); await del(A, 'b2'); await wait(9000)

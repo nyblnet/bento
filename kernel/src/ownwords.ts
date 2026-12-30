@@ -26,8 +26,10 @@ export type Knew = boolean | undefined | null
 /** May I put mine back on a guess, after `n` of them? Against somebody who never says, once. Where only a link is missing, the
  *  next answer has it, as it stands on mine: a few times, for as many as may be on their way. */
 export const mayGuess = (k: undefined | null, n = 0): boolean => n < (k === null ? 6 : 1)
-/** What I wrote in one place and what stands there instead: null where nothing does. */
-export interface Clash { part: string; mine: string; theirs: string | null }
+/** What I wrote in one place and what stands there instead: null where nothing does. `part`: the place, by a name that stays with it. */
+export interface Clash { part: string; mine: string; theirs: string | null; /** a row or a column that is gone, cell by cell */ line?: Array<[name: string, says: string]> }
+/** A place as it is now: what stands there (null: nothing; undefined: it is gone), and whether this person wrote it since. */
+export interface PlaceNow { says: string | null | undefined; own: boolean }
 /** One value under watch. `now` is what this copy has. */
 export interface Watch {
   /** This person wrote it: the value as it is now, under that stamp. */
@@ -36,6 +38,10 @@ export interface Watch {
   meet(value: unknown, r: Reg, knew: (rs: readonly Reg[]) => Knew, names?: string[]): { value?: unknown; clash: Clash[] }
   /** All of it went out once more, under this stamp. */
   sent(r: Reg): void
+  /** …and that place now */
+  place(part: string): PlaceNow
+  /** The value as it is now with what I had written in those places: an edit of mine like any other. */
+  mend(lost: readonly Clash[]): unknown
   /** nothing of this person's is in it */
   readonly idle: boolean
   /** what the parts of this value are called, if it is the one this copy has now */
@@ -181,6 +187,13 @@ export class NamedWatch implements Watch {
     return puts.size ? { value: out.value, clash } : { clash }
   }
 
+  place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: this.marks.has(part) } }
+  mend(lost: readonly Clash[]): unknown {
+    const puts = new Map(lost.map((c) => [c.part, c.mine])), out = this.parts.write(this.now, puts, this.now)
+    // what belonged to one that is gone stands for itself: a reply is a remark
+    return out.left.length ? this.parts.write(out.value, new Map(out.left.map((k) => [k.slice(k.indexOf('/') + 1), puts.get(k)!])), this.now).value : out.value
+  }
+
   sent(r: Reg): void { for (const m of this.marks.values()) m.again(r) }
 
   save(): unknown { return [...this.marks].map(([k, m]) => [k, ...m.save()]) }
@@ -287,12 +300,13 @@ const NAME = (r: Reg): string => `${r[0]} ${r[1]}`
 const MOST_LINKS = 2000, MOST_KEPT = 4000, SAVE_SIZE = 64_000, KEEP_MS = 14 * 86_400_000
 
 /** Had the writer of what stands under `from` seen one of these? */
-export function knewOf(from: Reg, rs: readonly Reg[], link: (r: Reg) => Reg | null | undefined): Knew {
+export function knewOf(from: Reg, rs: readonly Reg[], link: (r: Reg) => Reg | null | undefined, me: readonly string[] = []): Knew {
   const least = rs.reduce((a, b) => (less(b, a) ? b : a))
   let r: Reg | null | undefined = from
   for (let n = 0; r && n < MOST_LINKS; r = link(r), n++) {
-    // mine, or a later one of mine: what is in a mark is in all I wrote since
-    if (rs.some((x) => x[1] === r![1] && x[0] <= r![0])) return true
+    // mine, or a later one of mine: what is in a mark is in all I wrote since, in this window and in those the file had before it
+    const at = me.indexOf(r[1])
+    if (rs.some((x) => x[0] <= r![0] && (x[1] === r![1] || (at >= 0 && me.includes(x[1]) && me.indexOf(x[1]) < at)))) return true
     if (less(r, least)) return false
   }
   return r === undefined ? null : undefined
@@ -304,6 +318,8 @@ export interface WordsView {
   item(node: string): Record<string, unknown> | undefined
   /** the stamp of the value a node has under `k` */
   held(node: string, k: string): Reg
+  /** the names this person wrote under, in the windows this file had, the present one last */
+  names?(): readonly string[]
   /** …with all that its writer said about it */
   said(node: string, k: string): Reg | undefined
 }
@@ -418,11 +434,25 @@ export class OwnWords {
       const said = this.view.said(w.node, w.k)
       if (said) this.link(w, r, said[2])
       w.last = r
-      const out = w.watch.meet(copy(item[w.k]), r, (rs) => knewOf(r, rs, (x) => w.links.get(NAME(x))), said?.[3])
+      const out = w.watch.meet(copy(item[w.k]), r, (rs) => knewOf(r, rs, (x) => w.links.get(NAME(x)), this.view.names?.()), said?.[3])
       for (const c of out.clash) lost.push({ ...c, node: w.node, k: w.k })
       if ('value' in out) put.push(() => this.host.put(w.k, item, copy(out.value)))
     }
     return { put, lost }
+  }
+
+  /** Where words of mine were replaced: what is there now? undefined: that value is gone, or not looked after any more. */
+  place(l: LostWords): PlaceNow | undefined { return this.view.item(l.node) ? this.kept.get(`${l.node} ${l.k}`)?.watch.place(l.part) : undefined }
+  /** What I had written goes in again there. Those that found their place. */
+  mend(lost: readonly LostWords[]): LostWords[] {
+    const by = new Map<string, LostWords[]>()
+    for (const l of lost) if (this.place(l)?.says !== undefined || l.line) by.set(`${l.node} ${l.k}`, [...(by.get(`${l.node} ${l.k}`) ?? []), l])
+    return [...by].flatMap(([key, l]) => {
+      const w = this.kept.get(key), item = w && this.view.item(w.node)
+      if (!w || !item) return []
+      this.host.put(w.k, item, copy(w.watch.mend(l)))
+      return l
+    })
   }
 
   /** For this person's own file: stamps and hashes, no words. The newest that fit. */

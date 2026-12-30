@@ -2388,8 +2388,8 @@ export class SyncEngine {
         // park the winning value for a potential resurrection
         const src = rNode(nodeId)
         const rstash = rstate.stash?.[nodeId]?.[key]
-        if (src && src[key] !== undefined)
-          (this.stash[nodeId] ??= {})[key] = { v: clone(src[key]), r: clone(rr) }
+        // (a value taken out there is parked as taken out: back again, the node must not have it)
+        if (src) (this.stash[nodeId] ??= {})[key] = src[key] === undefined ? { r: clone(rr) } : { v: clone(src[key]), r: clone(rr) }
         else if (isStamp(rstash?.r)) (this.stash[nodeId] ??= {})[key] = clone(rstash)
         continue
       }
@@ -2473,6 +2473,7 @@ export class SyncEngine {
     // taken back): then they have another size. If they are the ones, they go: what a
     // reference points to may be gone from the relay.
     const [field, v] = small && (!ref || dataSize(bytes) === ref.size) ? ['assets', bytes] : ['blobs', ref]
+    // (without what it stands on: the same picture once more, no words anybody could miss)
     if (v !== undefined) out.push(this.put({}, `${field}.${key}`, v))
     return out
   }

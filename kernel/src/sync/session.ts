@@ -49,7 +49,7 @@ import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type Id
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
 import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
-import { OwnWords, type LostWords, type WordsHost } from '../ownwords.ts'
+import { OwnWords, type LostWords, type PlaceNow, type WordsHost } from '../ownwords.ts'
 import { OwnLetters, type Missing } from '../ownletters.ts'
 
 /**
@@ -1071,6 +1071,7 @@ export class SyncSession {
     this.own = this.host.words && new OwnWords(this.host.words, {
       item: (n) => this.state.nodeAt(this.store.doc as never, n),
       held: (n, k) => this.state.heldAt(n, k),
+      names: () => this.ownLetters?.all() ?? [],
       said: (n, k) => { const r = this.state.regs[`${n} ${k}`], h = this.state.heldAt(n, k); 
         // a node put back: its value stands under the node's stamp, with the parts it had (gridwords.ts takes them if they fit)
         return !r || (r[0] === h[0] && r[1] === h[1]) ? r : [h[0], h[1], undefined, r[3]] },
@@ -1596,6 +1597,10 @@ export class SyncSession {
   willMend(node: string): boolean { return !!this.ownLetters?.waits(node) }
   /** Lines that somebody put back without the letters this person had typed in them, and otherwise than they were. */
   onLettersLost: ((lines: Missing[]) => void) | null = null
+  /** Where words of this person's were replaced: what stands there now (ownwords.ts). */
+  lostNow(l: LostWords): PlaceNow | undefined { return this.own?.place(l) }
+  /** …and theirs go in again there. Called inside an edit of the app's. */
+  mendWords(l: readonly LostWords[]): LostWords[] { return this.own?.mend(l) ?? [] }
   /** Words of this person's that somebody replaced with others, not having seen them. */
   onWordsLost: ((lost: LostWords[]) => void) | null = null
 
