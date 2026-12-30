@@ -68,12 +68,17 @@ Good to know before you rely on it:
 - **After *Reset access…*, go on in the file you save then.** Every copy sent before
   stops working with it, and an older file of your own stays off in this browser.
   Another browser or computer does not know about the reset.
-- **Two people in the same small place at once.** In the running text of a page both
-  people's letters are kept. A table cell, a title, a caption, a property and
-  the footnotes of a space are each one value: if two people change the same one
-  in the same moment, one version wins.
-- **Written offline, in a line somebody else deleted meanwhile.** The deletion wins, but
-  you are shown the words you had written there and can put them back with one click.
+- **Two people in the same place at once.** In the running text of a page both
+  people's letters are kept. A table cell, a title, a caption, a property, a
+  comment and a footnote are each one value: if two people change the same one
+  before they have seen each other's, one version wins. The other person is told
+  what they had written and what stands now, and can put theirs back with one click.
+- **Written offline.** What you wrote goes in when you are back, also into a table that
+  somebody else changed meanwhile. If they deleted the line or the table row you had
+  written in, the deletion wins, but you are shown your words and can put them back.
+  A file remembers for two weeks which words are yours. If you stay away longer,
+  somebody else's change to the same table, title or property may replace yours
+  without a word.
 - **What you deleted can still be sent.** When you go live, or invite somebody,
   the edits made since you opened the file go along, including text you wrote
   and deleted again in that time. Save, close and open the file first if that

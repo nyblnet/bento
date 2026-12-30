@@ -270,9 +270,10 @@ pages are one document rather than one file each.
   range inside a block needs an offset pair that survives the concurrent edit
   that moved it, and the format is permanent — so the anchor ships when its
   model is right.
-- **Merging inside a table cell, a page title and the footnotes.** Each is one
-  value under sync: two people changing the same one in the same moment, and one
-  version wins. That needs the kernel.
+- **Merging letters inside a table cell, a page title and a footnote.** Each is one
+  value under sync. Different cells, comments and footnotes are looked after one by
+  one, also when they were written apart; of two versions of the same one, one wins,
+  and whoever wrote the other is told and can put it back (`kernel/src/ownwords.ts`).
 - **Language packs.** The nine languages are compiled in; there is no pack
   channel yet (`packs: false` in `scripts/apps.mjs`).
 
