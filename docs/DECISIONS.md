@@ -25614,7 +25614,8 @@ Guarded by `scripts/test-dash-doors.ts`, `scripts/test-dash-restore-browser.mjs`
 
 ## 2026-12-30 — dash: a file whose sharing was stopped keeps its state
 
-- **As in the other apps** (2026-12-25), and without the list of unsent edits: nothing that was typed and removed again is in the file. Live again, the state is sent, and all that stands arrives.
+- **As in the other apps** (2026-12-25), and without the list of unsent edits: no text of a cell that was typed and removed again is in the file (ids and names that a live shared file has too, are). Live again, the state is sent, and all that stands arrives.
+  With the state go two notes for the others, how far this person had heard and which version they put back meanwhile (`had`, `ver`): without edits nobody could be told. They decide nothing.
   Before, what was typed while it was stopped reached nobody once the file had been closed and opened, and nobody was told.
 - An undo of "Start from scratch" is refused, as any undo of a sheet that was replaced, also when what somebody else has in the new one was written before it and heard of since.
 

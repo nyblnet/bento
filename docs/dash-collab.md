@@ -452,6 +452,9 @@ A file whose sharing was stopped keeps its state, brought up to date, and no edi
 state has not. Opened and live again, the window sees that it knows more than the room (`onlyInState`) and sends its state. Until 2026-12-30 such a file had
 nothing, and what was typed while it was stopped reached nobody once the file had been closed. A workbook that nobody ever shared carries none.
 A version put back meanwhile is edits too (`onceShared`).
+The others hear of all that by a state alone. So that whoever wrote in the same place is told all the same (§6.9g), it says how far its author had heard (`had`), and
+which version they put back (`ver`), until they write again. Neither decides anything.
+What does not fit into the file (16 MB) is not in it, and then what was typed while it was stopped reaches nobody; the person is told that when it is saved.
 
 ### 6.6 Bulk column adds cost one register per cell
 

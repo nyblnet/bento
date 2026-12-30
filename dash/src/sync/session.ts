@@ -231,6 +231,7 @@ export class SyncSession {
     this.explicitShare = false
     if (!doc.collab) void this.ensureCollab()
     const saved = this.savedState(doc)
+    this.sinceStopped = saved && collabOf(doc)?.on === false ? { had: saved.had ?? { ...saved.vv }, ...(saved.ver ? { ver: saved.ver } : {}) } : {}
     this.wasShared = !!saved || (!!collabOf(doc) && collabOf(doc)!.on !== false)
     // it belongs in the file; here, `state` is the one that is kept up to date
     // (a new object: a swap can hand the same one in twice)
@@ -364,13 +365,18 @@ export class SyncSession {
     this.begin()
     return mintDiff(this.store.doc, JSON.parse(JSON.stringify(this.state.toJSON(true))) as SyncStateJSON, heard(this.state.lamport) + 1, target)
   }
+  /** Of a file whose sharing was stopped: how far this person had heard when it was closed, and the version they put back meanwhile. Sent with the state until they write again (`SyncStateJSON.had`) */
+  private sinceStopped: Pick<SyncStateJSON, 'had' | 'ver'> = {}
   /** somebody else has put another version here, or has taken that back (`undone`) */
   onVersion?: (v: { name: string; at: number | null; undone: boolean }) => void
   /** Told once in this browser, also when an older file is opened again; and of many at once, only the last */
   private versionBy(ops: Op[]) {
     for (const o of ops) {
-      if (!Array.isArray(o.ver) || o.s <= (this.state.vv[o.a] ?? 0) || !validOp(o as unknown) || !this.versionNew(o)) continue
-      const [name, at, undone] = o.ver
+      if (Array.isArray(o.ver) && o.s > (this.state.vv[o.a] ?? 0) && validOp(o as unknown)) this.versionSaid(keyOf(o), ...o.ver)
+    }
+  }
+  private versionSaid(key: string, name: unknown, at: unknown, undone?: unknown) {
+    if (this.versionNew(key)) {
       this.versionDue = { name: presenceName(name), at: typeof at === 'number' && Number.isFinite(at) && Math.abs(at) < 8.64e15 ? at : null, undone: undone === true }
     }
     if (this.versionDue && !this.versionTimer) this.tellVersion()
@@ -386,8 +392,8 @@ export class SyncSession {
     ;(this.versionTimer as { unref?: () => void }).unref?.()
   }
   private versionsTold = new Set<string>()
-  private versionNew(o: Op): boolean {
-    const k = keyOf(o).slice(0, 80), kept = lsJson<unknown>(VERSIONS_TOLD, []), l = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : []
+  private versionNew(key: string): boolean {
+    const k = key.slice(0, 80), kept = lsJson<unknown>(VERSIONS_TOLD, []), l = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : []
     if (this.versionsTold.has(k) || l.includes(k)) return false
     this.versionsTold.add(k)
     lsSetJson(VERSIONS_TOLD, [...l, k].slice(-50))
@@ -401,7 +407,9 @@ export class SyncSession {
    * so does what the room turns out to have held already.
    */
   restore(ops: Op[], when?: { at: number | null }): (() => boolean) | null {
-    if (when && ops.length) { ops[0].ver = [this.presence().name, when.at]; this.versionNew(ops[0]) }
+    if (when && ops.length) { ops[0].ver = [this.presence().name, when.at]; this.versionNew(keyOf(ops[0])) }
+    const kept = this.sinceStopped.ver
+    if (when && ops.length && collabOf(this.store.doc)?.on === false) this.sinceStopped.ver = [keyOf(ops[0]), ...ops[0].ver!.slice(0, 2)] as NonNullable<SyncStateJSON['ver']>
     const before = JSON.stringify(this.store.doc), open = this.store.doc
     this.makeHere(ops)
     const after = JSON.parse(JSON.stringify(this.store.doc)) as DashDoc
@@ -411,7 +419,8 @@ export class SyncSession {
     return () => {
       if (this.store.doc !== open || this.store.readOnly) return false
       const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, ops[0].l, was, ops)
-      if (when && back?.length) { back[0].ver = [this.presence().name, when.at, true]; this.versionNew(back[0]) }
+      if (when && back?.length) { back[0].ver = [this.presence().name, when.at, true]; this.versionNew(keyOf(back[0])) }
+      if (back && this.sinceStopped.ver?.[0] === keyOf(ops[0])) this.sinceStopped.ver = kept
       if (back) this.makeHere(back)
       return !!back
     }
@@ -591,6 +600,7 @@ export class SyncSession {
       this.emitNotice({ code: 'patch-refused', permanent: true, ops: patches.length - list.length })
     }
     if (!list.length) return list
+    if (this.inRoom() && !this.replaying) this.sinceStopped = {} // (they have heard of more by now)
     this.edited = true
     this.begin()
     const ops = this.state.local(doc, list)
@@ -1325,7 +1335,7 @@ export class SyncSession {
     if (docRegs)
       for (const key of Object.keys(docRegs))
         if (LOCAL_ONLY_DOC_KEYS.has(key.split('.')[0])) delete docRegs[key]
-    return { doc: doc as unknown as DashDoc, state }
+    return { doc: doc as unknown as DashDoc, state: { ...state, ...this.sinceStopped } }
   }
 
   /** `replay`: this is the room's own snapshot, and what followed it comes next. */
@@ -1348,7 +1358,8 @@ export class SyncSession {
    * merged register by register, as before.
    */
   private take(rdoc: DashDoc, rstate: SyncStateJSON, tail: Op[]) {
-    const state = readState(rstate), there = this.state.typedThere(this.store.doc)
+    const state = readState(rstate), there = this.state.typedThere(this.store.doc), stood = state?.had ? this.clash.stood(state.had) : []
+    const version = state?.ver && !this.state.vv[state.ver[0].split(':')[0]] ? state.ver : undefined
     this.applying = true
     try {
       if (!state || !isBook(rdoc, state)) { this.applyTail(tail); return } // not one: nothing in it can be believed
@@ -1389,7 +1400,7 @@ export class SyncSession {
       if (this.giveBack()) this.afterRemoteChange()
       this.applying = false
       // (a state brings a delete without the edit that made it)
-      if (state) { this.state.typedGone(this.store.doc, there, state.vv); if (this.clash.state(state.vv)) this.clashLater() }
+      if (state) { this.state.typedGone(this.store.doc, there, state.vv); if (this.clash.fell(stood) || this.clash.state(state.vv)) this.clashLater(); if (version) this.versionSaid(...version) }
     }
   }
 
@@ -1579,7 +1590,7 @@ export class SyncSession {
       c.sync = alone(); return
     }
     const state = this.state.toJSON(false, false)
-    const whole: SavedSync = { ...foldRows(state), ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
+    const whole: SavedSync = { ...foldRows(state), ...(stopped ? this.sinceStopped : {}), ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)
     if (text.length > budget) {
       if (!this.toldFull) { this.toldFull = true; queueMicrotask(() => this.emitNotice({ code: 'file-full', permanent: true, ops: 0 })) }

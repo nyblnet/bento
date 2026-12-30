@@ -60,14 +60,15 @@ export class Typed {
     return [...this.all.values()].flatMap(({ o }) => (o.a.startsWith('000') && newer([o.l, o.a], x.r) && ((o.op === 'cell' && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid)) || (o.op === 'ins' && o.n === col)) ? [o] : []))
   }
   /** what came over it */
-  why(x: Said): string {
+  why(x: Said, is: unknown = undefined): string {
     // (their last act on this cell: an undo may have brought back what they had typed before)
     const act = Math.max(x.s, ...[...this.all.values()].flatMap(({ o }) => (o.a === x.r[1] && !o.re && (o.op === 'cell' ? o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) : o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? [o.s] : [])))
     if (this.returned && !this.returned(x.r[1], act, x)) return 'who typed it has left for good'
     if (this.clashed.has(`${x.sheet} ${x.col}:${x.rid} ${(Array.isArray(x.v) ? x.v.join(', ') : String(x.v ?? '')).slice(0, 80)}`)) return 'its writer was told that somebody else wrote there too'
     if (x.shut) return 'it stood in something deleted when its writer closed'
     // (a version that was put back covered it, and the writer heard of that by a state alone, which knows both values: docs/dash-collab.md §6.9g, 5)
-    const over = this.versions(x)
+    // (…and what it put there is what is shown: else something later took the value away)
+    const text = (v: unknown): string => (Array.isArray(v) ? v.join(', ') : String(v ?? '')), over = this.versions(x).filter((o) => (o.op === 'ins' ? is === null : [text(o.v[o.rids.indexOf(x.rid)])].some((v) => v === text(is) || this.reads(v, text(is)))))
     if (over.length && !this.windows.some((q) => q.who.has(x.r[1]) && over.some((o) => q.got.has(`${o.a}:${o.s}`)))) return 'a version was put back, and its writer heard of that by a state alone'
     const c = `c\u001f${x.sheet}\u001f${x.col}`, by = [...this.all.values()].filter(({ o }) => newer([o.l, o.a], x.r) && (o.hv ? (o.hv[x.r[1]] ?? 0) < x.s : true)), other = (o: any): boolean => o.a !== x.r[1]
     const redone = by.some(({ o, undo }) => o.op === 'ins' && o.n === c && (undo || o.re))
@@ -228,7 +229,7 @@ export class Typed {
       if (is === null && plain && Array.isArray(x.v) && x.v.length > 0 && x.v.every((q: any) => typeof q === 'number' && (this.called(w, x.sheet, q, true).has('') || ![...this.called(w, x.sheet, q, true)].some(Boolean) || Object.values(this.all.get(`${x.r[1]}:${x.s}`)?.o.names ?? {}).some((y: any) => y?.of?.[q] === '')))) continue
       const said = told.get(x.by) ?? told.set(x.by, [...x.by.toldOf ?? []]).get(x.by)!, at = said.findIndex((s: string) => s === typed.slice(0, 80) || READ.some((q) => String(readBack(s, q)) === typed || String(readBack(typed, q)) === s))
       if (at >= 0) { said.splice(at, 1); continue }
-      const why = this.why(x); this.causes.push(why)
+      const why = this.why(x, is); this.causes.push(why)
       out.push(`[${why}] ${k}: ${JSON.stringify(x.v)} was typed last (${x.r.join('.')}), and ${JSON.stringify(is)} is shown; nobody was told`)
     }
     return out

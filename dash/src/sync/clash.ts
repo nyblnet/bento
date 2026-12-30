@@ -78,6 +78,10 @@ export class Clashes {
     }
     return this.due.size > 0
   }
+  /** What this person wrote and stands now: asked before a state comes of somebody who had heard as far as `had` when they wrote what is new in it… */
+  stood(had: Record<string, number>): Array<[string, Reg]> { return [...this.all()].filter(([id, w]) => w.s > (had[w.r[1]] ?? 0) && !this.told.has(`${id} ${w.r}`) && same(this.seen().nowAt(w)?.r, w.r)).map(([id, w]) => [id, w.r]) }
+  /** …and after it */
+  fell(l: Array<[string, Reg]>): boolean { for (const [id, r] of l) this.due.set(id, r); return this.due.size > 0 }
   /** A state came, of somebody who had heard so far (`vv`): what they had not heard of, they have not seen */
   state(vv: Record<string, number>): boolean { for (const [id, w] of this.all()) if (w.s > (vv[w.r[1]] ?? 0) && !this.told.has(`${id} ${w.r}`)) this.due.set(id, w.r); return this.due.size > 0 }
   /** What this person has to be told now. (Asked a moment later: what an undo or a file brought is put right by itself.) */

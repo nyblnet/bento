@@ -888,6 +888,10 @@ export type Op = (SetOp | HidOp | CellOp | OvrOp | CvCellOp | CvSizeOp | RinsOp 
 interface PosEntry { p: string; o: string; r: Reg }
 
 export interface SyncStateJSON {
+  /** Of a window that was opened from a file whose sharing had been stopped, until its person writes again: how far they had heard when they closed it, and the version that they put back
+   *  meanwhile (its first edit, who, of when). For notices alone: such a file has no edits to say it (session.ts, `sinceStopped`). */
+  had?: Record<string, number>
+  ver?: [string, string, number | null]
   v: number
   lamport: number
   vv: Record<string, number>
@@ -7960,7 +7964,7 @@ function opOf(n: string, k: string, v: unknown, r: Reg, note: Note = {}): Op | n
 const KINDS: Record<keyof SyncStateJSON, 'inside' | 'sheet' | 'stays'> = {
   regs: 'inside', births: 'inside', tombs: 'inside', pos: 'inside', rpos: 'inside', rnamed: 'inside', stash: 'inside', gaps: 'inside', asTyped: 'inside', pending: 'inside',
   base: 'sheet', born: 'sheet', attic: 'sheet', lost: 'sheet', lines: 'sheet', mvs: 'sheet', undos: 'sheet', taken: 'sheet', ages: 'sheet', mine: 'sheet', knew: 'sheet', thin: 'sheet', less: 'sheet',
-  v: 'stays', lamport: 'stays', vv: 'stays', o: 'stays', cut: 'stays', want: 'stays', backs: 'stays', hid: 'stays',
+  v: 'stays', lamport: 'stays', vv: 'stays', o: 'stays', cut: 'stays', want: 'stays', backs: 'stays', hid: 'stays', had: 'stays', ver: 'stays',
 }
 type Inside = 'regs' | 'births' | 'tombs' | 'pos' | 'rpos' | 'rnamed' | 'stash' | 'gaps' | 'asTyped' | 'pending'
 const INSIDE = Object.keys(KINDS).filter((k) => KINDS[k as keyof SyncStateJSON] === 'inside') as Inside[]

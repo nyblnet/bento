@@ -132,6 +132,7 @@ export function readState(given: unknown, file = false): SavedSync | null {
   if (!READS_V.includes(j.v) || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
   const s = j as unknown as SavedSync
   const fine = each(s.vv, int)
+    && (s.had === undefined || (obj(s.had) && each(s.had, int))) && (s.ver === undefined || (Array.isArray(s.ver) && typeof s.ver[0] === 'string' && s.ver[0].length <= 80))
     && each(s.regs, (n) => each(n, reg))
     && each(s.pos, (p) => obj(p) && typeof p.p === 'string' && typeof p.o === 'string' && reg(p.r))
     && each(s.births, reg) && each(s.tombs, reg) && each(s.backs, reg) && (s.cut === undefined || s.cut === 1)
