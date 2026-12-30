@@ -88,6 +88,7 @@ For after 0.3.0:
   before the step, it seems). No place in the app makes such a step; a script could.
 - First: when two copies are merged by their states alone, a new name and a new type of a column can be lost to a colleague's change of type that was
   taken back (above, “merged without their edits”). It is something a person did that is gone without a word.
+- With that, the edits that go out twice after the last act, by the two ways that stand side by side: life 32136 of `test-dash-rest.ts` says 169 where 150 are expected. Then none may say more than three for each person and place again.
 - Also first: what somebody typed in a row that was deleted and brought back meanwhile (the first of the known limits above). To begin with the
   notice in the two silent cases; then their own window writes it again. For that the edit that puts a row back has to say what its author had heard (`hv`),
   as that of a column does.

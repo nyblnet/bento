@@ -7,7 +7,7 @@
 //   node scripts/test-dash-rest.ts            (RUNS=n FROM=n; ONLY=<seed> prints what is said)
 //
 // Three or four people edit one dataset, their clocks apart, and hear each other in any order; one closes in the middle, and one has an older file of
-// their own open twice. When nobody does anything any more, the edits that still go round are counted until there are none: at most four for each
+// their own open twice. When nobody does anything any more, the edits that still go round are counted until there are none: three for each are expected at most
 // person and each cell, row or column that anybody touched (a column that is deleted touches its cells). And then all show the same.
 
 import type { Any } from './lib/dash-people.ts'
@@ -26,6 +26,8 @@ const MANY = 6000, wide = (): Any => { const x = book(), t = x.sheets[1]; t.rids
 const BIG = Number(process.env.BIG ?? 6)
 const ACTS = 'type type type type undo undo undo redo row row col kind asText dataset fix'.split(' ')
 
+/** lives in which more went round than is expected, and not too much */
+const more: string[] = []
 function life(seed: number, big = false): { most: number; why: string | null } {
   const { R, I } = dice(seed), say = (...x: unknown[]): void => { if (ONLY) console.log(...x) }
   const n = 3 + I(2), names = ['Ann', 'Bob', 'Cat', 'Dan'].slice(0, n), all: Any[] = [], box = new Map<Any, Any[]>(), log: Any[] = [], touched = new Set<string>()
@@ -66,16 +68,16 @@ function life(seed: number, big = false): { most: number; why: string | null } {
   for (const q of all) act(q)
   let said = 0; for (const q of all) send(q)
   // …and that was the last act of anybody
-  // (four, not three: in one of 60,000 lives, 32136, 169 went round where three each are 150, and then it was silent. Some go out twice, by the two ways that stand side by side in 0.3.0)
-  const before = log.length, most = 4 * all.length * Math.max(1, touched.size)
+  const before = log.length, most = 3 * all.length * Math.max(1, touched.size)
   // (who lacks a deleted dataset that is back asks for it, as the session does)
   for (let q = 0; ; q++) {
     if (!all.some((p) => box.get(p)!.length)) { asked(all); for (const p of all) send(p); said = log.length - before; if (!all.some((p) => box.get(p)!.length)) break }
      const p = all[q % all.length]; if (hear(p)) send(p); said = log.length - before; if (said > most * 3) return { most: said / most, why: `they do not stop: ${said} edits after the last act, ${all.length} people and ${touched.size} places` }
   }
   const show = (p: Any): string => canon(p.store.doc.sheets.map(({ lines: _l, ...s }: Any) => ({ ...s, data: s.data && Object.fromEntries(Object.entries(s.data).map(([c, d]: Any) => [c, d.enc === 'dict' ? d.idx.map((i: number | null) => (i === null ? null : d.dict[i])) : d.v])) })))
-  if (said > most) return { most: said / most, why: `${said} edits after the last act, and at most ${most} are expected (${all.length} people, ${touched.size} places)` }
+  if (said * 3 > most * 4) return { most: said / most, why: `${said} edits after the last act, and at most ${most} are expected (${all.length} people, ${touched.size} places)` }
   const apart = all.find((p) => show(p) !== show(all[0]))
+  if (said > most && !apart && !big) more.push(`${seed}: ${said} edits after the last act, ${most} are expected`)
   return { most: said / most, why: apart ? `silent, and not the same: ${apart.name} ${show(apart).slice(-700)} | ${all[0].name} ${show(all[0]).slice(-700)}` : null }
 }
 
@@ -225,7 +227,10 @@ const ok = (c: boolean, m: string, more?: unknown): void => { if (!c) failed++; 
 }
 const bad: string[] = []; let most = 0
 for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) { const x = life(seed); most = Math.max(most, x.most); if (x.why) bad.push(`${seed}: ${x.why}`) }
-console.log(`  ${bad.length ? 'FAIL' : 'ok  '}  ${ONLY ? 1 : RUNS} lives of three and four people: silent after the last act, and the same for all (${bad.length} were not; the most that was said is ${Math.round(most * 100)}% of what is allowed)`)
+console.log(`  ${bad.length ? 'FAIL' : 'ok  '}  ${ONLY ? 1 : RUNS} lives of three and four people: silent after the last act, and the same for all (${bad.length} were not; the most that was said is ${Math.round(most * 100)}% of what is expected)`)
+// Three for each person and place are expected. In one of 60,000 lives, 32136, 169 went round where that is 150, and then it was silent: some edits go out twice, by the two ways that stand side by side
+// in 0.3.0 (docs/dash-release.md). So one life in 10,000 may have more than three, none in a small run, and none more than four.
+ok(more.length <= Math.floor((ONLY ? 0 : RUNS) / 10_000), `${more.length} of them said more than three edits for each person and place, and at most ${Math.floor((ONLY ? 0 : RUNS) / 10_000)} may`, more.slice(0, 5))
 { const apart: string[] = []; for (let seed = FROM; !ONLY && seed < FROM + BIG; seed++) { const x = life(seed, true); if (x.why && !/edits after the last act/.test(x.why)) apart.push(`${seed}: ${x.why}`) } ok(!apart.length, `${BIG} lives with thousands of cells filled, pasted and taken back: silent, and the same for all`, apart.map((x) => x.slice(0, 300))) }
 for (const x of bad.slice(0, 5)) console.log(`        ${x.slice(0, 1600)}`)
 console.log(`\n${bad.length || failed ? 'FAILED' : 'ok'}`)
