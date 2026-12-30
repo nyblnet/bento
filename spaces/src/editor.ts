@@ -108,6 +108,7 @@ import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
 import { leftSaid } from './sound.ts'
+import { holds, wholeAt } from '../../kernel/src/wordsin.ts'
 import { Unseen, partsOf, saidIn, sayOf, takeAway, times, wordsOf, type Mine } from './lostwords.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
@@ -1930,7 +1931,7 @@ export class Editor {
     if (this.lost.length) queueMicrotask(() => this.offerWords())
     const lines = [...mine ?? []].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m)
     for (const [k, l] of without) for (const p of this.store.doc.pages) p.blocks.forEach((b, i) => {
-      if (blockKey(p.id, b.id) === k) lines.push({ page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify({ ...b, html: l.html }), words: wordsOf(l.letters).filter((w) => !String(b.html ?? '').includes(w)), prev: [b.id, ...p.blocks.slice(0, i).map((x) => x.id).reverse()] })
+      if (blockKey(p.id, b.id) === k) lines.push({ page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify({ ...b, html: l.html }), words: wordsOf(l.letters).filter((w) => !holds(w, String(b.html ?? ''))), prev: [b.id, ...p.blocks.slice(0, i).map((x) => x.id).reverse()] })
     })
     if (!lines.length) return
     for (const m of lines) if (gone.has(m.page)) before.push(sayOf(m.json))
@@ -1951,9 +1952,9 @@ export class Editor {
     if (!list.length || s.readOnly) return
     this.session?.repair(() => {
       for (const x of list) {
-        const back = s.block(x.for)!, now = s.block(x.id)!, first = String(back.html ?? '').indexOf(x.html), from = first === String(back.html ?? '').lastIndexOf(x.html) ? first : -1, home = s.doc.pages.find((p) => p.blocks.includes(now))
+        const back = s.block(x.for)!, now = s.block(x.id)!, first = String(back.html ?? '').indexOf(x.html), from = first >= 0 && first === String(back.html ?? '').lastIndexOf(x.html) && wholeAt(x.html, String(back.html), first) ? first : -1, home = s.doc.pages.find((p) => p.blocks.includes(now))
         // words of several places: each is in the line again, and the one that had them all has nothing more
-        const each = from < 0 && now.html === x.html && x.words?.every((w) => String(back.html).includes(w.trim()))
+        const each = from < 0 && now.html === x.html && x.words?.every((w) => holds(w.trim(), String(back.html)))
         if (each && home && !now.comments?.length) { home.blocks.splice(home.blocks.indexOf(now), 1); some = true; continue }
         if (from < 0 || !home || !String(now.html ?? '').includes(x.html) || now.comments?.length || home.blocks.some((b) => b.parent === x.id)) continue
         const html = String(back.html)
@@ -2002,7 +2003,10 @@ export class Editor {
     bar.dataset.of = this.lost.map((m) => m.id).join()
     const short = (w: string): string => (w.length > 80 ? w.slice(0, 80) + '…' : w)
     const said = this.lost.slice(0, 6).map((m) => '“' + short(saidIn(m) || t('Image')) + '”').join(' ')
-    bar.append(el('span', '', t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') })))
+    const what = { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') }
+    bar.append(el('span', '', this.session?.fromElsewhere
+      ? t('Someone deleted {n} line(s) that had been written in here, perhaps without having seen it: {words}', what)
+      : t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', what)))
     const button = (label: string, cls: string, run: () => void): void => {
       const b = el('button', cls, label) as HTMLButtonElement
       b.type = 'button'

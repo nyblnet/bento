@@ -2,6 +2,19 @@
 // Copyright (c) 2026 The Bento authors
 // WHAT A PERSON WROTE, LOOKED AFTER BY THEIR OWN COPY. No DOM.
 //
+// Four files:
+//   ownwords.ts    this one: the rules; one place (a title, a property) and lists by id (remarks); what the session calls; the note in the file
+//   gridwords.ts   a table: what its rows and columns are called, and the same rules cell by cell
+//   ownletters.ts  the letters of a line, which merge by themselves until the line is deleted and put back
+//   wordsin.ts     is one text a part of another? Used by all three
+// The session (sync/session.ts `putBack`) asks after each arrival: `look()` for values, `after()` for lines. What is to go in again
+// goes in as an edit of this copy; what is to be told goes to the app (spaces/src/clashui.ts). What an app has to say about its
+// document is `WordsHost` (spaces/src/ownplaces.ts).
+//
+// In this file, from the top: `Clash` and `Watch`, what every kind of value gives; `Mine`, the mark of one place, with `judge`, which
+// is the rules; `NamedWatch`, places with names; `Parts`, how a value is cut into places; `knewOf`, had they seen it; `OwnWords`,
+// all values of a document.
+//
 // A table, a list of remarks, a title: each travels as one value, and of two written apart one stands. The other
 // writer's words were in the one that does not, though the one who wrote the first never meant to take them out. So each
 // copy marks what its own person wrote, place by place (a cell, a remark, a title), and looks when a value arrives:
@@ -18,8 +31,11 @@
 // more, and the other does it again on top. So with n people it is over after n rounds at most. (scripts/test-ownwords.ts)
 //
 // A mark holds stamps, and hashes of what stands there and stood there before: no words, but whoever has the file can try a
-// short one ("yes", a number) against its hash. So it is for the person's own file only.
+// short one ("yes", a number) against its hash. So it is for the person's own file only. It works wherever that file is opened;
+// but whoever opens it in another browser may be somebody else, so a mark from there says so (`other`), and the app then tells
+// what the copy had, not what "you" wrote.
 import { holds } from './wordsin.ts'
+import { lsGet, lsSet } from './storage.ts'
 import { contentHash, type Op, type Reg } from './sync/crdt.ts'
 
 /** Had they seen it? undefined: they do not say. null: what they stand on has not come here (yet). */
@@ -28,7 +44,7 @@ export type Knew = boolean | undefined | null
  *  next answer has it, as it stands on mine: a few times, for as many as may be on their way. */
 export const mayGuess = (k: undefined | null, n = 0): boolean => n < (k === null ? 6 : 1)
 /** What I wrote in one place and what stands there instead: null where nothing does. `part`: the place, by a name that stays with it. */
-export interface Clash { part: string; mine: string; theirs: string | null; /** a row or a column that is gone, cell by cell */ line?: Array<[name: string, says: string]> }
+export interface Clash { part: string; mine: string; theirs: string | null; /** a row or a column that is gone, cell by cell */ line?: Array<[name: string, says: string]>; /** written in another browser: whoever sits here may be somebody else */ other?: true }
 /** A place as it is now: what stands there (null: nothing; undefined: it is gone), and whether this person wrote it since. */
 export interface PlaceNow { says: string | null | undefined; own: boolean }
 /** One value under watch. `now` is what this copy has. */
@@ -38,7 +54,7 @@ export interface Watch {
   /** A value has come, under `r`. `value`: the one to have instead, with what is mine in it. */
   meet(value: unknown, r: Reg, knew: (r: Reg) => Knew, names?: string[]): { value?: unknown; clash: Clash[] }
   /** the words of this person's in it whose replacing nobody had seen */
-  mine(knew: (r: Reg) => Knew): string[]
+  mine(knew: (r: Reg) => Knew): Mine[]
   /** …and that place now */
   place(part: string): PlaceNow
   /** The value as it is now with what I had written in those places: an edit of mine like any other. */
@@ -48,11 +64,13 @@ export interface Watch {
   /** what the parts of this value are called, if it is the one this copy has now */
   names?(value: unknown): string[] | undefined
   save(): unknown
-  /** marks that `save` gave for this same value */
-  load(value: unknown, saved: unknown): boolean
+  /** marks that `save` gave for this same value. `other`: in another browser */
+  load(value: unknown, saved: unknown, other?: boolean): boolean
 }
 
 const J = JSON.stringify
+/** What to tell of a mark that gives way. */
+export const told = (part: string, m: Mine, theirs: string | null, mine = m.v!): Clash => ({ part, mine, theirs, ...(m.other && { other: true }) })
 /** Of a value: enough to know it again. */
 export const mark = (v: string | null): string => (v === null ? '-' : `${v.length.toString(36)}${contentHash(v)}`)
 const same = (a: Reg, b: Reg): boolean => a[0] === b[0] && a[1] === b[1]
@@ -72,6 +90,8 @@ export class Mine {
   from: string
   /** how often it was put back although nobody could say whether they had seen it */
   tried = 0
+  /** it comes from a note another browser made: the same person at another computer, or somebody the file was sent to. Until they write here */
+  other = false
   constructor(v: string | null, before: string, r: Reg, was: Iterable<string> = []) { this.v = v; this.from = before; this.r = r; this.was = new Set(was); this.was.add(before) }
   /** I wrote again here; undefined: it is as it was before me. */
   static next(old: Mine | undefined, before: string | null, v: string | null, r: Reg, past: Iterable<string> = []): Mine | undefined {
@@ -90,13 +110,13 @@ export class Mine {
     if (k === undefined || k === null) { if (!mayGuess(k, this.tried)) return this.v ? 'clash' : 'theirs'; this.tried++ }
     return 'mine'
   }
-  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried ? [this.tried] : [])] }
-  static load(v: string | null, s: unknown): Mine | null {
+  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other ? [this.tried] : []), ...(this.other ? [1] : [])] }
+  static load(v: string | null, s: unknown, other = false): Mine | null {
     if (!Array.isArray(s) || s[0] !== mark(v) || typeof s[1] !== 'string') return null
     const r = stamp(s[3])
     if (!r || !Array.isArray(s[2]) || s[2].length > MOST_WAS || !s[2].every((w) => typeof w === 'string')) return null
     const m = new Mine(v, s[1], r, s[2] as string[])
-    m.tried = Number(s[4]) || 0
+    m.tried = Number(s[4]) || 0; m.other = other || !!s[5]
     return m
   }
 }
@@ -160,7 +180,7 @@ export class NamedWatch implements Watch {
     const theirs = this.parts.read(value), puts = new Map<string, string | null>(), clash: Clash[] = []
     for (const [k, m] of this.lent) if ((theirs.get(k) ?? null) === m.v) { this.lent.delete(k); if (!this.marks.has(k)) this.marks.set(k, m) }
     const here = this.parts.read(this.now)
-    for (const [k, m] of this.lent) if (!this.marks.has(k) && wentAlong(m, here.get(k) ?? null, theirs.get(k) ?? null, knew(this.since.get(k) ?? this.first))) { this.lent.delete(k); clash.push({ part: k, mine: m.v!, theirs: theirs.get(k) ?? null }) }
+    for (const [k, m] of this.lent) if (!this.marks.has(k) && wentAlong(m, here.get(k) ?? null, theirs.get(k) ?? null, knew(this.since.get(k) ?? this.first))) { this.lent.delete(k); clash.push(told(k, m, theirs.get(k) ?? null)) }
     for (const [k, m] of this.marks) {
       const t = theirs.get(k) ?? null
       if (t === m.v) continue
@@ -168,20 +188,20 @@ export class NamedWatch implements Watch {
       if (j === 'mine') { puts.set(k, m.v); continue }
       this.marks.delete(k)
       if (j === 'theirs' && m.v) this.lent.set(k, m)
-      if (j === 'clash') clash.push({ part: k, mine: m.v!, theirs: t })
+      if (j === 'clash') clash.push(told(k, m, t))
     }
     if (!puts.size) { this.look(value, r, knew); return { clash } }
     const out = this.parts.write(value, puts, this.now)
     for (const k of out.left) {
       const m = this.marks.get(k)
-      if (m?.v) clash.push({ part: k, mine: m.v, theirs: null })
+      if (m?.v) clash.push(told(k, m, null))
       this.marks.delete(k); puts.delete(k)
     }
     this.look(puts.size ? out.value : value, r, knew)
     return puts.size ? { value: out.value, clash } : { clash }
   }
 
-  mine(knew: (r: Reg) => Knew): string[] { return [...this.marks.values()].flatMap((m) => (m.v && !knew(m.r) ? [m.v] : [])) }
+  mine(knew: (r: Reg) => Knew): Mine[] { return [...this.marks.values()].filter((m) => m.v && !knew(m.r)) }
   place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: this.marks.has(part) } }
   mend(lost: readonly Clash[]): unknown {
     const puts = new Map(lost.map((c) => [c.part, c.mine])), out = this.parts.write(this.now, puts, this.now)
@@ -191,12 +211,12 @@ export class NamedWatch implements Watch {
 
 
   save(): unknown { return [...this.marks].map(([k, m]) => [k, ...m.save()]) }
-  load(value: unknown, saved: unknown): boolean {
+  load(value: unknown, saved: unknown, other = false): boolean {
     this.now = value
     const at = this.parts.read(value)
     for (const s of Array.isArray(saved) ? saved : []) {
       if (!Array.isArray(s) || typeof s[0] !== 'string') continue
-      const m = Mine.load(at.get(s[0]) ?? null, s.slice(1))
+      const m = Mine.load(at.get(s[0]) ?? null, s.slice(1), other)
       if (m) this.marks.set(s[0], m)
     }
     return !this.idle
@@ -309,6 +329,14 @@ export function knewOf(from: Reg, mine: Reg, link: (r: Reg) => Reg | null | unde
     if (r[1] === mine[1] || (at >= 0 && me.includes(mine[1]) && me.indexOf(mine[1]) < at)) return true
   }
   return r === undefined ? null : undefined
+}
+
+/** In which browser a note was made: a number drawn once and kept in this browser, which says nothing about anybody, mixed with
+ *  the document's id, so that two files of one person do not show that they are. undefined: this browser keeps nothing. */
+export function thisBrowser(docId: string, draw = false): string | undefined {
+  let n = lsGet('bento-browser')
+  if (!n && draw) { n = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(36)).join(''); if (!lsSet('bento-browser', n)) return undefined }
+  return n ? contentHash(`${n} ${docId}`) : undefined
 }
 
 /** The document this looks at, as the session has it. */
@@ -438,7 +466,7 @@ export class OwnWords {
         if (!this.host.watch(w.k, item, w.node)) { // a table that somebody made a line of text
           const mine = w.watch.mine(knew)
           this.kept.delete(`${w.node} ${w.k}`)
-          if (mine.length) lost.push({ part: '', mine: mine.join(' · '), theirs: null, node: w.node, k: w.k })
+          if (mine.length) lost.push({ ...told('', mine.find((m) => m.other) ?? mine[0], null, mine.map((m) => m.v).join(' · ')), node: w.node, k: w.k })
           continue
         }
         const out = w.watch.meet(copy(item[w.k]), r, knew, said?.[3])
@@ -475,8 +503,8 @@ export class OwnWords {
     }
     return out.reverse()
   }
-  /** What a file says, taken only as far as it fits the document beside it. */
-  load(saved: unknown, now = Date.now()): void {
+  /** What a file says, taken only as far as it fits the document beside it. `other`: another browser wrote it. */
+  load(saved: unknown, other = false, now = Date.now()): void {
     if (!Array.isArray(saved) || J(saved).length > SAVE_SIZE * 2) return
     for (const s of saved) {
       if (!Array.isArray(s) || typeof s[0] !== 'string' || typeof s[1] !== 'string') continue
@@ -484,7 +512,7 @@ export class OwnWords {
       if (!last || !item || typeof at !== 'number' || !(now - at < KEEP_MS) || !same(last, this.view.held(node, k))) continue
       const make = this.host.watch(k, item, node), value = copy(item[k]), watch = make?.(value, last, this.view.said(node, k)?.[3])
       let fits = false
-      try { fits = !!watch?.load(value, s[4]) } catch { /* damaged: as if it said nothing */ }
+      try { fits = !!watch?.load(value, s[4], other) } catch { /* damaged: as if it said nothing */ }
       if (watch && fits) this.kept.set(`${node} ${k}`, { node, k, watch, last, links: new Map(), at: Math.min(at, now) })
     }
   }

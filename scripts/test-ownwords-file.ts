@@ -23,10 +23,11 @@ const { pageToHtml } = await import('../spaces/src/exporthtml.ts') as any
 const { docxParts } = await import('../spaces/src/exportdocx.ts') as any
 const { recordRevision, restoredDoc } = await import('../spaces/src/history.ts') as any
 const { restoreVersion } = await import('../spaces/src/restoregate.ts') as any
+const { GridWatch } = await import('../kernel/src/gridwords.ts')
 const { knewOf, mark, NamedWatch, single } = await import('../kernel/src/ownwords.ts')
 const { mintCollab, rotateKeys, stopSharing } = await import('../kernel/src/sync/online.ts') as any
 
-let checks = 0, failures = 0
+let checks = 0, failures = 0, back1 = '', undo = (): void => {}
 const ok = (c: unknown, m: string): void => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 console.warn = () => {}
 const J = JSON.stringify, first = (n: number): number => (n, 0)
@@ -83,6 +84,35 @@ console.log('\nwho gets the note\n')
   ok(grid(bob)[1][1] === 'SECRETIVE' && alike(net), '(and the words themselves arrived)')
 }
 
+console.log('\nthe same browser, or another\n')
+{
+  // a file with words of hers, opened again: in her browser, or in one that is not the one it was made in
+  const life = async (move: () => void, more?: (p: Person) => void): Promise<{ told: any[]; own: any; ann: Person; bob: Person }> => {
+    keep.delete('bento-browser')
+    const { net, ann, bob } = two()
+    net.leave(ann); cell(ann, 1, 1, 'HERS'); cell(ann, 0, 0, 'NEW')
+    const f = ann.file(); move(); ann.close(); ann.open(f); more?.(ann)
+    for (const w of ['q', 'r', 'his']) cell(bob, 1, 1, w)
+    const own = ann.file().collab.own
+    await meet(net)
+    return { told: ann.told, own, ann, bob }
+  }
+  const away = (): void => { keep.delete('bento-browser') }, others = (l: any[]): unknown[] => l.map((x) => [x.mine, !!x.other])
+  const same = await life(() => {}), moved = await life(away)
+  ok(J(others(same.told)) === '[["HERS",false]]' && !same.ann.session.fromElsewhere, `opened in the browser it was written in: she is told as the one who wrote it (${J(others(same.told))})`)
+  ok(J(others(moved.told)) === '[["HERS",true]]' && moved.ann.session.fromElsewhere, `opened in another: told, and as somebody who may not have written it (${J(others(moved.told))})`)
+  ok(grid(moved.ann)[0][0] === 'NEW' && grid(moved.bob)[0][0] === 'NEW' && grid(moved.bob)[1][1] === 'his', 'what nobody meant to take out is put back there as well')
+  const wrote = await life(away, (p) => cell(p, 1, 1, 'HERS TOO'))
+  ok(J(others(wrote.told)) === '[["HERS TOO",false]]', `written in again there, it is theirs who wrote it there (${J(others(wrote.told))})`)
+  const back = await life(() => { const was = keep.get('bento-browser')!; away(); back1 = was }, (p) => { const f = p.file(); keep.set('bento-browser', back1); p.close(); p.open(f) })
+  ok(J(others(back.told)) === '[["HERS",true]]', 'saved by another in between, it stays so: the sentence is true for both')
+  const none = await life(() => { const s = g.localStorage.setItem; g.localStorage.setItem = () => { throw new Error('none') }; away(); undo = () => { g.localStorage.setItem = s } })
+  undo(); ok(J(others(none.told)) === '[["HERS",true]]' && !none.own.by, 'a browser that keeps nothing: it does not claim to know')
+  keep.delete('bento-browser'); const a = two(), b = two(); cell(a.ann, 1, 1, 'x'); cell(b.ann, 1, 1, 'x')
+  const [x, y] = [a.ann.file().collab.own.by, b.ann.file().collab.own.by]
+  ok(!!x && !!y && x !== y && !J(a.ann.file()).includes(keep.get('bento-browser')!), 'two files made in one browser have marks that are not alike, and neither has the number the browser keeps')
+}
+
 console.log('\nhad they seen it? the chain of what stands on what\n')
 {
   type R = [number, string]
@@ -129,6 +159,14 @@ console.log('\nshort words, that are a part of others\n')
     net.leave(ann); cell(ann, 1, 1, mine); for (const w of ['q', 'r', theirs]) cell(bob, 1, 1, w)
     await meet(net)
     ok(grid(ann)[1][1] === theirs && say(ann).includes(mine) && ann.told.every((l) => ann.session.lostNow(l).says !== l.mine && !ann.session.lostNow(l).own), `she wrote “${mine}”, he “${theirs}”: she is told, and the notice stays`)
+  }
+  {
+    // a row with a word of hers is taken out, and then stands there again with a longer one in the same cell
+    const w = new GridWatch([['h', ''], ['', '']], [1, 'x'])
+    w.local([['h', ''], ['Plan', '']], [2, 'me'])
+    const row = w.names([['h', ''], ['Plan', '']])!, gone = w.meet([['h', '']], [5, 'b'], () => false, [row[0].split(' ')[0], row[1]]), again = w.meet([['h', ''], ['Planets okay', '']], [7, 'b'], () => false, row)
+    const back = w.mend([{ part: `${row[0].split(' ')[1]} `, mine: 'Plan', theirs: null, line: [[row[1].split(' ')[0], 'Plan']] }]) as string[][]
+    ok(back[1]?.[0] === 'Planets okay Plan', `“Plan” put back in a cell that says “Planets okay”: ${J(back)} (${gone.clash.length + again.clash.length})`)
   }
   for (const [was, hers] of [['Pay 15 now, 20 later', 'Pay 150 now, 20 later'], ['We can do it, not them', 'We cannot do it, not them'], ['a b', 'a 😀 b'], ['ab ab', 'ab ab ab'], ['مرحبا', 'مرحبا بك'], ['今日は', '今日は雨']]) {
     const { net, ann, bob } = two(doc([{ id: 'b1', type: 'p', html: was }]))

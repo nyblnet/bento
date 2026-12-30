@@ -49,7 +49,7 @@ import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type Id
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
 import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
-import { OwnWords, type LostWords, type PlaceNow, type WordsHost } from '../ownwords.ts'
+import { OwnWords, thisBrowser, type LostWords, type PlaceNow, type WordsHost } from '../ownwords.ts'
 import { OwnLetters, type Missing } from '../ownletters.ts'
 
 /**
@@ -1036,7 +1036,8 @@ export class SyncSession {
   }
 
   /** Look after what this person writes from here on, and what `note` says they wrote before. */
-  private lookAfter(note?: { marks?: unknown; letters?: unknown }) {
+  private lookAfter(note?: { marks?: unknown; letters?: unknown; by?: unknown }) {
+    const here = note && thisBrowser(this.store.doc.docId), other = !!note && (!here || note.by !== here)
     this.own = this.host.words && new OwnWords(this.host.words, {
       item: (n) => this.state.nodeAt(this.store.doc as never, n),
       held: (n, k) => this.state.heldAt(n, k),
@@ -1051,8 +1052,8 @@ export class SyncSession {
       born: (id) => ({ line: String(this.state.births[id]), letters: String(this.state.txt[id]?.sd ?? '') }),
       put: (id, html) => this.state.putText(this.store.doc as never, id, html),
       rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
-    }, this.actor, note?.letters)
-    this.own?.load(note?.marks)
+    }, this.actor, note?.letters, other)
+    this.own?.load(note?.marks, other)
     this.wroteHere = false
   }
   /** this person wrote something, since `lookAfter` */
@@ -1094,7 +1095,7 @@ export class SyncSession {
     }
     this.state.adopt(doc)
     // the file's private note of them: read, and out of the document that others may be sent
-    const note = doc.collab?.own as { marks?: unknown; letters?: unknown } | undefined
+    const note = doc.collab?.own as { marks?: unknown; letters?: unknown; by?: unknown } | undefined
     if (doc.collab && 'own' in doc.collab) delete doc.collab.own
     this.lookAfter(note)
     this.shadow = JSON.stringify(doc)
@@ -1606,6 +1607,8 @@ export class SyncSession {
   private ownLetters: OwnLetters | undefined
   /** Will letters of this person's go into that line again in a moment? */
   willMend(node: string): boolean { return !!this.ownLetters?.waits(node) }
+  /** Was some of what is looked after written in another browser? Whoever sits here may not be who wrote it. */
+  get fromElsewhere(): boolean { return !!this.ownLetters?.other }
   /** Lines that somebody put back without the letters this person had typed in them, and otherwise than they were. */
   onLettersLost: ((lines: Missing[]) => void) | null = null
   /** Where words of this person's were replaced: what stands there now (ownwords.ts). */
@@ -2542,7 +2545,8 @@ export class SyncSession {
     doc.collab.sync = copy(this.state.toJSON())
     // for this person's own file only: copies for others take over what they know of `collab`, and this is not in it
     const marks = this.own?.save() ?? [], letters = this.ownLetters?.save(this.wroteHere) ?? {}, some = Object.keys(letters).length > 0
-    if (marks.length || some) doc.collab.own = { ...(marks.length && { marks }), ...(some && { letters }) }; else delete doc.collab.own
+    const by = marks.length || some ? thisBrowser(doc.docId, true) : undefined
+    if (marks.length || some) doc.collab.own = { ...(by && { by }), ...(marks.length && { marks }), ...(some && { letters }) }; else delete doc.collab.own
   }
 
   // --- plumbing -------------------------------------------------------------

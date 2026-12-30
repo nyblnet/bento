@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// Two people in one table that travels as one value: what this person wrote in it, by cell (ownwords.ts). No DOM.
+// TWO PEOPLE IN ONE TABLE that travels as one value: what this person wrote in it, by cell. No DOM. (The rules, and which file
+// does what: ownwords.ts.)
+//
+// In this file, from the top: `nameGrid` and what it needs, which find what each row and column of a table was called before;
+// `mergeGrid`, a table changed in two places; `GridWatch`, the table as one of the values that are looked after.
 //
 // A table's rows and columns have no names in the document. They get them beside the value's stamp (sync/crdt.ts SetOp.nm), so
 // that a cell is the same cell for everybody, whatever was put in, taken out or moved around it. A table nobody named (never
 // written, put back by undo, or written by a copy on an older version) has its places for names; what it is to one with names
 // is then found by what the lines say (`pair`).
-import { mark, mayGuess, Mine, stamp, wentAlong, type Clash, type Gone, type Knew, type PlaceNow, type Watch } from './ownwords.ts'
+import { mark, mayGuess, Mine, stamp, told, wentAlong, type Clash, type Gone, type Knew, type PlaceNow, type Watch } from './ownwords.ts'
+import { holds } from './wordsin.ts'
 import type { Reg } from './sync/crdt.ts'
 
 export type Grid = readonly (readonly string[])[]
@@ -275,16 +280,16 @@ export class GridWatch implements Watch {
     return n
   }
 
-  mine(knew: (r: Reg) => Knew): string[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.v && !knew(c.own.r) ? [c.v] : []))) }
+  mine(knew: (r: Reg) => Knew): Mine[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.v && !knew(c.own.r) ? [c.own] : []))) }
   meet(value: unknown, r: Reg, knew: (r: Reg) => Knew, nm?: string[]): { value?: Grid; clash: Clash[] } {
     const grid = this.read(value), n = this.fit(grid, nm), clash: Clash[] = []
     // one that is mine alone stays, or stays out, unless they had seen it, or it was so once on a guess
-    const holds = (l: Line | undefined): boolean => { if (!l) return false; const k = knew(l.r); if (k || (k !== false && !mayGuess(k, l.tried))) return false; if (k !== false) l.tried = (l.tried ?? 0) + 1; return true }
+    const stays = (l: Line | undefined): boolean => { if (!l) return false; const k = knew(l.r); if (k || (k !== false && !mayGuess(k, l.tried))) return false; if (k !== false) l.tried = (l.tried ?? 0) + 1; return true }
     const lines = <T extends { id: string; own?: Line }>(mine: T[], theirs: string[], make: (id: string) => T, off: (id: string) => boolean): { list: T[]; lost: T[] } => {
       const at = new Map(mine.map((x) => [x.id, x])), list = theirs.filter((id) => at.has(id) || !off(id)).map((id) => at.get(id) ?? make(id)), lost: T[] = [], there = new Set(theirs)
       mine.forEach((x, i) => {
         if (there.has(x.id)) return
-        if (!holds(x.own)) { lost.push(x); return }
+        if (!stays(x.own)) { lost.push(x); return }
         let to = 0
         for (let j = i - 1; j >= 0; j--) { const p = list.findIndex((y) => y.id === mine[j].id); if (p >= 0) { to = p + 1; break } }
         list.splice(i === mine.length - 1 ? Math.max(to, list.length) : to, 0, x)
@@ -296,7 +301,7 @@ export class GridWatch implements Watch {
     const off = (id: string, cells: () => Array<[string, string]>): boolean => {
       const o = this.out.find((x) => x.id === id)
       if (!o) return false
-      if (cells().every(([k, v]) => o.was.get(k)?.has(mark(v)) ?? !v) && holds(o.own)) return true
+      if (cells().every(([k, v]) => o.was.get(k)?.has(mark(v)) ?? !v) && stays(o.own)) return true
       this.out = this.out.filter((x) => x !== o)
       return false
     }
@@ -306,7 +311,7 @@ export class GridWatch implements Watch {
     const fit = <T extends { id: string }>(x: { list: T[]; lost: T[] }, there: Map<string, number>, most: number): void => { for (let i = x.list.length - 1; i >= 0 && x.list.length > most; i--) if (!there.has(x.list[i].id)) x.lost.push(...x.list.splice(i, 1)) }
     fit(rows, tr, this.most[0]); fit(cols, tc, this.most[1])
     // a row or a column they took out, with words of mine in it that they had not seen
-    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.filter((c) => c?.own?.v && !knew(c.own.r)).map((c) => c.v); if (w.length) clash.push({ part: name, mine: w.join(' · '), theirs: null, line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
+    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.flatMap((c) => (c?.own?.v && !knew(c.own.r) ? [c.own] : [])); if (w.length) clash.push({ ...told(name, w.find((m) => m.other) ?? w[0], null, w.map((m) => m.v).join(' · ')), line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
     for (const x of rows.lost) words(`${x.id} `, x.cells, this.cols.map((c) => c.id))
     for (const c of cols.lost) words(` ${c.id}`, rows.list.map((r) => r.cells[mc.get(c.id)!]), rows.list.map((r) => r.id))
     const next = rows.list.map((x): Row => {
@@ -317,8 +322,8 @@ export class GridWatch implements Watch {
         if (!c || c.v === t) return c ?? { v: t, at: r }
         const what = c.own?.judge(t, knew) ?? 'theirs'
         if (what === 'mine') return c
-        if (what === 'clash') clash.push({ part: `${x.id} ${col.id}`, mine: c.v, theirs: t })
-        if (!c.own && wentAlong(c.lent, c.v, t, knew(c.at))) { clash.push({ part: `${x.id} ${col.id}`, mine: c.lent!.v!, theirs: t }); c.lent = undefined }
+        if (what === 'clash') clash.push(told(`${x.id} ${col.id}`, c.own!, t))
+        if (!c.own && wentAlong(c.lent, c.v, t, knew(c.at))) { clash.push(told(`${x.id} ${col.id}`, c.lent!, t)); c.lent = undefined }
         const lent = c.lent ?? (what === 'theirs' && c.v ? c.own : undefined), past = knew(c.at) ? before(c) : c.past
         return lent && lent.v === t ? { v: t, at: r, own: lent, past } : { v: t, at: r, lent, past }
       }) }
@@ -345,7 +350,7 @@ export class GridWatch implements Watch {
     /** the texts of a line that is gone, in one that is there or a new one: each where it stood, else in the first empty cell */
     const fill = (at: Array<string>, l: NonNullable<Clash['line']>, ids: string[]): string[] => {
       const rest: string[] = []
-      for (const [id, v] of l) { const n = ids.indexOf(id); if (n < 0) rest.push(v); else if (!at[n].includes(v)) at[n] = at[n] ? `${at[n]} ${v}` : v }
+      for (const [id, v] of l) { const n = ids.indexOf(id); if (n < 0) rest.push(v); else if (!holds(v, at[n])) at[n] = at[n] ? `${at[n]} ${v}` : v }
       for (const v of rest) { const n = at.indexOf(''); if (n >= 0) at[n] = v; else at[at.length - 1] += ` ${v}` }
       return at
     }
@@ -368,10 +373,10 @@ export class GridWatch implements Watch {
     return [cells, own(this.rows), own(this.cols), this.out.slice(-20).map((o) => [o.id, [...o.was].map(([k, w]) => [k, [...w].slice(0, 6)]), o.own.r])]
   }
   /** (the names are those this was made with) */
-  load(_: Grid, saved: unknown): boolean {
+  load(_: Grid, saved: unknown, other = false): boolean {
     const [cells, rows, cols, out] = (Array.isArray(saved) ? saved : []).map((x) => (Array.isArray(x) ? x.filter(Array.isArray) : [])) as unknown[][][]
     const num = Number.isSafeInteger
-    for (const s of cells ?? []) { const c = !num(s[0]) || !num(s[1]) ? undefined : this.rows[s[0] as number]?.cells[s[1] as number], m = c && Mine.load(c.v, s.slice(2)); if (m) c.own = m }
+    for (const s of cells ?? []) { const c = !num(s[0]) || !num(s[1]) ? undefined : this.rows[s[0] as number]?.cells[s[1] as number], m = c && Mine.load(c.v, s.slice(2), other); if (m) c.own = m }
     const own = (l: Array<{ own?: Line }>, from: unknown[][] = []): void => { for (const s of from) { const x = num(s[0]) ? l[s[0] as number] : undefined, at = stamp(s[1]); if (x && at) x.own = { r: at } } }
     own(this.rows, rows); own(this.cols, cols)
     for (const [id, was, r] of out ?? []) {

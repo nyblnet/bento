@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// MY LETTERS IN A LINE SOMEBODY DELETED AND PUT BACK, who had not seen them. No DOM.
+// MY LETTERS IN A LINE SOMEBODY DELETED AND PUT BACK, who had not seen them. No DOM. (The rules, and which file
+// does what: ownwords.ts.)
+//
+// In this file, from the top: `Line`, a line with its letters; `lacksMine`, does it read as mine without what I typed last;
+// `OwnLetters`, asked before an arrival (`before`) and after it (`after`: what goes in now, what in a moment, what is to be told).
 //
 // Letters of several people in one line merge, each by itself. But a line that comes back (a deletion taken back, a join, a
 // cut) comes as it was on the copy that puts it back, and what others had typed in it meanwhile is not in it. Their own
@@ -10,7 +14,7 @@
 // Which letters are mine is in their names, so nothing is marked and nothing is kept but the names this person wrote under.
 
 import { tokenize } from './sync/crdt.ts'
-import { matchTokens, wholeAt } from './wordsin.ts'
+import { holds, matchTokens, wholeAt } from './wordsin.ts'
 
 export interface Line { html: string; toks: ReadonlyArray<{ id: string; t: string; d?: 1 | undefined }>; born: { line: string; letters: string }; /** I put it back in an earlier window: which letters of it are mine is not known any more, so all may be */ whole?: boolean }
 /** The document and its letters, as the session has them. */
@@ -67,6 +71,8 @@ function kept(l: Line, now: readonly string[]): string[] {
 export class OwnLetters {
   /** the names this person wrote under, and when: this window's, and those of the windows the file had before */
   private readonly names = new Map<string, number>()
+  /** …those among them that another browser's note named */
+  private readonly others = new Set<string>()
   private readonly actor: string
   private readonly view: LettersView
   private held = new Map<string, Line>()
@@ -76,20 +82,22 @@ export class OwnLetters {
   private owed = new Map<string, Line>()
   /** lines I deleted myself, as they were: put back, they have the text and no letters, and what of it is mine is known here */
   private own = new Map<string, Line>()
-  constructor(view: LettersView, actor: string, saved: unknown, now = Date.now()) {
+  constructor(view: LettersView, actor: string, saved: unknown, other = false, now = Date.now()) {
     this.view = view; this.actor = actor
     const { names, lines } = (saved && typeof saved === 'object' ? saved : {}) as { names?: unknown; lines?: unknown }
     if (Array.isArray(lines)) for (const id of lines.slice(-MOST)) { const html = typeof id === 'string' ? view.text(id) : undefined; if (html) this.own.set(id, { html, toks: [], born: { line: '', letters: '' }, whole: true }) }
-    if (Array.isArray(names)) for (const x of names.slice(-NAMES)) if (Array.isArray(x) && typeof x[0] === 'string' && /^[\w-]{1,40}$/.test(x[0]) && typeof x[1] === 'number' && x[1] <= now && now - x[1] < KEEP_MS) this.names.set(x[0], x[1])
+    if (Array.isArray(names)) for (const x of names.slice(-NAMES)) if (Array.isArray(x) && typeof x[0] === 'string' && /^[\w-]{1,40}$/.test(x[0]) && typeof x[1] === 'number' && x[1] <= now && now - x[1] < KEEP_MS) { this.names.set(x[0], x[1]); if (other || x[2]) this.others.add(x[0]) }
     this.names.delete(actor)
   }
+  /** May what this knows as this person's be somebody else's, from whom they have the file? */
+  get other(): boolean { return this.others.size > 0 }
   waits(id: string): boolean { return this.owed.has(id) }
   /** What waits for its turn goes in now: the document is about to be saved. */
   hurry(): Array<() => void> { return [...this.turns.values()].splice(0) }
   private turns = new Map<string, () => boolean>()
   /** For the person's own file. `wrote`: they did, in this window. */
-  save(wrote: boolean, now = Date.now()): { names?: Array<[string, number]>; lines?: string[] } {
-    const names = [...[...this.names].filter(([, t]) => now - t < KEEP_MS), ...(wrote ? [[this.actor, now] as [string, number]] : [])].slice(-NAMES)
+  save(wrote: boolean, now = Date.now()): { names?: Array<[string, number, 1?]>; lines?: string[] } {
+    const names = [...[...this.names].filter(([, t]) => now - t < KEEP_MS).map(([a, t]): [string, number, 1?] => (this.others.has(a) ? [a, t, 1] : [a, t])), ...(wrote ? [[this.actor, now] as [string, number]] : [])].slice(-NAMES)
     const lines = [...this.own.keys()].filter((id) => this.view.text(id) !== undefined && this.has(this.line(id))).slice(-MOST)
     return { ...(names.length && { names }), ...(lines.length && { lines }) }
   }
@@ -154,7 +162,7 @@ export class OwnLetters {
       if (text === l.html) continue
       // is every letter of mine in it, each in its place?
       const all = (x: string): boolean => {
-        if (l.whole) return x.includes(l.html)
+        if (l.whole) return !l.html || holds(l.html, x)
         // a run of mine, in one piece and as whole a word as it was: a "⟨1⟩" is not there because a "⟨10⟩" is
         const now = tokenize(x), at = new Map(kept(l, now).map((k, i) => [k, i])), had = l.toks.filter((k) => !k.d), own = had.map((k) => this.mine(k.id.split('.')[1]))
         const start = (toks: readonly string[], i: number): number => toks.slice(0, i).reduce((n, t) => n + t.length, 0)

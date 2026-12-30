@@ -67,9 +67,13 @@ export class ClashBar {
     const short = (x: string): string => (x.length > 80 ? `${x.slice(0, 80)}…` : x), one = (x: string): string => (x ? `“${short(x)}”` : t('(empty)'))
     const yours = (x: LostWords): string => one(this.says(x, x.mine))
     const theirs = (x: LostWords): string => { const now = this.h.place(x); return !now || now.says === undefined ? t('(deleted)') : one(this.says(x, now.says)) }
-    const text = l.length === 1
+    const all = (say: (x: LostWords) => string): string => l.slice(0, 3).map(say).join(', ') + (l.length > 3 ? ' …' : '')
+    // written in another browser: whoever reads this may have the file from the one who did
+    const text = l.some((x) => x.other)
+      ? l.length === 1 ? t('This copy had: {yours}; now it says: {theirs}.', { yours: yours(l[0]), theirs: theirs(l[0]) }) : t('In {n} places this copy had: {yours}; now it says: {theirs}.', { n: l.length, yours: all(yours), theirs: all(theirs) })
+      : l.length === 1
       ? t('Somebody else wrote in the same place at the same time, and theirs stands: {theirs}. You had written: {yours}.', { theirs: theirs(l[0]), yours: yours(l[0]) })
-      : t('Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.', { n: l.length, yours: l.slice(0, 3).map(yours).join(', ') + (l.length > 3 ? ' …' : '') })
+      : t('Somebody else wrote in the same places at the same time, and theirs stands. Places: {n}. You had written: {yours}.', { n: l.length, yours: all(yours) })
     if (this.bar?.isConnected && this.bar.firstElementChild?.textContent === text) return
     const bar = document.createElement('div')
     bar.className = 'sp-banner sp-clash'

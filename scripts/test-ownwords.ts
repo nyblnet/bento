@@ -3,13 +3,13 @@
 // Copyright (c) 2026 The Bento authors
 // WHAT SOMEBODY WROTE STANDS, OR THEY ARE TOLD, with two to four people at random, and it comes to rest.
 //
-//   node --no-warnings scripts/test-ownwords.ts [--lives N] [--from N] [--people N] [--loud]
+//   node --no-warnings scripts/test-ownwords.ts [--lives N] [--from N] [--people N] [--parts | --alone] [--loud]
 //
 // Tables, properties, titles, remarks, other names, templates, notes: values that travel whole. Everybody writes, deletes,
 // moves and takes back, is away for a while, closes the file and opens it again; then all are there. The record in
 // lib/own-people.ts says of every word who wrote it and who took it out having seen it. A word that is gone otherwise, and
 // whose writer was not told, is a loss (kernel/src/ownwords.ts, gridwords.ts; spaces/src/ownplaces.ts).
-import { errors, lots, Net, Person, Record, soon, WORD, wordsIn, pass } from './lib/own-people.ts'
+import { errors, find, lots, Net, Person, Record, soon, swap, words, wordsIn, pass } from './lib/own-people.ts'
 const { tableOf, writeTable } = await import('../spaces/src/model.ts') as any
 const { fieldByKey, propHtml } = await import('../spaces/src/fields.ts') as any
 const { putTemplate, makeTemplate, removeTemplate } = await import('../spaces/src/templates.ts') as any
@@ -18,6 +18,8 @@ let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 const arg = (n: string, d: number): number => { const i = process.argv.indexOf(n); return i > 0 ? Number(process.argv[i + 1]) : d }
 const LIVES = arg('--lives', 300), FROM = arg('--from', 1), PEOPLE = arg('--people', 0), LOUD = process.argv.includes('--loud')
+/** only words that are a part of others, or only such as are not; else half of the lives have the one, half the other */
+const PARTS = process.argv.includes('--parts'), ALONE = process.argv.includes('--alone')
 console.warn = () => {}
 const J = JSON.stringify
 
@@ -35,13 +37,13 @@ const base = (k: number): any => ({
 })
 
 export function life(seed: number, people = 2 + (seed % 3)): { put: number; wrong: string[]; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
-  let s = (seed * 7919 + 11) & 0x7fffffff, next = 1, ids = 0
+  let s = (seed * 7919 + 11) & 0x7fffffff, next = 0, ids = 0
   const rnd = (n: number): number => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 8) % n }
-  const pick = <T>(l: T[]): T => l[rnd(l.length)], word = (): string => `⟨${next++}⟩`, story: string[] = [], rec = new Record(), net = new Net()
+  const pick = <T>(l: T[]): T => l[rnd(l.length)], alone = ALONE || (!PARTS && !(seed & 2)), S = alone ? '' : ' ', one = words(alone, rnd), word = (of?: string, longer?: boolean): string => { next++; return one(of, longer) }, story: string[] = [], rec = new Record(), net = new Net()
   lots(seed)
   net.relay = !!(seed & 1)
   const first = base(seed)
-  net.people = Array.from({ length: people }, (_, i) => new Person(net, ['Ann', 'Bob', 'Cem', 'Dee'][i], first))
+  net.people = Array.from({ length: people }, (_, i) => new Person(net, ['Ada', 'Bob', 'Cem', 'Dee'][i], first))
   net.settle(rnd)
   const act = (p: Person): void => {
     const st = p.me().store, d = p.doc, pg = d.pages.find((x: any) => x.id === 'p0'), t = pg?.blocks.find((b: any) => b.id === 'tb'), k = rnd(100), before = wordsIn(d)
@@ -54,20 +56,23 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
     if (k >= 34) p.session.flush()
     const line = rnd(5) === 0 && pg?.blocks.filter((b: any) => b.type === 'p')
     if (!undo && line?.length) {
-      const b = pick(line as any[]), at = pg.blocks.indexOf(b), w = word(), j = rnd(8)
-      if (j < 5) { step(() => { const i = ([...b.html.matchAll(/[\u4e00-\u9fff]/g)][net.people.indexOf(p)]?.index ?? -1) + 1; b.html = `${b.html.slice(0, i)}${w}${b.html.slice(i)}` }); what = `types ${w} in the line ${b.id}` }
-      else if (j < 6) { step(() => { pg.blocks.splice(at + 1, 0, { id: `L${id()}`, type: 'p', html: `${w}${signs(++ids)}` }) }); what = `a line ${w} under ${b.id}` }
+      const b = pick(line as any[]), at = pg.blocks.indexOf(b), own = alone || rnd(2) ? undefined : find(b.html).find((x) => rec.wrote(x, p.name)), w = word(own, true), j = rnd(8)
+      // (letters more in a word of their own: two people in one word make one word of two, and nobody can say whose. And more, not
+      //  fewer: what somebody only took out of a line is not looked after, docs/DECISIONS.md)
+      if (j < 5 && own && w.includes(own)) { step(() => { b.html = swap(b.html, own, w) }); what = `makes ${own} ${w} in the line ${b.id}` }
+      else if (j < 5) { step(() => { const i = ([...b.html.matchAll(/[\u4e00-\u9fff]/g)][net.people.indexOf(p)]?.index ?? -1) + 1; b.html = `${b.html.slice(0, i)}${w}${S}${b.html.slice(i)}` }); what = `types ${w} in the line ${b.id}` }
+      else if (j < 6) { step(() => { pg.blocks.splice(at + 1, 0, { id: `L${id()}`, type: 'p', html: `${w}${S}${signs(++ids)}` }) }); what = `a line ${w} under ${b.id}` }
       else {
         p.session.flush()
-        if (j === 7 && at && pg.blocks[at - 1].type === 'p') { step(() => { pg.blocks[at - 1].html += b.html; pg.blocks.splice(at, 1) }); for (const x of String(b.html).match(WORD) ?? []) rec.joined.add(x); what = `joins ${b.id} to the line above, and takes it back` }
+        if (j === 7 && at && pg.blocks[at - 1].type === 'p') { step(() => { pg.blocks[at - 1].html += b.html; pg.blocks.splice(at, 1) }); for (const x of find(String(b.html))) rec.joined.add(x); what = `joins ${b.id} to the line above, and takes it back` }
         else { step(() => { pg.blocks.splice(at, 1) }); what = `deletes the line ${b.id}, and takes it back` }
         p.session.flush(); for (let i = rnd(6); i > 0; i--) net.step(rnd)
         p.me().store.undo()
       }
     }
     else if (k < 34 && t) grid((g) => {
-      const r = rnd(g.rows.length), c = rnd(g.rows[0].length), w = word(), old = g.rows[r][c]
-      g.rows[r][c] = rnd(3) ? w : rnd(2) ? `${old} ${w}` : `${w}${old}`; what = `types ${w} in cell ${r},${c} (was ${J(old).slice(0, 20)})`
+      const r = rnd(g.rows.length), c = rnd(g.rows[0].length), old = g.rows[r][c], was = alone || rnd(2) ? undefined : find(old)[0], w = word(was)
+      g.rows[r][c] = was ? swap(old, was, w) : rnd(3) ? w : rnd(2) ? `${old} ${w}` : `${w}${S}${old}`; what = `types ${w} in cell ${r},${c} (was ${J(old).slice(0, 20)})`
       if (rnd(4) === 0) g.rows[r][c] = '', what = `empties cell ${r},${c} (was ${J(old).slice(0, 20)})`
     })
     else if (k < 42 && t) grid((g) => { const row = g.rows[0].map(() => ''), w = word(); if (rnd(3)) row[rnd(row.length)] = w; const at = rnd(3) ? g.rows.length : rnd(g.rows.length + 1); g.rows.splice(at, 0, row); what = `puts in a row at ${at} ${J(row)}` })
@@ -75,8 +80,8 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
     else if (k < 48 && t) grid((g) => { const at = rnd(g.rows[0].length + 1); for (const r of g.rows) r.splice(at, 0, ''); g.cols.splice(at, 0, 1); g.colAlign.splice(at, 0, ''); what = `puts in a column at ${at}` })
     else if (k < 49 && t) grid((g) => { if (g.rows[0].length < 2) return; const at = rnd(g.rows[0].length); for (const r of g.rows) r.splice(at, 1); g.cols.splice(at, 1); g.colAlign.splice(at, 1); what = `deletes column ${at}` })
     else if (k < 52 && t) grid((g) => { const [r] = g.rows.splice(rnd(g.rows.length), 1), at = rnd(g.rows.length + 1); g.rows.splice(at, 0, r); what = `moves row ${J(r).slice(0, 40)} to ${at}` })
-    else if (k < 58) { const b = pg.blocks.find((x: any) => x.id === 'pr'), w = word(); if (b) { step(() => { b.value = w; b.html = propHtml(fieldByKey(d, 'project'), w) }); what = `the property is ${w}` } }
-    else if (k < 64) { const w = word(), at = pick([pg, d]); step(() => { at.title = rnd(2) ? w : `${at.title}${w}` }, 'doc'); what = `a title has ${w}` }
+    else if (k < 58) { const b = pg.blocks.find((x: any) => x.id === 'pr'), w = word(alone ? undefined : b?.value); if (b) { step(() => { b.value = w; b.html = propHtml(fieldByKey(d, 'project'), w) }); what = `the property is ${w}` } }
+    else if (k < 64) { const w = word(), at = pick([pg, d]); step(() => { at.title = rnd(2) ? w : `${at.title}${S}${w}` }, 'doc'); what = `a title has ${w}` }
     else if (k < 67) { const b = pg.blocks.find((x: any) => x.id === 'im'), w = word(); if (b) { step(() => { b.caption = w }); what = `the caption is ${w}` } }
     else if (k < 72) { const h = host(), w = word(); step(() => { h.comments = [...(h.comments ?? []), { id: id(), author: p.name, at: 't', text: w }] }); what = `remarks ${w} on ${h.id}` }
     else if (k < 76) { const h = host(), c = pick(h.comments ?? []) as any, w = word(); if (c) { step(() => { h.comments = h.comments.map((x: any) => (x === c ? { ...x, replies: [...(x.replies ?? []), { id: id(), author: p.name, at: 't', text: w }] } : x)) }); what = `replies ${w} to ${c.id}` } }
@@ -113,11 +118,11 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
   // then one who was told puts theirs back (the notice's button), and that stands for everybody
   const p = net.people.find((x) => x.told.some((l) => l.k && x.session.lostNow(l)))
   if (p) {
-    const open = p.told.filter((l) => l.k && WORD.test(String(l.mine)) && !(WORD.lastIndex = 0) && !JSON.stringify(p.session.lostNow(l)?.says ?? '').includes(JSON.stringify(l.mine).slice(1, -1))), latest = [...new Map(open.map((l) => [`${l.node} ${l.k} ${l.part}`, l])).values()], count = net.people.map((x) => x.told.length)
+    const open = p.told.filter((l) => { const w = find(String(l.mine)), there = l.k ? find(String(p.session.lostNow(l)?.says ?? '')) : w; return w.length && !w.every((x) => there.includes(x)) }), latest = [...new Map(open.map((l) => [`${l.node} ${l.k} ${l.part}`, l])).values()], count = net.people.map((x) => x.told.length)
     let back: any[] = []
     p.me().store.commit(() => { back = p.session.mendWords(latest) }, { scope: 'doc' }); p.session.flush(); soon()
     if (net.settle(rnd) < 0) wrong.push('put back, it does not come to rest')
-    const now = wordsIn(net.people[0].doc), gone = back.flatMap((l) => String(l.mine).match(WORD) ?? []).filter((w) => !now.has(w) && !rec.takenOut(w, p.name)) // (somebody had read it and taken it out, and that was still on its way)
+    const now = wordsIn(net.people[0].doc), gone = back.flatMap((l) => find(String(l.mine))).filter((w) => !now.has(w) && !rec.takenOut(w, p.name)) // (somebody had read it and taken it out, and that was still on its way)
     if (gone.length) wrong.push(`put back, and not there: ${gone}`)
     if (new Set(net.people.map((x) => x.body())).size > 1) wrong.push('put back, and the copies differ')
     if (net.people.some((x, i) => x.told.length > count[i] && x === p)) wrong.push('put back, and told again')
@@ -125,7 +130,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
   }
   if (LOUD) for (const p of net.people) story.push(`   ${p.name} is told ${J(p.told.map((l) => [l.mine, l.theirs]))}`)
   story.push(J(net.people[0].doc.pages.find((x: any) => x.id === 'p0')))
-  return { wrong, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next - 1, story, edits: net.edits - sent, frames }
+  return { wrong, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next, story, edits: net.edits - sent, frames }
 }
 
 /** People who type at the same time, letter by letter, each into cells of their own, and put a row in: every letter is there. */
@@ -172,7 +177,7 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
   let put = 0, told = 0, idle = 0, words = 0, most = 0
   for (let i = 0; i < LIVES; i++) {
     let r
-    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, wrong: [`throws ${String(e).slice(0, 200)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
+    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
     put += r.put; told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits)
     for (const w of r.wrong) { const k = w.replace(/:.*|⟨.*/, ''); kinds.set(k, (kinds.get(k) ?? 0) + 1) }
     if (r.wrong.length) bad.push(`life ${FROM + i}: ${r.wrong.join('; ')}${LOUD ? `\n      ${r.story.join('\n      ')}` : ''}`)
@@ -185,4 +190,3 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
   console.log(`\n${checks - failures}/${checks} checks passed`)
   process.exit(failures ? 1 : 0)
 }
-void WORD

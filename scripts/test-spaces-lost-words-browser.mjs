@@ -239,6 +239,19 @@ try {
     await who.keyboard.press('Escape'); await who.evaluate(() => window.bento.undo()); await wait(1000)
     ok((await html(A)).some((h) => h.endsWith(`,${theirs}`)) && (await html(A)).join('|') === (await html(B)).join('|'), 'one ⌘Z takes that back')
   })
+  await row('the file is opened in another browser', async (w) => {
+    const { A, B } = w
+    cut('b'); await cellOf(B, 3, 'HERS'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    const saved = file(await now(B)); await B.close({ runBeforeUnload: false })
+    cut('d'); const c = await context('d'), D = await open(c, saved); w.B = D
+    for (const x of ['q', 'r', 'his']) await cellOf(A, 3, x)
+    await del(A, 'b2'); await together(A, D); await wait(900)
+    ok((await clash(D)).startsWith('This copy had: “HERS”; now it says: “his”.') && /Show.*Put mine back.*OK/.test(await clash(D)), `whoever sits there is told what the copy had, not what they had written (${await clash(D)})`)
+    ok(/1 line\(s\) that had been written in here/.test(await bar(D)) && /MINE/.test(await bar(D)), `and so of a line that was deleted (${(await bar(D)).slice(0, 120)})`)
+    await answer(D, 'Put mine back'); await wait(1200)
+    ok((await html(A)).some((h) => h.endsWith(',HERS')) && !(await clash(D)), 'put back, it stands for both')
+    await c.close()
+  })
   await row('many places, one notice', async ({ A, B }) => {
     for (const [p, w] of [[A, 'his'], [B, 'HERS']]) { if (p === A) { cut('a'); cut('b') } for (const i of [0, 1, 2, 3]) await cellOf(p, i, `${w}${i}`) }
     await write(A, 'b1', ' m'); await together(A, B); await wait(900)

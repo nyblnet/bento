@@ -40,11 +40,31 @@ const { SyncSession } = await import('../../spaces/src/sync/session.ts')
 const { wordsOf } = await import('../../spaces/src/lostwords.ts')
 
 const C = <T>(v: T): T => JSON.parse(JSON.stringify(v))
-/** the words of a space: a number between two signs, so that each is found once and is a part of no other */
-export const WORD = /⟨\d+⟩/g
+/** The words of a space, each there once. Either a number between two signs, which is a part of no other, wherever it is put; or
+ *  such as people write, many of them a part of others ("7" and "17", "No" and "Not decided", "Ann" and "Anna"), always with a
+ *  space around them. No one of these is a whole word of another, or nobody could say which of the two stands somewhere. */
+const TENS = ['7', '8', '9'], MORE = TENS.flatMap((a) => ['17', ...TENS].map((b) => a + b)), PLAIN = [...new Set([...TENS, '17', '18', '19', '70', '80', '90', ...MORE, ...MORE.map((x) => `1${x}`).filter((x) => x.length < 4),
+  ...'No Nor Nora Norah North Northern Nothing Ann Anna Annas Annabel Anne Annex Yes Yesterday Mai Maier Maiers Über Überall Plan Planet Planets ok okay book books bookshop bookshops in inn inner dinner rain train trains art part parts party'.split(' '), 'Not decided'])]
+const plain = new Set(PLAIN)
+/** those words in a text: whole ones */
+export const find = (text: string): string[] => (text.match(/⟨\d+⟩|Not decided(?![A-Za-zÄÖÜäöüß0-9])|[A-Za-zÄÖÜäöüß0-9]+/g) ?? []).filter((w) => w[0] === '⟨' || plain.has(w))
+/** a life's words, in an order of its own; `alone`: those between signs. `of`: one that `of` is a part of, or that is a part of `of`,
+ *  if one is left: what is there when somebody types a letter more, or takes one away */
+export function words(alone: boolean, rnd: (n: number) => number): (of?: string, longer?: boolean) => string {
+  const l = PLAIN.slice()
+  let n = 0
+  return (of, longer) => {
+    const near = of && !alone ? l.filter((w) => w.includes(of) || (!longer && of.includes(w))) : []
+    const w = alone || !l.length ? `⟨${++n}⟩` : near.length ? near[rnd(near.length)] : l[rnd(l.length)]
+    if (l.includes(w)) l.splice(l.indexOf(w), 1)
+    return w
+  }
+}
+/** `was`, a whole word in `text`, is `w` now */
+export const swap = (text: string, was: string, w: string): string => text.replace(new RegExp(`(?<![A-Za-zÄÖÜäöüß0-9])${was}(?![A-Za-zÄÖÜäöüß0-9])`), w)
 
 export class Person {
-  store: any; session: any; name: string; net: Net; away = false; told: any[] = []; gone = ''; send: ((f: any) => void) | null = null
+  store: any; session: any; name: string; net: Net; away = false; told: any[] = []; gone = new Set<string>(); send: ((f: any) => void) | null = null
   constructor(net: Net, name: string, file: any) { this.net = net; this.name = name; this.open(file) }
   private stood = new Map<string, string[]>()
   /** what the app does now it does on this person's page: what a page remembers is theirs */
@@ -54,7 +74,7 @@ export class Person {
     this.store = new Store(C(file)); this.session = new SyncSession(this.store)
     this.session.onWordsLost = (l: any[]) => { this.told.push(...l) }
     // a line that came back without letters of theirs: the page tells them what they had written (editor.ts)
-    this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: (wordsOf(m.letters).join(' ').match(/\d+/g) ?? []).map((w) => `⟨${w}⟩`).filter((w) => !(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
+    this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: find(wordsOf(m.letters).join(' ')).filter((w) => !find(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
     this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
   }
   nodes(): Map<string, string> { return new Map(this.doc.pages.flatMap((p: any) => [[p.id, JSON.stringify({ ...p, blocks: 0 })], ...p.blocks.map((b: any) => [b.id, JSON.stringify(b)])])) }
@@ -92,7 +112,7 @@ export class Net {
     p.me().send?.(f); soon(); pass(5)
     // a line or a page that goes is told of by the page itself, with the words in it (test-spaces-lost-words-browser.mjs)
     const left = p.nodes()
-    for (const [id, says] of nodes) if (!left.has(id)) p.gone += says
+    for (const [id, says] of nodes) if (!left.has(id)) for (const w of find(says)) p.gone.add(w)
     return true
   }
   /** Everybody is there and hears everything. How many frames that took; -1: it does not end. */
@@ -107,10 +127,14 @@ export class Net {
   }
 }
 
+/** what no person types */
+const NAMES = new Set(['id', 'key', 'type', 'at', 'author', 'docId', 'format', 'home', 'created', 'modified'])
 /** Every word there is, and how often. */
 export function wordsIn(doc: any): Map<string, number> {
   const { collab: _c, trail: _t, revisions: _r, ...rest } = doc, n = new Map<string, number>()
-  const add = (v: unknown): void => { for (const w of JSON.stringify(v ?? '').match(WORD) ?? []) n.set(w, (n.get(w) ?? 0) + 1) }
+  const add = (v: unknown, k = ''): void => {
+    if (typeof v === 'string') { if (!NAMES.has(k)) for (const w of find(v)) n.set(w, (n.get(w) ?? 0) + 1) } else if (v && typeof v === 'object') for (const [i, x] of Object.entries(v)) add(x, i)
+  }
   for (const p of rest.pages) {
     const { blocks, ...head } = p; add(head)
     // a table and a property say their words a second time in `html`
@@ -120,7 +144,7 @@ export function wordsIn(doc: any): Map<string, number> {
   return n
 }
 
-const homeOf = (doc: any, w: string): string => { for (const p of doc.pages) { for (const b of p.blocks) if (JSON.stringify(b).includes(w)) return b.id; if (JSON.stringify({ ...p, blocks: 0 }).includes(w)) return p.id } return '' }
+const homeOf = (doc: any, w: string): string => { for (const p of doc.pages) { for (const b of p.blocks) if (find(JSON.stringify(b)).includes(w)) return b.id; if (find(JSON.stringify({ ...p, blocks: 0 })).includes(w)) return p.id } return '' }
 
 /**
  * The rule, told without a word of the app's: what somebody wrote is there in the end, once. Or it was taken out by somebody
@@ -132,6 +156,7 @@ export class Record {
   /** the line, or the page, each word was written in */
   private home = new Map<string, string>()
   wrong: string[] = []
+  wrote(w: string, name: string): boolean { return this.by.get(w) === name }
   /** Words of a line somebody joined to the one above and took back. Whoever deletes and restores that one in between puts it
    *  back with them, and so they stand twice: two people who undo in one place at once. Nothing is lost. */
   joined = new Set<string>()
@@ -150,7 +175,7 @@ export class Record {
   /** `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
   end(people: Person[]): { lost: string[]; twice: string[]; told: number; idle: number; with: number } {
     const doc = wordsIn(people[0].doc), said = new Map<string, Set<string>>()
-    for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => String(l.mine).match(WORD) ?? [])]))
+    for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => find(String(l.mine)))]))
     // whoever wrote on in it, with the word before them, is told of the whole
     const told2 = new Set([...said.values()].flatMap((x) => [...x]))
     const lost: string[] = [], twice: string[] = []
@@ -160,7 +185,7 @@ export class Record {
       const n = doc.get(w) ?? 0
       if (n > 1 && !this.joined.has(w)) twice.push(w)
       if (said.get(by)!.has(w)) { told++; if (n) idle++ }
-      if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.includes(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else lost.push(`${w} of ${by}`) }
+      if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.has(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else lost.push(`${w} of ${by}`) }
     }
     return { lost, twice, told, idle, with: gone }
   }

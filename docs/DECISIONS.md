@@ -25513,8 +25513,13 @@ Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was tol
 - **"Are my words in there?" is asked of whole words, at the start or the end of a text** (`kernel/src/wordsin.ts`), or of letters by their
   names. A "5" is in no "15". A notice goes only when exactly what its person wrote stands there again, or they wrote there themselves.
 - **A remark's tick is a place of its own:** who ticks a remark has not written it.
+- **"You had written" only in the browser where it was written.** The note holds a mark of the browser it was made in (`collab.own.by`: a
+  number drawn once and kept there, mixed with the document's id, so that two files do not show that one browser made both). Opened in
+  another, words are put back all the same, since nobody meant to take them out; the notice then says what this copy had and what it says
+  now, with the same buttons. So it is true for the same person at another computer and for somebody the file was sent to. What is
+  written there from then on is theirs. The notice about deleted lines does the same.
 - **Known:** undo in a line that somebody put back anew in between can mix two words (one of 15,000 random lives at dd5af9dcf: seed 6001251 of
-  `scripts/test-ownwords.ts` as it was there; seed 1204773 as it is now).
+  `scripts/test-ownwords.ts` as it was there; seeds 1204773, and 10778 with `--parts`, as it is now).
 
 ## 2026-12-30 — bento.page: the new pages are held until launch day
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// Is one text a part of another? A "5" is in no "15", and an "ok" in no "book". No DOM.
+// IS ONE TEXT A PART OF ANOTHER? As people read it: a "5" is in no "15", and an "ok" in no "book". No DOM. (Which file does
+// what: ownwords.ts.) `holds`: anywhere; `wroteOn`: at the start or the end; `matchTokens`: which letters of one are still in the other.
 
 /** A letter of a word. Not in a script that puts no space between words: there a letter stands by itself. */
 export const inWord = (c: string | undefined): boolean => !!c && /^[\p{L}\p{M}\p{N}_'’]$/u.test(c) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(c)
