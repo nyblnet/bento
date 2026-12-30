@@ -301,17 +301,6 @@ export class Store {
   get undoDepth(): number { return this.undoStack.length }
   get undoBytes(): number { return this.bytes }
 
-  /** Every item JSON undo and redo could bring back, handed to `fn` one at a
-   *  time: what a save asks before it drops a picture nothing names
-   *  (images.ts pruneAssets), so ⌘Z after a save still finds it. */
-  eachInHistory(fn: (json: string) => void): void {
-    for (const step of [...this.undoStack, ...this.redoStack]) {
-      if (step.t === 'items') {
-        for (const side of [step.before, step.after]) for (const v of Object.values(side)) if (v) fn(v)
-      } else if (step.t === 'doc') for (const p of step.stash.values()) fn(JSON.stringify(p.shapes))
-    }
-  }
-
   // ───────────────────────────────────────────────────────────── changes
 
   private shadowOf(page: Page): Map<string, string> {
@@ -836,6 +825,9 @@ export class Store {
    *  look at it. False when refused. */
   replaceDoc(doc: DrawDoc): boolean {
     if (frozenBy(doc)) return false
+    // In a shared drawing the pictures there are stay, as a colleague may still use one that `doc`
+    // lacks. The file has only those that something names (images.ts).
+    if (this.doc.collab?.on) for (const k of ['assets', 'blobs'] as const) if (this.doc[k]) Object.assign(doc, { [k]: { ...this.doc[k], ...doc[k] } })
     this.doc = doc
     this.reshadow()
     this.undoStack = []

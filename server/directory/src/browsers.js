@@ -100,7 +100,7 @@
 //   that does not read is an error: nothing is countersigned under it.
 // - While an incident record is OPEN, a new browser enrolment is refused
 //   (503 incident), and so is the challenge for one, so nobody is asked for a
-//   passkey that cannot work: INCIDENT_ENROL below, the maintainer's call (D1).
+//   passkey that cannot work: INCIDENT_ENROL below (D1).
 // - A revoked certificate's status says why (`by`): `incident` (the lever,
 //   with the incident's id), `signout` (sign out everywhere) or `member` (its
 //   passkey was removed, suspended or re-added since the ceremony).
@@ -110,6 +110,7 @@
 // key in the same request as a new ceremony (bento/home retires it by its own
 // request instead, retire.js); the mail for a new browser.
 
+import { COUNT_ONLY, oweFirst } from './backup.js'
 import { parseDeviceCert, buildWatt, verifyWren, CEREMONY_CAP_MS, WATT_MAX_MS } from '../../../kernel/src/devices.ts'
 import { b64uDec, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { parseRos, verifyRosterChain, verifyWout } from '../../../kernel/src/roster.ts'
@@ -127,14 +128,13 @@ import { floor } from './floor.js'
 import { checkinSeals } from './pqseal.js'
 
 /**
- * D1, THE MAINTAINER'S CALL (security's ruling on #957): while any incident
- * record is open, is a new browser enrolment refused? 'refuse' (the lead's
- * recommendation, built and the default until the maintainer rules) answers
- * 503 {error: 'incident'} to the enrolment and to its challenge, before the
- * challenge is opened, so nothing is stored or countersigned and the
+ * D1 (security's ruling on #957): while any incident
+ * record is open, is a new browser enrolment refused? 'refuse' (the
+ * maintainer's ruling, confirmed 2026-12-28) answers 503 {error: 'incident'}
+ * to the enrolment and to its challenge, before the challenge is opened, so nothing is stored or countersigned and the
  * challenge is left. 'allow' enrols as before the lever existed.
  */
-export const INCIDENT_ENROL = 'refuse' // 'refuse' | 'allow': D1 awaits the maintainer's ruling
+export const INCIDENT_ENROL = 'refuse' // 'refuse' | 'allow'
 
 const DAY = 86_400_000
 
@@ -478,8 +478,30 @@ async function chainFrom(s, pin) {
 async function storeCount(s, pub, before, count) {
   const rec = await s.get(`pk:${pub}`)
   if (!rec || rec.signCount !== before) return false
-  await s.put(`pk:${pub}`, { ...rec, signCount: count })
+  await s.put(`pk:${pub}`, { ...rec, signCount: count }, COUNT_ONLY)
   return true
+}
+
+/**
+ * What a person is told about their own passkeys, and only in the answer to a
+ * sign-in one of them just proved (maintainer, 2026-12-28): every passkey on the
+ * account now, with its credential id (so a new one is not offered to a device
+ * that has one), when it was added and from where, in the three words the mails
+ * use. A record without a date or a word answers null, never a guess. The
+ * public roster answer has none of this.
+ */
+export const OWN_HOW = Object.freeze(['setup', 'browser', 'app']) // the keys of roster.js HOW, which the mails read
+async function ownPasskeys(s, head) {
+  const list = []
+  for (const m of head.members) {
+    if (m.kind !== 'pk') continue
+    const r = await s.get(`pk:${m.pub}`)
+    list.push({
+      pub: m.pub, credId: typeof r?.credId === 'string' ? r.credId : null,
+      addedAt: Number.isSafeInteger(r?.addedAt) ? r.addedAt : null, how: OWN_HOW.includes(r?.how) ? r.how : null,
+    })
+  }
+  return list
 }
 
 /** The credential `credId` as a live, unsuspended passkey member of `head`, with its record; or the refusal. */
@@ -502,6 +524,7 @@ async function liveMember(s, head, credId) {
 async function signOutAll(obj, head, { signedAt, now, by, origin, co }, h) {
   const s = obj.state.storage
   const at = now // the cut-off is when the sign-out is accepted (security's D3 on #953)
+  await oweFirst(obj)
   await s.put('signoutAt', Math.max(at, (await s.get('signoutAt')) ?? 0))
   let n = 0
   for (const [key, rec] of await s.list({ prefix: 'wd:' })) {
@@ -600,6 +623,7 @@ export async function browserOp(obj, a, now, h) {
     if (!v.ok) return out(403, { error: 'assertion' })
     const certHash = await sha256b64u(a.text)
     const ob = a.rq === HOME_ORIGIN ? 1 : 0
+    await oweFirst(obj) // the backup's list, best effort: a sign-in never waits for it
     // the countersign first: without the key nothing is stored, the counter included
     const w = await countersign(obj.env, { certHash, ob, mb: await mailbox(s), ceremonyAt: c.ceremonyAt, now })
     if (!rec || !(await storeCount(s, pub, rec.signCount, v.value.signCount))) return out(403, { error: 'assertion' })
@@ -631,7 +655,7 @@ export async function browserOp(obj, a, now, h) {
     // the post-quantum seals (pqseal.js), only while PQ_SEALS is on: over the WHOLE chain from seq 0 and this watt.,
     // made before anything is stored, so a seal key that is missing or broken renews nothing
     const pq = await checkinSeals(obj.env, [...(await s.list({ prefix: 'link:' })).values()].map((l) => l.rip), w.text)
-    await s.put(`wd:${a.devicePub}`, { ...rec, renewedAt: now })
+    await s.put(`wd:${a.devicePub}`, { ...rec, renewedAt: now }, COUNT_ONLY)
     return out(200, { watt: w.text, wattSig: w.sig, signer: rec.signer, assertion: rec.assertion, roster: await chainFrom(s, a.pin), ...(pq ? { pq } : {}) })
   }
 
@@ -670,7 +694,7 @@ export async function browserOp(obj, a, now, h) {
     })
     if (!v.ok) return out(400, { error: `assertion-${v.reason}` })
     if (!(await storeCount(s, who.pub, who.rec.signCount, v.value.signCount))) return out(400, { error: 'assertion-sign-count' })
-    return out(200, { address: (await parseRos(head.ros)).value.address })
+    return out(200, { address: (await parseRos(head.ros)).value.address, passkeys: await ownPasskeys(s, head) })
   }
 
   if (a.op === 'browserSignout') {

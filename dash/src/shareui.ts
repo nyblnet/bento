@@ -29,21 +29,27 @@ import { t } from './i18n.ts'
 import { ICONS, menuLabel } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession, Peer } from './sync/session.ts'
-import { sharingOn, onlineTransport, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
-import { offlineEnabled } from '../../kernel/src/net.ts'
+import { sharingOn, onlineTransport, resetHere, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
+import { ownCopy } from './sync/keys.ts'
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 import { lsGet, lsSet } from '../../kernel/src/storage.ts'
 import { safeColor } from './color.ts'
+import { PresenceToasts } from './sync/presence.ts'
 
 export interface ShareUiHost {
   store: Store
   session: SyncSession
+  /** is the file on disk behind the screen? */
+  unsaved?(): boolean
   /** a transient message the reader must not miss */
-  toast(msg: string): void
+  toast(msg: string, stands?: boolean): void
   /** write a copy for someone else (share.ts builds it) */
   shareCopy(kind: ShareKind): Promise<void>
   /** go to the sheet a collaborator is on */
   goToSheet(id: string): void
+  /** follow a collaborator — their sheet and cell, until you move (presenceui.ts) */
+  follow?(actor: string): void
 }
 
 export type ShareState = 'offline' | 'viewer' | 'live' | 'connecting' | 'off'
@@ -64,7 +70,8 @@ export class ShareUi {
   readonly wrap: HTMLElement
   private btn: HTMLButtonElement
   private pop: HTMLElement
-  private known = new Map<string, string>()
+  /** join / leave, said once per real arrival — never per heartbeat flap */
+  private announcer: PresenceToasts
   private watched: unknown = null
 
   constructor(host: ShareUiHost) {
@@ -77,6 +84,8 @@ export class ShareUi {
     this.btn.innerHTML = `${ICONS.share}<span class="dx-share-lab"></span><span class="dx-share-n"></span>`
     this.pop = el('div', 'dx-menu dx-share-pop')
     this.wrap.append(this.btn, this.pop)
+    // (switched here or in another tab; one that was opened under it joins when it is off)
+    onOfflineSwitch((offline) => { if (offline) this.sync(); else this.tryJoin() })
     this.btn.addEventListener('click', (e) => {
       e.stopPropagation()
       const opening = !this.wrap.classList.contains('open')
@@ -88,7 +97,17 @@ export class ShareUi {
       if (opening) this.render()
       this.wrap.classList.toggle('open', opening)
     })
+    this.announcer = new PresenceToasts({
+      toast: (kind, name) => host.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
+    })
     host.session.onPeers(() => this.onPeersChanged())
+    // another workbook on screen: join ITS room if it arrived shared, as on opening
+    host.session.onAttach = () => this.tryJoin()
+    host.session.onShared = () => void this.goLive()
+    host.session.onReset = (own) => {
+      this.sync()
+      host.toast(this.resetText(own), true) // (it has to be read: nothing takes its place. The menu says it too)
+    }
     this.sync()
   }
 
@@ -140,16 +159,15 @@ export class ShareUi {
     }
   }
 
-  /** Arrivals and departures, quiet past a crowd (a busy room's join storm). */
+  /**
+   * Arrivals and departures, quiet past a crowd (a busy room's join storm) —
+   * and quiet through a FLAP: a hidden tab beats late, is swept, and is back
+   * on the next beat, which is not somebody leaving (PresenceToasts).
+   */
   onPeersChanged(): void {
     this.sync()
     if (this.wrap.classList.contains('open')) this.render()
-    const now = new Map(this.peers().map((p) => [p.actor, p.name]))
-    if (now.size <= 8) {
-      for (const [actor, name] of now) if (!this.known.has(actor)) this.host.toast(t('{name} joined', { name }))
-      for (const [actor, name] of this.known) if (!now.has(actor)) this.host.toast(t('{name} left', { name }))
-    }
-    this.known = now
+    this.announcer.update(this.peers())
   }
 
   /** This device's identity in the room: the key it signs with, and its role. */
@@ -222,7 +240,11 @@ export class ShareUi {
         const where = [this.roleLabel(p.role), sheet ? sheet.name : ''].filter(Boolean).join(' · ')
         if (where) item.append(el('span', 'dx-pwhere', where))
         if (p.pub) item.title = `${t('Key-verified identity')} · ${fingerprint(p.pub)}`
-        item.addEventListener('click', () => { this.close(); if (sheet) this.host.goToSheet(sheet.id) })
+        item.addEventListener('click', () => {
+          this.close()
+          if (this.host.follow) this.host.follow(p.actor)
+          else if (sheet) this.host.goToSheet(sheet.id)
+        })
         // Remove is the OWNER's: a signed revocation of ONE device key.
         const c = collabOf(doc)
         if (iAmOwner && p.pub && p.pub !== c?.owner) {
@@ -268,7 +290,7 @@ export class ShareUi {
       status.classList.add('ok')
       status.textContent = `● ${t('Following — view only')}`
     } else {
-      status.textContent = `○ ${t('Not live — turns on when you share')}`
+      status.textContent = `○ ${sharingOn(this.host.store) ? t('Not connected') : t('Not live — turns on when you share')}`
     }
     pop.append(status)
 
@@ -280,7 +302,12 @@ export class ShareUi {
     if (st === 'off') {
       pop.append(el('div', 'dx-pnote', peers.length
         ? t('These windows are on this computer. Start a session to work with someone elsewhere.')
-        : t('Nothing leaves this file until you start a session.')))
+        // Only true of a workbook that is not shared. One that is (its access
+        // was just reset, or offline mode turned off) joins on its next opening.
+        : resetHere(this.host.store) ? this.resetText(ownCopy(collabOf(this.host.store.doc)!))
+        : sharingOn(this.host.store)
+          ? t('This workbook is shared, but this window is not connected. Its file connects when it is opened.')
+          : t('Nothing leaves this file until you start a session.')))
     }
 
     pop.append(el('div', 'dx-share-label', t('Share a copy')))
@@ -295,9 +322,9 @@ export class ShareUi {
     pop.append(el('div', 'dx-menu-sep'))
     if (st === 'off') {
       pop.append(this.action(ICONS.broadcast, t('Go live'),
-        t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
+        t('Connect to the live session without saving a new copy. Copies shared from this menu meet you there.'), () => {
           this.close()
-          void this.goLive().then(() => this.host.toast(t('Live — send someone the file to bring them in')))
+          this.goLiveNow()
         }, 'golive'))
     } else {
       pop.append(this.action(ICONS.stop, t('Stop sharing'), t('This copy goes offline; the others carry on'), () => {
@@ -317,7 +344,9 @@ export class ShareUi {
           this.close()
           void rotateKeys(this.host.session, store).then(() => {
             this.sync()
-            this.host.toast(t('Access reset — only copies saved from now on can join'))
+            this.host.toast(sharingOn(store)
+              ? t('Access reset — only copies saved from now on can join')
+              : t('Access reset — this workbook has new keys. It is not shared.'))
           })
         }, 'reset')
       reset.classList.add('dx-paction-danger')
@@ -338,13 +367,46 @@ export class ShareUi {
     return b
   }
 
-  /** Turn the live session on (idempotent). Sharing a live copy calls it first. */
-  async goLive(): Promise<void> {
-    if (offlineEnabled()) return
+  /**
+   * Why the menu's "Go live" is not offered right now — '' when it is. The
+   * same three tests `render` makes before it adds the row (offline mode, a
+   * copy that cannot write, a session already on), so the command palette
+   * greys exactly when the menu leaves the row out.
+   */
+  goLiveRefusal(): string {
+    const st = this.state()
+    if (st === 'offline') return t('Offline mode is on — nothing leaves this computer.')
+    if (!canWrite(this.host.store.doc)) return t('This is a view-only copy — it follows the live session but can’t change this workbook.')
+    if (st !== 'off') return t('This workbook is already live.')
+    return ''
+  }
+
+  /** The menu's "Go live" row: on, then say so. The palette calls this too. */
+  goLiveNow(): void {
+    if (this.goLiveRefusal()) return
+    // The file on disk may still say it is not shared, or hold keys that were
+    // reset since, and a copy of THAT joins nothing: say to save first.
+    const behind = collabOf(this.host.store.doc)?.on !== true || !!this.host.unsaved?.()
+    void this.goLive().then((live) => live && this.host.toast(behind
+      ? t('Live — save this workbook, then send someone the file to bring them in')
+      : t('Live — send someone the file to bring them in')))
+  }
+
+  /** Turn the live session on (idempotent). Sharing a live copy calls it first, and writes none when this says no: the copy
+   *  would have keys that nobody meets anybody with. Why is said here. */
+  async goLive(): Promise<boolean> {
+    if (offlineEnabled()) { this.host.toast(t('Offline mode is on — nothing leaves this computer.')); return false }
+    if (this.host.session.staysOff(true)) return false // (and it said why)
     this.host.session.enableSharing()
     await startSharing(this.host.session, this.host.store)
     this.watchStatus()
     this.sync()
+    return sharingOn(this.host.store)
+  }
+  /** the words of every Bento app */
+  private resetText(own: boolean): string {
+    return own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') })
+      : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.')
   }
 
   /**
@@ -354,7 +416,9 @@ export class ShareUi {
    */
   tryJoin(): void {
     const s = this.host.session
-    if (sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) joinFromDoc(s, this.host.store)
+    if (sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) {
+      joinFromDoc(s, this.host.store)
+    }
     this.watchStatus()
     this.sync()
   }

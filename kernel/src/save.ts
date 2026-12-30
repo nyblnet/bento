@@ -10,6 +10,7 @@
 import type { KernelDoc } from './doc.ts'
 import { appConfig } from './app.ts'
 import { sharedStorageOrigin } from './net.ts'
+import { OPEN_LIMIT_MS, openLimit } from './openlimit.ts'
 
 const DATA_BLOCK_ID = 'bento-doc'
 // Split so the literal never appears in the bundle (it would terminate the
@@ -1093,23 +1094,31 @@ export function downloadFile(html: string, name: string) {
 const HANDLE_DB = 'bento-handles'
 const HANDLE_STORE = 'handles'
 
-function handleDb(): Promise<IDBDatabase> {
+function handleDb(ms: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(HANDLE_DB, 1)
+    let over = false
+    const inTime = openLimit(() => { over = true; reject(new DOMException('no answer', 'TimeoutError')) }, ms)
     req.onupgradeneeded = () => { req.result.createObjectStore(HANDLE_STORE) }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    req.onsuccess = () => { inTime(); if (over) req.result.close(); else resolve(req.result) }
+    req.onerror = () => { inTime(); reject(req.error) }
   })
 }
 async function idbHandle(op: 'get' | 'put' | 'delete', key: string, val?: unknown): Promise<unknown> {
-  const db = await handleDb()
+  // ⌘S waits for a read, and the browser lets it open a dialog only for some 5 s after the key.
+  // Nobody waits for the others.
+  const db = await handleDb(op === 'get' ? 2000 : OPEN_LIMIT_MS)
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(HANDLE_STORE, op === 'get' ? 'readonly' : 'readwrite')
       const store = tx.objectStore(HANDLE_STORE)
       const r = op === 'get' ? store.get(key) : op === 'put' ? store.put(val, key) : store.delete(key)
-      r.onsuccess = () => resolve(op === 'get' ? r.result : undefined)
+      // the transaction decides (autosave.ts run): one can end with no event on the request,
+      // and ⌘S waits for this
+      if (op === 'get') r.onsuccess = () => resolve(r.result)
+      else tx.oncomplete = () => resolve(undefined)
       r.onerror = () => reject(r.error)
+      tx.onabort = () => reject(tx.error)
     })
   } finally { db.close() }
 }
@@ -1190,10 +1199,10 @@ export async function reconnectHandle(doc: KernelDoc): Promise<FsFileHandle | nu
     let perm = await stored.queryPermission({ mode: 'readwrite' })
     if (perm !== 'granted') perm = await stored.requestPermission({ mode: 'readwrite' })
     if (perm === 'granted') return stored
-    void idbHandle('delete', key) // denied → forget it, use the picker
+    void idbHandle('delete', key).catch(() => {}) // denied → forget it, use the picker
     return null
   } catch { // NotFoundError (file moved/deleted) or any handle failure
-    void idbHandle('delete', key)
+    void idbHandle('delete', key).catch(() => {})
     return null
   }
 }

@@ -221,6 +221,24 @@ const RIGS = [
   // for everything they can be in the middle of, `--fuzz`, `--long`)
   { name: 'remote-text', file: 'scripts/test-spaces-remote-text.ts', bundle: true },
   { name: 'remote-edit-browser', file: 'scripts/test-spaces-remote-edit-browser.mjs' },
+  // with real files: a template, a dropped space or a copy never lands in
+  // another file, and ⌘S takes what is being typed in any field with it
+  { name: 'own-file-browser', file: 'scripts/test-spaces-own-file-browser.mjs' },
+  // a damaged value is left out and named; the rest opens
+  { name: 'sound', file: 'scripts/test-spaces-sound.ts', bundle: true },
+  // how long the reader can read what a copy says after a reset
+  { name: 'notice-browser', file: 'scripts/test-spaces-notice-browser.mjs' },
+  // several people at random for long, over the real relay code: whose letter is gone
+  { name: 'live-random', file: 'scripts/test-spaces-live-random.ts' },
+  // words in a line somebody deleted unseen: shown to their writer, back with one click
+  { name: 'lostwords', file: 'scripts/test-spaces-lostwords.ts' },
+  { name: 'lost-words-browser', file: 'scripts/test-spaces-lost-words-browser.mjs' },
+  { name: 'live-random-browser', file: 'scripts/test-spaces-live-random-browser.mjs' },
+  // a harmful value in every place of a full space, and the same from a colleague or an import
+  { name: 'values-browser', file: 'scripts/test-spaces-values-browser.mjs' },
+  { name: 'values-from-browser', file: 'scripts/test-spaces-values-from-browser.mjs' },
+  // the release link, the licence notices and the changelog's lead-ins
+  { name: 'release', file: 'scripts/test-spaces-release.ts' },
   // a 5,000-page space in the built shell, against time budgets
   { name: 'perf-browser', file: 'scripts/test-spaces-perf-browser.mjs' },
 ]

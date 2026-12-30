@@ -28,13 +28,16 @@
 //     be made to by raising its own z-index.
 
 import {
-  checkForUpdates, applyUpdate, canUpdateInPlace,
+  checkForUpdates, canUpdateInPlace,
   autoCheckEnabled, setAutoCheck, compareVersions,
   APP_VERSION, type ReleaseInfo, type UpdateCheck, type InPlaceOutcome,
 } from '../../kernel/src/update.ts'
+import { applyUpdate } from './save.ts'
 import {
   canWriteInPlace, openedFileName,
 } from '../../kernel/src/save.ts'
+import { offlineEnabled, setOffline, onOfflineSwitch } from '../../kernel/src/net.ts'
+import { releasePage } from './releasepage.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
 import { t, localeChoices, locale, setLocale } from './i18n'
@@ -77,6 +80,8 @@ export interface AboutHooks {
    * null = nothing was written (cancelled, or the space was swapped).
    */
   onUpdateInPlace: (release: ReleaseInfo) => Promise<InPlaceOutcome | null>
+  /** false while the space has no file of its own (made from a template) */
+  ownFile: () => boolean
   /**
    * Called immediately before "Download updated copy" writes THIS document
    * into a new shell — stamps the live session's CRDT state (share.ts
@@ -113,7 +118,7 @@ export async function launchUpdateCheck(): Promise<UpdateCheck | null> {
 }
 
 export function openAbout(hooks: AboutHooks): void {
-  const { store, onRepaint, onUpdateInPlace, onBeforeWrite, previewDesign, openDesignPanel } = hooks
+  const { store, onRepaint, onStatus, onUpdateInPlace, onBeforeWrite, previewDesign, openDesignPanel } = hooks
   const doc = store.doc
 
   // THE KERNEL'S DIALOG (kernel/src/ui/dialog.ts) is the shell; `card` is its
@@ -265,7 +270,9 @@ export function openAbout(hooks: AboutHooks): void {
       })
       : t('All text. Nothing is embedded, so this file is as small as a space gets.'),
   )
-  const fileName = openedFileName()
+  // asked first: it lets go of a file that is the template's
+  const own = hooks.ownFile()
+  const fileName = own ? openedFileName() : null
   const sec1 = section(t('This file'), stats, weight)
   if (fileName) sec1.append(row(t('File'), mono(fileName)))
   sec1.append(note(t('The document, the editor and the search are all in this one file. Opening it needs nothing else — no server, no account, no install.')))
@@ -318,8 +325,9 @@ export function openAbout(hooks: AboutHooks): void {
   const upLine = document.createElement('p')
   upLine.className = 'sp-note'
   upStatus.append(upLine)
-  upLine.textContent =
-    lastAutoCheck?.status === 'current'
+  const offlineSaid = (): string => t('Offline mode is on — nothing leaves this computer.')
+  upLine.textContent = offlineEnabled() ? offlineSaid()
+    : lastAutoCheck?.status === 'current'
       ? t("Checked automatically at launch — you're on the latest version (v{v}).", { v: APP_VERSION })
       : lastAutoCheck?.status === 'error'
         ? t("Launch check couldn't reach the release server ({m}). Check manually below.", { m: lastAutoCheck.message })
@@ -328,12 +336,29 @@ export function openAbout(hooks: AboutHooks): void {
   const checkBtn = button(t('Check for updates'), () => { void runCheck() })
   upSec.append(actions(checkBtn), upStatus)
   upSec.append(check(t('Check for updates automatically at launch'), autoCheckEnabled(), (on) => setAutoCheck(on)))
+  // The kernel's switch, one per browser: this tab hangs up at once, and so does
+  // every other Bento tab (kernel/src/net.ts). The Share panel and docs/security.md
+  // send people here for it.
+  const offline = check(t('Offline mode — block all network features (updates, online collaboration)'), offlineEnabled(), (on) => {
+    const stuck = setOffline(on)
+    onStatus?.(!on ? t('Offline mode off — online features re-enabled')
+      : stuck ? t('Offline mode on — nothing leaves this computer')
+        : t('Offline mode is on for this tab, but could not be saved — this browser is blocking site data, so it will not survive a reload'))
+  })
+  offline.dataset.offline = ''
+  upSec.append(offline)
+  // turned here or in another tab: the box and the line above say what holds now
+  const unSwitch = onOfflineSwitch((on) => {
+    offline.querySelector('input')!.checked = on
+    upLine.textContent = on ? offlineSaid() : t('This file carries its own app — it works offline, forever, as is.')
+  })
   upSec.append(note(t('An update check is the only network this app makes on its own. It asks the release server for a signed manifest and sends nothing about you or this document — no ids, no telemetry.')))
 
   async function runCheck(): Promise<void> {
     checkBtn.disabled = true
     upStatus.textContent = ''
     upStatus.append(upLine)
+    if (offlineEnabled()) { upLine.textContent = offlineSaid(); checkBtn.disabled = false; return }
     upLine.textContent = t('Checking…')
     const res = await checkForUpdates()
     lastAutoCheck = res
@@ -385,7 +410,7 @@ export function openAbout(hooks: AboutHooks): void {
 
     const link = document.createElement('a')
     link.className = 'sp-btn sp-ab-link'
-    link.href = `https://github.com/nyblnet/bento/releases/tag/v${encodeURIComponent(rel.version)}`
+    link.href = releasePage(rel.version)
     link.target = '_blank'
     link.rel = 'noopener'
     link.textContent = t('What’s new →')
@@ -433,7 +458,8 @@ export function openAbout(hooks: AboutHooks): void {
       })()
     })
 
-    box.append(actions(link, inPlace, get))
+    // no file of its own yet: the one there is to update is the template's
+    box.append(hooks.ownFile() ? actions(link, inPlace, get) : actions(link, get))
     return box
   }
 
@@ -499,7 +525,7 @@ export function openAbout(hooks: AboutHooks): void {
   // ---- fine print ---------------------------------------------------------
   const fine = document.createElement('p')
   fine.className = 'sp-ab-fine'
-  fine.textContent = t('bento/spaces is MIT-licensed and carries no third-party runtime — the full notices travel in this file’s source.')
+  fine.textContent = t('bento/spaces is MIT-licensed; some of its icons are from Lucide. The full notices travel in this file’s source.')
   card.append(fine)
 
   const foot = document.createElement('div')
@@ -511,7 +537,7 @@ export function openAbout(hooks: AboutHooks): void {
   // closes (Escape, the scrim, Close, Customise…), that preview is cleared.
   dlg = createDialog({
     label: t('About this space'), content: card,
-    onClose: () => previewDesign?.(undefined),
+    onClose: () => { unSwitch(); previewDesign?.(undefined) },
   })
   dlg.card.classList.add('sp-dlg', 'sp-dlg-about')
   dlg.open()

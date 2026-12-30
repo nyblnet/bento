@@ -55,6 +55,7 @@ import { verifyDevice, CEREMONY_CAP_MS, buildDeviceCert, buildWren, buildWatt, p
 import { spliceDoc } from '../home/web/src/verify.ts'
 import { scanBlocks, executableScripts } from '../kernel/src/gate1.ts'
 import { b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
+import { HOME_WEB_BUDGET } from './lib/home-web-budget.mjs'
 
 // imported where the browser launches
 const playwright = () => import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -86,13 +87,14 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 // The passkey is roster-build's pk1, so the chains are the kernel fixtures' chains.
 const BOB = 'bob@example.com'
 const specs = (address, extra = {}) => [
-  { address, members: [['pk', 'pk1']], req: T0 - 30 * DAY, rip: T0 - 30 * DAY, ...extra },
-  { address, members: [['pk', 'pk1'], ['pk', 'pk2']], req: T0 - 23 * DAY, rip: T0 - 20 * DAY, signer: 'pk1', ...extra },
+  { address, members: [['pk', 'pk1']], req: T0 - 30 * DAY, rip: T0 - 30 * DAY, kid: 'test-1', ...extra },
+  { address, members: [['pk', 'pk1'], ['pk', 'pk2']], req: T0 - 23 * DAY, rip: T0 - 20 * DAY, signer: 'pk1', kid: 'test-1', ...extra },
 ]
 const accounts = new Map([[ADDRESS, await chainOf(specs(ADDRESS))], [BOB, await chainOf(specs(BOB))]])
 // the same chain, countersigned by a key the build does not pin
 const ROGUE = { kid: 'dir-9', key: K.dirOther.key, pub: K.dirOther.pub, links: await chainOf(specs(ADDRESS, { kid: 'dir-9', ripBy: 'dirOther' })) }
-const PINNED = { 'dir-1': K.dir1.pub }
+// never a production kid (dir-1, dir-2): a --dev build refuses one once the kernel pins it
+const PINNED = { 'test-1': K.dir1.pub }
 const CRED = Buffer.from('alice-passkey-01')
 const credentials = new Map([[CRED.toString('base64url'), K.pk1.pub]])
 // pk1's private key for the virtual authenticator (roster-build derives it the same way)
@@ -117,9 +119,9 @@ const PQ = await (async () => {
 const pqKeysFile = join(tmp, 'directory-pq-keys.json')
 writeFileSync(pqKeysFile, JSON.stringify({ 'pq-1': { alg: 'ML-DSA-65', pub: PQ.pub } }))
 const PQ_ENV = Object.freeze({ PQ_SEALS: 'on', DIR_PQ_KEY: PQ.seed, DIR_PQ_KID: 'pq-1' })
-/** The identity library's byte budget, without bundled histories (D5): what this build was before ML-DSA
- *  (122,046 B), plus 25 KB for the verifier, plus the pinned post-quantum keys themselves (about 2.6 KB each). */
-const IDENTITY_LIBRARY_BUDGET = 122_046 + 25 * 1024 + readFileSync(pqKeysFile, 'utf8').length
+/** The identity library's byte budget, without bundled histories (D5): lib/home-web-budget.mjs, plus the
+ *  pinned post-quantum keys themselves (about 2.6 KB each). */
+const IDENTITY_LIBRARY_BUDGET = HOME_WEB_BUDGET.identity + readFileSync(pqKeysFile, 'utf8').length
 /** A proof's seals made again over what it now carries, as the directory would: so a row that changes a
  *  P-256 part tests that part alone, never the seals the change broke (the hybrid is an AND). */
 const resealed = async (proof) => ({ ...proof, pq: await checkinSeals(PQ_ENV, proof.chain.map((l) => l.rip), proof.device.watt) })
@@ -200,8 +202,14 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
   st.release = () => { for (const r of st.held.splice(0)) r.fulfill({ status: 404, body: '' }).catch(() => {}) }
   await ctx.clock.install({ time: T0 })
   st.now = () => st.base + (Date.now() - st.setAt)
-  st.setTime = async (t) => { st.base = t; st.setAt = Date.now(); await ctx.clock.setSystemTime(t) }
-  st.dir = directoryStub({ accounts, credentials, key: { kid: 'dir-1', key: K.dir1.key }, now: st.now, pq: { env: PQ_ENV } })
+  // The clock is moved in EVERY open window, and Playwright throws when one closes meanwhile. A sign-in window closes
+  // itself 1.5 s after it is done (server/signin/public/signin.js), so one that is on its way out is let go first.
+  st.windowsGone = async () => {
+    for (const p of ctx.pages()) if (p !== st.page && p.url().startsWith(S + '/') && ['working', 'done', 'cancelled', 'closed'].includes(await popState(p)) && !p.isClosed()) await p.waitForEvent('close', { timeout: 5000 }).catch(() => {})
+  }
+  st.setTime = async (t) => { await st.windowsGone(); st.base = t; st.setAt = Date.now(); await ctx.clock.setSystemTime(t) }
+  st.forward = async (ms) => { await st.windowsGone(); await ctx.clock.fastForward(ms) }
+  st.dir = directoryStub({ accounts, credentials, key: { kid: 'test-1', key: K.dir1.key }, now: st.now, pq: { env: PQ_ENV } })
   const s = await signinSite(sEdit)
   // the library build served; a row may switch it (st.serve) to load what another build left behind
   st.serve = (d) => {
@@ -442,7 +450,7 @@ async function twoTabs() {
 
 // a directory and a clock of its own, for the node rows
 let raceClock = T0 + HOUR
-const raceDir = directoryStub({ accounts, credentials, key: { kid: 'dir-1', key: K.dir1.key }, now: () => raceClock })
+const raceDir = directoryStub({ accounts, credentials, key: { kid: 'test-1', key: K.dir1.key }, now: () => raceClock })
 const call = async (path, origin, body) => { const r = await raceDir.handle({ method: 'POST', path, origin, body: JSON.stringify(body) }); return { status: r.status, body: JSON.parse(r.body) } }
 const rawPub = async (k) => b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', k)))
 /** A held record as a finished ceremony leaves it: enrolled through the stub's sign-in routes, its proof fetched by a check-in. */
@@ -969,7 +977,7 @@ const ROWS = {
       const oneStatus = await st.page.evaluate(() => [document.documentElement.getAttribute('data-bento-status'), document.body.classList.contains('stopped')])
       await sleep(300)
       const n = checkins()
-      await st.ctx.clock.fastForward(HOUR + 60_000)
+      await st.forward(HOUR + 60_000)
       await sleep(1500)
       const hourly = checkins() - n
       const twoStatus = await two.evaluate(() => document.documentElement.getAttribute('data-bento-status')).catch((e) => e.message.slice(0, 60))
@@ -997,7 +1005,7 @@ const ROWS = {
     await sleep(500)
     const after = await st.page.evaluate(() => ({ status: document.documentElement.getAttribute('data-bento-status'), stopped: document.body.classList.contains('stopped'), hidden: document.getElementById('id-box').hidden, gone: localStorage.getItem('bento-home-withdrawn') }))
     const n = checkins()
-    await st.ctx.clock.fastForward(HOUR + 60_000)
+    await st.forward(HOUR + 60_000)
     const hourly = await until(async () => checkins() - n >= 1 && checkins() - n, 3000)
     // positive control: the same message naming THIS build stops it, and records it withdrawn
     await post({ t: 'stop', build, status: 'withdrawn' })
@@ -1042,14 +1050,14 @@ const ROWS = {
       await sleep(300)
       // positive control: an hour with the status answering as at load, both tabs check in, each asking the status first
       let n = checkins(), a = asked()
-      await st.ctx.clock.fastForward(HOUR + 60_000)
+      await st.forward(HOUR + 60_000)
       const control = await until(async () => checkins() - n >= 2 && checkins() - n, 3000)
       const controlAsked = asked() - a
       // the status turns while both tabs stay open (no reload, no new tab)
       st.status = turn === 'withdrawn' ? await signedStatus([build]) : turn === 'refused' ? 'not a signed envelope' : 'abort'
       await sleep(300)
       n = checkins(); a = asked()
-      await st.ctx.clock.fastForward(HOUR)
+      await st.forward(HOUR)
       await sleep(1500)
       const hourly = checkins() - n
       const turnAsked = asked() - a
@@ -1058,7 +1066,7 @@ const ROWS = {
         // the release channel answers again: the next hour checks in again (the block skips, it never ends the sign-in)
         st.status = null
         n = checkins()
-        await st.ctx.clock.fastForward(HOUR)
+        await st.forward(HOUR)
         const back = await until(async () => checkins() - n >= 1 && checkins() - n, 3000)
         // a load while the release channel gives no answer: bento/id shows what it holds but checks in with no one
         st.status = 'abort'
@@ -1161,10 +1169,10 @@ const ROWS = {
     const checkins = () => st.dirHits.filter((p) => p === '/v1/home/checkin').length
     await sleep(300)
     const n = checkins()
-    await st.ctx.clock.fastForward(HOUR + 60_000)
+    await st.forward(HOUR + 60_000)
     const one = await until(async () => checkins() - n >= 1 && checkins() - n, 3000)
     await sleep(300)
-    await st.ctx.clock.fastForward(HOUR)
+    await st.forward(HOUR)
     const two = await until(async () => checkins() - n >= 2 && checkins() - n, 3000)
     const s = await box(st)
     await close(st)
@@ -1335,7 +1343,7 @@ const ROWS = {
     // records to hand back: the honest one, one under a key the build does not pin, one of an EARLIER account at
     // the address (asked for before this browser's pin ripened), one for another address
     const good = await raceDir.deleteAccount(ADDRESS); raceDir.restoreAccount(ADDRESS)
-    const rogue = await raceDir.deleteAccount(ADDRESS, { signer: { kid: 'dir-1', key: K.dirOther.key } }); raceDir.restoreAccount(ADDRESS)
+    const rogue = await raceDir.deleteAccount(ADDRESS, { signer: { kid: 'test-1', key: K.dirOther.key } }); raceDir.restoreAccount(ADDRESS)
     const early = await raceDir.deleteAccount(ADDRESS, { requestedAt: T0 - 26 * DAY, deletedAt: T0 - 22 * DAY }); raceDir.restoreAccount(ADDRESS)
     const bob = await raceDir.deleteAccount(BOB); raceDir.restoreAccount(BOB)
     // [label, the route answered, status, body, what the sign-in must then be]
@@ -1459,7 +1467,7 @@ const ROWS = {
     const fromB = st.dirFrom.slice(n).filter((pg) => pg === b).length
     const h = await held(st)
     const n2 = st.dirHits.length
-    await st.ctx.clock.fastForward(2 * HOUR + 60_000)
+    await st.forward(2 * HOUR + 60_000)
     await sleep(500)
     const later = st.dirHits.slice(n2)
     const hits = st.dirHits.slice(n, n2)
@@ -2212,7 +2220,7 @@ Object.assign(ROWS, {
     const present = frame ? await docCall(frame, () => typeof window.__bentoIdentity) : 'no frame'
     await close(st)
     return [
-      [info.identityPort === false && portInfo.identityPort === true && JSON.stringify(portInfo.directoryKids) === '["dir-1"]', `build.json: no port here; the port build pins the rig's test kid only (${JSON.stringify(portInfo.directoryKids)})`],
+      [info.identityPort === false && portInfo.identityPort === true && JSON.stringify(portInfo.directoryKids) === '["test-1"]', `build.json: no port here; the port build pins the rig's test kid only (${JSON.stringify(portInfo.directoryKids)})`],
       [!fr.includes('__bentoIdentity') && !fr.includes('bento-id') && !lib.includes('whoami'), "the built frame and library carry none of the identity port's code"],
       [present === 'undefined', `the running document has no __bentoIdentity (${present})`],
     ]
@@ -2732,6 +2740,39 @@ Object.assign(ROWS, {
     return [[r.ok === false && r.reason === 'declined', `a signature that finished after the press is not given to the document (${r.ok ? 'SIGNED' : r.reason})`]]
   },
 
+  async '[N3] after "Stop using it", whoami makes no directory check-in even after a lapse, and a whoami in flight when pressed answers null and leaves the bar hidden'(dist) {
+    // Part 1: already withdrawn + lapsed countersign → whoami answers null without hitting the directory
+    const a = await consented(dist)
+    await a.st.setTime(a.st.now() + 25 * HOUR)
+    await a.st.page.click('#id-withdraw')
+    const hitsBefore = a.st.dirHits.length
+    const wAfter = await whoamiCall(a.frame)
+    const shownAfter = await a.st.page.evaluate(() => !document.getElementById('id-in-use').hidden)
+    const hitsAfter = a.st.dirHits.length
+    await close(a.st)
+
+    // Part 2: whoami in flight (lapsed check-in held at directory) when "Stop using it" is pressed → answers null, bar stays hidden
+    const b = await consented(dist)
+    await b.st.setTime(b.st.now() + 25 * HOUR)
+    let letGo
+    const hold = b.st.holdDir = { p: new Promise((res) => { letGo = res }), reached: false }
+    const wp = whoamiCall(b.frame)
+    const waiting = await until(async () => hold.reached, 5000)
+    await b.st.page.click('#id-withdraw')
+    letGo()
+    const wFlight = await wp
+    await sleep(300)
+    const shownFlight = await b.st.page.evaluate(() => !document.getElementById('id-in-use').hidden)
+    await close(b.st)
+
+    return [
+      [wAfter === null && hitsAfter === hitsBefore && !shownAfter,
+        `after Stop with a lapsed countersign: whoami answers null with 0 directory check-ins (${wAfter?.email ?? 'null'}, +${hitsAfter - hitsBefore} dir calls, bar ${shownAfter ? 'SHOWN' : 'hidden'})`],
+      [!!waiting && wFlight === null && !shownFlight,
+        `whoami in flight during a lapsed check-in when Stop is pressed: answers null and leaves the bar hidden (held ${!!waiting}, got ${wFlight?.email ?? 'null'}, bar ${shownFlight ? 'SHOWN' : 'hidden'})`],
+    ]
+  },
+
   async '[W6] consent is for the account it named, also while this page is still checking the new sign-in'(dist) {
     // The open's identity normally ends at the other tab's sign-out (the bar's hook). A tab that misses that
     // news (no BroadcastChannel here: it re-reads the store only when it becomes visible) goes from Alice straight
@@ -3169,7 +3210,7 @@ try {
   const honest = build('honest')
   console.log('\nbudget')
   const bytes = JSON.parse(readFileSync(join(honest, 'build.json'), 'utf8')).bytes
-  ok(bytes.libraryWithoutHistories <= IDENTITY_LIBRARY_BUDGET, `[D5] the identity library is ${bytes.libraryWithoutHistories} B without bundled histories, within its budget of ${IDENTITY_LIBRARY_BUDGET} B (122,046 B before ML-DSA, + 25 KB, + the pinned post-quantum key)`)
+  ok(bytes.libraryWithoutHistories <= IDENTITY_LIBRARY_BUDGET, `[D5] the identity library is ${bytes.libraryWithoutHistories} B without bundled histories, within its budget of ${IDENTITY_LIBRARY_BUDGET} B (${HOME_WEB_BUDGET.identity} B, + the pinned post-quantum key)`)
   for (const name of Object.keys(ROWS).filter((n) => !ROWS_ONLY || n.includes(ROWS_ONLY))) {
     console.log(`\n${name}`)
     for (const [c, m] of await rowHolds(name, honest)) ok(c, m)

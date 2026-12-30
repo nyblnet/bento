@@ -537,11 +537,11 @@ console.log('\n8. every entry point names its direction\n')
   const main = src('spaces/src/main.ts')
   const cmds = src('spaces/src/doccmds.ts')
   const store = src('spaces/src/store.ts')
-  ok(/function recoverInto\([^)]*\)[^{]*\{\s*return restoreInto\(store, snap\.json, 'recover', snap\.at\)/.test(gate), 'recoverInto → \'recover\', timed by the snapshot')
+  ok(/function recoverInto\([^)]*\)[^{]*\{\s*return restoreInto\(store, snap\.json, 'recover', snap\.at, of\)/.test(gate), 'recoverInto → \'recover\', timed by the snapshot')
   ok(/function restoreVersion\([^)]*\)[^{]*\{\s*return restoreInto\(store, json, 'back'\)/.test(gate), 'restoreVersion → \'back\'')
   ok(/function replaceFromJson[\s\S]{0,400}?store\.replaceDoc\(res\.doc, 'back'\)/.test(gate), 'replaceFromJson → \'back\'')
   const offer = main.slice(main.indexOf('async function offerRecovery('))
-  ok(/recoverInto\(store, snap\)/.test(offer), 'the recovery banner restores through recoverInto')
+  ok(/recoverInto\(store, snap, of\)/.test(offer), 'the recovery banner restores through recoverInto')
   ok(/loadDoc: \(json: string\)[\s\S]{0,300}?replaceFromJson\(store, json\)/.test(main), 'bento.loadDoc goes through replaceFromJson')
   ok(/replaceFromJson\(h\.store, ta\.value\)/.test(cmds), 'Replace from JSON goes through replaceFromJson')
   ok((cmds.match(/restoreVersion\(h\.store, /g) ?? []).length === 2, 'both version timelines go through restoreVersion')
@@ -653,8 +653,8 @@ console.log('\n9. the recovery banner\'s words, and the recovery-off notice\n')
   const main = readFileSync(join(process.cwd(), 'spaces/src/main.ts'), 'utf8')
   ok(/wireRecoveryOff\(\{\s*docId: \(\) => store\.doc\.docId,\s*encrypted: isBodySealed,\s*say: \(msg\) => editor\.status\(msg, 8000\),?\s*\}\)/.test(main),
     'main.ts registers the notice for the open space, seal-aware (isBodySealed), in the save status for 8s')
-  ok(/const spec = recoveryBanner\(snap, store\.doc\)[\s\S]{0,1200}?banner\(spec\.text, spec\.buttons\.map\(\(b\) => \[b\.label, run\[b\.action\], b\.primary, b\.focus\]\)\)/.test(main),
-    'the recovery banner shows what recoveryBanner says, primary and focus and all')
+  ok(/const spec = recoveryBanner\(snap, doc\)[\s\S]{0,1200}?banner\(spec\.text, spec\.buttons\.map\(\(b\) => \[b\.label, run\[b\.action\], b\.primary, b\.focus && !late\]\)\)/.test(main),
+    'the recovery banner shows what recoveryBanner says, primary and focus and all; one that comes late takes no focus')
   ok(/keep: \(\) => \{\}/.test(main), '"Keep the file" deletes nothing')
 }
 

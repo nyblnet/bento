@@ -66,9 +66,10 @@ const { only: ONLY, unknown } = parseOnly(process.env.BENTO_HW_ONLY, SECTIONS)
 if (unknown.length) { console.log(`  FAIL  BENTO_HW_ONLY names no section of this rig: ${unknown.join(', ')} (it has ${SECTIONS.join(', ')})`); process.exit(1) }
 const runs = (k) => !ONLY.length || ONLY.includes(k)
 const ran = new Set()
-const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { startServers, holdPorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { scanBlocks, executableScripts } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
+const { HOME_WEB_BUDGET } = await import(path.join(ROOT, 'scripts/lib/home-web-budget.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const { guardBrowser, apiLogger } = await import(path.join(ROOT, 'scripts/lib/browser-guard.mjs'))
@@ -149,7 +150,7 @@ const manifestMarked = await sign(JSON.stringify({ app: 'bento-slides', version:
 
 // --- builds ------------------------------------------------------------------
 async function build(name, extra) {
-  const [pl, pf, pr] = await freePorts(3)
+  const [pl, pf, pr] = await holdPorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', o.library, '--frame-origin', o.frame,
@@ -176,11 +177,9 @@ const B = await build('b', ['--key', path.join(work, 'test-key.json'), '--histor
 ok(!A.info.testKey && B.info.testKey, 'build A carries the release key, build B the throwaway test key')
 
 // [T7] budgets: the library page without the histories it bundles, and the frame page
-// the library's budget: 32 KB for stage 1, 40 KB from stage 2 (the write-back; set in the PR that added it),
-// 44 KB from the security floor (B5: the boot refresh, the marked-release paths; it measured 40.9 KB before them)
-const BUDGET = { library: 44 * 1024, frame: 4 * 1024 }
-ok(A.info.bytes.libraryWithoutHistories <= BUDGET.library, `library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${BUDGET.library} B`)
-ok(A.info.bytes.frame <= BUDGET.frame, `frame page ${A.info.bytes.frame} B is within ${BUDGET.frame} B`)
+// (the numbers and their history: scripts/lib/home-web-budget.mjs)
+ok(A.info.bytes.libraryWithoutHistories <= HOME_WEB_BUDGET.library, `library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${HOME_WEB_BUDGET.library} B`)
+ok(A.info.bytes.frame <= HOME_WEB_BUDGET.frame, `frame page ${A.info.bytes.frame} B is within ${HOME_WEB_BUDGET.frame} B`)
 const refused = (args) => { try { execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', path.join(work, 'x'), ...args], { stdio: 'pipe' }); return false } catch { return true } }
 ok(refused(['--library-origin', 'http://127.0.0.1:1']), 'the build refuses to run without a frame origin')
 ok(refused(['--library-origin', 'https://home.bento.page', '--frame-origin', 'https://run.bento.page']), 'the build refuses a frame origin on the library\'s site')

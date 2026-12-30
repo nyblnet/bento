@@ -1556,4 +1556,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "Återuppta autobyte (A)",
   "Pause or resume auto-advance": "Pausa eller återuppta autobyte",
   "Auto-advance waits while the show’s window is covered or minimised.": "Autobytet väntar medan visningens fönster är täckt eller minimerat.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Det här dokumentet är för stort för en återställningskopia i den här webbläsaren. Spara filen för att behålla dina ändringar.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Det finns inte plats för en återställningskopia på den här enheten. Spara filen för att behålla dina ändringar.",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "Det här dokumentet är för stort för en återställningskopia i den här webbläsaren. Det är bara den kopian som saknas: dina ändringar är sparade i filen.",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "Det finns inte plats för en återställningskopia på den här enheten. Det är bara den kopian som saknas: dina ändringar är sparade i filen.",
 }

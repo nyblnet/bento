@@ -1561,4 +1561,8 @@ export const strings: Catalog = {
   "Resume auto-advance (A)": "เล่นเลื่อนอัตโนมัติต่อ (A)",
   "Pause or resume auto-advance": "หยุดชั่วคราวหรือเล่นเลื่อนอัตโนมัติต่อ",
   "Auto-advance waits while the show’s window is covered or minimised.": "การเลื่อนอัตโนมัติจะรอขณะที่หน้าต่างการนำเสนอถูกบังหรือย่ออยู่",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "เอกสารนี้ใหญ่เกินกว่าจะเก็บสำเนากู้คืนในเบราว์เซอร์นี้ บันทึกไฟล์เพื่อเก็บการแก้ไขของคุณไว้",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "ไม่มีพื้นที่สำหรับสำเนากู้คืนบนอุปกรณ์นี้ บันทึกไฟล์เพื่อเก็บการแก้ไขของคุณไว้",
+  "This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.": "เอกสารนี้ใหญ่เกินกว่าจะเก็บสำเนากู้คืนในเบราว์เซอร์นี้ ขาดเพียงสำเนานั้น: การแก้ไขของคุณบันทึกอยู่ในไฟล์แล้ว",
+  "There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.": "ไม่มีพื้นที่สำหรับสำเนากู้คืนบนอุปกรณ์นี้ ขาดเพียงสำเนานั้น: การแก้ไขของคุณบันทึกอยู่ในไฟล์แล้ว",
 }

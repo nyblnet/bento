@@ -23,6 +23,53 @@ address**, and nothing lists or iterates them. Per-IP limits key on a
 daily-salted HMAC, so no raw IP is stored and one day's hashes can't be
 linked to the next.
 
+## Where it is kept
+
+**In the EU.** Every Durable Object (accounts, the roster log, the incident
+index, the per-IP ledger, the backup's list) is made in Cloudflare's jurisdiction `eu`, in one
+place, `src/stores.js`; nothing else may make or find one
+(`scripts/test-directory-stores.ts`). There is no other storage: no KV, R2, D1
+or cache. It is **permanent from the first request on**: an object does not
+move, and the same name without the jurisdiction is another, empty object.
+`GET /v1/log/info` says where the log's object really is (`storedIn`).
+
+What Cloudflare promises for it
+([Data location](https://developers.cloudflare.com/durable-objects/reference/data-location/),
+read 2026-12-28), and what not:
+
+- Promised: such an object **runs and stores its data only in the EU**.
+- Not covered: **the Worker in front of it**. It may run near the person who
+  asks, so a request, the address in it included, may be handled outside the EU
+  before it reaches the object. Keeping that in the EU too is Regional
+  Services, an Enterprise add-on.
+- Not covered: **the object's id**, which Cloudflare logs outside the
+  jurisdiction for billing and debugging. It is derived from the address's hash
+  and does not give the address back; whoever runs the directory, or
+  Cloudflare, could tell which id belongs to a known address.
+- Not said there: where Cloudflare's own 30-day recovery data is kept.
+- **Workers Logs** are not bound to the EU and are on by default for a new
+  Worker, so `wrangler.toml` turns them off. `wrangler tail` streams live lines
+  to whoever runs it, from anywhere.
+- Mail goes through Amazon SES in the region `SES_REGION` names; from there it
+  goes wherever the mailbox is. The sign-in host and bento/home store nothing
+  on a server.
+- **The backup** goes to a second provider, which has to keep it in the EU
+  ("The backup" below). It holds everything the accounts hold, encrypted to a
+  key that is on neither side; that provider sees sizes in steps, times and how
+  many objects there are.
+- **One object lists the accounts**, for the backup: by Cloudflare's own ids of
+  their objects, not by the hash of the address, which anybody could work out
+  for an address and compare. Whoever holds the Cloudflare account can still
+  look there whether an address they already know has one. A deleted account's
+  id goes 31 days after its deletion record was first in the backup.
+- The operator of the Cloudflare account can read what is stored there,
+  addresses included. The jurisdiction does not change that.
+
+A local directory (`DEV=1`, `MAILER=log`) keeps its objects on the computer it
+runs on: `wrangler dev` answers that it has no jurisdictions. `--local` starts
+it on this computer; do not press `l` there, which switches to a preview at
+Cloudflare (whose objects would be in the EU as well).
+
 **What it keeps only for a while** (the privacy notice states each; the
 rigs pin the code to it). Each is deleted by the object's own alarm, so an
 address nobody asks about again still ends up holding none of it:
@@ -47,7 +94,7 @@ Every write of one of these brings the alarm forward to its time
 | `GET /v1/keys` | the directory's public keys, for diagnosis (clients trust the list in the signed release) |
 | `GET /v1/log/checkpoint` | the roster transparency log's latest checkpoint (a C2SP signed note) with every witness cosignature, `text/plain; charset=utf-8`, `cache-control: max-age=60` |
 | `GET /v1/log/checkpoint/<size>` | an archived hourly checkpoint, else 404 |
-| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) |
+| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis, storedIn}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) and the jurisdiction its object is in |
 
 The roster's routes and the sign-in host's are below.
 
@@ -91,10 +138,9 @@ op read and what it stores. Per-account leaves are salted with a
 secret the account's deletion destroys; the deletion record keeps its own
 leaf's salt. An account's index is a VRF over its address and its
 generation (the hash of its first chain link), so an account set up again at
-a deleted address gets a new index. **That index input is PROVISIONAL until
-the maintainer confirms it, which must happen before the first deploy. From
-the first deploy on it is PERMANENT:** every leaf carries an index made from
-it, so it can never change in this log.
+a deleted address gets a new index (confirmed by maintainer, 2026-12-12;
+**PERMANENT from the first deploy on:** every leaf carries an index made from
+it, so it can never change in this log).
 
 Every answer, an unexpected failure included, is JSON with the full header
 set: an exception is caught at the top and answered as a 500
@@ -108,10 +154,9 @@ agent verify with one implementation. `src/address.js` only adds the storage
 name. The rig runs kernel's address vectors
 (`kernel/fixtures/identity-v1.json`) through the directory's normal form.
 
-Phase 1 accepts **ASCII addresses only** (recommended, pending the
-maintainer's decision on international addresses): the platforms disagree on
-internationalised domains, so one address could otherwise mean one mailbox on
-one host and another elsewhere.
+Phase 1 accepts **ASCII addresses only** (confirmed by maintainer, 2026-12-12):
+the platforms disagree on internationalised domains, so one address could
+otherwise mean one mailbox on one host and another elsewhere.
 
 **Not here yet:**
 - the route that serves a roster chain to peers (every link is countersigned
@@ -120,19 +165,141 @@ one host and another elsewhere.
 
 ## Deploying is the maintainer's
 
-It needs the `id.bento.page` DNS, an Amazon SES account in an EU region, and
-SPF/DKIM/DMARC on a dedicated sending subdomain, all first (the mail
-settings and AWS setup are under "Mail", below). Then:
+### The first deploy
+
+[RUNBOOK.md](RUNBOOK.md) is the whole launch, step by step: who does what, a
+rehearsal on other names, stops, undoing, switching off. This section is the
+directory's own part of it.
+
+In this order. Nearly every value below fails **closed**: a directory deployed
+without one answers, and nobody can sign in. So step 4 checks all of them, and
+wrangler refuses a deploy while a secret is missing (`[secrets]` in
+`wrangler.toml`). Node 24.7 or later (`.nvmrc`), from the repository's root.
+
+Some of it can never be changed afterwards: the log's name and its two keys,
+`BACKUP_NAME_KEY` (for as long as the same bucket is used),
+`MIN_COUNTERSIGN_AT`, the Worker's name and account (its storage belongs to
+them), the EU jurisdiction of its Durable Objects, and every host name a passkey or a leaf
+carries. Settle those first.
+
+**1. Outside, all first.** The `bento.page` zone on the Cloudflare account that
+deploys (the custom domain makes its own DNS record and certificate). Amazon
+SES in an EU region: **in its sandbox** for the testers' phase (it then sends
+only to addresses verified there, which keeps everybody else out), out of it
+before opening (AWS answers that request within days, not minutes, so ask now).
+With SPF, DKIM and DMARC on a dedicated sending subdomain, never
+one under `id.bento.page` (`mail.bento.page`, say). In
+AWS, everything under "Mail" below except the topic's subscription, which is
+step 7. At least one roster-log witness off this Cloudflare account. The
+sign-in host's account and how it gets its name (`server/signin/README.md`,
+"Deploy"), and the frame site's domain (`home/web/README.md`): both have to be
+settled, and the first one tried, before anything here is permanent.
+
+**2. Mint the keys, on an offline machine.** Each file is mode 0600 and never
+written over; every command prints only what is public:
+
+```sh
+node server/directory/dirkey.mjs  keygen --out <offline path>/dir-key-2.json --kid dir-2   # the next key: it stays offline
+node server/directory/dirkey.mjs  keygen --out <offline path>/dir-key.json --next <offline path>/dir-key-2.json   # DIR_KID, DIR_PUBKEYS, the kernel's pin: use THESE lines, they carry both keys
+node server/directory/logkeys.mjs keygen --out <offline path>/log-keys.json   # the log's vkey, the VRF public key
+node server/directory/pqkeys.mjs  keygen --out <offline path>/pq-key.json     # DIR_PQ_KID, its public key and pin
+node server/directory/lever.mjs   keygen --out <offline path>/lever-key.jwk   # LEVER_PUBKEY
+node server/directory/backup.mjs  keygen --out <offline path>/backup          # BACKUP_KEY, RESTORE_PUBKEY; three files
+```
+
+`dir-2` is pinned from the start and used for nothing, so that `dir-1` can be
+replaced one day without waiting for everyone to have a newer build. Give the
+log's `vkey` to the witness's operator. Keep two copies of all of them:
+Cloudflare never shows a secret again, the log's two keys cannot be replaced
+(losing them means a new log), and `backup-offline.json` is the only thing that
+opens a backup.
+
+**3. Fill in `[vars]` in `wrangler.toml`** and commit it. Every value is a
+quoted string: `DIR_PUBKEYS` and `LEVER_PUBKEY` as printed in step 2,
+`SES_REGION`, `MAIL_FROM`, `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN`,
+`BACKUP` and its four values with `BACKUP_KEY` and `RESTORE_PUBKEY` ("The
+backup" below; `BACKUP` may stay `"off"` for the testers),
+and `MIN_COUNTERSIGN_AT`, the launch day's midnight (UTC),
+which must not be in the future at the deploy:
+
+```sh
+node -p 'Date.parse("<YYYY-MM-DD>T00:00:00Z")'   # epoch milliseconds, 13 digits
+```
+
+`LOG_WITNESSES` stays `"[]"` until step 6 looks right: once a witness has
+signed, the log's name and keys are known outside, and nothing before it can be
+taken back. Then fill it in and deploy again.
+
+**4. Make the secrets file and check everything**, still off line, on step 3's
+commit. `secrets`
+puts the minted keys and a fresh `CHALLENGE_KEY` into one file; put the two SES
+values and the bucket's writing key into it by hand (`none` for the bucket's
+two while `BACKUP` is `"off"`). It goes on a stick of its own, never in the repository:
+the key files stay off line, `dir-key-2.json`, `lever-key.jwk` and
+`backup-offline.json` above all, which no deploy needs:
+
+```sh
+node server/directory/preflight.mjs secrets --dir-key <offline path>/dir-key.json \
+  --log-keys <offline path>/log-keys.json --pq-key <offline path>/pq-key.json \
+  --backup-key <offline path>/backup/backup-online.json --out <deploy stick>/secrets.json
+node server/directory/preflight.mjs check --secrets <deploy stick>/secrets.json
+```
+
+Go on only when it ends `every needed value is there and reads`. `DO NOT
+DEPLOY` names each value that is missing or wrong. Read the `WARN` lines too:
+no witness, or no lever, works but is not a launch.
+
+**5. Deploy**, code and secrets together, so no version ever runs without them:
 
 ```sh
 cd server/directory
-npx wrangler secret put CHALLENGE_KEY # 32+ random characters: seals the single-use challenges
-npx wrangler secret put DIR_KEY_JWK   # the directory's ONLINE P-256 signing key (private JWK): the countersign; DIR_KID names it
-npx wrangler deploy
+npx wrangler whoami   # the account that is to hold accounts and log, for good
+npx wrangler deploy --secrets-file <deploy stick>/secrets.json
 ```
 
-Without `DIR_KEY_JWK` nothing can be set up or take effect: every link is
-countersigned before it is stored, so a missing key stores nothing.
+It lists the five Durable Objects and the `[vars]`, and ends with
+`id.bento.page (custom domain)`. (`wrangler secret put` before the first deploy
+is not the way: the Worker does not exist yet.) A later deploy is
+`node preflight.mjs check` (exit 3: the secrets are not looked at) and
+`npx wrangler deploy`, which keeps the secrets.
+
+**6. Look at it.** The first line writes the log's genesis leaf, for good (as
+any request to the log does, from anyone, once the directory is up):
+
+```sh
+curl https://id.bento.page/v1/log/info         # 200: "storedIn":"eu"; origin, logKey, vrfPub, minCountersignAt, witnesses: compare each with steps 2 and 3
+curl https://id.bento.page/v1/log/checkpoint   # 200 within a minute or two: a signed note of size 1 (no witness yet)
+curl https://id.bento.page/v1/keys             # 200: DIR_PUBKEYS
+curl -X POST -d '{"email":"nobody@example.com"}' https://id.bento.page/v1/roster/challenge   # 200 {"challenge": …}
+```
+
+`storedIn` that is not `"eu"`: stop, and make no account (RUNBOOK.md, C4,
+"Undo"). `{"error":"log"}` or `{"error":"internal"}` (500) means a value does not read;
+`npx wrangler tail` names it. `{"error":"log"}` with `the configuration no
+longer matches the genesis leaf` means one of the permanent values was changed.
+`setup/start` answers 202 even when no mail can be sent, so it proves nothing:
+step 8 does. Once all four answer, erase the deploy stick: every later deploy
+keeps the secrets, and the key files are the backup. Then `cd ../..`.
+
+**7. Subscribe the SNS topic** to `https://id.bento.page/v1/mail/events`
+(HTTPS, raw message delivery off). The directory confirms it by itself; the
+subscription reads `Confirmed` within a minute. If it stays pending, the
+topic's `SignatureVersion` is not 2 ("Mail"), or its ARN is not the one in
+`[vars]`: mend it, and ask for the confirmation again.
+
+**8. The other hosts, in this order.**
+
+1. The sign-in host: `server/signin/README.md`, "Deploy". Then ask for a setup
+   link at `https://signin.id.bento.page/account` for an address of your own:
+   the mail arrives, its link makes an account, and the setup's own notice
+   follows. That proves mail, the log, the countersign and the passkey.
+2. `kernel/src/directory-keys.ts` gets the `DIRECTORY_KEYS` line of step 2 (a
+   kernel change of its own; the file does not exist before it). **Not**
+   `DIRECTORY_PQ_KEYS`: see "The post-quantum seals".
+3. bento/home: `home/web/README.md`, "The first deploy". A browser signed in
+   there makes the first check-in, which proves the seals.
+4. `node scripts/check-id-hosting.mjs --live --zone <the zone's records>`: exit
+   0, no row failed and none NOT RUN.
 
 **The minimum countersign date.** `MIN_COUNTERSIGN_AT` (epoch ms, a `[vars]`
 value set once at launch) is the earliest time anything the directory signs
@@ -172,24 +339,39 @@ ML-DSA-65 seed minted offline, and needs the `webcrypto_modern_algorithms`
 compatibility flag (set in `wrangler.toml`):
 
 ```sh
+set -o pipefail   # and look at the first command alone before you pipe it: wrangler stores an empty value without an error
 node server/directory/pqkeys.mjs keygen --out <offline path>/pq-key.json   # prints DIR_PQ_KID, the public key and the kernel's pin line
-node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY
+node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY --config server/directory/wrangler.toml   # a later replacement
 ```
 
-Seals are made only while `PQ_SEALS` is exactly `"on"` (it ships `"off"`). An
-identity proof that carries seals is refused outright by an agent built
-before the kernel accepted the field, so the switch stays off until every
-host that resolves proofs runs that kernel. While it is on, a seal key that
-is missing or does not import fails the check-in closed. The order, all the
-maintainer's: deploy the directory with the key and `PQ_SEALS = "on"`; wait
-24 hours, so every live browser has checked in and every live chain and
-certificate carries seals (that is the re-attestation: seals are made at each
-check-in, never stored); then deploy the agents that REQUIRE seals, which pin
-the public key in `kernel/src/directory-keys.ts`.
+Seals are made only while `PQ_SEALS` is exactly `"on"`, and it ships `"on"`
+from day one: no client older than the kernel's room for seals exists at
+launch. While it is on, a seal key that is missing or does not import fails the
+check-in closed.
+
+**Making seals is not requiring them.** An agent requires them once it pins the
+public key (`DIRECTORY_PQ_KEYS` in `kernel/src/directory-keys.ts`). The rule,
+for the maintainer: **agents that require seals are deployed only once every
+host that resolves proofs, the native apps included, makes seals for its own
+proofs and accepts them in others', and 24 hours after the last of them does.**
+A peer that requires seals refuses every proof without them, and today only
+bento/home's check-in seals: a native app's certificate (`dev2.`) carries none,
+so its owner would vanish for everyone on the new build. So "on from day one"
+does not pin anything. The order:
+
+1. the directory, with the key and `PQ_SEALS = "on"` (the first deploy);
+2. native apps get a check-in that seals, and every host that resolves proofs
+   runs a kernel that accepts a proof with seals;
+3. at least 24 hours after the last of them, so every live browser has checked in and every
+   live chain and certificate carries seals (that is the re-attestation: seals
+   are made at each check-in, never stored);
+4. the pin, and the agents built with it.
 
 ## Testing
 
 ```sh
+node scripts/test-directory-preflight.ts # the first deploy's tools: preflight.mjs, dirkey.mjs, testnames.mjs, where.mjs, wrangler.toml's list of secrets
+node scripts/test-directory-stores.ts   # every Durable Object is made in the EU jurisdiction, in one place, and there is no other storage
 node scripts/test-directory.ts          # the retired routes, the address normal form, limits
 node scripts/test-directory-roster.ts   # the passkey roster, setup links, the void, the reset, mail, headers
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation
@@ -251,32 +433,35 @@ Transient bounce, Delivery, Send and other events change nothing. A
 SubscriptionConfirmation is confirmed by fetching its SubscribeURL only once
 that URL is pinned to the same host, action and topic.
 
-Which kinds a stop refuses is `MAIL_STOP_APPLIES` in `src/mail.js`, an open
-ruling for security: today `'budget'` (setup links only), because a
-stranger's setup requests could provoke a bounce marked Permanent on a real
-mailbox and no stranger-fillable thing may hold back a roster, reset or void
-mail; `'all'` refuses every kind. Either way a refusal is an error, never a
+Which kinds a stop refuses is `MAIL_STOP_APPLIES` in `src/mail.js`:
+`'budget'`, the maintainer's ruling: a stop holds back setup links only, and
+account notices are always tried; `'all'` would refuse every kind. Either way a refusal is an error, never a
 silent success. A refused setup link is withdrawn, as any refused link is.
 How an address leaves the stop list, and how long a record is kept, are the
 maintainer's (no expiry and no way out are built).
 
 **What the maintainer sets** (nothing here works until then; every send is
-refused and every event answered 503 while a setting is empty):
-
-```sh
-npx wrangler secret put SES_ACCESS_KEY_ID      # an IAM user's key, allowed ses:SendEmail only
-npx wrangler secret put SES_SECRET_ACCESS_KEY  # its secret
-```
-
-and in `wrangler.toml` `[vars]`: `SES_REGION` (an EU region, e.g. `eu-west-1`),
+refused and every event answered 503 while a setting is empty): the two secrets
+`SES_ACCESS_KEY_ID` (an IAM user's key, allowed `ses:SendEmail` only) and
+`SES_SECRET_ACCESS_KEY` (in the first deploy's secrets file; replaced later with
+`npx wrangler secret put <NAME>`), and in `wrangler.toml` `[vars]`: `SES_REGION` (an EU region, e.g. `eu-west-1`),
 `MAIL_FROM` (the verified sending address on the mail subdomain, optionally
 `Name <address>`), `SES_CONFIGURATION_SET`, `SES_EVENTS_TOPIC_ARN`
 (`arn:aws:sns:<SES_REGION>:<account>:<topic>`). `MAILER = "ses"` is already set.
 In AWS: the configuration set with **SES-side suppression turned off** (its
 suppression options list no reasons; otherwise SES answers 200 and drops the
 mail, and "accepted" no longer means sent); an event destination for Bounce
-and Complaint to the SNS topic; the topic's HTTPS subscription to
-`https://id.bento.page/v1/mail/events`; and an IAM policy limited to
+and Complaint to the SNS topic, a standard topic with **`SignatureVersion` set
+to 2** (a topic starts at 1, and the directory refuses 1, the subscription's
+own confirmation included):
+
+```sh
+aws sns set-topic-attributes --topic-arn <SES_EVENTS_TOPIC_ARN> --attribute-name SignatureVersion --attribute-value 2
+```
+
+the topic's HTTPS subscription to `https://id.bento.page/v1/mail/events`, raw
+message delivery off, made once the directory is deployed (it has to answer the
+confirmation); and an IAM policy limited to
 `ses:SendEmail` on the sending identity and that configuration set.
 
 **Testing:** `node scripts/test-directory-ses.ts` drives the real worker and
@@ -511,7 +696,7 @@ Bodies are JSON, sent as text/plain.
 | `POST /v1/home/retire/challenge` `{address}` | 200 `{nonce}`: a challenge for a retirement (its own audience); 404 for an address with no account |
 | `POST /v1/home/retire` `{wret, sig}` (20 an hour per IP per address, once the signature verifies and the challenge is the directory's) | the kernel's `wret.` WITHOUT a successor, signed by the browser key it retires. 200 `{ok, retiredAt}` (a key already retired: the first time, nothing new written); 400 `wret`, `successor`, `nonce`; 403 `unknown` |
 | `POST /v1/web/signin/challenge` `{}` (120 an hour per IP) | 200 `{nonce}`: a sign-in challenge, 5 minutes |
-| `POST /v1/web/signin` `{nonce, assertion}` (60 an hour per IP) | 200 `{address}`: the account a discoverable passkey belongs to, named by the first 32 bytes of its 48-byte user handle; 400 `nonce`, `assertion`, `assertion-<reason>`; 403 `not-member`, `quarantined`. Nothing is logged or mailed; the passkey's counter is stored |
+| `POST /v1/web/signin` `{nonce, assertion}` (60 an hour per IP) | 200 `{address, passkeys}`: the account a discoverable passkey belongs to, named by the first 32 bytes of its 48-byte user handle, and that account's passkeys for the person themselves: `[{pub, credId, addedAt, how}]`, `how` being `setup`, `browser` or `app` as the mails say it, null where the record does not say. No other answer lists it: `GET /v1/roster` has no credential ids and no date per passkey (the account's own `createdAt` and the head's `created` it does have, and the chain a signed-in bento/home gets carries each version's time); 400 `nonce`, `assertion`, `assertion-<reason>`; 403 `not-member`, `quarantined`. Nothing is logged or mailed; the passkey's counter is stored |
 | `POST /v1/web/signout/challenge` `{address}` | 200 `{nonce, at}`; 404 for an address with no account (a per-IP lookup) |
 | `POST /v1/web/signout` `{text, assertion}` (60 an hour per IP; 3 accepted a day per account) | `text` is the kernel's `wout.<b64u(address)>.<at>.<nonce>`. 400 `text`, `nonce` (spent first; `at` must be the challenge's), `assertion`, `assertion-<reason>`; 403 `not-member`, `quarantined`; 429 `rate-limited` past the account's sign-outs for the day; 200 `{ok, at, signedAt}` |
 | `GET /v1/device/status?e=<address>&c=<sha256 of the certificate>` (CORS `*`) | 200 `{state: ok \| revoked \| retired \| cap \| unknown, incidents}` |
@@ -617,6 +802,174 @@ token out of the address bar first, and calls no WebAuthn or Signal API.
 
 Rigs: see Testing above.
 
+## The backup (`src/backup.js`, `src/restore.js`, `backup.mjs`)
+
+Accounts and log, written to a bucket at **a second provider in the EU, not
+Cloudflare**, over the common S3 interface. `BACKUP` is `"on"` or `"off"` and
+nothing else: any other word refuses every change. `"off"` is for the testers'
+phase; whatever is made meanwhile is noted, and written once it is on.
+
+**What the provider has to offer.** `backup.mjs probe` tries each of these on
+the real bucket, with both keys, but the first:
+
+- the bucket is kept in the EU (the contract says it; no request can);
+- **versions**: a replaced object stays as a version;
+- a rule that removes **replaced** versions after 30 days, and no rule that
+  removes current ones;
+- a **writing key that can only write**: not read, not delete;
+- a **reading key that can only read**, for the owner. The directory never has it.
+
+**What is written.** One object per account, with its whole stored state; the
+log's lines in runs, and its newest checkpoint; the incident records; once a
+day, a signed list of every object and its number. Not saved: challenges,
+unused setup and reset links, rate counters, the browsers' daily renewals. Each
+is encrypted to an offline key (X25519 with ML-KEM-768, AES-256-GCM), signed by
+the directory, padded to steps of size, and named by a keyed hash.
+
+**When.** A change that gives or takes something is in the backup before it
+exists, and in the log only after that. A person waits for one write, at most
+5 seconds, then reads that nothing changed. Within about a minute the account is
+written again as it was really stored, so each step costs two writes. The log
+publishes no checkpoint whose lines are not in the backup.
+
+| the backup cannot be reached | |
+|---|---|
+| setup; asking to add or remove a passkey, for a reset, for a deletion; a passkey removing itself | refused (503 `backup`): nothing changed, no mail |
+| a waiting change that is due (addition, removal, reset, deletion) | goes on waiting, tried every minute; it can still be stopped |
+| cancelling, "Cancel, and remove the passkey that asked", putting one back, stopping a reset or a deletion, an incident mail's revert, signing out every browser, the incident lever | go on, and are written later |
+| signing in, a browser's renewal, checking work | go on |
+
+**One object every change depends on.** `Backup` keeps what is owed, and a
+change waits until it has noted the account (at most 3 seconds, then "backup").
+So it is kept light: noting is a few small writes, the public status is one
+read and is kept for a minute in front of it, and whatever goes through all
+accounts does so page by page in its alarm. Restarted, it loses nothing: all of
+it is stored, and the alarm comes back. Slow or gone, new changes are refused,
+while everything in the table's last two rows goes on, up to 3 seconds later
+once a minute for each account; an account that could not be noted remembers
+that itself. Measured in the local runtime (2026-12-28):
+it takes some 330 notes a second one after the other and 700 with 50 to 300 at
+once; at 1,000 in the same instant 260, and then many wait longer than the 3
+seconds and are refused. The incident lever and the mail stops come one account
+after the other, wait for nothing, and are far below that. Cloudflare's own
+speed is not measured.
+
+**What the last seconds before a loss can cost.** A change that waited for the
+backup is in it. What waits for nothing (a cancel, a suspension, a sign-out) is
+written some 5 seconds later, up to a minute if a run is under way, and after
+everybody else if everything is being written again (a new `BACKUP_EPOCH`); if the storage is lost in between, a restore does
+not know of it. Every browser is signed out by a restore anyway.
+
+**Deleted accounts.** The deletion record replaces the account's object, and is
+written once more a day later in case an older write arrived late. The versions
+with the account in them are gone 30 days after they were replaced. A day after
+that its id is struck from the list, so nothing can write that record again:
+with a new, empty bucket the ones struck before are not in it, and after a
+restore from there such an address reads as never used instead of deleted. The
+account itself never comes back.
+
+**Looking after it.** `GET /v1/backup/status` says whether it is on, since when
+something is owed and when something was last written, to the hour, never how
+much; `where.mjs` reads it and says STOP past two hours. Every week, on the owner's
+computer (no offline key needed):
+
+```sh
+node server/directory/backup.mjs check --public <backup-public.json> --read <reading key file> --log <checked.json>
+node server/directory/where.mjs --frame https://<frame site> --log --keep <checkpoint file> --backup-check <checked.json>
+```
+
+`check` reads the whole bucket and names what is missing, broken, older than it
+should be, or not the directory's. It has to be run more often than every 30
+days: after that, what somebody wrote over is gone. `where.mjs` says STOP once
+the last good one is 14 days old. Keep the checkpoint file: a restore is held
+against it. `where.mjs` writes only a longer log's checkpoint over it, and says
+STOP if the log has become shorter or another one.
+
+**Changing a key.**
+
+- *The writing key* (known to somebody, or lost): a new one at the provider, the
+  old one inactive, `npx wrangler secret put` twice. If something was written
+  over, change `BACKUP_EPOCH` to any other text and deploy: everything is
+  written again.
+- *The signing key*, `BACKUP_SIGN_KEY` (the Worker's secrets may be known):
+  `backup.mjs newsign --offline … --last <day> --out …`, off line; the new
+  secret; another `BACKUP_EPOCH`. The old key then counts for nothing the
+  provider received after that day.
+- *The names' key*, `BACKUP_NAME_KEY`: **never, for the same bucket.** Every
+  object would get another name, and the ones under the old names would stay
+  there for good, deleted accounts too. Only together with a new, empty bucket.
+- *The offline key* (lost, or known to somebody): `backup.mjs newoffline
+  --public … --online … [--offline <the old one>] --out …`, off line, **never
+  `keygen`**, which would make other signing and names' keys too; the new
+  `BACKUP_KEY` and `RESTORE_PUBKEY`, another `BACKUP_EPOCH`. Given the old
+  file, the new one opens what was written before as well. Lost, the versions
+  from before cannot be opened by anybody, nor the records of accounts deleted
+  more than 31 days before; a restore counts them. Known, whoever also reads the bucket
+  can read what is there until those versions are gone; and another names' key
+  and bucket are not needed.
+
+### Closing the directory (`CLOSED`, `src/closed.js`)
+
+While `CLOSED` in `[vars]` holds a word, `pause-<date>` or `restore-<date>`,
+every request answers 503 `closed` and every alarm only looks again later:
+nothing takes effect, nothing is published, nothing is written to the backup.
+Taking the Worker's name away does **not** do that: without a name it goes on
+running, changes that wait take effect, and nobody can stop them, because the
+links in the mails answer nothing.
+
+**Time while it is closed does not count.** Whatever was waiting then waits at
+least as long as was left when it closed (for a restore: when the copy was
+made), and never less than 24 hours. That begins only once a mail that says so,
+with a link that works, was accepted; until then it waits, and the mail is tried
+again after 10 to 15 minutes, then more and more rarely, up to 6 to 9 hours
+apart. A **deletion** alone does not wait for that mail for ever: refused for 14
+days, it takes effect, since the person asked for it and had a mail with a link
+when they did. The links from before keep working too. An account notices within an hour
+that the directory was closed: a shorter closure can pass unnoticed, and then
+the time counts.
+
+### Restore
+
+Into an **empty** directory, from the owner's computer. RUNBOOK.md, "Restore",
+has the steps. `backup.mjs restore` reads the bucket, opens it with the offline
+key and says what it would write; with `--go` it writes it, each part signed for
+this origin, this restore number and this one object. The directory takes it
+only while `CLOSED` holds that number, answers 503 to everything else
+meanwhile, and takes nothing into an object that holds something already.
+
+- **The log** comes back line by line and must give every checkpoint known, the
+  one the owner kept included, or the restore stops and sends nothing. It then
+  goes on where it stood. Of the lines newer than the last checkpoint, which may
+  be lost, those of the accounts' changes, of what waits, of deletions and of
+  incidents are put back; a cancel's, and a request's that ended since, are not.
+- **Accounts** come back as they were in the newest copy (or on a chosen
+  `--day`), with what was waiting: it waits on ("Closing the directory" below),
+  and its mailed links still work. Every browser is signed out.
+- **Deleted accounts stay deleted**, whatever day is chosen, and an account set
+  up after that day comes back as its newest copy.
+- **What was stopped since that day stays stopped**: the newest copy is asked
+  too, so a change cancelled minutes before the loss does not wait again.
+- **LOCKED**: the log, or the account's newest copy, knows a later change than
+  the copy has (an older day was chosen, or the newest copies are lost). A removed passkey could
+  be on it again, so none works: no sign-in, no change. The person is mailed
+  which day the copy is from and when it was changed since, and a reset by
+  mailed link, with its 72 hours, unlocks it.
+- **Other people** see everybody verified as before. Only somebody who has had
+  the same document open since before the loss reads "not verified" beside a
+  person whose account was locked and reset, until they open it again (measured
+  with the kernel's resolver, `scripts/test-directory-restore.ts`, R8).
+- **Which version counts**: the highest number signed by a key that still
+  counted when the *provider* received it. A number that jumps far above the one
+  before is not followed, and is named; `--follow <name>` takes it. A version
+  that is broken or not the directory's is counted and passed over. One that
+  could not be *read* ends the command: nothing is decided on half a bucket.
+
+**When the log is lost** (the restore says STOP: a published checkpoint has more
+lines than the backup, or other ones): that log has ended. It must not go on
+from an older state, because two histories under one name are exactly what it
+exists to rule out. A new log needs a new name (`…/v2`), new keys, and a public
+word about it. Ask before doing anything.
+
 ## The incident lever (`src/lever.js`, `src/obindex.js`, `lever.mjs`)
 
 If bento/home's served code may have been hostile over a window [t0, t1], the
@@ -656,12 +1009,12 @@ host reported it), it:
    served the same way. A store that does not read answers 500.
 
 While any record is open, a new browser enrolment and its challenge answer
-**503** `{error: "incident"}` (`INCIDENT_ENROL` in `src/browsers.js`; the
-maintainer's ruling on D1 is still to come, and `'allow'` restores the earlier
-behaviour). A revoked certificate's status says why: `by: 'incident'` (with
-the incident's id), `'signout'` or `'member'`.
+**503** `{error: "incident"}` (`INCIDENT_ENROL` in `src/browsers.js`: the
+maintainer's ruling; `'allow'` would restore the earlier behaviour). A revoked
+certificate's status says why: `by: 'incident'` (with the incident's id),
+`'signout'` or `'member'`.
 
-How it finds the accounts: per-address objects cannot be listed, so the
+How it finds the accounts: a Worker cannot list its per-address objects, so the
 `ObIndex` object keeps, per UTC day, the storage name (a hash, never the
 address) of every account with an `ob` = 1 event that day: an enrolment under
 its ceremony's day (the challenge's issue time, the `ceremonyAt` the lever
@@ -692,13 +1045,18 @@ anything. Start a local directory with TEST keys first (from
 
 ```sh
 node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk   # fresh test keys; refuses to overwrite either file
-npx wrangler dev --port 8787 --ip 127.0.0.1                                  # reads .dev.vars (git ignores it)
+npx wrangler dev --port 8787 --ip 127.0.0.1 --local --var DEV:1              # reads .dev.vars (git ignores it)
 node lever.mjs --drill --directory http://127.0.0.1:8787 --key <scratch path>/drill-key.jwk
 ```
 
+(`--var DEV:1` too: wrangler takes from `.dev.vars` only names `wrangler.toml`
+knows, and `DEV` is deliberately not one of them. It warns that the two SES
+secrets are missing: a local directory logs its mail.)
+
 `.dev.vars` holds `DEV=1`, `MAILER=log`, a test `DIR_KEY_JWK` with its
-`DIR_KID` (`dev-1`) and `DIR_PUBKEYS`, a `CHALLENGE_KEY`, and the drill key's
-`LEVER_PUBKEY`. Without `DIR_KEY_JWK` and `DIR_KID` nothing can be enrolled or
+`DIR_KID` (`dev-1`) and `DIR_PUBKEYS`, a `CHALLENGE_KEY`, a test `DIR_PQ_KEY`,
+the roster log's two test keys, `MIN_COUNTERSIGN_AT` (2026-01-01), and the
+drill key's `LEVER_PUBKEY`. Without `DIR_KEY_JWK` and `DIR_KID` nothing can be enrolled or
 countersigned, and without `DIR_PUBKEYS` the drill cannot check the record's
 signature. None of these are real keys; never reuse them.
 
@@ -740,8 +1098,7 @@ unfinished (a hold, or a failed mail) says so and exits 3: run the same
 command again later.
 
 `close` runs nothing. While an incident is open, a member change asked for
-through bento/home is still accepted (whether it should be refused, like a
-browser enrolment, waits on the maintainer with D1). A change asked for after
+through bento/home is still accepted (the ruling refuses new browsers only). A change asked for after
 the last run and before `close` is voided only by another run, and only while
 it is still waiting (72 hours). So after `close`, run once more over the
 closed window, with the same `--t0` and `--t1`.

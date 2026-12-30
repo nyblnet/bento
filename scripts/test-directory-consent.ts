@@ -91,7 +91,7 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
   const objs = new Map<string, { obj: Obj; store: Map<string, unknown>; alarm: number | null; gate: Gate }>()
   const ns = {
     objs,
-    idFromName: (n: string) => n,
+    jurisdiction() { return this }, idFromName: (n: string) => n,
     get(id: string) {
       if (!objs.has(id)) {
         const store = new Map<string, unknown>()
@@ -99,6 +99,7 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null, gate: new Gate() }
         const state = {
           // the gate stays closed: I/O inside `f` does not open it (rig: no current gate)
+          id: { toString: () => id },
           blockConcurrencyWhile: <T>(f: () => Promise<T>) => inObject.run(undefined as never, f),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },

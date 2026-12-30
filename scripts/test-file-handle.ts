@@ -26,27 +26,38 @@ function ok(cond: boolean, msg: string) { checks++; if (!cond) { failures++; con
 // A minimal IndexedDB backed by one Map (the 'handles' store), so the rig can
 // seed a stored handle and inspect what reconnect left behind.
 const store = new Map<string, unknown>()
+/** the next transaction ends with no event on its request, as Chromium ends one it refuses */
+let silent = false
+/** the next open never answers */
+let mute = false
+/** the next open answers after so many ms */
+let slow = 0, closed = 0
 ;(globalThis as Record<string, unknown>).indexedDB = {
   open() {
     const req: Record<string, unknown> = {}
-    Promise.resolve().then(() => {
-      const request = (fn: () => unknown) => {
+    if (mute) { mute = false; return req }
+    const wait = slow; slow = 0
+    void (wait ? new Promise((r) => setTimeout(() => setTimeout(r, 1), wait)) : Promise.resolve()).then(() => {
+      const request = (t: Record<string, unknown>, fn: () => unknown) => {
         const r: Record<string, unknown> = {}
+        if (silent) { silent = false; t.error = new Error('aborted'); setTimeout(() => (t.onabort as (() => void))?.(), 0); return r }
+        setTimeout(() => (t.oncomplete as (() => void))?.(), 0)
         Promise.resolve().then(() => { try { r.result = fn(); (r.onsuccess as (() => void))?.() } catch (e) { r.error = e; (r.onerror as (() => void))?.() } })
         return r
       }
       req.result = {
         createObjectStore() {},
         transaction() {
-          return { objectStore() {
+          const t: Record<string, unknown> = {}
+          return Object.assign(t, { objectStore() {
             return {
-              get: (k: string) => request(() => store.get(k)),
-              put: (v: unknown, k: string) => request(() => { store.set(k, v); return undefined }),
-              delete: (k: string) => request(() => { store.delete(k); return undefined }),
+              get: (k: string) => request(t, () => store.get(k)),
+              put: (v: unknown, k: string) => request(t, () => { store.set(k, v); return undefined }),
+              delete: (k: string) => request(t, () => { store.delete(k); return undefined }),
             }
-          } }
+          } })
         },
-        close() {},
+        close() { closed++ },
       }
       ;(req.onupgradeneeded as (() => void))?.()
       ;(req.onsuccess as (() => void))?.()
@@ -117,6 +128,41 @@ const settle = () => new Promise((r) => setTimeout(r, 10))
   ok(got === null, 'a moved/deleted file (NotFoundError) falls back to the picker')
   await settle()
   ok(!has(), 'and the stored entry is dropped')
+}
+// 4b. the store gives up without a word → ⌘S goes on, to the picker
+{
+  const late = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(() => r('never settled'), 300))])
+  reset(); store.set('d1', new FakeFSHandle(ON_SCREEN)); silent = true
+  // (asked twice, by file and by document: the first ends, and nothing is reconnected)
+  const got = await late(reconnectHandle(DOC as never)); silent = false
+  ok(got === null, `a read that ends with no event falls back to the picker (${got})`)
+  silent = true; const put = await late(persistHandle(DOC as never, new FakeFSHandle(ON_SCREEN) as never)); silent = false
+  ok(put === undefined, `and remembering one that ends like that goes on, too (${put})`)
+}
+// 4c. the store never opens, and never says so → the same, while the browser still lets ⌘S open a dialog (some 5 s)
+{
+  const within = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(() => r('waits'), 3500))]), t0 = Date.now()
+  reset(); store.set('d1', new FakeFSHandle(ON_SCREEN)); mute = true
+  const got = await within(reconnectHandle(DOC as never)); mute = false
+  ok(got === null && Date.now() - t0 < 3000, `a store that never opens falls back to the picker (${got}, ${Date.now() - t0} ms)`)
+  ok(await reconnectHandle(DOC as never) !== null, 'the next ⌘S looks again, and has the file')
+  // slow, not mute: one that opens after the read gave up is closed; remembering a file waits for it.
+  // (the limits are a tenth here, and so is the 2.6 s the store takes)
+  const timer = globalThis.setTimeout; (globalThis as any).setTimeout = (f: () => void, ms = 0) => timer(f, ms >= 200 && ms <= 5000 ? ms / 10 : ms)
+  slow = 2600; closed = 0; const slowRead = await reconnectHandle(DOC as never), before = closed; await new Promise((r) => timer(r, 100))
+  ok(slowRead === null && before === 0 && closed === 1, `a store that opens too late for ⌘S is closed (${before}, ${closed})`)
+  reset(); slow = 2600; await persistHandle(DOC as never, new FakeFSHandle(ON_SCREEN) as never)
+  ok(store.size === 1, 'and a file is remembered in a slow one, as nobody waits for that')
+  // the page was busy for longer than the limit: the answer is there, behind the timer
+  slow = 20; const busy = reconnectHandle(DOC as never); const until = Date.now() + 300; while (Date.now() < until); const found = await busy
+  ok(found !== null, 'a page that was busy meanwhile still has its answer')
+  // refused, and the store does not open for dropping the entry: no error that nobody catches
+  const lost: unknown[] = [], hear = (e: unknown) => lost.push(e); process.on('unhandledRejection', hear)
+  const no = new FakeFSHandle(ON_SCREEN, { q: 'prompt', r: 'denied' }), ask = no.requestPermission.bind(no); no.requestPermission = async () => { mute = true; return ask() }
+  store.clear(); store.set('d1', no)
+  // (asked by file first: only the entry by document is there)
+  const denied = await reconnectHandle(DOC as never); await new Promise((r) => timer(r, 700)); globalThis.setTimeout = timer; process.off('unhandledRejection', hear); const asked = !mute; mute = false
+  ok(denied === null && asked && lost.length === 0, `dropping an entry that cannot be dropped is quiet (${lost.length} uncaught)`)
 }
 // 5. name mismatch → null (picker), no prompt, entry KEPT (it is not proven stale)
 {

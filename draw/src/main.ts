@@ -38,7 +38,9 @@ import { FILLS, STROKES, TIPS, createFormat } from './format.ts'
 import { createInkBar } from './inkbar.ts'
 import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
-import { savedNow, wireAutosave } from './autosave.ts'
+import { stackBars } from '../../kernel/src/ui/stackbars.ts'
+import { forgetCopies, savedNow, wireAutosave } from './autosave.ts'
+import { noticeRecovery } from '../../kernel/src/autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { elKey } from './sync/crdt.ts'
 import { wireLive } from './live.ts'
@@ -56,7 +58,7 @@ import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
 import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 import { insertImages, isPictureFile } from './imagein.ts'
-import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
+import { adoptAssets, assetRefs, withoutUnusedPictures } from './images.ts'
 import { wireTemplates } from './gallery.ts'
 import { wireExcalidraw } from './excalidraw-ui.ts'
 import { PRESENT_ICON, Presenter } from './present.ts'
@@ -529,7 +531,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
     // content only: a shared drawing's room key and signing key stay in the file
-    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = store.doc; void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
+    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = withoutUnusedPictures(store.doc); void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
     { section: 'arrange', label: () => t('Connect from the selection'), key: 'Shift+C', run: () => { canvas.root.focus(); canvas.startLink() }, off: () => store.readOnly || store.selection.size !== 1 },
     { section: 'arrange', label: () => t('Auto-layout'), key: 'Shift+L', run: () => layoutCmd.run(), off: () => !layoutCmd.when(), hint: () => t('Lays out the selection, or what on this page is not in order') },
     { section: 'arrange', label: () => t('Auto-layout, top to bottom'), run: () => layout.autoLayout('TB'), off: ro },
@@ -643,7 +645,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const workshop = mountWorkshop({ store, canvas, stage, toast, say })
   toolHook = workshop.onTool
 
-  function note(msg: string, actions: Array<[string, () => void]>): void {
+  function note(msg: string, actions: Array<[string, () => void]>): HTMLElement {
     const n = el('div', 'd-note')
     n.setAttribute('role', 'alert')
     n.append(el('span', '', msg))
@@ -654,6 +656,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       n.append(b)
     }
     stage.append(n)
+    return n
   }
 
   // ── the camera for this page: where the reader left it, else everything
@@ -959,11 +962,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
-    dropUnusedPictures()
     live.beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
-    try { result = await saveFile(store.doc, forcePicker) } catch (e) {
+    try { result = await saveFile(withoutUnusedPictures(store.doc), forcePicker) } catch (e) {
       toast(t('Could not save: {why}', { why: (e as Error).message }))
       return
     }
@@ -1052,15 +1054,6 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     dlg.open()
   }
 
-  // ── pictures
-  /** Before a save: the pictures that no item and no undo or redo step names
-   *  are not written. Not an edit, and nothing else moves. */
-  function dropUnusedPictures(): void {
-    if (store.readOnly) return
-    const keep = new Set<string>()
-    store.eachInHistory((json) => keysIn(json, keep))
-    pruneAssets(store.doc, keep)
-  }
 
   /** Pictures at a page point, or where the canvas places an addition:
    *  under the pointer, else on a free spot near the middle of the view. */
@@ -1262,6 +1255,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       if (a.value.length < 4) { err.textContent = t('Use at least four characters.'); return }
       if (a.value !== b.value) { err.textContent = t('The two passwords differ.'); return }
       setEncryptionPassword(a.value)
+      void forgetCopies(store) // what this browser kept until now can be read without it
       store.setDirty(true)
       dlg.close()
       toast(t('Password set. Save to write the protected file.'))
@@ -1310,7 +1304,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         else upStatus.textContent = t('Could not check right now.')
       })
     })
-    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, store.doc) } })
+    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, withoutUnusedPictures(store.doc)) } })
     body.append(upStatus)
     const dlg = createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] })
     dlg.open()
@@ -1499,11 +1493,19 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (store.lastChange.gone) toast(t('The page you were on was deleted.'))
   })
 
+  stackBars('.d-note', stage)
   wireAutosave(store, (restore, discard) => {
     note(t('Unsaved changes from an earlier session were found in this browser.'), [
       [t('Restore'), () => { restore(); requestAnimationFrame(openingView) }],
       [t('Discard'), discard],
     ])
+  })
+  // this browser has no room for a recovery copy: said once, and it goes when one is kept
+  let noCopy: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = note(kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.'), [[t('Close'), () => {}]]); noCopy.setAttribute('role', 'status') },
+    hide: () => noCopy?.remove(),
   })
 
   // ── the scripting surface (docs/PLATFORM.md §7)
@@ -1517,9 +1519,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     get doc() { return shown() },
     store, canvas,
     save: (picker = false) => save(picker),
-    serialize: () => JSON.stringify(shown()),
+    serialize: () => JSON.stringify(withoutUnusedPictures(shown())),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(store.doc) },
+    file: () => { live.beforeWrite(); return serializeAuto(withoutUnusedPictures(store.doc)) },
     /** the live-collaboration session, or null for a copy that may send nothing */
     get sync() { return live.session },
     /** the live connection, in one word: 'off', 'connecting', 'live', 'viewer' or 'offline' */

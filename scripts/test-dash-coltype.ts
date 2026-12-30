@@ -120,7 +120,7 @@ console.log('\n3 · what will not convert is refused, and nothing changes')
   try { st.commit({ op: 'setColumn', sheet: 's1', col: 'amt', patch: { type: 'number' } }) }
   catch (e) { why = e instanceof Error ? e.message : String(e) }
   const sh = st.doc.sheets[0] as any
-  ok(/cannot be read as number/.test(why), 'the commit is refused, with a reason')
+  ok(/cannot be read as Number/.test(why), 'the commit is refused, with a reason')
   ok(why.includes('n/a'), 'naming a value that would not convert, so the reader can go and look at it')
   ok(sh.columns[0].type === 'text', 'the declared type is unchanged')
   ok(sh.data.amt.v.join('|') === '1200.50|n/a|6108.35',
@@ -161,7 +161,7 @@ console.log('\n5 · a refusal is REPORTED, and both call sites report it')
   const heard: string[] = []
   ok(setColumnType(bad, 's1', 'amt', 'number', (m: string) => heard.push(m)) === false,
     'a refusal returns false, so the caller can put its control back')
-  ok(heard.length === 1 && /cannot be read as number/.test(heard[0]),
+  ok(heard.length === 1 && /cannot be read as Number/.test(heard[0]),
     'and REPORTS the reason rather than throwing past the UI into the console')
   ok((bad.doc.sheets[0] as any).columns[0].type === 'text', 'with the column still untouched')
 

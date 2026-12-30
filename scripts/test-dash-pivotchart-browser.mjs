@@ -177,7 +177,7 @@ try {
       const tr = [...document.querySelectorAll('.dx-pivotview .dxp-r.dxp-grand')].pop()
       return tr.querySelectorAll('td')[0].textContent
     })
-    ok(sumGrand === '£97,050', `Sum of Value keeps the column's money format (${sumGrand})`)
+    ok(sumGrand === '£285,800', `Sum of Value keeps the column's money format (${sumGrand})`)
 
     console.log('\npivot: filter the lost deals out')
     await p.locator('.dpf-well[data-area="filters"] .dpf-add').selectOption('stage')
@@ -185,23 +185,23 @@ try {
     await p.locator('.dpf-chip[data-col="stage"] .dpf-filter-btn').click()
     await p.waitForTimeout(150)
     const labels = await p.locator('.dpf-chip[data-col="stage"] .dpf-check-item:not(.dpf-check-all)').allInnerTexts()
-    ok(labels.join('|') === 'Lost|Open|Won', `the checklist lists the stages (${labels.join('|')})`)
+    ok(labels.join('|') === 'Lost|Pending|Won', `the checklist lists the stages (${labels.join('|')})`)
     await p.locator('.dpf-chip[data-col="stage"] .dpf-check-item', { hasText: /^Lost$/ }).locator('input').click()
     await p.waitForTimeout(300)
     spec = await pivotSpec(p)
-    ok(JSON.stringify(spec.filters?.[0]?.pred) === '{"op":"isOneOf","values":["Open","Won"]}',
+    ok(JSON.stringify(spec.filters?.[0]?.pred) === '{"op":"isOneOf","values":["Pending","Won"]}',
       `the filter is stored as a JSON list (${JSON.stringify(spec.filters?.[0]?.pred)})`)
     ok(JSON.stringify(spec.rows) === '["region"]', 'and Region is still the rows')
     const filtered = await p.evaluate(() => {
       const tr = [...document.querySelectorAll('.dx-pivotview .dxp-r.dxp-grand')].pop()
       return tr ? tr.querySelectorAll('td')[0].textContent : null
     })
-    ok(filtered === '£87,950', `without the lost deal the grand total is £87,950 = £97,050 − £9,100 (${filtered})`)
+    ok(filtered === '£252,500', `without the lost deals the grand total is £252,500 = £285,800 − £33,300 (${filtered})`)
     const south = await p.evaluate(() => {
       const tr = [...document.querySelectorAll('.dx-pivotview .dxp-r.dxp-leaf')].find((r) => r.querySelector('th')?.textContent === 'South')
       return tr ? tr.querySelectorAll('td')[0].textContent : null
     })
-    ok(south === '£26,500', `South loses exactly its £9,100 lost deal: £8,200 + £18,300 = £26,500 (${south})`)
+    ok(south === '£78,050', `South loses exactly its two lost deals: £91,950 − £9,100 − £4,800 = £78,050 (${south})`)
     await p.locator('.dx-pivotview').click({ position: { x: 600, y: 400 } })
     await p.keyboard.press(`${MOD}+z`)
     await p.waitForTimeout(300)
@@ -226,14 +226,14 @@ try {
     await p.waitForTimeout(250)
     ok(await visible(p, '.dx-grid') && !(await visible(p, '.dx-pivotview')), 'the Pipeline tab brings the grid back')
     ok(!(await p.locator('.dp-panel .dpf-well').count()), 'and the panel back to the cell')
-    await p.locator('.dx-tab', { hasText: /pivot/i }).click()
+    await p.locator('.dx-tab', { hasText: /— pivot/i }).click()   // the one this rig made, not the starter's By region
     await p.waitForTimeout(250)
     ok(await visible(p, '.dx-pivotview') && await p.locator('.dx-pop, .dx-tab-menu').count() === 0,
       'clicking the pivot TAB opens the pivot — not a menu saying "open it from ＋ Pivot"')
     const file = join(tmp, 'saved.bento.html')
     writeFileSync(file, await p.evaluate(() => window.bento.serialize()))
     const q = await open(pathToFileURL(file).href)
-    await q.locator('.dx-tab', { hasText: /pivot/i }).click()
+    await q.locator('.dx-tab', { hasText: /— pivot/i }).click()
     await q.waitForTimeout(300)
     const qs = await pivotSpec(q)
     ok(JSON.stringify(qs) === JSON.stringify(spec),
@@ -242,7 +242,7 @@ try {
       const tr = [...document.querySelectorAll('.dx-pivotview .dxp-r.dxp-grand')].pop()
       return tr ? tr.querySelectorAll('td')[0].textContent : null
     })
-    ok(reopened === '£87,950', `and computes the same filtered total from the file (${reopened})`)
+    ok(reopened === '£252,500', `and computes the same filtered total from the file (${reopened})`)
     await q.context().close()
     await p.context().close()
   })

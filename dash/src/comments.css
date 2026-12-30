@@ -252,3 +252,128 @@
 }
 .dxc-item.dxc-done .dxc-line { color: var(--muted); text-decoration: line-through; }
 .dxc-pill[hidden] { display: none; }
+
+/* ————— threads: edited, own-entry tools, mentions —————
+   A mention is a CHIP built from a text node (comments.ts renderText), so a
+   name can never be markup; this only gives it the accent wash. */
+
+.dxc-edited { font-style: italic; }
+.dxc-chip {
+  color: var(--cmt-ink);
+  background: var(--cmt-wash);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 600;
+}
+.dxc-tools { display: inline-flex; gap: 4px; margin-left: 6px; }
+.dxc-pop .dxc-btn.dxc-link {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+  text-decoration: underline;
+}
+.dxc-pop .dxc-btn.dxc-link:hover { color: var(--ink); background: transparent; }
+
+/* the @ picker: in flow under its textarea, never floating over the thread */
+.dxc-mention {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  max-height: 150px;
+  overflow-y: auto;
+}
+.dxc-mention[hidden] { display: none; }
+.dxc-pop .dxc-mopt {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--ink);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dxc-pop .dxc-mopt:hover, .dxc-pop .dxc-mopt.dxc-mopt-on { background: var(--hover); }
+
+/* ————— the panel —————
+   Every thread in the workbook, docked at the right like Excel's Comments
+   pane. Below the popover layer (.dx-pop is 9999) so a thread opened from it
+   sits on top. */
+
+.dxc-panel {
+  position: fixed;
+  top: 64px;
+  right: 12px;
+  bottom: 12px;
+  width: min(320px, calc(100vw - 32px));
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
+.dxc-phead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink);
+}
+.dxc-pclose {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--radius);
+}
+.dxc-pclose:hover { background: var(--hover); color: var(--ink); }
+.dxc-pfilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.dxc-pfilters select { font: inherit; font-size: 12px; max-width: 130px; }
+.dxc-pmine { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.dxc-plist { overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.dxc-pitem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  border: 0;
+  border-left: 2px solid var(--cmt);
+  background: transparent;
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  cursor: pointer;
+  color: inherit;
+}
+.dxc-pitem:hover { background: var(--hover); }
+.dxc-pitem.dxc-done { border-left-color: var(--line-strong); }
+.dxc-pitem .dxc-line { white-space: normal; overflow-wrap: anywhere; }
+.dxc-pitem.dxc-done .dxc-line { color: var(--muted); }
+.dxc-pwho { font-size: 11.5px; }
+.dxc-pwho .dxc-when { font-size: 11px; color: var(--muted); margin-left: 6px; }
+.dxc-pmeta { font-size: 11px; color: var(--muted); }
+.dxc-pempty { padding: 8px; }

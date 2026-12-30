@@ -816,6 +816,8 @@ export const zhHans: Catalog = {
   "This browser could not make a key for the new form.": "此浏览器无法为新表单生成密钥。",
   "This browser could not make the key that seals answers, so this form cannot collect yet.": "此浏览器无法生成用于密封答案的密钥，因此此表单暂时无法收集回复。",
   "This browser kept a different version of this form than the file holds.": "此浏览器保留的表单版本与文件中的不同。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文档太大，无法在此浏览器中保留恢复副本。请保存文件以保留更改。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此设备上没有空间保留恢复副本。请保存文件以保留更改。",
   "This browser kept {n} response(s) that are not in this file.": "此浏览器保留了 {n} 份不在此文件中的回复。",
   "This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.": "此收集用副本已满。请为所有者保存回复，并使用新副本收集其余回复。",
   "This file could not be opened": "无法打开此文件",

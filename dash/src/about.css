@@ -187,3 +187,6 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* The way to the release notes, beside the button that takes the release. */
+.dx-about-news { color: var(--ink); align-self: center; text-underline-offset: 3px; }

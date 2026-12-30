@@ -43,8 +43,10 @@
 //
 // Deliberately free of the editor, so the rig runs it in node.
 
+import type { Left } from './sound.ts'
 import { parseDoc, docContentKey, type SpacesDoc } from './model.ts'
 import { sanitizeInline } from './sanitize.ts'
+import { withoutUnusedAssets } from './usedassets.ts'
 import { rulesFor, restoreAt, type Store } from './store.ts'
 import { applyRestore, type RestoreDirection } from '../../kernel/src/docfields.ts'
 
@@ -67,16 +69,18 @@ type Gated = { ok: true; doc: SpacesDoc } | { ok: false; why: GateRefusal }
  * refusal is never applied and never deletes the entry.
  */
 export function gateRestored(
-  json: unknown, live: SpacesDoc, direction: RestoreDirection, incomingAt?: number,
+  json: unknown, live: SpacesDoc, direction: RestoreDirection, incomingAt?: number, of = live.docId,
 ): Gated {
-  const g = gateOnly(json, live)
+  const g = gateOnly(json, live, of)
   if (!g.ok) return g
   return { ok: true, doc: applyRestore(live, g.doc, direction, rulesFor(direction), restoreAt(live, incomingAt)) }
 }
 
 /** The gate itself — bounded, prototype-safe, this space's docId, parseDoc,
- *  sanitized — WITHOUT the keep-live merge, which replaceDoc does. */
-function gateOnly(json: unknown, live: SpacesDoc): Gated {
+ *  sanitized — WITHOUT the keep-live merge, which replaceDoc does. `of`: the
+ *  docId asked for, when the snapshot is of a space this tab made before of the
+ *  same template (main.ts madeHere); the space that takes it in keeps its own. */
+function gateOnly(json: unknown, live: SpacesDoc, of = live.docId): Gated {
   if (typeof json !== 'string' || json.length > MAX_RESTORE_CHARS) return { ok: false, why: 'size' }
 
   // PROTOTYPE-SAFE: a `__proto__` key anywhere refuses the whole entry. No
@@ -93,7 +97,7 @@ function gateOnly(json: unknown, live: SpacesDoc): Gated {
 
   // THIS space's snapshot, or nothing. Checked on the RAW docId: parseDoc
   // mints one when it is missing, and a minted id is not this space either.
-  if ((raw as { docId?: unknown }).docId !== live.docId) return { ok: false, why: 'docId' }
+  if ((raw as { docId?: unknown }).docId !== of) return { ok: false, why: 'docId' }
 
   const res = parseDoc(json)
   if (!res.ok) return { ok: false, why: 'format' }
@@ -114,9 +118,12 @@ function gateOnly(json: unknown, live: SpacesDoc): Gated {
  * raises a banner — it cannot be used to keep one on screen, any more than to
  * restore through it.
  */
-export function recoveryOffered(json: unknown, live: SpacesDoc, at?: number): boolean {
-  const g = gateRestored(json, live, 'recover', at)
-  return g.ok && docContentKey(g.doc) !== docContentKey(live)
+export function recoveryOffered(json: unknown, live: SpacesDoc, at?: number, of?: string): boolean {
+  const g = gateRestored(json, live, 'recover', at, of)
+  // The file has no unused pictures. The history is not compared, so a picture only it shows
+  // is none either: the file may have been written after the history was cleared or shortened.
+  const key = (d: SpacesDoc) => docContentKey(withoutUnusedAssets({ ...d, revisions: undefined }))
+  return g.ok && key(g.doc) !== key(live)
 }
 
 /**
@@ -129,9 +136,9 @@ export function recoveryOffered(json: unknown, live: SpacesDoc, at?: number): bo
  *
  * Callers use the named entry points below, which fix the direction.
  */
-export function restoreInto(store: Store, json: unknown, direction: RestoreDirection, incomingAt?: number): boolean {
+export function restoreInto(store: Store, json: unknown, direction: RestoreDirection, incomingAt?: number, of?: string): boolean {
   if (store.readOnly) return false
-  const g = gateOnly(json, store.doc)
+  const g = gateOnly(json, store.doc, of)
   if (!g.ok) return false
   // On 'recover' (RECOVER_RULES, a WHOLE snapshot) the kernel removes an
   // absent `revisions` itself (#726): the person cleared it, and cleared stays
@@ -143,8 +150,8 @@ export function restoreInto(store: Store, json: unknown, direction: RestoreDirec
 /** The crash-recovery banner's Restore: the snapshot is a NEWER copy of this
  *  space, so 'recover' — history reconciled with it, trail unioned by day,
  *  timed by the snapshot's own `at` against the live `modified`. */
-export function recoverInto(store: Store, snap: { json: unknown; at?: number }): boolean {
-  return restoreInto(store, snap.json, 'recover', snap.at)
+export function recoverInto(store: Store, snap: { json: unknown; at?: number }, of?: string): boolean {
+  return restoreInto(store, snap.json, 'recover', snap.at, of)
 }
 
 /** A version restore, from either timeline (this browser's, or the one inside
@@ -160,12 +167,13 @@ export function restoreVersion(store: Store, json: unknown): boolean {
  * capability or history — a paste can neither delete this space's history
  * nor install a forged one. Not docId-gated: pasting another space's content
  * into this one is what the command is for. Returns false (applying nothing)
- * for text that is not a bento/spaces document, or on a read-only store.
+ * for text that is not a bento/spaces document, or on a read-only store; else
+ * the damaged values that did not come along, mostly none.
  */
-export function replaceFromJson(store: Store, text: string): boolean {
+export function replaceFromJson(store: Store, text: string): Left[] | false {
   if (store.readOnly) return false
   const res = parseDoc(text)
   if (!res.ok) return false
   store.replaceDoc(res.doc, 'back')
-  return true
+  return res.left ?? []
 }

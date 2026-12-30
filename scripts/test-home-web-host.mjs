@@ -71,7 +71,7 @@ const args = process.argv.slice(2)
 const ONLY = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : ['t8', 'emb', 'd5', 'd7']
 const runs = (s) => ONLY.includes(s)
 
-const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
+const { startServers, holdPorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { guardBrowser, apiLogger } = await import(path.join(ROOT, 'scripts/lib/browser-guard.mjs'))
@@ -113,7 +113,7 @@ const F = (k) => path.join(work, `${k}.bento.html`)
 
 // --- builds ---------------------------------------------------------------------------------------
 async function build(name, extra = []) {
-  const [pl, pf, pr] = await freePorts(3)
+  const [pl, pf, pr] = await holdPorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   const env = { ...process.env }
@@ -132,7 +132,7 @@ const A = await build('a')
 const dirKeys = path.join(work, 'directory-keys.json')
 {
   const k = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])
-  fs.writeFileSync(dirKeys, JSON.stringify({ 'dir-1': Buffer.from(await webcrypto.subtle.exportKey('raw', k.publicKey)).toString('base64url') }))
+  fs.writeFileSync(dirKeys, JSON.stringify({ 'test-1': Buffer.from(await webcrypto.subtle.exportKey('raw', k.publicKey)).toString('base64url') }))
 }
 const I = runs('d7') ? await build('identity', ['--identity', '--directory-keys', dirKeys]) : null
 
@@ -508,6 +508,18 @@ try {
     ok(!!act, `[D7b] precondition: with no document open, the identity line shows its button (${act})`)
     const box = await page.locator('#id-act').boundingBox()
     const shown = () => page.evaluate(() => { const a = document.getElementById('id-act'); return !!a && a.getClientRects().length > 0 })
+    /**
+     * The mouse is at the middle of `id`, and the PAGE has seen it there. For some milliseconds after a frame is removed or
+     * fullscreen ends, Chromium still sends the mouse by the picture from before: the event goes to a frame that is gone
+     * (then Playwright's call may never return) or no longer there (then a click is lost). The next one arrives; nothing
+     * in the page is held up. Measured 2026-12: at most 25 ms after a close, 100 ms after fullscreen, on a busy machine.
+     */
+    const reaches = (id) => until(async () => {
+      const b = await page.locator('#' + id).boundingBox()
+      await page.evaluate((x) => { window.__at = null; addEventListener('mousemove', (e) => { window.__at = e.target?.id }, { capture: true, once: true }); return x }, id)
+      for (const d of [2, 0]) await Promise.race([page.mouse.move(b.x + b.width / 2 - d, b.y + b.height / 2), sleep(1000)])
+      return page.evaluate((x) => window.__at === x, id)
+    }, 8000)
     /** a click where the button was, then Tab and Enter: did any sign-in window open? */
     const tryReach = async () => {
       const pop = ctx.waitForEvent('page', { timeout: 2500 }).catch(() => null)
@@ -543,7 +555,9 @@ try {
     await page.evaluate(() => document.fullscreenElement && document.exitFullscreen()).catch(() => {})
     await until(() => page.evaluate(() => !document.fullscreenElement), 5000)
     // control: the document closed, the same click opens the sign-in window
+    await reaches('close')
     await page.click('#close')
+    ok(await reaches('id-act'), '[D7b] precondition: the document closed, the mouse reaches the sign-in button')
     const pop3 = ctx.waitForEvent('page', { timeout: 5000 }).catch(() => null)
     if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     const p3 = await pop3

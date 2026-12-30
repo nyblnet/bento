@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 The Bento authors
+ */
+/* --- the Page setup dialog (pagesetupui.ts) --------------------------------
+   `.dx-ask` furniture, a little wider, with the selects in two columns so the
+   dialog fits a laptop screen without scrolling. One column at phone width. */
+.dx-ask.dx-pgs-card { width: min(36rem, 100%); }
+.dx-pgs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+@media (max-width: 520px) {
+  .dx-pgs-grid { grid-template-columns: 1fr; }
+}
+.dx-pgs-card select.dx-ask-in { cursor: pointer; }
+.dx-pgs-checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 2px 0 12px;
+  font-size: 13px;
+}
+.dx-pgs-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.dx-pgs-line { display: flex; gap: 6px; align-items: center; }
+.dx-pgs-line .dx-ask-in { flex: 1; min-width: 0; }
+.dx-pgs-line .dx-btn { flex: none; }

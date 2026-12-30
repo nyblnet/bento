@@ -41,6 +41,8 @@
 
 // --- Ranges ----------------------------------------------------------------
 
+import { invertedFill, namedSeries } from './excelkeys.ts'
+
 export interface CellRef { row: number; col: number }
 
 /**
@@ -117,7 +119,7 @@ export type Action =
    * cellfmt.ts's patch builders and the grid does not write cells for the
    * panel. Same division `fill` already uses.
    */
-  | { kind: 'style'; field: 'bold' | 'italic' | 'underline' }
+  | { kind: 'style'; field: 'bold' | 'italic' | 'underline' | 'strike' }
   /** Push the top row of the selection down through the rest of it (⌘D, ⌘↵). */
   | { kind: 'fill' }
   /**
@@ -152,6 +154,22 @@ export type Action =
    */
   | { kind: 'textToColumns' }
   /**
+   * FORMAT AS TABLE — Excel's ⌘T / ctrl+T (and its older ctrl+L): the
+   * selection, or the block the cursor stands in, becomes a table placed where
+   * it is (tableize.ts). Not handled by `Grid.handleKey`; main.ts asks the
+   * header question and commits, beside `textToColumns`, because it WRITES.
+   * A browser tab keeps ⌘T for itself; an installed window hands it over.
+   */
+  | { kind: 'formatTable' }
+  | { kind: 'filter' }
+  /**
+   * FLASH FILL — Excel's ⌘E / ctrl+E. Learns a string program from the
+   * example(s) typed beside the data and fills the rest of the column
+   * (flashfill.ts). It WRITES CELLS, so main.ts lands it beside `fill`.
+   * Unclaimed, ctrl+E is the browser's "search from the address bar".
+   */
+  | { kind: 'flashFill' }
+  /**
    * OPEN THE FIND BAR — and this map entry is why ⌘F is safe to claim at all.
    *
    * The grid is windowed: about 55 of a 5,000-row sheet's rows exist in the
@@ -183,11 +201,45 @@ export type Action =
    */
   | { kind: 'save' }
   | { kind: 'help' }
+  /**
+   * ⌘K / ⇧⌘P — the command palette (palette.ts). ⌘K is slides' key for the
+   * same box; ⇧⌘P is the one every code editor taught. Declared here for the
+   * reason the three above are: the shortcut card is generated from this map,
+   * and a key it cannot list is a key nobody finds. paletteui.ts implements it.
+   */
+  | { kind: 'palette' }
+  /**
+   * EXCEL'S FIRST-TEN-MINUTES KEYS (excelkeys.ts holds their rules). Each one
+   * writes cells or opens something the selection model cannot, so
+   * `applyMotion` reports them unhandled and `Grid.handleKey` runs them.
+   *   fillRight    ⌘R — Fill Right: the LEFT column over the rest
+   *   stamp        ⌘; today / ⌘⇧; now — opens the editor holding the value
+   *   autoSum      Alt+= — opens the editor holding =SUM(the run above/left)
+   *   showFormulas ⌘` — every formula cell shows its source; view only
+   *   formatCells  ⌘1 — the properties panel, on the cell's format
+   *   comment      ⇧F2 — a comment on the active cell
+   */
+  | { kind: 'fillRight' }
+  | { kind: 'stamp'; what: 'date' | 'time' }
+  | { kind: 'autoSum' }
+  | { kind: 'showFormulas' }
+  | { kind: 'formatCells' }
+  | { kind: 'comment' }
   | { kind: 'panel'; side: 'left' | 'right' }
+  /** Excel's formats and lines, by keycmds.ts: ⌘⇧1 to 6 and ⌘⇧`, ⌘⇧7, ⌃9 and ⌃⇧9, F4; ⌘H is find.ts's and ⇧F3 main.ts's. */
+  | { kind: 'numberFormat'; digit: string }
+  | { kind: 'outline' }
+  | { kind: 'hideRows'; show: boolean }
+  | { kind: 'repeat' }
+  | { kind: 'replace' }
+  | { kind: 'insertFunction' }
+  | { kind: 'newRandom' }
 
 /** Structurally a KeyboardEvent, so a real event passes straight in. */
 export interface KeyLike {
   key: string
+  /** which key it is, whatever is written on it: ⇧1 is `!` here and `+` there */
+  code?: string
   shiftKey?: boolean
   metaKey?: boolean
   ctrlKey?: boolean
@@ -224,6 +276,9 @@ export function keyToAction(e: KeyLike): Action | null {
   // A modifier we do not own is NOT the unmodified key. Alt+↓ opens the filter
   // menu in every spreadsheet on earth; reading it as "move down" is how a
   // shortcut silently becomes a cursor move.
+  // …with ONE exception, Excel's AutoSum. Alt+= is the chord (⌥= arrives as
+  // '≠' on a Mac keyboard, so that spelling is the same key).
+  if (e.altKey === true && !cmd && (e.key === '=' || e.key === '≠')) return { kind: 'autoSum' }
   if (e.altKey === true) return null
 
   const arrow = ARROWS[e.key]
@@ -249,7 +304,8 @@ export function keyToAction(e: KeyLike): Action | null {
     // Mac keyboards send Backspace where a PC sends Delete, and both mean
     // "empty these cells" in a grid.
     case 'Delete': case 'Backspace': return { kind: 'clear' }
-    case 'F2': return { kind: 'edit' }
+    // ⇧F2 is Excel's "insert/edit comment"; bare F2 edits the cell.
+    case 'F2': return shift ? { kind: 'comment' } : { kind: 'edit' }
     // A bare space types a space; only the modified forms select. ⌘⇧Space is
     // the whole sheet — Excel and Sheets both widen the selection one step at a
     // time (cell → column → sheet) and a user who has learned that reaches for
@@ -270,6 +326,10 @@ export function keyToAction(e: KeyLike): Action | null {
      * ⌘? is deliberately NOT help. It is ⌘⇧/ on a US layout, and claiming a
      * modified key we do not implement is how a shortcut becomes a dead key.
      */
+    // (the browser's own next match, which sees only the rows that are drawn)
+    case 'F3': return cmd ? null : shift ? { kind: 'insertFunction' } : { kind: 'findNext', back: false }
+    case 'F9': return shift || cmd ? null : { kind: 'newRandom' }
+    case 'F4': return shift || cmd ? null : { kind: 'repeat' }
     case '?': return cmd ? null : { kind: 'help' }
     /**
      * '[' and ']' are IMPLEMENTED IN panels.ts, in the capture phase. They are
@@ -286,7 +346,15 @@ export function keyToAction(e: KeyLike): Action | null {
   // Shift changes the KEY, not just the flag: ⌘⇧Z arrives as 'Z'. Comparing
   // against 'z' without folding case is why redo stops working on the one
   // shortcut users reach for after an undo they did not mean.
-  switch (e.key.toLowerCase()) {
+  // (a digit by its key: with ⇧ held it is another sign on every keyboard. German ⇧7 is `/`, which is the card.)
+  const digit = e.key !== '/' ? /^Digit(\d)$/.exec(e.code ?? '')?.[1] : undefined
+  switch (digit ?? e.key.toLowerCase()) {
+    case '2': case '3': case '4': case '5': case '6': return shift ? { kind: 'numberFormat', digit: digit ?? e.key } : e.key === '5' && e.ctrlKey ? { kind: 'style', field: 'strike' } : null
+    case '~': return { kind: 'numberFormat', digit: '`' }
+    case '7': return shift ? { kind: 'outline' } : null
+    // (⌘9 is the last tab of a Mac's browser; Excel for the Mac has ⌃9 as well)
+    case '9': return e.ctrlKey ? { kind: 'hideRows', show: shift } : null
+    case 'h': return shift || !e.ctrlKey ? null : { kind: 'replace' }
     case 'a': return { kind: 'selectAll' }
     case 'c': return { kind: 'copy' }
     case 'x': return { kind: 'cut' }
@@ -302,6 +370,19 @@ export function keyToAction(e: KeyLike): Action | null {
     // Excel's both. Unclaimed it is the browser's bookmark dialog, which is
     // what a spreadsheet user gets today for reaching for fill-down.
     case 'd': return shift ? { kind: 'textToColumns' } : { kind: 'fill' }
+    // ⌘⇧L is Excel's filter, on and off
+    case 't': case 'l': return shift ? (e.key.toLowerCase() === 'l' ? { kind: 'filter' } : null) : { kind: 'formatTable' }
+    // ⌘R is Fill Right in Excel and Sheets both. Unclaimed it reloads the page.
+    case 'r': return shift ? null : { kind: 'fillRight' }
+    // ⌘; is today and ⌘⇧; is now. With ⇧ held a US layout reports ':', so
+    // both spellings of the shifted key are the time.
+    case ';': return { kind: 'stamp', what: shift ? 'time' : 'date' }
+    case ':': return { kind: 'stamp', what: 'time' }
+    case '`': return shift ? { kind: 'numberFormat', digit: '`' } : { kind: 'showFormulas' }
+    case '1': return shift ? { kind: 'numberFormat', digit: '1' } : { kind: 'formatCells' }
+    // ⌘E is Excel's Flash Fill on both platforms. ⇧ is not folded in: ⌘⇧E
+    // is not Flash Fill anywhere, and a chord we do not mean stays unclaimed.
+    case 'e': return shift ? null : { kind: 'flashFill' }
     // ⌘F and ⌘G are the two keys every application on the platform already
     // means by "find" and "find again", and both are the browser's by default
     // — which is precisely the problem, because the browser can only see the
@@ -319,6 +400,10 @@ export function keyToAction(e: KeyLike): Action | null {
     // Sheets' shortcut-card key, and the one that does not cost a printable
     // character. '?' above is the same verb for people who learned it in slides.
     case '/': return { kind: 'help' }
+    // ⌘P without ⇧ stays print.ts's (it is not in this map: print takes the
+    // browser's own print route too), so only the shifted form is claimed.
+    case 'k': return { kind: 'palette' }
+    case 'p': return shift ? { kind: 'palette' } : null
   }
   return null
 }
@@ -377,6 +462,9 @@ export function actionSig(a: Action): string {
     // Three keys, three rows: the field IS the difference, so leaving it out
     // would collapse bold, italic and underline into one line reading "⌘B".
     case 'style': return `style.${a.field}`
+    case 'stamp': return `stamp.${a.what}`
+    case 'numberFormat': return `format.${a.digit}`
+    case 'hideRows': return a.show ? 'showRows' : 'hideRows'
     default: return a.kind
   }
 }
@@ -486,6 +574,24 @@ export class Selection {
    */
   private run: CellRef | null
 
+  /**
+   * Is the active selection whole COLUMNS — picked by letter, or ⌘Space?
+   *
+   * A flag and not a test on the box: a spreadsheet's extent grows as the
+   * window scrolls, so a column selected first and scrolled afterwards no
+   * longer reaches the last ruled row, and `bottom >= rows - 1` stopped
+   * recognising it. Only the gestures that pick columns set this; anything
+   * else that changes the range clears it.
+   */
+  wholeCols = false
+
+  /**
+   * How to step over rows and columns nobody can see (a spreadsheet's collapsed
+   * groups): the first visible index at or past `i` going `d`, or -1 when there
+   * is none that way. Null when nothing is hidden, which is every dataset.
+   */
+  skip: ((axis: 'row' | 'col', i: number, d: 1 | -1) => number) | null = null
+
   constructor(rows: number, cols: number) {
     this.rows = Math.max(0, rows)
     this.cols = Math.max(0, cols)
@@ -543,12 +649,16 @@ export class Selection {
     this.extra = []
     this.cursor = { ...p }
     this.run = null
+    this.wholeCols = false
     return this
   }
 
   /** Drag or shift+click: the anchor stays, the head goes here. */
   extendTo(row: number, col: number): this {
-    this.active = { anchor: { ...this.active.anchor }, head: this.clamp(row, col) }
+    const head = this.clamp(row, col)
+    // Shift+→ on whole columns takes in another whole column.
+    this.wholeCols = this.wholeCols && head.row === this.active.head.row
+    this.active = { anchor: { ...this.active.anchor }, head }
     // The active cell must stay inside the selection. Shrinking a range back
     // past the cursor would otherwise leave typing landing outside the
     // highlight — visible nowhere, wrong everywhere.
@@ -564,7 +674,37 @@ export class Selection {
     const to = opts.jump
       ? this.edge(from, dr, dc, opts.filled)
       : this.clamp(from.row + dr, from.col + dc)
+    const filled = opts.jump ? opts.filled : undefined
+    to.row = this.pastHidden('row', to.row, from.row, dr, filled && ((r) => filled(r, to.col)))
+    to.col = this.pastHidden('col', to.col, from.col, dc, filled && ((c) => filled(to.row, c)))
     return opts.extend ? this.extendTo(to.row, to.col) : this.moveTo(to.row, to.col)
+  }
+
+  /**
+   * Where a move of `d` that landed on `to` really stops: a hidden index is
+   * stepped over in the direction of travel, and a move with nothing visible
+   * ahead stays put. A JUMP prefers the visible end of the block it ran through:
+   * ⌘↓ down a list whose last rows are collapsed stops on the last row showing.
+   * One that crossed blanks to reach a block goes on into it.
+   */
+  private pastHidden(
+    axis: 'row' | 'col', to: number, from: number, d: number, filled?: (i: number) => boolean,
+  ): number {
+    if (!this.skip || !d) return to
+    const way = d > 0 ? 1 : -1
+    if (filled) {
+      const back = this.skip(axis, to, -way as 1 | -1)
+      if (back >= 0 && (back - from) * way > 0 && filled(back)) return back
+    }
+    return this.visible(axis, to, way) ?? from
+  }
+
+  /** The first visible index at or past `i` going `d`, inside the grid — or null. */
+  private visible(axis: 'row' | 'col', i: number, d: 1 | -1): number | null {
+    const n = axis === 'row' ? this.rows : this.cols
+    if (i < 0 || i >= n) return null
+    const v = this.skip ? this.skip(axis, i, d) : i
+    return v < 0 || v >= n ? null : v
   }
 
   extend(dr: number, dc: number): this { return this.move(dr, dc, { extend: true }) }
@@ -599,7 +739,10 @@ export class Selection {
     let p = step(from)
     if (!inside(p)) return { ...from }
 
-    if (filled(p.row, p.col)) {
+    // FROM A BLANK CELL the jump stops at the FIRST filled cell it meets, even
+    // when that cell starts a block: Excel's ⌘↓ from the empty cell above a
+    // table lands on the table's first row, never its last.
+    if (filled(p.row, p.col) && filled(from.row, from.col)) {
       for (;;) {
         const next = step(p)
         if (!inside(next) || !filled(next.row, next.col)) return p
@@ -628,8 +771,8 @@ export class Selection {
     // The run starts at the cell Tab was pressed FROM, and survives the move —
     // moveTo clears it, so it is restored deliberately rather than by accident.
     const start = this.run ?? { ...this.cursor }
-    const col = this.cursor.col + step
-    if (col >= 0 && col < this.cols) this.moveTo(this.cursor.row, col)
+    const col = this.visible('col', this.cursor.col + step, step)
+    if (col !== null) this.moveTo(this.cursor.row, col)
     this.run = start
     return this
   }
@@ -646,15 +789,15 @@ export class Selection {
     const step = back ? -1 : 1
     if (this.isRange()) return this.cycle(step, 0)
     if (this.run) {
-      const row = this.run.row + step
-      if (row < 0 || row >= this.rows) return this
+      const row = this.visible('row', this.run.row + step, step)
+      if (row === null) return this
       const home = { row, col: this.run.col }
       this.moveTo(home.row, home.col)
       this.run = home
       return this
     }
-    const row = this.cursor.row + step
-    if (row >= 0 && row < this.rows) this.moveTo(row, this.cursor.col)
+    const row = this.visible('row', this.cursor.row + step, step)
+    if (row !== null) this.moveTo(row, this.cursor.col)
     return this
   }
 
@@ -670,14 +813,26 @@ export class Selection {
     const b = normalize(this.active)
     let { row, col } = this.cursor
     if (!contains(this.active, row, col)) { row = b.top; col = b.left }
-    if (dc) {
-      col += dc
-      if (col > b.right) { col = b.left; row = row + 1 > b.bottom ? b.top : row + 1 }
-      else if (col < b.left) { col = b.right; row = row - 1 < b.top ? b.bottom : row - 1 }
-    } else {
-      row += dr
-      if (row > b.bottom) { row = b.top; col = col + 1 > b.right ? b.left : col + 1 }
-      else if (row < b.top) { row = b.bottom; col = col - 1 < b.left ? b.right : col - 1 }
+    // One step along an axis of the block, over anything hidden, wrapping at
+    // its edge. `null` = every index of the block on that axis is hidden.
+    const step = (axis: 'row' | 'col', i: number, d: 1 | -1): { at: number; wrapped: boolean } | null => {
+      const [lo, hi] = axis === 'row' ? [b.top, b.bottom] : [b.left, b.right]
+      const within = (v: number | null): v is number => v !== null && v >= lo && v <= hi
+      const next = i + d < lo || i + d > hi ? null : this.visible(axis, i + d, d)
+      if (within(next)) return { at: next, wrapped: false }
+      const first = this.visible(axis, d > 0 ? lo : hi, d)
+      return within(first) ? { at: first, wrapped: true } : null
+    }
+    const d = (dr || dc) > 0 ? 1 : -1
+    const along = step(dc ? 'col' : 'row', dc ? col : row, d)
+    if (along) {
+      if (dc) col = along.at
+      else row = along.at
+      const across = along.wrapped ? step(dc ? 'row' : 'col', dc ? row : col, d) : null
+      if (across) {
+        if (dc) row = across.at
+        else col = across.at
+      }
     }
     this.cursor = { row, col }
     this.run = null
@@ -688,6 +843,7 @@ export class Selection {
   selectAll(): this {
     this.active = { anchor: { row: 0, col: 0 }, head: this.clamp(this.rows - 1, this.cols - 1) }
     this.extra = []
+    this.wholeCols = false
     this.cursor = this.clamp(this.cursor.row, this.cursor.col)
     this.run = null
     return this
@@ -697,6 +853,7 @@ export class Selection {
     const { row } = this.clamp(r, 0)
     this.active = { anchor: { row, col: 0 }, head: this.clamp(row, this.cols - 1) }
     this.extra = []
+    this.wholeCols = false
     this.cursor = this.clamp(row, this.cursor.col)
     this.run = null
     return this
@@ -706,6 +863,7 @@ export class Selection {
     const { col } = this.clamp(0, c)
     this.active = { anchor: { row: 0, col }, head: this.clamp(this.rows - 1, col) }
     this.extra = []
+    this.wholeCols = true
     this.cursor = this.clamp(this.cursor.row, col)
     this.run = null
     return this
@@ -722,6 +880,7 @@ export class Selection {
       anchor: { row: 0, col: this.active.anchor.col },
       head: this.clamp(this.rows - 1, col),
     }
+    this.wholeCols = this.extra.length === 0 || this.wholeCols
     if (!contains(this.active, this.cursor.row, this.cursor.col)) {
       this.cursor = { row: this.clamp(this.cursor.row, 0).row, col: this.active.anchor.col }
     }
@@ -732,8 +891,29 @@ export class Selection {
   /** ⌘-click a column header: that whole column joins the selection. */
   addCol(c: number): this {
     const { col } = this.clamp(0, c)
+    const whole = this.wholeCols
     this.addRange({ anchor: { row: 0, col }, head: { row: this.rows - 1, col } })
+    this.wholeCols = whole // a letter added to cells is not a column selection
     this.cursor = this.clamp(this.cursor.row, col)
+    return this
+  }
+
+  /** Shift-click, or a drag down, on the row numbers: whole rows from the anchor's to `r`. */
+  extendRow(r: number): this {
+    const { row } = this.clamp(r, 0)
+    this.active = { anchor: { row: this.active.anchor.row, col: 0 }, head: this.clamp(row, this.cols - 1) }
+    this.wholeCols = false
+    if (!contains(this.active, this.cursor.row, this.cursor.col)) this.cursor = { row: this.active.anchor.row, col: this.clamp(0, this.cursor.col).col }
+    this.run = null
+    return this
+  }
+
+  /** ⌘-click a row number: that whole row joins the selection. */
+  addRow(r: number): this {
+    const { row } = this.clamp(r, 0)
+    this.addRange({ anchor: { row, col: 0 }, head: { row, col: this.cols - 1 } })
+    this.wholeCols = false
+    this.cursor = this.clamp(row, this.cursor.col)
     return this
   }
 
@@ -753,6 +933,7 @@ export class Selection {
     }
     this.cursor = { ...this.active.anchor }
     this.run = null
+    this.wholeCols = false
     return this
   }
 
@@ -799,6 +980,11 @@ export interface MotionCtx {
   /** rows a PageUp/PageDown covers — the grid's visible row count */
   page?: number
   filled?: (row: number, col: number) => boolean
+  /**
+   * The last USED cell — Excel's ⌘End target, the bottom-right corner of the
+   * data. Absent, ⌘End goes to the selection model's last cell.
+   */
+  last?: () => { row: number; col: number }
 }
 
 /**
@@ -826,9 +1012,11 @@ export function applyMotion(sel: Selection, a: Action, ctx: MotionCtx = {}): boo
       return true
     }
     case 'end': {
-      const row = a.whole ? sel.rows - 1 : sel.cursor.row
-      if (a.extend) sel.extendTo(row, sel.cols - 1)
-      else sel.moveTo(row, sel.cols - 1)
+      const last = a.whole && ctx.last ? ctx.last() : null
+      const row = last ? last.row : a.whole ? sel.rows - 1 : sel.cursor.row
+      const col = last ? last.col : sel.cols - 1
+      if (a.extend) sel.extendTo(row, col)
+      else sel.moveTo(row, col)
       return true
     }
     case 'selectAll': sel.selectAll(); return true
@@ -956,7 +1144,7 @@ export interface FillCell {
  * seeds and alternate them down the column, overwriting every other row with
  * its neighbour's value.
  */
-export type FillMode = 'copy' | 'series'
+export type FillMode = 'copy' | 'series' | 'invert'
 
 /**
  * Fill `target` cells from `seeds`.
@@ -974,6 +1162,8 @@ export function fillCells(seeds: FillCell[], target: number, mode: FillMode): Fi
       return seeds[k].f !== undefined ? { f: seeds[k].f, src: k } : { v: seeds[k].v }
     })
   }
+  // ctrl-drag: Excel's inverse — a lone number counts, a series copies
+  if (mode === 'invert') return invertedFill(seeds.map((s) => s.v), target).map((v) => ({ v }))
   return fillSeries(seeds.map((s) => s.v), target).map((v) => ({ v }))
 }
 
@@ -1075,6 +1265,11 @@ function detectSeries(values: unknown[]): ((i: number) => unknown) | null {
 
   if (!values.every((v) => typeof v === 'string' && v !== '')) return null
   const ss = values as string[]
+
+  // --- Excel's built-in lists: Mon → Tue, January → February, Q4 → Q1.
+  // Before the numbered-label rule, which would read "Q4" as "Q" then 4 → Q5.
+  const named = namedSeries(ss)
+  if (named) return named
 
   // --- ISO dates: months first, because a month step is not a constant number
   // of days and the day check would happily "fit" 31 to a January→February pair

@@ -525,6 +525,12 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-sibling-order.ts
 
+    - name: two changes in one line are two changes
+      # Bold on the same words by two people at once had them there twice: the
+      # differ sent everything from the first change to the last as new.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-two-places.ts
+
     - name: bento/type under the shared engine
       # Convergence for the flat ('body', null, 'text') binding, AND a report
       # on whether what the replicas converge on is a legal bento/type

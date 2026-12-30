@@ -15,6 +15,7 @@
 //
 // node scripts/test-dash-entryparse.ts holds the full table; this row proves
 // the real editor, keyboard and paint reach it.
+import { NO_NET } from './lib/dash-no-net.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
@@ -23,7 +24,7 @@ const SHOTS = process.env.SHOT_DIR
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: NO_NET })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
   const page = await ctx.newPage()
@@ -31,7 +32,10 @@ try {
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(SHELL)
   await page.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell'))
-  const cellAt = (row, col) => page.locator(`.dg-row[data-row="${row}"] .dg-cell:not(.dg-gutter)`).nth(col)
+  // by COLUMN INDEX, not by position among the painted cells: columns are
+  // virtualised, so once the grid scrolls sideways to reach a far column the
+  // nth painted cell is no longer column n
+  const cellAt = (row, col) => page.locator(`.dg-row[data-row="${row}"] .dg-cell[data-ci="${col}"]`).first()
 
   // ---- the review's 2.8 shot, exactly: Pipeline F1, a Percent column showing 100%
   await page.locator('.dx-tab', { hasText: 'Pipeline' }).click()
@@ -40,11 +44,11 @@ try {
   ok(await page.locator('.dx-fx-input').inputValue() === '100%',
     `the formula bar over Pipeline's Probability 100% reads "100%", not "1" (got "${await page.locator('.dx-fx-input').inputValue()}")`)
 
-  await page.locator('.dx-tab', { hasText: 'Scratch' }).click()
+  await page.locator('.dx-tab[data-sheet="sheet-scratch"]').click()   // the starter's spreadsheet (Welcome)
   await page.waitForTimeout(300)
   const textAt = (row, col) => cellAt(row, col).evaluate((el) => el.textContent.trim())
   const stored = (key) => page.evaluate((k) => {
-    const s = window.bento.doc.sheets.find((x) => x.name === 'Scratch')
+    const s = window.bento.doc.sheets.find((x) => x.id === 'sheet-scratch')
     return s.cells[k] ?? null
   }, key)
 

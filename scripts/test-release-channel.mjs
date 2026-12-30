@@ -31,7 +31,7 @@
 //
 // Nothing here reads, writes or looks for ~/.bento/release-key.json.
 
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { generateKeyPairSync, createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -40,6 +40,9 @@ import { fileURLToPath } from 'node:url'
 import { APPS, RELEASE_MARKER, tagFor } from './apps.mjs'
 import { gateShell } from './shell-gate.mjs'
 import { verifyEnvelope } from './sign-payload.mjs'
+import { heldChanges, walk } from './site-inventory.mjs'
+import { isHeldPage } from './build-site.mjs'
+import { STAND_INS } from './lib/site-served.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
@@ -372,6 +375,25 @@ serve({ [MANIFEST_URL]: manifestRaw })
   })
   ok(offenders.length === 0,
     `no in-repo app sets publicKeyJwk or syncHost${offenders.length ? ` — ${offenders.join(', ')} does` : ''}`)
+}
+
+// ---- the pages of the site, in both of their states ---------------------------
+// The same release, this time over a published tree (small stand-ins). Held: every page of it stays,
+// and none of the new site comes beside it. Out: the pages are built. The app's own files come in both.
+{
+  const pub = join(work, 'published'), OLD = ['index.html', 'help/index.html', 'guestbook/index.html', '404.html', 'convert/index.html', 'q/index.html', 'llms.txt', 'sitemap.xml', 'og.png']
+  for (const f of OLD) { mkdirSync(dirname(join(pub, f)), { recursive: true }); writeFileSync(join(pub, f), `${f}, as it is published`) }
+  if (appKey !== 'slides') { const s = APPS.slides, f = join(pub, `releases/${s.dir}/${s.shell}`); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, STAND_INS.slides.html) }
+  const cut = (state) => new Promise((done, no) => execFile('node', [join(root, 'scripts/release.mjs'), '--app', appKey, '--no-build', '--key', keyPath, '--out', join(work, `site-${state}`), '--site-state', state],
+    { env: { ...process.env, BENTO_SITE_DIR: pub }, maxBuffer: 1 << 26 }, (e, out, err) => (e ? no(new Error(`${state}: ${String(err || out).slice(-600)}`)) : done(join(work, `site-${state}`)))))
+  const [held, live] = await Promise.all([cut('next'), cut('out')]), own = [`${app.dir}/index.html`, `releases/${app.dir}/${app.shell}`, `releases/${app.dir}/manifest.json`]
+  const moved = (tree) => heldChanges(walk(pub), walk(tree), isHeldPage, (f) => readFileSync(join(tree, f)).equals(readFileSync(join(pub, f))))
+  ok(moved(held).length === 0 && own.every((f) => existsSync(join(held, f))), `held: the release adds the app and leaves all ${OLD.length} published pages as they are${moved(held).length ? ` (${moved(held).slice(0, 4).join(', ')})` : ''}`)
+  const now = moved(live), changed = (f) => now.includes(`${f} would change`)
+  ok(changed('index.html') && changed('llms.txt') && now.includes('assets/css/site.css would be new') && !now.some((m) => / would go$/.test(m)) && own.every((f) => existsSync(join(live, f))), 'out: the same release builds the new pages, and no published one goes')
+  ok(['help/index.html', 'convert/index.html', 'q/index.html'].every((f) => changed(f) === !!app.ownsSiteContent), `out: the help, the converter and /q are built ${app.ownsSiteContent ? 'too' : 'only with a release of slides'}`)
+  let refused = ''; try { execFileSync('node', [join(root, 'scripts/release.mjs'), '--app', appKey, '--site-state', 'out'], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }) } catch (e) { refused = e.stderr }
+  ok(/--site-state is for a rehearsal/.test(refused), 'only a rehearsal may choose the state: a release takes it from site-src/suite.json')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

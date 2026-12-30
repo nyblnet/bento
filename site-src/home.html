@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--#parts/head.html card="assets/og/home.jpg" title="bento/home: a careful place to open a file" description="Opens a bento document in your browser, and runs it only when its code is a signed bento release. The file stays on your device." path="/home/" colour="#060D1A" -->
+<link rel="stylesheet" href="{{asset:css/page.css}}">
+</head>
+<body>
+<!--#parts/bar.html tone="dark" -->
+<main id="main">
+<section class="hero dark" data-tone="dark"><picture class="place"><source media="(max-width: 860px)" srcset="{{asset:img/m-far.avif}}"><img src="{{asset:img/far.avif}}" width="2000" height="1125" alt="" fetchpriority="high"></picture><div class="in">
+  <div class="text"><p class="which">bento<i>/</i>home</p><h1>A careful place to open a file.</h1>
+  <p class="lede">bento/home opens a document in your browser, and runs it only when its code is a signed bento release. The file stays on your device.</p>
+  <!--#if home=out--><div class="acts"><a class="btn" href="https://home.bento.page/">Open bento/home</a></div>
+  <p class="fine">Your document is not uploaded, and nothing of it is kept once you close the tab.</p><!--#else--><p class="soon">{{Word:home}}</p><!--#end--></div>
+  <div class="shot stand"><img src="{{asset:img/home-open.avif}}" width="1024" height="640" alt="bento/home with a deck open. A bar at the top names the file and the release it runs in: bento/slides 1.4.0"></div>
+</div></section>
+
+<section class="sec first" data-tone="light"><div class="in">
+  <div class="split top"><h2>A document that is also a program</h2><p class="lede">Every bento file brings its own app. That is the idea of it, and it is also a reason to look twice at a file from somebody you do not know. bento/home does the looking: it compares the code in the file with the signed list of every release, and the file runs in exactly the release it was saved with.</p></div>
+  <div class="rows">
+    <article class="row"><div><h3>If the code was changed, it does not run</h3><p>You can still read the document. bento/home shows it, read-only, in the newest release of its app.</p></div><figure class="demo near" style="--x:50%;--y:85%;--z:1.45"><div class="shot"><img src="{{asset:img/home-refused.avif}}" width="1024" height="640" loading="lazy" decoding="async" alt="bento/home after a changed file: “This file's code is not a Bento release this page can verify, so it will not run here”, and a button that shows it read-only"></div></figure></article>
+  </div>
+</div></section>
+
+<section class="sec white" data-tone="light"><div class="in">
+  <h2>What it does for you</h2>
+  <dl class="facts">
+    <div><dt>One room for each file</dt><dd>A document runs shut off from other files and from the page around it. It cannot see what else you have open there.</dd></div>
+    <div><dt>Saving</dt><dd>In Chrome and Edge it writes into the file you chose with the button. In another browser, or when you dropped the file on the page, your changes stay in the tab until you save a copy, and it reminds you before you close.</dd></div>
+    <div><dt>Without a network</dt><dd>Once you have been there, bento/home itself opens offline. To run a document it needs a connection.</dd></div>
+    <div><dt>With bento/id</dt><dd>Sign in and open a shared deck: bento/home asks whether to show your address, and the others see it with a ✓. <a href="/id/">About bento/id</a></dd></div>
+    <div><dt>Old releases</dt><dd>When we learn that a release has a security problem, its files no longer run there. You can read them, and take them to the newest release with one click.</dd></div>
+  </dl>
+</div></section>
+
+<section class="sec" data-tone="light"><div class="in split top">
+  <h2>Good to know</h2>
+  <ul class="know">
+    <li>You do not need bento/home. Every bento file opens in a browser by itself, as it always has.</li>
+    <li>It checks the code, not the words. A real release can still hold a letter from a swindler.</li>
+    <li>Pictures and videos that a document loads from the web are loaded here too, as they are from the disk.</li>
+    <!--#if homeapps=later|next--><li>Apps for iPhone, iPad, Android and the desktop are being built. <a href="https://github.com/nyblnet/bento/tree/main/home">See how far they are</a></li><!--#end-->
+  </ul>
+</div></section>
+</main>
+<div class="sec last dark" data-tone="dark"><div class="sky"><img src="{{asset:img/far.avif}}" width="2000" height="1125" loading="lazy" decoding="async" alt=""><div class="in">
+  <!--#if home=out--><h2>Got a file from somebody?</h2>
+  <p class="lede">Open bento/home and choose it there.</p>
+  <div class="acts"><a class="btn" href="https://home.bento.page/">Open bento/home</a><a class="btn line" href="/id/">See bento/id</a></div><!--#else--><h2>bento/home is {{word:home}}</h2>
+  <p class="lede">Until then, a bento file opens in your browser by itself.</p>
+  <div class="acts"><a class="btn line" href="/id/">See bento/id</a></div><!--#end-->
+</div></div>
+<!--#parts/foot.html--></div>
+<script src="{{asset:js/site.js}}" defer></script>
+</body>
+</html>

@@ -18678,6 +18678,570 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
+## 2026-12-10 — dash: typing a grouped number keeps its grouping; A:A is clipped like any range
+
+- **Typed grouping is kept.** On a spreadsheet sheet, typing `1,000,000` into a cell with no format stores
+  1000000 and stamps `#,##0` (`1,234.5` stamps `#,##0.0`: the decimals typed). This reverses the earlier rule
+  in `dash/src/cellprops.ts` that only a `%` or a currency mark stamped a format and a bare separator stamped
+  nothing: the cell then showed `1000000`, which is not what was typed and not what Excel shows. Plain digits
+  still stamp nothing, and typing still never overwrites a format somebody chose.
+- **Whole columns and rows are ranges.** `A:A`, `$B:D`, `1:1` and `Sheet!B:B` are scanned by a1.ts as one
+  range whose far corner is the sheet edge (1,048,576 rows, 16,384 columns), and the binder clips them to the
+  cells the sheet holds, as it already clips `A1:A1048576`. They are not rewritten to an explicit range in the
+  file: a row insert leaves `A:A` as written, and a fill moves it along its own axis only.
+- **CONCAT over a range joins it in a cell formula.** In a column expression `CONCAT(First, Last)` stays per
+  row; the cell path passes `array: true` to the evaluator, and CONCAT is the only function that reads it.
+- **RAND and RANDBETWEEN are not added.** The volatile rule (frozen at commit, re-committed as a real edit)
+  is not built for a value that is not a function of the document, so they stay `#NAME?` until it is.
+
+## 2026-12-21 — dash: an empty formula argument is Excel's missing argument; a LAMBDA is never a cell value
+
+- **Empty arguments are accepted only where dash reads them as Excel does** (`EMPTY_ARG_OK` in
+  `dash/src/formula.ts`: IF, SEQUENCE, SORT, UNIQUE and this entry's array/text functions). Excel has two
+  readings: the dynamic-array functions take an empty argument as NOT GIVEN (`SEQUENCE(3,,5)` has 1 column);
+  the older ones take it as 0/""/FALSE (`LEFT("abc",)` is "", `IFERROR(1/0,)` is 0), which dash's `a[i] ??
+  default` would misread. Elsewhere entry refuses it (`=SUM(1,)` stays refused in test-dash-entryparse.ts),
+  evaluation is `#VALUE!`, and an .xlsx import keeps Excel's value. A function joins the list when it reads
+  empties as Excel does and a rig row holds it.
+- **A LAMBDA lives only where a function is expected** (the last argument of MAP and its family, a LET value,
+  or straight before its own call brackets). Reaching a cell uncalled is `#CALC!`; it is not added to `Cell`.
+  Scope is lexical. Named LAMBDAs through defined names are not built: `DefinedName` holds a literal or a
+  reference, and a formula-valued name is a format change that needs its own decision.
+- **The array-shaping functions read a range at the size written** (`__at`), not the size the binder clipped
+  it to, so `TAKE(A1:A10,-1)` is A10. Blank cells stay blank (Excel prints 0), the engine-wide rule for `=A9`.
+- **`.xlsx` formulas carry `_xlfn.`/`_xlpm.`** on export (`dash/src/xlfn.ts`); import strips the prefix only
+  from `XLFN_LIVE`, the functions dash computes as Excel does for every argument (LET, LAMBDA and this entry's
+  functions). Others keep it, and so keep Excel's cached value as before: `_xlfn.XLOOKUP(2.5,…,,-1)` must not go
+  live while dash's XLOOKUP ignores match_mode/search_mode, and `_xlfn.GROUPBY` round-trips with its prefix.
+
+## 2026-12-21 — An imported worksheet is a spreadsheet unless it is one clean table
+
+- **Decision.** Both .xlsx import doors (Import Excel and a drop) call `importXlsx` with `layout: 'auto'`.
+  A worksheet lands as a **dataset** only when the dataset reading of it is lossless and unremarkable: no
+  formulas, no merged cells, a mostly-filled used range, a header row with at least one row under it, and no
+  dataset finding that apologises for the reading (`mixed-types`, `coerce-failed`, `header-row`, `no-header`,
+  `empty-header`, `duplicate-header`, `leading-blanks`, `merged-cells`, `formula-not-live`). Everything else
+  lands as a **spreadsheet** (`kind: 'canvas'`), cells at their Excel addresses, formulas not shifted.
+- **Always a dataset:** a worksheet holding an Excel table (ListObject) — its current path, until placed tables
+  land (#1218) — and one with more than 200,000 filled cells (`GRID_CELL_LIMIT`), which is the volume the
+  dataset kind exists for; the import says so.
+- **Why this way round.** A spreadsheet loses nothing, so it is the safe default; the dataset is earned by
+  evidence. The rule reuses the dataset import's own findings, so "clean" means exactly what the dataset path
+  already reports on, and a new finding there tightens it without a second list drifting.
+- **`importXlsx`'s own default stays `'dataset'`**, so library callers and existing rigs mean what they meant.
+  `'grid'` forces spreadsheets (still not for ListObjects or past the limit).
+- **Formula liveness is the existing gate (`liveFormula`), unchanged.** Cross-sheet references stay not-live
+  (cached value + `xlsxF`) even between two spreadsheets — loosening that is a follow-up once both ends are
+  known to be spreadsheets.
+- **Frozen panes on a spreadsheet** are stored as `CanvasSheet.frozen` (`{rows, cols}`, sheet rows and
+  columns) and round-trip through export; the canvas grid does not draw them yet.
+
+
+## 2026-12-21 — dash merged cells: a sheet field, one register, covered cells read empty
+
+- **Format.** `CanvasSheet.merges?: Array<{ r0, c0, r1, c1 }>`, 0-based and inclusive (the grid's own row/column
+  numbers), one entry per rectangle, top-left = anchor. Optional and additive: absent means none; an older dash keeps
+  it through a save (proved against the real previous build in `scripts/test-dash-merge.ts`). Readers validate on
+  every read and never repair (`dash/src/merge.ts` `mergesOf`); an overlap keeps the earlier entry; writers keep
+  every entry they were not asked to change verbatim, unknown fields included.
+- **Sync.** Written with the existing `setSheetProps`, so the whole list is ONE last-writer-wins register per sheet —
+  the bargain `validations` and `condfmt` already make. Two people merging different ranges of one sheet at the same
+  instant keep one list. No new patch op and no crdt.ts change. A per-merge register would need a crdt.ts arm and an
+  overlap rule across replicas; revisit only if concurrent merging turns out to matter.
+- **Semantics follow Excel.** Merging keeps the upper-left value (an empty anchor takes the first value in reading
+  order) and discards the others' values after asking; their formatting stays. A formula referencing a covered,
+  non-anchor cell reads it as empty, whatever is stored there (`canvasCellSource`), so a peer's concurrent write
+  under a merge converges and stays invisible until the merge is undone. Fill into a merge and paste that would
+  split one are refused with Excel's sentences.
+- **Known sync limit (review finding, not yet fixed).** Concurrent merges on one sheet keep one `merges` list, but
+  the LOSING merge's discarded values were cleared by their own per-cell writes, which do not lose — so those values
+  are gone with no merge to account for them (likewise an undo of a merge restores a list that can drop a peer's
+  later merge). Two lossless fixes were weighed and both need a maintainer call: (a) a per-merge register in
+  `dash/src/sync/crdt.ts` — an older build receiving the new key space writes it as a stray sheet property, so it
+  needs a SYNC_V bump; (b) keep covered values in the model, hidden, and clear them on Unmerge — lossless and
+  old-peer-safe, but the discarded text stays in the saved file and an older build displays it, and every reader of
+  `cells` (print, preview, find, copy, promote, to-columns) must learn to hide covered cells. Until then Excel's
+  discard stands.
+- **Spill, selection, rows.** An array result may not land on any cell of a merge, the formula's own anchor included
+  when the result is larger than one cell (`#SPILL!`, Excel's "Spill range has merged cell"). Merge refuses a
+  multi-range (⌘-click) selection with Excel's sentence; Unmerge acts per range. Merges are stored by absolute
+  position, so whatever inserts or deletes canvas rows/columns MUST move them: `shiftMerges(raw, axis, at, count)` in
+  `dash/src/merge.ts` is the rule (Excel's: shift, grow when inserted inside, shrink/drop on delete), held by
+  `scripts/test-dash-merge.ts` — PR #1135's `gridshift.ts shiftCanvas` must call it and write the result with
+  `setSheetProps`.
+- **.xlsx.** A worksheet imports as a DATASET (no merges there; `<mergeCells>` still finds the header and is reported)
+  and export writes datasets only. Merges therefore ride the spreadsheet-kind .xlsx path when it exists
+  (docs/dash-sheet-kinds.md); `mergesFromXlsx` / `mergeCellsXml` in `dash/src/xlsx.ts` are that path's codec, tested now.
+
+## 2026-12-21 — dash: how a table placed on a grid is drawn and written
+
+Settled with the first rendering of `TableSheet.placed` (docs/dash-unified.md build order 2,
+`dash/src/placedgrid.ts`):
+
+- **A write inside a placed table's rectangle goes to the TABLE, never to the grid cell under it.** Typing,
+  paste, fill and Delete all route through `routeCanvasWrite`: data cells become `setCells` on the table with
+  the column's coercion; header, totals and calculated-column cells are dropped. The grid's hidden cells are
+  kept untouched, as the doc's Collisions section requires. Any new canvas write path must go through
+  `Grid.writeCanvas` (which routes) or, when the patch is built outside the grid (Paste Special, Text to
+  Columns, the Cell panel, Cmd+B), through `Grid.routeCanvasPatches(p, 'content' | 'look')` before
+  `store.commit` — never commit `setCanvasCells` straight onto a grid that may carry a table. A per-cell look
+  or number format inside a table is dropped (its look is the table's banding and column format). Reads
+  follow the same rule: a copy or split inside a table takes what the table SHOWS, never the hidden cells.
+- **Tab moves are counted in tabs on screen.** Placed tables have no tab, so a drag gap or Move left/right is
+  mapped onto `doc.sheets` by `stripMovePatches`; a doc-index move would swap with a hidden table.
+- **A formula typed into a placed table's data cell is refused**, not stored as a per-cell override: an
+  override is evaluated in the table's own coordinates (placedsource.ts KNOWN LIMIT), so `=A1` typed at E5
+  would silently mean another cell. Excel's answer (a typed formula becomes a calculated column) is a later
+  change, not this one.
+- **Tab strip:** a table whose placement is honoured (`isTab` false) has no tab, except while it is the sheet
+  on screen; the ☰ list still lists and opens it as its own sheet, so chart, pivot and the dataset tools stay
+  reachable for it.
+- **New tables** are named `Table1`, `Table2`… (unique without case among sheet names, not localized, like a
+  function name) with `Column1`… text columns; Insert ▸ Table asks before hiding filled cells and refuses an
+  overlap.
+
+## 2026-12-21 — dash: Format as table makes a PLACED table, in place; values kept exactly; formulas it cannot keep are asked about
+
+Settled with Format as table / Convert to range (`dash/src/tableize.ts`, `dash/src/tableizeui.ts`, stacked on the
+placed-table rendering):
+
+- **Format as table consumes the range.** The table is placed with its header where the range's first row was; the
+  grid cells it took are cleared in the same commit (they ARE the table now — unlike Insert ▸ Table's empty table,
+  which hides and keeps what is under it). One `store.commit` of `setSheet` + `setCanvasCells`, so one undo.
+- **Values are kept exactly.** The table is what every formula reads after the conversion, so promote.ts's copy-mode
+  typing (coerce, blank what will not coerce) is not applied in place: a column keeps its inferred type only when
+  that type changes no value; otherwise it is a `text` column whose `raw` storage holds each cell's own value
+  (numbers stay numbers, so `=SUM` still adds them; `'02134'` stays text), with a `values-kept` note.
+- **Formulas:** a column whose every body cell is the same row-relative formula becomes the table's calculated
+  column (Excel's behaviour). Any other formula in the range — reading outside it (`$F$1`, a running total),
+  differing by row, or in the header row — cannot stay live, because a per-cell override in a placed table is read
+  in the table's own coordinates (placedsource.ts KNOWN LIMIT). It is never frozen silently: `formatAsTable`
+  refuses with code `formulas` and the cells; the UI asks "Keep values?" and only then re-runs with `freeze: true`,
+  whose `formula-valued` finding names the cells and says undo restores them and Convert to range does not. Excel
+  keeps such formulas; when per-cell overrides compute placed, this should switch to keeping them.
+- **Convert to range** translates a calculated column's column names to A1 cells including names the A1 scanner
+  reads as addresses (`Q1`, `FY2024`, `Tax1`); a column formula naming anything that is not a column of the table
+  keeps its values instead.
+- **A selection touching a placed table is refused** with Excel's sentence ("A table can’t overlap another
+  table."), judged on the selection as made, before trimming.
+- **Names:** `newTableName` (Table1, Table2…), the same minter as Insert ▸ Table.
+- **⌘T / ctrl+T and ctrl+L** are `formatTable` in the key map, and Insert ▸ Table is the same gesture. Over a block
+  of two or more rows it is Format as table; over empty cells or a single row it falls through to Insert ▸ Table's
+  new empty table (which asks before hiding a filled cell), as Excel makes one from an empty range.
+- **Convert to range** lives on the placed table's name tab (right-click / menu key), behind Excel's confirm, and
+  writes the header row back (bold) with every formula naming the table rewritten.
+- **Sheet removal syncs as a tombstone.** `dash/src/sync/crdt.ts` maps `setSheet` with no sheet to `sheetDel`, and
+  re-inserting a sheet this replica has buried (the undo of a removal) to `sheetIns`, so the birth outranks the tomb.
+  A sheet never seen dead still travels by whole-state snapshot, as before (so a new sheet's tab order on a peer is
+  still the snapshot's — unchanged by this). Old builds already apply both ops.
+
+## 2026-12-21 — dash table views: the list is one register; which view is up is the reader's
+
+- **`TableSheet.tableViews` is written whole** by one `setSheetProps` (dash/src/views.ts `writeViews`), so under
+  collab it is ONE last-writer-wins register: two people saving different views at the same moment keep one
+  list, never a blend (the same compromise as a list cell). Per-view registers are a later, additive change if
+  that bites. An empty list drops the key, so a table whose last view is deleted saves as before views.
+- **Which view is on screen is viewer state** (dash/src/activeview.ts), not an op: a collaborator switching to a
+  kanban must not switch everyone, and a switch is not an undo step. `TableSheet.view` is only the view a file
+  opens on, written when a view is created; each reader's choice is seeded from it ONCE per sheet (at mount,
+  before any peer connects) and never re-read, so a peer creating a view does not move anyone's screen.
+- **A saved grid view's filter and sort ARE document state** (Airtable's behaviour): changing them while the view
+  is up writes them into the view as one undoable patch. The plain grid ("All rows") keeps its filters as viewer
+  state, unchanged. A grid view's hidden fields hide on top of the column's own `hidden` through `hiddenSet`, so
+  every reader of visible columns agrees.
+
+## 2026-12-21 — dash gallery and form views: settings on the view, Submit takes what a cell takes
+
+- **Gallery and form settings are flat, optional fields on the `TableView`** (dash/src/galleryform.ts): `cardSize`,
+  `cover`, `hidden` (a gallery's shown fields reuse the grid view's list), `formTitle`, `formNote`, `formFields`
+  (`[{col, required?, help?}]`, in order). An absent `formFields` means every stored column, none required, so
+  a form made by an older build or a peer asks for everything. They ride the one `tableViews` register.
+- **A form Submit is ONE `insertRows` with its values**, coerced by the grid's `coerceForColumn` and refused only
+  where a grid editor refuses (a column rule set to `reject`) plus the form's own `required`. A warn rule does
+  not refuse in a form either. A formula typed into a form is stored as text, not as a cell formula: a form is
+  data entry.
+- **A gallery cover is only a raster image in `doc.assets`**, keyed by the cell's value; never a URL (no network,
+  no read receipts) and never SVG. Forms filled by people without edit access are not this: they need the share
+  zone's channel (docs/dash-unified.md) and stay deferred.
+
+## 2026-12-21 — dash field kinds: how a kind is set, and two entry rules
+
+- **Setting a kind is one commit of ordinary patches** (`dash/src/kinds.ts` `kindPatches`): leave the old
+  kind (a link writes its records' names back as text and removes its mirror), clear values a lookup/rollup
+  would hide, change the base type through `setColumn` (which converts or refuses), reshape values (text names
+  are matched to the target's first column), then the kind fields. No new patch op, so older builds, undo and
+  the CRDT all carry it as they already carry `setColumn`/`setCells`/`addColumn`.
+- **A link cell may be stored as comma text.** A text column is usually dictionary-encoded, whose dictionary
+  holds strings, so an array of rids written there lands as `"1,2"`. `ridsIn` reads both. A future encoding
+  change must keep reading the comma form.
+- **A bare number typed into a Duration is minutes** (`90` is 1:30:00); `1:30` is h:mm. Stored unit stays
+  seconds (docs/dash-unified.md).
+
+
+## 2026-12-21 — bento/dash: peer presence carries an optional selection, by identity on a dataset
+
+- **Decision.** dash's `PresenceInfo` gains an optional `sel` (dash/src/sync/presence.ts): an A1 cursor + range
+  on a spreadsheet, and on a dataset the cursor and range corners as **rid + column id**, never row positions —
+  sort and filter are per reader, so a position names a different record on each screen. Absent `sel` = draw
+  nothing; older peers ignore it. Presence (including `sel`) is view state: never in the document, never an op.
+- **Every received presence goes through `cleanPresence`** before the peer map holds it: integers inside Excel's
+  grid, ids at most 128 chars, colour `#rgb`/`#rrggbb` only (else the sender's derived colour), name at most 48
+  code points without control/bidi characters, unknown fields dropped, sender ids short tokens. Apps adding
+  fields to dash presence extend that gate rather than reading raw frames.
+
+## 2026-12-21 — dash: sheet add / delete / move are CRDT ops, and a sheet re-insert supersedes everything older inside it
+
+- **Decision.** `setSheet` (add, remove) and `reorderSheets` mint the engine's existing `ins` / `del` / `ord` ops on
+  the `s␟<id>` node in `dash/src/sync/crdt.ts` instead of falling to the whole-state snapshot. No `SYNC_V` bump:
+  every SYNC_V 2 build already applies those ops (they were minted by `sheetIns`/`sheetDel`), so the wire format
+  is unchanged. `setSheet` REPLACING an existing sheet stays on the snapshot fallback (an `ins` re-birth skips
+  the structural fields), as does any patch the engine cannot express.
+- **Rule: delete wins** (docs/dash-collab.md §6.3, slides' slide rule). A sheet's (re)birth is a whole-node
+  assignment for everything inside it — dataset cells and spreadsheet cells/sizes minted before it are
+  superseded however late they arrive; writes minted after it that land while the sheet is dead on a replica
+  are parked and replayed when the re-insert arrives. A newer re-insert over a live copy is applied as
+  delete-then-insert, so the winner's content replaces the loser's.
+- **Not yet covered (deferred):** row inserts/deletes, overrides and column ops racing an undone sheet delete
+  are not gated by the sheet's birth; the snapshot merge's rebirth path still uses `assignNode`. Rig:
+  `scripts/test-dash-sheetsync.ts` (+ `-browser.mjs`).
+- **Batches.** `local()` mints a whole commit against the pre-batch doc, so it keeps a running shadow of the
+  sheet-id order (`batchSheets`) that the `setSheet` / `reorderSheets` arms advance as `applyPatch` will; each add
+  in a multi-sheet commit is keyed against its real neighbours. The same pre-batch keying still applies to
+  `addColumn` (two columns added in one commit share a key) — pre-existing on main, not addressed here.
+
+## 2026-12-21 — dash conditional formatting: new rule KINDS, not flags; Stop If True outranks earlier rules
+
+- **New semantics get new kinds.** Top/bottom N percent is `topPercent`, not `topN` with `percent: true`; unique
+  values is `unique`, not `duplicates` with a flag. An older build ignores a kind it does not know (paints nothing,
+  keeps it) but would honour a known kind with an unknown flag WRONGLY — "top 10 rows" for "top 10%". Future
+  condfmt rules that change what a known kind matches must be new kinds too.
+- **`stopIfTrue` is an optional flag on any rule**, because an older build ignoring it only composes (a colour
+  differs, nothing is lost). Since dash's list is last-wins, the flag means: where this rule matches, rules EARLIER
+  in the list do not paint the cell. xlsx priority 1 maps to the LAST rule in a column's list (dash/src/condfmtxlsx.ts).
+- **Formula rules cross .xlsx only as a faithful subset** (dash/src/cfexpr.ts): Excel's same-row references map to
+  columns by name, a fixed range over exactly the data maps to the column directly inside SUM/AVERAGE/MIN/MAX/COUNT/
+  MEDIAN, and a whitelist of functions that mean the same per row in both engines. Everything else (other rows,
+  fixed cells, other sheets, names, arrays, MOD/ROUND/date functions, date columns) is refused and counted, never
+  approximated. Output is fully parenthesised because the engines group `^` differently.
+- **Rules on DATE columns are judged against Excel's serials at the .xlsx boundary**: comparisons with a date cross
+  as serials; rules that would read dates differently on the other side (ranking kinds, text tests, `between`) are
+  refused with a finding, both ways, until dash ranks dates itself.
+
+## 2026-12-21 — dash chart types refine `kind` with an additive `variant`
+
+- **Decision.** dash's `ChartBinding.kind` stays `bar | line | pie | scatter`. Area, donut and combo are stored as
+  `variant: 'area' | 'donut' | 'combo'` beside the kind they refine (`line`, `pie`, `bar`), with a combo's per-series
+  `seriesType` and `secondary` as further optional fields. A variant counts only beside its own kind, so a donut
+  re-picked as Bar by an earlier build (which rewrites `kind` and keeps `variant`) is a bar chart.
+- **Why.** An earlier build hands `kind` straight to charts-lite as the series type; `kind:'area'` would draw an empty
+  axis there. As a variant, the earlier build draws the line, pie or columns, losing decoration and never data
+  (PLATFORM §3). An unknown kind is kept in the file and drawn as columns.
+- **Kernel gap.** Stacked/100% stacked, horizontal bar and waterfall need `kernel/src/charts.ts` (see the claude/dash-chart-kinds PR
+  body); new dash types for them should be further variants of `bar`/`line`, for the same reason.
+
+## 2026-12-21 — dash page setup is a sheet field; the sheet's choice wins over the Print dialog's
+
+- **Decision (agent, dash zone; open to the maintainer).** Excel's Page Setup is `sheet.pageSetup`
+  (dash/src/pagesetup.ts): optional, every field optional, written only as one whole value through
+  `setSheetProps` (one LWW register, one undo step). A field the sheet sets wins over the reader's Print dialog
+  choice for that sheet; a field it leaves absent stays the reader's (paper size is often a fact about the
+  printer in the room, so "From the Print dialog" is offered for every choice). A workbook without the field
+  prints exactly as before (same `@page` rule, same markup).
+- **Page numbers.** Header/footer are Excel code strings (`&CPage &P of &N`), kept verbatim for xlsx, printed
+  through `@page` margin boxes on a named page per sheet. Chromium draws margin boxes with `counter(pages)`
+  (M131+, measured in the browser rig); an engine without them prints the sheet without the header/footer.
+  This supersedes print.ts's earlier "no page numbers" note for sheets that carry a setup.
+- **Print area and rows to repeat at top** are spreadsheet-sheet (canvas) fields only: a dataset's rows move with
+  every sort and filter, and its column headings already repeat on every page. The print area is clamped to the
+  used range when printed.
+- **xlsx.** Dataset sheets export/import `pageSetup`, `printOptions`, `pageMargins`, `fitToPage` and
+  `headerFooter`; margins map onto narrow/normal/wide by the left margin. `printOptions` absent on import leaves
+  gridlines/headings to dash's default (on) rather than Excel's (off). `_xlnm.Print_Area`/`_xlnm.Print_Titles`
+  codecs exist (pagesetup.ts) and wait for canvas sheets to travel through xlsx.
+
+## 2026-12-21 — dash's starter is a localised showcase; language enters a document only there
+
+- **Decision.** The workbook an empty dash file opens (`dash/src/starter.ts`) is a showcase of every shipped
+  feature over one 24-deal pipeline: dataset, Welcome spreadsheet with a ten-line tour in its own cells, pivot,
+  stored dashboard, four-step story, comment thread. Pipeline stays the FIRST sheet (preview.ts thumbnails page
+  one, and every dash browser rig opens on it); Welcome is second. Ids never change: the Welcome sheet keeps
+  `sheet-scratch`.
+- **Language.** Chrome follows the viewer and language never enters a document somebody wrote (dash/src/i18n.ts).
+  The starter is the one exception: its content is minted through `t()` at creation, so a German reader's first
+  workbook is in German, and from then on it is that reader's document in that language, as an Excel template
+  would be. Names a formula spells (sheet names, a stage in a SUMIF) are derived once per call and quoted with
+  `quoteSheet`. A data word must not collide with a UI key of another meaning: the stage "Open" became
+  "Pending" because `t('Open')` is the verb.
+- **Budgets.** `scripts/test-dash-starter.ts` holds the serialized starter under 8,000 characters in every
+  locale; `scripts/test-dash-starter-browser.mjs` holds boot under 2 s and within ×1.5 + 150 ms of a one-cell
+  workbook in the same browser.
+- **Extending it.** A feature that lands adds its part to the starter, a line to the tour (through `t()`, in
+  every catalogue) and a row to test-dash-starter.ts computing the number it shows. starter.ts's foot lists the
+  open PRs' slots.
+
+## 2026-12-21 — dash: Remove duplicates compares underlying values, and is a direct edit on a dataset
+
+- **Comparison.** dash's Remove duplicates matches what Excel does in practice: text case-insensitively and
+  untrimmed, numbers by UNDERLYING value (1.004 shown as "1.00" is not 1), typed (the number 1 is not the text
+  "1"), a date as its Excel serial (dash stores ISO text; `dedupe.ts` maps it), an empty string as blank, errors
+  by code. Microsoft's help page says "displayed value"; that sentence is not what users observe and is not
+  followed here. Revisit only with a measured Excel counter-example. Pinned in `scripts/test-dash-dedupe.ts`.
+- **On a dataset it is a direct edit, not a step.** The grid shows a dataset's stored bytes; `steps` after
+  provenance are only run to materialise a new sheet (sql.ts), and the only dedupe the engine has is
+  `union all:false`. A `dedupe` step would be lineage nothing replays, and an older build would mark every
+  descendant `unresolved`. So it is `setOverrides` + `deleteRows` (existing ops, existing CRDT rows), one undo.
+  If datasets ever re-derive from their steps, a `distinct` step should replace this.
+- **On a spreadsheet** rows close up within the selected range only (Excel), moved formulas translate by the row
+  offset as a fill would; references from OUTSIDE the range into it are not rewritten (deferred).
+- **Selections and spills (same day, review fixes).** A drawn selection is clipped at its bottom and right to the
+  sheet's used range (stored cells plus spilled values) — a column-header click or ⌘A hands over a frontier of
+  blank rows, and Excel clips those to the used range too; blank rows inside the used range still compare. A
+  range touching any cell of a dynamic-array spill (anchor or output) is refused: spilled values are not stored,
+  so closing rows up would leave them behind. A removal that moves no cell commits no patch.
+
+## 2026-12-21 — bento/dash: defined names sync per entry; names the scanner or the CRDT cannot hold are refused
+
+- **Sync.** `setDocProps` writing `names` (or dropping it) is now emitted by `dash/src/sync/crdt.ts` as one
+  `names.<key>` register write per changed entry — the same per-entry registers `measures` already used, which
+  `writeDocKey`/`readDocKey` and `mergeSnapshot` already understood. Before, a names edit fell into the
+  "ship a whole snapshot" default and set no register, so a peer's snapshot merge did not take it. Every other
+  `setDocProps` key still ships as a snapshot. Rows: `scripts/test-dash-sync.ts` (defined names) and
+  `scripts/test-dash-namebox.ts` (sync section).
+- **Naming rules = Excel's ∩ what dash can read.** Excel accepts `\Rate`, `a?b` and non-ASCII letters; a1.ts's
+  scanner reads `[A-Za-z_][A-Za-z0-9_.]*`, so those are refused with an "unreachable" reason instead of being
+  saved and never consulted. Widening the scanner belongs to whoever owns formula semantics (a1.ts); when it
+  widens, `checkName` in `dash/src/names.ts` follows. `constructor`, `prototype` and `__proto__` are refused
+  because the CRDT refuses any op or snapshot carrying them as a key (`isUnsafeKey`).
+- **Reserved words are refused as ANY segment.** The CRDT's `isUnsafeKey` splits a key at every non-alphanumeric
+  character, so `Rate.constructor` is refused just like `constructor` (and would make every snapshot of the replica
+  holding it refused). `checkName` asks `isUnsafeKey` itself plus a case-insensitive segment test; `TRUE`/`FALSE`
+  are refused as in Excel.
+- **Case-twins fold by register.** Names are case-insensitive but `names.<key>` registers are per spelling; within a
+  case-group the newest register decides which spelling the document keeps (none, if it is a delete). A function of
+  register state alone, applied after every `names.*` set and snapshot merge (`foldNameCase`).
+- **A rename never changes a result.** Renaming to the spelling of a column of a dataset whose formulas use the name
+  is refused (`renameClash`), since the column would shadow the renamed name there.
+- **Scope stays the workbook** (model.ts DEFINED NAMES): the Name Manager shows Scope = Workbook and offers no
+  sheet scope.
+
+## 2026-12-21 — dash: pivot Show Values As, date grouping, sort and Top N are additive spec fields
+
+Two optional fields on the pivot spec, nothing else: `PivotValue.showAs`
+(`{ mode, base?, baseLevel? }`, Excel's Show Values As) and
+`PivotSpec.fieldOpts`, a map keyed by COLUMN ID (never position) of
+`{ group?: DateLevel[], sort?: { dir, by? }, top?: { n, bottom?, by? } }`,
+where `by` names a value by `{ col, fn, showAs? }` (`showAs` = the referenced
+value's mode; absent = the plain one). Every editor operation that changes or
+removes the referenced value carries `by` with it (a new aggregate re-points
+it; removal clears the sort/Top N); a `by` naming no value is reported as a
+`missing-value` finding and not applied. Values rule 2 is now column +
+function + Show Values As mode, so "Sum of X" and "Sum of X (% of grand
+total)" can sit side by side, as Excel's most common layout does. Options that are off are spelled by
+absence, so switching one off returns the spec byte-identical. An older build
+spreads both through (readPivotSpec) and draws the base pivot. Conventions
+settled: a date-grouped field is one axis level per grouping level, ordered
+chronologically, captioned Excel's way ("Years", "Quarters", the field name
+for the finest), labelled "Qtr1"/locale short months/"1-Jan"; non-dates go to
+the blank item and are reported. Show-as results are computed from the same
+buckets as the plain value: a gap stays a gap, a zero denominator is
+`#DIV/0!`, a missing base item `#NULL!`, the first item of "(previous)" and
+any total that does not pin the base field are blank, rank is dense. Top N
+keeps ties at the cut and re-aggregates over the kept rows, so totals are of
+what is shown.
+
+## 2026-12-21 — dash: sheet and range protection is an editor-side guard at Store.commit
+
+- **Decision.** Protect Sheet / protected ranges in dash (`dash/src/protect.ts`) are a guard against
+  ACCIDENTAL edits, not security, and say so in the UI. No password (Excel's sheet password is not
+  security; a field that implied otherwise would be a promise the file cannot keep). Reader copies remain
+  the one real read-only mechanism.
+- **The seam.** `Store.guard`, asked first by `Store.commit` and `Store.runEdit` — before the collaboration
+  `beforePatch` hook, so a refused edit is never broadcast. `PATCH_POLICY` is a `Record<Patch['op'], …>`, so
+  a new patch op does not compile until it is classified guarded or exempt; `scripts/test-dash-protect.ts`
+  holds the classification against store.ts's union and drives every guarded op through a real Store.
+  An agent adding a write path that bypasses `commit` bypasses protection: don't.
+- **Not guarded, on purpose:** undo/redo (an inverse lands whole or not at all), a collaborator's op
+  (refusing it would diverge replicas — protection is local UX, as datavalid's `reject`), the protection
+  keys themselves, workbook structure (add/delete/rename/reorder sheets), and formula-only reference
+  rewrites carried by a sheet rename or deletion (Excel updates those on protected sheets too).
+- **Format.** `Sheet.protect {mode?}`, `Sheet.protectedRanges [{id, ref, desc?, mode?}]` (one LWW register
+  each, via `setSheetProps`), `CanvasCell.unlocked: true` (absent = locked, Excel's default; rides the cell's
+  content register under collab). Older builds round-trip all three and do not enforce them. `setSheetProps`
+  keys are default-DENY on a protected sheet (allowed: protection keys, name, frozen, comments) — a new
+  sheet-level key is refused there until it is listed in `SHEET_PROPS_ALLOWED`.
+
+## 2026-12-21 — dash row/column grouping: two sheet fields, run-length, one register per axis
+
+- **Format.** `CanvasSheet.rowOutline?` / `colOutline?`: `{ levels?: [first, last, level][], hidden?: [first, last][],
+  collapsed?: number[] }`, 0-based inclusive (the grid's numbers, as `merges`), run-length so grouping 100k rows is one
+  entry; `level` 1..7 (Excel's limit); `collapsed` holds SUMMARY indices (row below / column right of the group),
+  exactly where Excel's `collapsed="1"` sits. Optional and additive; an older dash shows every row and keeps the fields.
+  Readers validate on every read (`dash/src/outline.ts outlineOf`), overlaps keep the earlier entry; writers spread the
+  stored object so unknown keys survive, and drop the field when the outline is empty.
+- **Hidden lives inside the outline**, not in a general "hidden rows" field: the spreadsheet kind had no hidden rows
+  before this. A future Hide Rows (right-click) should write the same `hidden` runs — the grid, arrows and the outline's
+  level buttons already honour rows hidden outside any group.
+- **Sync.** Written through `setSheetProps`: one last-writer-wins register per axis per sheet (`validations`/`condfmt`/
+  `merges` make the same bargain). Rows against columns never collide; two people grouping rows of one sheet at once keep
+  one outline. No crdt.ts change.
+- **Row/column insert/delete** must call `shiftOutline(raw, axis, at, count)` (Excel's rule: an insert strictly inside a
+  run grows it) and commit the result with `setSheetProps` — PR #1135's `gridshift.ts shiftCanvas` is the call site.
+- **SUBTOTAL(101-111) does not yet skip collapsed rows** on the spreadsheet kind: `formula.ts` treats 1-11 and 101-111
+  alike (no hand-hidden rows existed). It needs a second mask (`__handHidden`) in formula.ts and a canvas-range stamp in
+  cellformula.ts — the formula zone #1145 owns — so it is deferred, not guessed.
+- **Hidden by an outline is not filtered** (2026-12-22). Delete, Cut, Copy, Paste, Paste Special, Fill and Text to
+  Columns act on the whole range, collapsed cells included, as Excel does for grouped rows; only a filter should skip.
+  The write path counts the hidden cells it changed and says so (`grid.hiddenNote`). The active cell, though, is never
+  left on a hidden one: every canvas paint moves it (`landVisible`), whoever collapsed the group.
+
+## 2026-12-21 — dash comments sync per thread PART, not as one sheet register
+
+- **What.** dash comment threads travel as `setComment` patches (one thread by id), and the CRDT
+  (`dash/src/sync/commentsync.ts`, wired from `crdt.ts`) splits each thread into a virtual node
+  `m␟<sheet>␟<thread>` with four kinds of LWW register: `b` (body: anchor, author, text, edited,
+  mentions, unknown fields), `x` (deleted; its own part, so no edit crossing a delete revives a thread), `k` (resolution: resolved/resolvedBy/resolvedAt;
+  absent = open) and `y␟<reply id>` (one per reply). Reply ∥ resolve, reply ∥ reply and edit ∥ resolve
+  all keep both sides; delete beats a concurrent reply, which parks and returns if the delete is undone
+  while its register still wins.
+- **Why.** `setSheetProps {comments}` was one register for every thread on the sheet, so concurrent
+  replies/resolves silently kept one. Parts ride as ordinary `set` ops, which a
+  version 2 build pends as ops for an unknown column.
+- **dash's SYNC_V is 3** (2026-12-22, owner's decision). A version 2 build keeps the part registers it is
+  given without their values, in its saved file and its snapshot, so an up-to-date copy that opened that
+  file or merged that snapshot took parts as delivered that it never got, and the split did not heal. Now
+  the versions ignore each other: live frames both ways, relay snapshots, and saved sync state. A version 2
+  file opens with everything in it and rejoins as a fresh copy, as a version 1 file did at the last bump.
+  **The price:** no merging across the bump. Two copies saved at different moments of one version 2 session
+  hold different contents and stay different where they differed; edits made after both open do sync. dash
+  has not been released, so no such rooms exist outside development. The kernel's SYNC_V is another format
+  and stays 2. `test-dash-comment-oldbuild.ts` runs the real old build, sessions, files and snapshots.
+- **A whole list committed by a script** (`setSheetProps {comments}`, legal, never sent by the UI) is turned
+  into the thread writes it amounts to at its author, whose copy would otherwise be alone with it. A list
+  that still arrives from a peer is read as ADDITIONS only: each part in it is a write in a class below every part write (stamp − 2^52), ordered
+  within the class by the list's stamp, and a part it lacks says nothing. So copies agree in every delivery
+  order, and a list never erases or reverts a part somebody wrote.
+- **Every reply has an id of its own.** A file may omit or repeat one; opening it fills them in from the
+  list alone, so every copy mints the same ones (`keyComments`, reported as a repair). An op naming a reply
+  or thread no register can hold is refused before its register moves.
+- **A delete parks what only the file said too**, so undoing it gives that back on every copy that had it.
+- **Undo** (2026-12-22) carries the thread as the step left it (`setComment.from`) and reverts, part by
+  part, only what is still that way. A reply made since survives, a thread deleted since stays deleted,
+  and undoing the add of a comment somebody has answered leaves it. `commentparts.ts revertThread`.
+- **Order.** New threads/replies go after the last entry sorting at or before them by (at, id): a pure
+  function of the set on an array in that order (everything dash writes). A hand-reordered file can
+  list concurrent threads in different orders on two replicas — order only, never content.
+- **Mentions.** dash has no accounts: `@Name` mentions a name seen as a comment author or presence
+  name, stored as plain text plus an additive `mentions: string[]`; no notification. Names are
+  attacker-controlled and are only ever rendered with textContent.
+
+## 2026-12-22 — a new dash workbook contacts nobody until somebody shares it
+
+- **What.** dash mints a workbook's room and keys with `collab.on: false`; only `startSharing` turns it on.
+  They were minted on, so saving was enough: every later open of the file joined a room on the relay.
+  Owner's decision: new files only.
+- **Files from before are untouched.** `on: true`, and an older file with no `on`, join on opening as they
+  did. No prompt and no guessing: such a file does not say whether anybody meant to share it. A file with no
+  `collab` block at all has never had a room; it gets one, off.
+- **Sharing turns it on first, then writes the copy.** "Invite to edit…", "View-only copy…" and "Go live"
+  (menu and palette) all go through `startSharing`. The workbook's own file is then marked unsaved, and Go
+  live says to save it before sending it, because the copy on disk still says off.
+- **"Reset access…" keeps the switch where it was.** New keys are not a decision to share or to stop.
+- **A session belongs to one workbook** (`SyncSession.followReplacement`). After "Save as new workbook…" in a
+  live window, or another file dropped onto one, the window stayed in the old room and sent it the new
+  workbook's edits, under a button that said Share. A different ROOM now ends the session, and the new
+  workbook joins its own room only if it arrived shared. Content replaced under the same room stays in it,
+  and the window's switch wins over the copy's, in both directions: an earlier unshared copy does not unshare
+  a live window, and a shared one does not undo "Stop sharing". A window whose sharing was never touched takes
+  the copy's, as opening it would.
+- **Going live is announced to the same workbook's other windows on this computer**, over BroadcastChannel
+  only; the same frame off the relay is ignored. A window where sharing was stopped does not follow. Stopping
+  is not announced. A window opened LATER from a file not saved since still says it is not shared.
+- **Write-back compares `fileKey`: the content, plus room, key and switch.** `contentKey` still decides
+  whether a recovery copy differs. Recovery never takes the switch from its snapshot (the snapshot is not
+  evidence: recovery.ts `FROM_LIVE`), so after a crash before a save, sharing is off again and says so.
+- **dash's own `mintCollab`** (`dash/src/sync/online.ts`) decides this, whatever the kernel's default is.
+- **Changed since:** dash writes its sync state into the file of a shared workbook (2026-12-23 below).
+- Held by `scripts/test-dash-unshared-browser.mjs` and `scripts/test-dash-share-dirty.ts`.
+
+## 2026-12-23 — dash sends an edit too large for one relay frame in parts
+
+- **What.** An op past the relay's frame limit goes as several stored frames that receivers put together
+  (`dash/src/sync/online.ts`, dash-collab.md §6.7). It used to be refused and dropped, and the hole it left
+  stopped every later edit from that person.
+- **Why not split the op, as the kernel does (#1384).** dash's large edits are imported sheets and columns.
+  As small ops they would cost one register per cell, in everybody's memory and in the saved file. The kernel
+  could not add a frame that shipped files do not know; dash's sync version 3 is not released, so a part
+  belongs to version 3 and needs no new number. Once 3 ships, a change to parts needs a new one.
+- **Taken from the kernel:** one stored frame in flight, pacing, exact acks, and the stand-in for an edit
+  that cannot be delivered.
+- **A refusal is said on screen.** dash had no listener for it at all.
+- Held by `scripts/test-dash-sync-large.ts`, against the real relay code.
+
+## 2026-12-23 — every edit dash makes has an op of its own
+
+- **What.** A CSV or Excel import, a pivot's fields, a dashboard and the chart changed only the copy they were
+  made in. The imports edited the document behind the store's back; the others went as a state snapshot, and a
+  snapshot merges only what has a register. An import is now one undoable commit (`importPatches`, xlsx.ts);
+  replacing a pivot or a spreadsheet in place is a sheet insert that keeps its place; `setView` and other
+  document properties are one register each, so the last writer wins.
+- **Still on the snapshot fallback:** replacing a DATASET in place, which nothing in the app does.
+
+## 2026-12-23 — in a live workbook an undo drops what no longer has a target
+
+- **What.** The session refuses a patch whose row, column or sheet is gone (`committableList`), and that answer
+  now stands for undo and redo too (`beforePatch(fn, { undo: true })`). The store applied such a patch anyway:
+  it threw with half the undo applied, or changed this copy and nobody else's. Other hooks still cannot take a
+  patch out of an undo.
+- **A change of type is a column insert with the converted values.** The new type alone left everybody else's
+  stored values as they were. It costs one register per value, and a cell somebody types in that column at the
+  same moment may lose to it.
+- **Removing a column takes its overrides, and undoing it puts them back** (`addColumn.overrides`), as rows do.
+- Held by `scripts/test-dash-sync-undo.ts`.
+
+## 2026-12-23 — a shared dash workbook's file carries its sync state
+
+- **What.** Copies of a shared workbook edited apart, saved and closed come together when they are next live.
+  dash never wrote its sync state, so each kept its own version for good.
+- **Every write, through one place.** `saveRevision` (saving.ts) stamps the snapshot it is about to write: ⌘S,
+  the automatic save, the Save menu and an in-place update. `fileCopy` does it for the paths outside the queue
+  (`bento.serialize`, a downloaded update), and an invite is stamped after its projection. The open workbook
+  itself never holds the state.
+- **What is in it** (`SavedSync`, origin.ts): the state; a hash of the content it describes; and the edits the
+  relay is not known to hold. An invite leaves the last out: the window it came from delivers them.
+- **Only while shared** (owner). `on: false`, whether never shared or stopped, a view-only copy, a template,
+  "Save as new workbook…" and every export carry none. The state holds the values of deleted rows and cells, and
+  the undelivered edits hold what was typed over.
+- **A state beside content it does not describe is ignored.** An older dash, or a script, edits the document and
+  keeps `collab` as it found it. So is one of the wrong shape: a file is untrusted.
+- **Over `SYNC_STAMP_BUDGET` (2 MB) it is left out**, and the copy comes back as one with no state does.
+- **Coming back is a rebuild, not a merge.** When both began from the same document (`SyncStateJSON.o`), the
+  returning copy takes the room's document and makes its own undelivered edits again on top (`DashSync.replay`).
+  A register-wise merge has to guess what happened from what is left; it stays for files with no state and for a
+  room that expired.
+- **What no edit describes ends that.** A version put back in place of the content, or an edit given up as too
+  large, and the copy is merged as before.
+- **A crash backup of a shared workbook** is put back as edits: see the entry of 2026-12-23.
+- **A new name for every workbook a window takes in** (`attach`). Under the old one, what this window had sent came
+  back as its own and was skipped, and what it typed next reused numbers the others had seen.
+- **A peer's clock is bounded** (`MAX_L`). One op at the largest number stopped everybody's next edit.
+- **What a room has lost goes to it as a stored frame**, not as its snapshot: the relay ignores a snapshot that
+  covers no more than the one it has, and an earlier version of the file may have been first.
+- **A re-inserted sheet is what it was when it was deleted, plus what was added after** (`SyncStateJSON.born`,
+  dash-collab.md §6.3). Rows, columns, overrides and column properties had no rule, and copies disagreed.
+- **Sync version stays 3.** No release has 3, and the new fields are additions to it.
+- Held by `scripts/test-dash-sync-apart.ts`.
+
+## 2026-12-23 — dash repairs a tie in column and tab order after a local edit
+
+- **What.** Two people who add a column, or a tab, at one spot mint the same order key for both, and no key fits
+  between them, so a third one put there was in between on its author's screen only. Reproduced: every minimal
+  case, for columns and for tabs. After a local edit the session keys the second of the two again
+  (`DashSync.untie`), an ordinary `ord` op.
+- **As the kernel's #1392:** a separate step after the edit is minted, with a stamp only just past the position it
+  replaces, so somebody who drags that column at the same moment wins.
+- **Not a suffix per copy, as rows have.** It would stop new ties and leave the ones already in a file.
+- Held by `scripts/test-dash-sync-order.ts`.
+
 ## 2026-12-10 — bento/type: the bar takes slides' arrangement
 
 - **Decision (type, following slides' 2026-10-30 "three kinds" ruling).** type's bar has slides' three zones: the
@@ -20342,6 +20906,101 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
 - **Why.** Chromium refuses a value over 127 MiB (133,169,152 bytes serialized) by aborting the transaction with no
   event on the request, so a promise waiting on the request never settled, and whatever awaited it never went on.
   And a request can succeed in a transaction that then aborts, which was reported as stored.
+
+## 2026-12-23 — a file dash writes holds only the words still in it
+
+- **What.** A text column stores each word once (`enc: 'dict'`). Deleting a row or typing over a cell left the word in
+  that list, in every file and every copy. The list is now made again on the copy being written (`withUsedWords`,
+  words.ts): every save, share copy, template, export, the crash backup, the version history, "Copy document JSON",
+  and the snapshot a session uploads.
+- **Never on the open workbook.** Undo and a live session point into the list by number.
+- **Same format, same order.** Older builds read it, and two copies with different lists merge: values travel, not
+  numbers.
+- **The exception, on purpose:** the sync state in a shared workbook's own file and in an invite (dash-collab.md §6.5).
+
+## 2026-12-23 — a workbook nobody has shared carries no sync state
+
+- **Owner's decision.** Two copies of a never-shared workbook, edited apart and shared later, do not merge. With the
+  state in the file they would; but it would keep deleted text in files nobody has shared, where nobody expects it.
+
+## 2026-12-23 — dash puts a crash backup back as edits, not as a workbook
+
+- **Owner's decision.** Work restored after a crash in a shared workbook reaches the others and stays in the file, and the
+  backup store, which every local file can read, still gets no sync state, keys or deleted text.
+- **How** (`sync/restore.ts`, dash-collab.md §6.5a). The difference between the backup and the file as it was opened is made
+  again as edits, by a one-off copy that opened that file. Swapping the backup in reached nobody, took back what others had
+  done, and left a state that no longer described the workbook.
+- **Who wins a cell both changed: whoever changed it since.** The restored edits all have the one clock after the file's
+  and lose a tie to anybody, so what is in the session already stays, whichever arrives first. The bar names those cells and
+  what the backup had. The cost: a value typed twice, the first time delivered and the second not, comes back as the first. The bar names that too.
+- **Only into the version it was made on.** The backup says which versions of the file it belongs to (`backupOf`: up to four
+  content hashes of files that were opened or really written, which tell nothing else). Into any other version of a SHARED file nothing is put: what others changed in
+  between cannot be told from what this person did. The file stays, and the backup can be opened as a workbook of its own. A
+  workbook that is not shared is swapped there, as before.
+- **Undo restore is edits as well**, no later than the ones it takes back: what others did stays, and so does work the room
+  held already.
+- **A shared file whose state is left out (over 2 MB, or a version put back) still says how far the clock had got.** No
+  edits and no text. Without it, whatever was done from that file counted as older than everything in the room.
+- **An unanswered offer is not written over** by a colleague's edit. Once this person edits, the old backup moves to the
+  version history of this browser, and the new one takes its place.
+- **A made-up clock** counts up to 2^50 and not above, for every copy alike, and a saved state keeps it. Everybody's next edits
+  come after it. **Accepted limit:** somebody who may write to the workbook can still send the very highest clock on purpose,
+  and then no edit can come after theirs and copies stay different. They could as well delete everything.
+
+## 2026-12-23 — dash charts a spreadsheet's cells where they are
+
+- **Owner's decision:** charts from selected cells, with no dataset step.
+- **Format, additive.** A chart is three fields on the sheet it sits on: `chart:<id>` (its look, chart.ts's binding without
+  columns), `chartData:<id>` (one reference per series and one for the labels, as Excel keeps them; `on` names another sheet
+  by id; or `{ table }`, a table placed on the sheet) and `chartAt:<id>` (cell, offset and size). Three fields because fields
+  are what the sync engine merges: no new op and no version change. An older build keeps them and draws nothing.
+- **Never the numbers.** They are read at every draw. What is not a number is a gap; Excel plots words as zero, dash does not.
+- **Of a dataset, whole columns are the columns** (`asColumns`): the chart then names them by id and follows every edit. Part of
+  a dataset stays cells, and moves with the formulas (`Grid.shiftFormulas`), so it is wrong only where a formula is: a column
+  dragged elsewhere, or rows taken out by Remove duplicates. "Convert to range" rewrites both kinds.
+- **What a chart lost on the way from Excel is said, chart by chart.** Reading stops at 200 charts a sheet and 8 MB a chart; a
+  chart of more than 1,000,000 filled cells says so instead of being drawn.
+- **Whoever adds inserting rows and columns to a spreadsheet must call `shiftCharts`** (sheetchart.ts) beside `shiftMerges` and
+  `shiftOutline`. On this branch nothing inserts them (#1135 is not in it).
+- **A line across months is drawn as one** here. The rule that a line needs an ordered axis stays for datasets.
+- **Excel.** A worksheet with a chart stays a spreadsheet on import, so the chart has cells to sit on; one that must be a
+  dataset gets a sheet beside it for its charts. Stacked and sideways bars are drawn upright and side by side, are kept in
+  the file (`xl`), and go back out as they were.
+- **The engine's gaps.** `kernel/src/charts.ts` draws a missing point of a line at zero. dash repairs its own drawing
+  (`mountPlot`, chart.ts); slides has the same fault and is not touched here.
+
+## 2026-12-24 — dash formulas answer as Excel does
+
+The owner's instruction: where dash and Excel differ, or Google Sheets and Excel do, follow Excel. Every function is held to
+Microsoft's own examples by `scripts/test-dash-excel-docs.ts`, which names the page on each row and lists, with reasons, the
+few answers that differ on purpose. The rules for a value (order, equality, rounding, criteria, a date's number) are in one
+module, `dash/src/xlrules.ts`. Reversed by this:
+
+- **2026-10-20 and 2026-11-07, dates in arithmetic.** A date is still stored as its text. To a formula it is now also Excel's
+  day number: `date × n`, `n − date`, `date + date`, `VALUE("2026-03-04")` and `TEXT(46085, "dd mmm yyyy")` answer, and a date
+  counts in COUNT, MAX and AVERAGE (an average of dates is a date). ISNUMBER of a date is TRUE.
+- **Times past midnight are not wrapped.** `20:00 + 10:00` was 06:00 and is 1.25 days. A typed formula that adds up times gets
+  the format `[h]:mm`, once, as Excel gives one; the value stays a number.
+- **VLOOKUP, HLOOKUP and MATCH look for the nearest value when not told otherwise**, Excel's default. Over a list that is not in
+  order, where Excel answers with a wrong row, dash says `#N/A` and why.
+- **A miss in FIND and SEARCH is `#VALUE!`**, not `#N/A`. A bare TRUE is 0 in SUMPRODUCT. `^` goes left to right.
+- **A type is a type:** `1="1"` is FALSE, and every number comes before every text.
+- **A formula read only in part is an error.** What was left over used to be ignored: `A2:INDEX(…)` answered for `A2`.
+
+**A dataset cell corrected by hand, or with its own formula, is the number everything uses** (`dash/src/seencolumns.ts`).
+Such a cell is kept beside its column, and calculated columns, the footer, sorting, filtering, pivots, stories, CSV, print and
+queries read the column. Whatever reads one now asks `seenColumns`. A calculated cell beside such a cell is a step of the
+workbook's graph (`TableGraph`), so a running balance (`Open` is the row above's `Close`) works at any length and only a real
+circle is `#CYCLE!`. A cell that adds up its own column is one.
+
+**Queries keep SQL's comparisons** (`EvalCtx.loose`): `n = '2'` finds the number 2 and an empty text is NULL. Excel's rules are
+for formulas.
+
+**A range is as long as it is written.** `COUNTBLANK(A1:A10)` counts the empty cells after the last filled one. For a whole
+column one empty cell stands for all of them (`elementwise`).
+
+**An error is never left out of a total.** A rollup or lookup over a linked cell that is an error is that error (it used to
+total the rest). A list of criteria too long to compare is `#VALUE!` in every row, not from the row where the work ran out.
 
 ## 2026-12-21 — Slides: find and replace (what it touches, and what it never does)
 
@@ -23285,6 +23944,74 @@ did not answer had the deck sent to the audience once it did, with nobody presen
 
 Guarded by `scripts/test-show-start.ts` and `scripts/test-slides-show-start-browser.mjs`.
 
+## 2026-12-24 — dash: an open cell editor survives a repaint; a value over a calculated cell is an exception
+
+- **`Grid.paint()` lifts the open editor out and puts it back** in the cell drawn in its place (`liftEditor`, `placeEditor`),
+  with its caret. A repaint used to destroy it, and the blur that followed committed half a word. So any code may repaint at
+  any time, and nothing needs to ask whether somebody is typing. While a word is being composed (an IME) the paint waits.
+- **An editor whose row, column or table is gone refuses to commit and says so**, with the words still in it.
+- **The editor keeps white space (`white-space: pre`)**, which is what makes a browser type ordinary spaces. A no-break space
+  that was pasted, imported or already in the file stays one. Files written before this may hold some; nothing rewrites them.
+- **A value typed in a calculated column is an override of that one cell** (`CellOverride.v`), as in an Excel table, and is
+  marked. Emptied, the cell is calculated again; Excel would leave it blank. `=`, F2 and a double-click are the column's
+  formula. Paste and fill still skip calculated columns. This reverses "typing over one cell would be a value the formula
+  immediately contradicts" in `grid.ts`. No format change: the field and its readers were there.
+- **`valuePatches` (`placedgrid.ts`) is the one way a typed value reaches a dataset cell.** It drops the cell's own formula,
+  its old override and the kept Excel source (`xlsxF`), which used to be exported over the new value.
+- **A boolean is TRUE or FALSE wherever it is not a checkbox** or in a Yes/No column.
+
+## 2026-12-24 — dash: an imported .xlsx stays alive, and is held to what Excel stored
+
+Replaces, for the import, "cross-sheet references stay not-live", "array formulas are never live", `XLFN_LIVE` as a list of
+trusted functions and `HELD_ON_IMPORT`. Code: `dash/src/xlsxlive.ts`, called by `importXlsx`.
+
+- **Try, then compare.** A formula is refused before the fact only when dash cannot reach what it names (another file, a sheet
+  that is not there, a table or name the import does not carry) or lacks the function. Everything else goes live, the workbook is
+  worked out once, for the moment the file was saved, and each result is held to the stored one.
+- **An error, or a spill where Excel had one cell, never replaces a value.** The cell keeps `v`, `xlsxF` and `xlsxV`, and is
+  marked. Roots are put back first, then the rest is worked out again, so one missing function does not freeze what uses it.
+- **A result that is merely different stays live and is told.** The stored one may be the stale one, and a frozen cell in the
+  middle of a model is worse than a marked one. The cell has `f` === `xlsxF` and Excel's value in `xlsxV`; any edit ends that. The
+  message names the cells a difference starts from, with both numbers, and counts the ones that only use them.
+- **Numbers agree to 9 digits**, or to 1e-7 where that is under a hundred-thousandth of the number. TODAY and NOW are worked out
+  for the moment Excel last did (its own stored NOW or TODAY, else the save). A cell is excused only if it agrees on the day
+  before or after; naming TODAY excuses nothing.
+- **A clean list whose headings a formula elsewhere reads is a spreadsheet**, because a dataset does not number its heading row
+  (`Data!A:A` with COUNTA or MATCH). One that is read only from under them stays a dataset, and references into it are shifted.
+- **`TableSheet.tableName`** (additive) is what Excel called the table, so `Sales[Amount]` keeps its meaning both ways. It wins
+  over a sheet of that name, so that one added later cannot take over the formulas; an import that clashes is given another.
+- **An Excel table whose headings, totals row or mixed column a formula reads comes in cell for cell**, and says so. Reversing
+  2026-12-21's "always a dataset". What must stay a dataset (over 200,000 cells) keeps Excel's value wherever a formula counts
+  places (INDEX, MATCH, ROW, COUNTA) from its headings.
+- **Which formulas are array formulas to Excel is recorded by the evaluator** (`lifted`), not guessed from their text alone.
+- **A name of one sheet only** becomes a workbook name, with a number if the word is taken. `Jan:Mar!B9` inside a sum becomes the
+  list of cells. Both are respelled for good: they go back to Excel that way.
+- **Importing beside a sheet or name of the same spelling renames the incoming one** and its formulas. The first sheet of a name
+  used to answer for both.
+- **The export writes results beside formulas**, and `t="array"` where a plain formula would be read with one cell of each range.
+
+**A large range is one step of the graph and one list** (`RefScope.shared`, 32 cells and up), however many formulas read it.
+
+## 2026-12-24 — dash: a spreadsheet's rows and columns have identities
+
+Supersedes, for dash, "nothing may move a spreadsheet cell" (dash-collab.md §6.9 as it was) and #1135's position writes; its
+menu, planner, translations and rigs are kept. Design and limits: dash-collab.md §6.9.
+
+- **An insert or delete is one op about lines, never writes to cells.** Copies that agree on a wrong row pass a test that only
+  compares copies, so the rig checks each value against the names of the row and column its author saw.
+- **`dash/src/addresses.ts` is the one list of what holds an address.** Shifting, sending and receiving all read it. A new field
+  of a sheet has to be entered there; `test-dash-addresses.ts` fails otherwise.
+- **The record of lines is a field of the sheet (`CanvasSheet.lines`), additive, in every file.** It must never be made part of
+  `collab.sync`, which unshared files do not have and earlier builds drop.
+- **SYNC_V stays 3.** No release has it, and main has 2.
+- **Through a placed table it is Excel's rule:** the row put in or taken out is a row of the table too. Refused, with the reason:
+  its heading alone, its totals row, a table whose rows are calculated, two tables at once.
+- **A delete beats typing in the same row**; the text is parked, comes back with the row, and its author is told. **Undoing an
+  insert keeps the lines somebody else has filled.**
+- **A protected range moves with its cells.** An insert before it is allowed now (its reference used not to follow, which is why
+  it was refused); one into it, or a delete of part of it, is refused.
+- **New rows look like the row above, new columns like the one to the left**, as in Excel.
+
 ## 2026-12-24 — bento/talk: who a chat is shared with is one switch, the same in every tab
 
 Follows "Saving is not sharing" (2026-12-22) through in talk.
@@ -23977,3 +24704,764 @@ The held file handle belongs to the deck on screen.
 - **Left:** the kernel itself still hands a template's handle over at launch; an app without this state has to refuse it.
 
 Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
+
+## 2026-12-24 — dash: hidden rows, frozen panes, and Excel's kept values
+
+- **Hiding a row is a word on that row** (op `hid`), not a write of the outline. The file keeps the field it had. Groups stay one list.
+- **.xlsx export writes a dataset's hidden columns, hidden**, and says so in the findings. Leaving them out lost data without a word and moved
+  every reference behind them. Whoever must not hand them on deletes them first.
+- **Freeze panes on a spreadsheet use the `frozen` field datasets have.** What does not fit on the screen is not held, so that a file
+  with too much frozen can still be scrolled; the field is not changed.
+- **A cell that keeps Excel's value holds dash's formula and result beside it** (`hereF`, `hereV`, additive). Switching is the
+  reader's step, never dash's: the stored value may be the right one.
+
+## 2026-12-24 — dash: what is deleted keeps its text, by rule
+
+- **Undo of a deleted row, column or sheet brings back what is kept, never the undo step's own copy.** Every value keeps the stamp of
+  the edit that wrote it, and one function (`DashSync.place`) decides what stands. `docs/dash-collab.md` §6.9b has the ten rules.
+- **A deleted sheet stays in a shared workbook's sync state, whole, and goes on receiving edits;** undo shows it (op `und`). It was put in
+  again as its deleter had seen it. The price: a deleted dataset is in the file of a SHARED workbook until "Save as new workbook", or until
+  the state passes its limit, when deleted sheets are the first thing left out.
+- **Converting a dataset to a spreadsheet in its place is an insert for everybody.** As a snapshot it never reached the others. Undoing it is
+  refused once somebody else has worked in the result.
+- **`Store` runs its after-hooks before it says `doc`.** What live editing adds to an edit was drawn and calculated one edit late.
+
+## 2026-12-24 — dash: a formula points to a sheet, a row and a column, and its text says which
+
+- **A reference in a formula or a defined name is an identity;** its text is worked out from it whenever rows or sheet names
+  change. `docs/dash-collab.md` §6.9c has the ten rules, and `REFERENCES` in `dash/src/addresses.ts` the one list of what is by identity
+  and what by text. Repairing the text after each kind of move had failed four times, each time in another order of events.
+- **The text wins.** Where it cannot say everything (a range cut short, `#REF!`) the file has a small top-level `refs` beside it, with a hash of
+  the text each entry belongs to. Whoever changes a formula without knowing of `refs` is believed. Additive; an earlier build keeps it.
+- **No two sheets are shown under one name.** The one that was named first keeps it (stamp, then id); the next is "Report (2)", which every
+  copy derives and nobody writes. Not by tab order: moving a tab would have changed what formulas read.
+- **A name no sheet has is the same name for everybody** until an edit of somebody who has such a sheet says which it is.
+- **Replacing a sheet in place is an insert for everybody, whatever kind it is and becomes** ("Start from scratch", a conversion). It
+  replaces the snapshot fallback that an entry above still names for datasets.
+- **An edit from another copy is checked like a whole document, by rules about the edit alone** (`dash/src/sync/check.ts`, §6.9d): never by what this
+  copy holds, or copies would leave out different ones. At most 5,000,000 rows, for edits, snapshots and files alike.
+- **An undo step carries what its formulas meant** (`prior`), and does not infer it from text that looks the same.
+- **Not done here:** the values of a dataset when somebody catches up by a snapshot (§6.9b, limits). It is the next step.
+
+## 2026-12-24 — dash: undo is whole or refused
+
+- **When undo cannot be done whole and for certain, it is refused and says so.** It never does part of a step, never writes over or removes
+  what somebody else wrote, and never leaves a wrong number. A clear refusal is fine in every rare case (a conversion, a replaced tab, after a
+  reconnect); nothing is built to restore those. Typing, clearing, formatting, inserting, deleting, hiding, moving and renaming with nobody else
+  in the way are never refused. `docs/dash-collab.md` §6.4 has the conditions. This ends "undo can revert a collaborator's edit", which dash
+  had from slides.
+- **Each cell of a plain paste, fill, clear or format is a whole of its own.** One that a colleague has changed stays, the rest is undone, and it is
+  said how many stayed. Inserts, deletes, sorts, conversions and everything else are whole or not at all.
+- **One exception, both ways round.** A row or column of a spreadsheet that the step put in and somebody else has filled stays, and only that.
+- **What somebody types means the sheet that is called that now, or none** (`#REF!`, with the text as typed). Never the one that was called that
+  before it was renamed or deleted. Only an undo step and an older version of a sheet that is here mean the sheet of that time.
+- **"To the last row" stays that** when a formula is filled or pasted, and in .xlsx: `=SUM(A2:A1048576)`. A range is refused as too large only when
+  it takes in most of the grid in BOTH directions; otherwise its cost is that of the cells that are there.
+- **A made-up clock is followed by the kernel's rule and its numbers** (`dash/src/sync/limits.ts`). This replaces "counts up to 2^50 and not above".
+- **`scripts/switch-dash-sync.mjs` is the list of rules with the test that must notice each.** Whoever adds a rule to `dash/src/sync` adds it there.
+
+## 2026-12-24 — dash: a new name is one edit, for a tab, a dataset and a column
+
+- **Renaming sends the name and nothing else.** Formulas, defined names, rules, conditional formats and calculated columns point to the sheet, the
+  dataset and the column by identity, and every copy works the text out. Writing the formulas as well made the numbers wrong when the name was
+  taken, when two names changed places, and when a colleague worked at that moment. Chosen for datasets and columns too, over writing the
+  formulas: a formula that somebody else is just sending is then right as well. `docs/dash-collab.md` §6.9c; the limits there list what still goes by words.
+- **One place says what a word means** (`dash/src/colnames.ts`): a column by its name, of two with one name the first, and else by its id. Formulas say
+  a name the shortest way: `[Qty]` typed is `Qty`, `Sales[[Qty]]` is `Sales[Qty]`. A dataset whose name is not one word is quoted: `'Q3 deals'[Amount]`.
+- **A name that is taken gets the next free one, and has it for good:** "Budget (2)" for a tab, "Amount2" for a column.
+- **`Sales[Amount]` says `#REF!` while the dataset or the column is deleted,** as Excel does, and reads on when it is back. It used to keep the words, and a
+  new column of that name would have taken its place.
+- **What an undo puts back goes to its place among what is there now,** and takes along what a colleague typed there while it was gone.
+- **A word is a column's name before it is a column's id, everywhere,** also in a filter and a query. Where the name cannot be written bare the id is, `[price]`,
+  and `[#price]` where that is the name of another column. `[…]` got no escape of its own: every reader of formulas would have had to learn it.
+- **Two people who take back the same thing at the same time** (a column deleted, or given another type) each had the other's edits made again (`returned`), and an insert
+  that is made again empties the column. Now what is in the column goes along with it; the delete of a column that this person has put back is not made again; and an insert
+  or a delete that was made again (`re` on the edit) nobody repeats, or two copies would do it without end.
+- **What a delete or a change of type carried off is as old as it was when it comes back** (`from` on the edit, additive), and so is what somebody makes again. Its stamp has to be a
+  new one, and what a colleague typed after the old one, and is still on its way, used to lose against it. Whoever wrote the later stamp makes the newer value again.
+  **What a person typed or formatted, and their undo or redo of that, is an edit of now.** (Tried: every undo as old as what it puts back. Then what somebody typed and took back
+  came back when a colleague undid something there.)
+- **Known limits,** all rare, and nobody is told but where it says so: a cell that somebody emptied has its value again when others have rows and columns back at that moment (about 3 in 1,000
+  random runs of the people rig, the same in the version before); corrections and formats go when one person deletes a column whose type another changes, and that is made again.
+- How old a value is goes along in the state and the file too (`ages`, additive), and what comes in a copy is compared in the same way as an edit that comes by itself. Nonsense in it
+  is left out, and no more of it is read than the state has registers.
+- **A delete that was made again remembers what it took away,** until its author takes it back: that author had not heard of all of it. The corrections and formats that go with a delete
+  say so (`with`), so that nobody makes them again as somebody's wish to clear them.
+- **What cannot be kept is told.** Of what a colleague does to a dataset at the moment it goes, everything comes back with it. Only what is typed in a
+  column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard. So it does on the values that choices, a
+  link … or the undo of that write into a column. A new name given to a column at that moment is lost too, and told.
+
+## 2026-12-25 — dash: a deleted sheet leaves no window
+
+- **What was on a deleted sheet is in no file, no invite and no snapshot,** and the room is given a new snapshot at once. The owner's decision. The id, and the
+  ids of its rows and columns, stay. The windows that had it open keep it for the undo; whoever lacks it when it is shown again asks for it.
+- **Deleting a sheet of a shared workbook says so:** "This workbook is shared: people who already have it may still have this sheet."
+- **Deleted rows, columns and comments the same way:** a state says that there was something and since which edit, never what. Who brings a line back
+  asks for exactly that, and is told which cells nobody had. Accepted: text typed at the moment of the delete can be lost when its author has closed and the room has made
+  a snapshot. No extra snapshot when rows are deleted; the room's edits and one's own unsent edits hold such text for a while (`docs/dash-collab.md` §6.5).
+
+## 2026-12-25 — dash: a workbook gets its keys when it is first shared
+
+dash follows the kernel's entry of the same day. Its files are created `on: false, shared: false`, which completes the rule of 2026-12-22 for dash.
+
+- **One place: `startSharing`** (`dash/src/sync/online.ts`), which Go live, the palette, an invite and a view-only copy call before the copy is written.
+- **dash has a copy of the kernel's key functions** (`dash/src/sync/keys.ts`), as `kernel/src/sync/online.ts` cannot be loaded by Node as it is, and most of dash's rigs load
+  the session directly. The record in the browser is ONE format under one name: `scripts/test-dash-first-share.ts` opens each side's with the other. A change of
+  that format has to be made in both.
+- **The word to the other windows is dash's own `share` message,** now with the sealed keys and the time; `tie` is the kernel's rule (5 s, the lower room). A window that
+  is opened later is told too, and follows if its file was never shared.
+- **Stop stays one window's own in dash.** The kernel's apps stop in every tab.
+- **After Reset access this browser's other windows and older files stay off,** by the kernel's rule and in its words (entry "kernel: after a reset, …";
+  `staysOff` in `dash/src/sync/session.ts`, `hasOldKeys` and `ownCopy` in `keys.ts`), and with its 0.3 s where the browser stores nothing. dash tells its windows by its own
+  `share` message with `reset`. There is no audience copy in dash.
+- **The sentence that says so stands until it could be seen for 8 s** (`toast(…, true)` in saveui.ts): no other message takes its place, they come up above it, and time in a window in the
+  background does not count.
+- **Reset access where nobody has shared yet** gives the other windows the same new keys, sealed under the old ones: nobody else has either.
+- **A share whose file dialog is cancelled stays live,** as before in dash; `settleShare` is not taken over.
+
+## 2026-12-25 — dash: after an edit only what hangs on it is worked out
+
+`dash/src/calc.ts`, `dash/src/readers.ts` and `Kept` in `dash/src/cellformula.ts`. Three rules make it safe:
+
+- **It is an answer only where it is certain to be the same as all of it from nothing.** Results are compared with `Object.is` and by type: 0 and -0 are two
+  results, and so are two errors that say something else. A circle, a cell where a result of several cells is or wants to be, a formula in a dataset: all of it.
+- **The cells are not believed, they are looked at.** Every edit compares what each cell says with what it said when it was last read, so a cell somebody
+  changed without a word is found too. That is most of the time a small edit takes, and is meant to be.
+- **What a formula reads that is NOT a cell is no edit of cells when it changes,** and takes the way below, or all of it: the names; the sheets, their ids, names, kinds and order; merged cells;
+  rows folded away or hidden (`rowOutline`, which SUBTOTAL and AGGREGATE read); where a table is placed; the columns, rows, data and own cells of a dataset; how the
+  person looking writes numbers (language and region) and their time zone, which are always all of it. `modified`, which NOW and TODAY read, works out the formulas that read
+  it. A dash workbook has no currency or date setting of its own; one would be a new field. The lists are `READ` and `NOT_READ` in `dash/src/edition.ts`, and
+  `scripts/test-dash-calc.ts` fails when a field of a workbook or a spreadsheet is on neither.
+
+**After rows, columns, sheets, names or a dataset changed** (`carry` in `dash/src/cellformula.ts`) a result is taken over where the formula says the same as before but
+for its references, each of those is the same rows and columns, all of them and none between, and no cell in them says something else. Where the rows went is a hint
+(`linesMoved`): what is found there is compared, so a wrong or missing hint costs time and no result. Worked out again in any case: what reads a dataset or
+cells under a table, whole columns and rows once lines move, ROW, COLUMN, SUBTOTAL and AGGREGATE, and errors that say why.
+
+**A formula also reads how far the cells of a sheet reach:** `A1:A9` is given to it as far as there are cells, so one in A20 can change the result. Each range is noted with
+how much of it was given (`Readers.recut`), and where that is another part its formulas are worked out. A name that stands for part of a table counts as changed each time.
+
+An edit has to SAY that it is of cells only (`cellsOnly`); whoever says nothing gets the way above. **Workbooks that take less than 12 ms are always worked out whole,** and opening one costs nothing more: who reads what is noted at the first edit.
+
+**In the rigs `bentoCalcCheck` holds every such result against all of it and throws,** in the people rig and in every browser rig that watches the screen
+(`scripts/lib/dash-exact.mjs`). For whoever uses dash there is "Recalculate everything" (Ctrl+Alt+F9), which says so when something was wrong. It is no edit: NOW stays
+the time of the last one, and there is nothing to save.
+
+## 2026-12-26 — dash: a filter on a spreadsheet is for everybody
+
+Decided by the owner: a filter that somebody sets on a spreadsheet hides the rows for everybody in the workbook, as in Excel and Google Sheets.
+
+- **Why:** SUBTOTAL, AGGREGATE and whatever else counts the rows that are shown have one result, and it has to be the same for all who read it.
+- **A view of one's own** may come later as an extra. Nothing is built for it now; the form in which a filter is stored must leave room for it.
+- **What is stored counts, and it is stored by column:** `filter` says the range, and each filtered column has a field of its own (`filterBy:<id>`) with its condition and the rows that
+  this condition hid when it was applied. A row is hidden when any column hides it. So conditions that two people set on two columns at the same moment both hold, and no merge can
+  make a condition and its rows disagree. Rows are worked out when somebody applies the filter, as in Excel: a row that is typed in does not go away until "Apply again", and a new
+  row shows until then.
+- **Two conditions on one column at the same moment:** the one with the later id holds for everybody, and the other is there again when that one is undone. An id counts up from those that its
+  author sees, so no computer's clock has a say; between two that did not know of each other chance decides, for everybody the same.
+  **A filter taken off while somebody sets a condition is off:** a condition belongs to the filter of its number (`n`), and the number stays behind.
+- **Rows by identity,** like every place in a sheet (`addresses.ts`): what is put in among hidden rows shows, and a hidden row that was deleted is hidden again when it is back.
+- **SUBTOTAL and AGGREGATE:** a row that a filter hides is left out by SUBTOTAL 1-11 and 101-111, and by AGGREGATE with options 1, 3, 5 and 7. Rows hidden by hand stay in
+  `rowOutline` and are counted as before.
+- **Excel's filter, both ways** (`xlsxfilter.ts`): a worksheet's `<autoFilter>` hides exactly the rows that the file hides. Excel does not say which column hides a row, so each condition gets the
+  hidden rows that it does not let through, and the rest goes to one that dash cannot work out, or else to the first. A list of texts becomes the values that they stand for, compared with what
+  Excel shows of each cell; a row that shows and is not in the list has been changed since, and goes at "Apply again", as in Excel. A condition that dash does
+  not have is kept as `{ op: 'excel', … }`, hides what it hid and goes back as it was, but for colours and icons, which are numbers into Excel's own styles; the import names it. Rows of a folded
+  group stay in the group. A worksheet with a condition comes in as a spreadsheet, since a dataset cannot hide rows for everybody.
+- **A real Excel table** (2026-12-26) is a dataset when it is all there is on its worksheet and it is not filtered. Filtered, or with any cell outside its range that says something, the worksheet comes in cell for
+  cell: a dataset hides no rows and has no place for a total below it. The table is then a plain list, and goes back to Excel as one. Above 200,000 cells it is a dataset still, and the import says that the other
+  cells are among its rows or missing.
+- **An older dash** shows every row and keeps the fields, but does not move them. So a file with a filter that hides rows says when a dash that knows filters wrote it (`fits`, the
+  document's `modified`). Where it was changed since, or does not say, every row is shown on opening, the conditions stay, and dash says so; that is an edit, for everybody in a shared
+  workbook. Whether rows moved is not asked: a hash of the cells was tried, and missed a row put in and another taken out. Opened there and saved without a change, the filter is as it was.
+  Everybody in the workbook is told, with the name of who opened it where that is known; the conditions carry `old: 1` until they are applied again. A crash backup and a version in the
+  history say the same of themselves, so what this dash wrote comes back with its filter, and what an older one wrote with every row.
+- **Editing under a filter, as in Excel:** copy, cut, paste special, clear, fill (what it reads, too), ⌘Enter, checkboxes, splitting text, formatting and deleting rows leave alone what a filter hides. A paste goes into the rows as they lie and says how many cells do
+  not show. Rows hidden by hand or folded away are in all of it, as before. Sorting puts the cells of the rows that show in order; hidden rows stay where they are, and dash says so. It is
+  refused over merged cells, spilled arrays and placed tables.
+- **A sort moves records, and writes no cell** (2026-12-26, the coordinator's decision; docs/dash-collab.md §6.9f). A cell is known by its record, which goes by the name of the row it began in, and its column. A
+  sort is one value for the sheet: which record lies in which row. So what somebody types while another sorts stands in the record it was typed for, whether they were away for a second or for days, and undo takes
+  it back there. Two sorts at the same moment: the later one stands whole, and whoever made the other is told. A delete says which record it meant, so that record goes and no other: the first plan, that a sort
+  gives way to a delete, was not needed. A filter hides records, wherever a sort that was made at the same moment puts them. Fifty sorts are kept as one.
+- **Where a sort still writes cells:** in a list with a formula that reads another row by its place (a running total). There the later of two edits of one cell stands, and within 15 seconds whoever sorted is told
+  which cell it was. Formulas that read their own row, `$` rows and whole columns move with their record.
+- **A table on a spreadsheet grows** (2026-12-26, the coordinator's decision; `growth.ts`). What is typed, pasted or filled into the row right below it is a row of it, and into the column right beside it a column, as Microsoft
+  describes: only where that row or column is empty as far as the table goes; what is wider than the table stays outside. So nothing has to move, and the older rules for that (cells moving down, whole sheet rows put in)
+  are not used here. Not below a row of totals, by a formula, a value that the column refuses or would not show (text below a yes/no column, a link, a lookup, tags), into merged cells or the result of a formula that fills
+  several cells, into another table, or where the table is protected or its rows are worked out: then it is a cell, as before. Text and growth are one undo; Excel has two, and the message's "Keep it out of the table" does
+  what its first undo does. Whether filling down grows a table in Excel is not in Microsoft's pages; here it does, like a paste. Who is typing in the free row or column when it becomes somebody else's gets one of their own.
+- **A new column takes its type from its first values.** A heading by itself adds none: it lies beside the table as a cell until there is a value below it, and is the column's name then. Excel adds the column at the heading; here
+  its type would have to be guessed, and to change a type later can cost what a colleague has just typed. Its values stay what they were as cells: numbers with an `n/a` among them are a column of numbers in which `n/a` is text, and a word typed later into a yes/no column
+  stays that word (it became FALSE). The format is taken from the first values too, and gets the decimals that a later one needs, as long as nobody has chosen one (`Column.seen`, additive). A heading cell gives the name as it is
+  shown (`50%`). In a column that
+  dash called text by its first value, a plain number typed later is a number and is added up; `007`, `$6` and days are text there, until its type is changed.
+  Such text is marked in its cell (`uncountedWhy`), since a sum leaves it out; and the type of such a column can be changed with the word in it, which stays (elsewhere the change is refused, as before).
+- **An open menu has the keys** (`menukeys.ts`, one listener for every menu). They went into the grid behind it. A key with Ctrl or Cmd closes the menu and does what it always does.
+- **Number formats between dash and Excel are measured, not guessed** (xlsx.ts `numberPattern`, `excelCode`). dash's short spelling (`0 h`, `#,##0.00 CHF`) is used where it shows the same as Excel's code for a set of numbers, and else the
+  whole code, which `numfmt.ts` reads: `0.0,"k"` showed 12000.0k for 12.0k, `[h]:mm` 1.5 for 36:00. Out: the short spelling with its words in quotes; if that shows something else, the whole code, when every part of it is one that Excel documents
+  (Excel calls a file damaged for one it does not know); if not, the nearest that shows the same number, never a date. Guessing from letters wrote `0.00 CHF` as a clock. In the editor such a cell offers its plain number.
+  Excel's own formats 0 to 49 stand in a file by number alone (`BUILTIN`): each has its documented code and goes the same way. 14 and 22 are the system's short date: kept as `[$-sys]m/d/yyyy`, seen by everybody as their own language writes a date, and sent back by number. In such a cell, and in
+  its filter, 3/6/2026 is read in that order; anywhere else it is not guessed. Hours past a day in a worksheet that becomes a dataset are a column of numbers with their format.
+- **A number without a format shows its digits** (format.ts `generalText`), as Excel's General: eleven characters at most, very large and very small ones as a power, rounded to what the cell has room for. It was two decimals, and 0.256 read
+  0.26. An average has two decimals where its column says nothing. NOT AS EXCEL (the coordinator's decision, 2026-12-26): a whole number of up to fifteen digits is shown whole, or `####` where it does not fit, never as a power, so that two
+  article numbers never look alike. A filter's list of values has every digit.
+- **A number or a day is never cut off** (roomfor.ts): what does not fit is `####`, with the whole on hover and for screen readers; only text is cut. Measured with the cells' own font; one that just misses has the padding too, since columns
+  fitted by Excel are narrow and the font here can be wider. The value, copies and .csv are the whole value, as before.
+- **What somebody types makes its column wider, as in Excel** (`widening` in grid.ts, asked by the store after an edit of this window): a number
+  or a day that would be `####`, typed, pasted or given a format, in a spreadsheet, a placed table and a dataset. Up to 300 px, never narrower,
+  never where a width is stored (a file's own widths count as set), never for a result that grows later or for an edit that comes from somebody
+  else, and not on a protected sheet. The width is part of the same step of undo, marked `fits`: an undo leaves it where somebody has set
+  it since or something else in the column needs it, and takes the text back all the same. NO COLUMN MOVES UNDER A PRESS: what a press
+  enters gets its width half a second after the release, or with the next key; a right-click or a double-click would find the neighbour.
+- **What is typed in the formula bar is entered, whatever the bar is left for** (`fxEnter` in main.ts): another cell, a tab, a menu, Save,
+  closing the window; before the press does anything, because then the cursor is elsewhere. Escape throws it away, an unfinished formula keeps
+  the bar open, and while a formula waits for a reference a click puts it in, as in a cell. In a dataset a formula is the whole column's: one that
+  cannot be read is never entered; the bar holds it once, and whoever goes on finds it in the strip. Nothing typed, nothing entered, Enter too.
+  WHAT THE BAR HOLDS BELONGS TO THE CELL, COLUMN AND SHEET IT WAS OPENED FOR, by identity (`barWrites`); nothing reads the cursor when it is entered.
+- **The cursor on a dataset's line for a new row stays on that line** when a colleague adds one: the number it had is that of their row now.
+- **Copy, cut and fill carry the number format and the look of a cell** (`dash/src/looks.ts`), as Excel does: the target takes both from the
+  source, also from a plain one. A note stays where it was written, and a checkbox goes along. A dataset's or a placed table's value in a
+  spreadsheet gets the format that shows it as its column does; into a dataset goes the look only, because the column says the format. After a
+  cut the old cell loses its look when it is pasted, not before, and only while it is empty. Text from another program brings no look.
+- **What is on screen is not always in the file on screen** (`Saving.fresh`): a workbook begun from a template, split off ("Save as new workbook", "Open separately"), or dropped without leave to write, has no file yet. The first save asks for one, under another name and as a copy (`saveFresh`), and
+  goes on in that. Asked for "the document", the extension and the apps give the file on screen without a question, and that is the template. No automatic save and no update in place before that, whatever handle the window was given: an installed app hands over the file it opened.
+  What was offered for the workbook before (a backup, its versions, the way back from a restore) goes when another is dropped, and is refused by docId besides: it put one workbook into the other's file.
+- **A sheet hidden in Excel is shown in dash and hidden again on export** (`excelState` on the sheet, `hidden` or `veryHidden`; additive). dash hides no tabs, so the import says that everybody with the workbook sees it, and the
+  export names each. If only hidden sheets are left the first is shown, because Excel does not open a file without one. A copy of the tab made in dash is an ordinary sheet.
+- **A duration goes to Excel as a part of a day** under `[h]:mm:ss`, as Excel writes one, unless anything may read the column: whatever calculates on its own sheet, a formula, rule, colour or name elsewhere with the sheet's name in it, a chart, link or rollup that points at the sheet, a rule or colour on it. Nor with a negative time, which Excel does not show. Then it stays seconds, as they are counted here, and the export says so. Rather once too often.
+- **A rule for whole numbers** is `whole: true` on a rule of kind `number` (additive; an older build asks for any number). "Greater than 5" is "6 or more" for it. Without limits it goes out within ±999,999,999,999,999, because Excel wants limits.
+- **The print area and the repeated rows** go both ways for spreadsheets. A dataset with a page setup repeats its heading row, as it prints here. A second area and repeated columns are said to be left out.
+- **A link on a cell is a field of the cell** (`link`, additive), as Excel's hyperlink is, and not a HYPERLINK formula in its place: the cell keeps saying what it said, number or text, and typing over it keeps the link. It is
+  untrusted: only http, https and mailto are kept or opened (`hyperlink.ts`), on a click, and the address is never written into the page. In a dataset links are the column's (kind url or mail), if what it says is where it leads.
+  Links to a place in the workbook or to a file are counted and said on import.
+- **What is on screen is not always in the file on screen** (`Saving.fresh`): a workbook begun from a template, or split off by "Save as new workbook", has no file yet. The first save asks for one, under another name and as a copy (`saveFresh`), and
+  goes on in that. Asked for "the document", the extension and the apps give the file on screen without a question, and that is the template. No update in place before that, and a dropped template's handle is not kept.
+- **A category goes to Excel with a list that offers its words and refuses none** (`showErrorMessage="0"`), and such a list comes back as a category, not as a rule. Up to 100 words, 253 characters, none with a comma: Excel cannot hold others in one rule. Every rule of ours goes out with `showErrorMessage="1"`, without which Excel checks nothing.
+- **A copy fills a larger selection** if that is a whole number of blocks high and wide, as in Excel; what was cut goes in once. Rows that a filter hides are left alone, and more than one selected range, or more than `FILL_MAX` cells, gets it once. A merged cell is one cell. In a placed table Ctrl+Enter fills only if every cell of the selection takes what Enter puts in one.
+- **Excel's sheet protection is ours** (`protect`, and `unlocked` where Excel's Locked is taken off), both ways, for spreadsheets. No password in either direction. Not when whole columns or rows are open (`unlocked` is per cell, and the sheet would be shut where Excel's is open), nor for a dataset made of the sheet: said, not guessed. A sheet that only warns goes out unprotected, because Excel knows only refusing.
+- **What an Excel file loses is shown in three groups** (`dash/src/excellist.ts`, by the finding's code): different numbers or rules (never folded, all of them in the strip after an import), not carried over, kept but changed. An export asks only for the first two.
+  "Do not ask again" is kept in this browser, by workbook, as hashes, until something else would be lost (one more of a kind is something else). The list of an import is this window's; it is not in the file. A new finding needs a code in one of the two sets there, or it counts as "kept, but changed".
+- **A damaged value costs that value, never the file or somebody's work** (`dash/src/sound.ts`, asked once where a file is read). One table says what a field must be
+  (a text, a list, an object, a total); what is something else is left out by itself and named to the reader, and only what more than itself hangs on is in the table.
+  A word this build does not know is no damage and stays. Data whose column entry is gone gets a plain column again, so that no data is out of sight. A file of a later
+  version, and a shared one whose sync state is about the document as it was, is only shown: every copy of it is the file as it was, it does not go live, and it is not taken into a window that shows something else.
+  A FILE THAT WAS CHANGED WHEN IT WAS READ IS NOT WRITTEN OVER BY ITSELF (`Saving.ask`): no automatic save, no update in place, and Save asks, a copy first; so no loss can be unsaid, whatever place it is in. Any repair counts, older ones too, but for an id that was only given. It belongs to the FILE: sound JSON put into the window does not mend it, another file dropped does.
+  Values never go to a column by place, by name or because it is the only one left: they get one named as their key. A kind of sheet that this build does not know is not looked into. Rows without values stay up to five million, because a dataset may have a formula column only. The tables of types and totals have no prototype: "constructor" is no type of ours. Values of a document are shown as text, in every place of the format:
+  `scripts/test-dash-values-browser.mjs` puts six kinds of value into each and looks through every view; `test-dash-values-from-browser.mjs` does it from an .xlsx, a .csv, a backup, a version, a colleague and
+  in the audience's window. What still costs more than itself is listed in `scripts/lib/dash-costs.mjs`, which may only get shorter. The walk (`scripts/lib/values-walk.mjs`) knows nothing of dash.
+- **One adder for every total that dash shows by itself** (`Total` in format.ts: totals row, status bar, pivot, metric, chart, file preview): what each step rounds away is carried along, and the total has no more decimals than its numbers have. A ledger that balances is 0, one cent over is 0.01, and the order of the rows never changes it. A formula reads a total only in the totals row of a placed table, which is a cell and stays a plain sum; that and `=SUM()` keep their last remainder of 5.55E-17, as in Excel.
+- **A type that dash guessed is changed by writing what reads otherwise, and the type alone** (`setColumn … bare`), so what a colleague types meanwhile in the other cells stays. What somebody is told as lost when a type changes is asked again after two seconds.
+- **It is changed by the viewer's rules** (`readAs`): `1.200 €` is 1200 in a German window; days in the order that one of them settles, else as the viewer's language writes them, which is said, as is how many values stayed text.
+- **`1 200,50` is a number** where the viewer's language groups digits with a space, groups of three only, be it a plain, a no-break or a narrow space.
+- **Two people who add a column at the same moment** have two. When both have one name, the window whose column has the greater id renames it (`Price 2`) and says so, which is no undo step, or `Sales[Price]` would add up one of them without a word.
+- **No growth over a note on an empty cell, into protected cells, or into a list with a filter of its own.**
+- **The heading of a placed table can be typed over**, which names its column, as in Excel. It was refused, and a table that names its new columns itself needs it.
+- **What a table grows over** when two people are apart was no part of it, and nobody makes it one: a note would be a record, and a number typed by hand would go into `Sales[Sum]` (the coordinator's point; for one push the
+  window that wrote such a cell made a row of it). It is kept and does not show; whoever has the sheet open is told which cells do not, on opening a file too, for as long as nobody puts them below the table or leaves them
+  there (`placed.under`, the names of the cells that may stay; additive). By name and not how many, so that another cell that comes under it later is told.
+- **What dash does on opening is no undo step** (`Store.commitForGood`): undo would hide other rows than were hidden.
+- **Who may only read** can filter on their own screen: other fields for the sheet, in memory only (`setOwnFilter`), in no file and no edit. SUBTOTAL and AGGREGATE follow, and dash says so.
+- **A protected sheet** is not filtered, unless its owner allows it (`protect.filter`, Excel's "Use AutoFilter"). An older dash ignores the field.
+- **dash's `SYNC_V` is 5** (2026-12-26, the coordinator's decision). Versions 3 and 4 were only in development builds of this branch. Version 3 does not move the hidden rows, and passed on a room and a
+  file with others hidden; neither knows of a sort that moves records, and each would show a sorted list in its old order with the new values. Two versions take nothing from each other live, neither edits nor the room's snapshot. The newer window says that somebody is there with an older dash, or with a newer
+  one, or that the room still holds edits of an older one; a version 3 build cannot be taught to, and says nothing. In a room used by both, each writes its snapshot over the other's, so somebody
+  who joins then may wait for edits until one who has them is there. No such build was released. A FILE of version 3 or 4 is read with its state, so that edits its author has not sent yet reach the others; one of version 2
+  opens as a fresh copy, as before. Guarded by `scripts/test-dash-previous-version.ts`, with the real builds.
+- **Size:** hidden rows are runs. Every other one of 100,000 rows is 690,000 characters in the file and on the wire, a block of them 70. Guarded by `scripts/test-dash-sheetfilter.ts` and
+  `test-dash-sheetfilter-browser.mjs`.
+
+## 2026-12-27 — dash: a placed table is a table in the Excel file
+
+- **The cells are written with the spreadsheet, and a `<table>` part makes a table of them** (`placedParts` in `dash/src/xlsx.ts`). Formulas elsewhere that name the table keep going out as addresses.
+- **A calculated column goes out as its formula only where that comes to what the table shows in every row**, worked out before the file is written with days as the numbers they are in Excel (`LEFT(Due,4)` is 2026 here and 4602 there); else as its values, and that is said. A value typed over one row makes it values.
+- **A calculated column goes out as its formula only if every part of it is on a list of what calculates alike** (`dash/src/excelsafe.ts`), used on the kind of value it is for: no text taken as a number (`1,50` is 150 in an English Excel), no day as a text, no missing argument, no function that is not on the list. And then only if it comes to what the table shows. A list of what differs was tried first and had holes in three readings.
+  It also keeps track of what a subtraction leaves (0.3-0.2-0.1 is 0 here, and in Excel only as the last step, so nothing may be decided by it), of days before March 1900, of texts that look like a time, and of Excel's limits, which make it offer to repair a file. Rather values once too often. 4,800 random formulas were held against LibreOffice (about 2,400 went out, none differed but for how the comparison reads an error or a time); nothing was tried in Excel.
+- **A rule of the spreadsheet stops at the table**, whose columns have their own.
+- **The next row that somebody types in Excel gets the formula** (`calculatedColumnFormula`) where the table's name and headings have no sign that Excel's brackets have a use for. Otherwise the formula names cells.
+- **Rules, lists and colours by value go along.** A rule that is a formula, and a formula in a single cell, do not, and that is said.
+- **A heading is made the same, letter for letter, in the cell and in the table's part** (`headText`): one kind of line break, no tabs.
+- **A total goes out as Excel's own kind** (`sum`, `average`, `min`, `max`, `countNums`, each a `SUBTOTAL`), so that it follows a filter set there. A table on a spreadsheet has no filter here, so the number is the same. Where rows of the table are hidden, which `SUBTOTAL` would leave out and dash does not, or its heading has a sign that Excel's brackets have a use for, it goes out as the sum of the cells.
+- **No table where Excel would not open the file or ask to repair it:** headings empty or alike, no rows, the spreadsheet's own filter reaching into it. Then plain cells, and why.
+- **A table's name is made one that Excel takes** and that nothing else in the file has. A dataset with totals was called `T1` there, which is a cell.
+- **The other way round is as before:** an Excel table with other cells around it comes in as a spreadsheet.
+- **An Excel file's author** is taken over into a workbook that has no author and nothing in it, and is said, because the name then goes wherever the workbook goes. Names of programs are nobody.
+- No file was opened in Excel itself; LibreOffice and openpyxl read them. Guarded by `scripts/test-dash-xlsx-kept.ts`.
+
+## 2026-12-27 — dash: notes on cells
+
+- **A note is `note` of its cell**, a field that the format has had from the start (`dash/src/notes.ts`). A spreadsheet's cells have notes, a dataset's have comment threads; Shift+F2 opens the one or the other. A value of a table on a spreadsheet has notes, its headings and totals have none.
+- **A copied cell brings its note**, as in Excel; values only and formats only do not, nor does a fill. Unlike in Excel, a cell without a note does not take away the note where it is pasted.
+- **What is typed is kept however one leaves.** Where it cannot be (the cell is gone, the sheet is protected) the box stays open with the text. If somebody else wrote in the note meanwhile, both texts stay. The box is left for another note, another workbook, the keyboard's F6 and the closing of the tab only after its text is kept (`leave`). A note that has no place where its cell is pasted stays where it was cut (`noteMoves` in grid.ts works all of them out before anything is written); what has a note does not become a row of the table above it; of cells that are merged the notes are read in the one that shows.
+- **Two people, one cell, one moment:** a note and a value both stay. A note and a look (bold, colour, format) are one register, so one of the two is lost, also when they worked apart. Both see the same cell.
+- **Excel's threads come in as one text**, who said what, and go back as a note. Its notes go back without their place and size.
+- **What is typed in a cell, the bar or a note counts as unsaved** when another workbook is dropped (`typing` in main.ts). If the place has been protected meanwhile, what was typed is said in the strip (`Store.entering`), as for a deleted row.
+
+## 2026-12-27 — dash: forty plain functions
+
+- **They answer as Microsoft's pages say**, each held to the page's own examples (`scripts/test-dash-excel-docs.ts`). Where a page says nothing, Excel's known habit: `SIN(2^27)` is #NUM!, a blank is even, CHAR and CODE use Windows' 255 characters.
+- **ISFORMULA and SHEET read something beside the values**: whether a cell has a formula, and the order of the tabs. Both are in `PLACED` (`cellformula.ts`) and never taken over from the calculation before. ISFORMULA waits for the cell it asks about; ISREF and SHEET do not, as ROW does not.
+- **A calculated column is a formula to ISFORMULA**, as it is in an Excel table; a cell of it corrected by hand is not.
+- **SHEET counts every tab**, also those an Excel file does not get (a dashboard), so there it may say another number.
+- **Which of them go to an Excel table as formulas** is a list of its own (`excelsafe.ts`), shorter than forty: only those that came out alike in LibreOffice, and none that decides something by the last digit.
+- **Known to be otherwise than in Excel:** ISODD, ISEVEN and QUOTIENT take a range cell by cell, where Excel, as far as we know, says #VALUE!; `ISFORMULA` of its own cell is a circle; SORTBY over whole columns by something worked out (`SORTBY(A:A, LEN(B:B))`) is refused with #VALUE!; an error written into a formula as `#REF!` is the answer of all of it. In a calculated column GCD, LCM, SUMSQ and the means read whole columns, as SUM does here.
+
+## 2026-12-27 — dash: a new line in a cell, and more of Excel's keys
+
+- **A text of several lines typed in a spreadsheet is wrapped**, as Excel does it, and its row grows with it by the same step that widens a column for a number (`widening` in grid.ts): one undo takes both back, a height somebody has set stays. A dataset keeps the line break and shows one line.
+- **The formula bar is a textarea.** An `<input>` dropped the line breaks of what it was given, so a letter changed there joined the lines.
+- **Keys the browser needs are not taken**: F5, and the zoom (Ctrl with 0, minus, plus). So hiding columns, and inserting and deleting, have no key; the card says where they are. ⌘9 on a Mac is the browser's too, ⌃9 is not.
+- **F4 reads the last edit itself** (`lastOf` in `dash/src/keycmds.ts`), so it repeats a look or a format wherever it was set. After anything else it does nothing.
+
+## 2026-12-27 — dash: days as they are typed, and the new row
+
+- **3/4/2026 is not guessed.** It stays text, that is said once in a workbook, and a button for either order makes it that day. 25/12/2026 is treated alike, or a column would be half days and half text. The answer is kept in this browser by `docId` (`bento-dash-days:`), never in the file: it is about who types. The command palette asks again.
+- **Only typing goes by it** (`keyedCell`, `asDay` in grid.ts). Pasting, CSV and filling have the rule they had. With stops or dashes the year needs four digits, as 1.2.10 is as likely a chapter.
+- **Jan-26 and Mar 4 stay text**: no year, or no day.
+- **The name of a month is read in one place** (`monthNamed`, `dash/src/datetime.ts`): whole, or Mar, Sep, Sept. Four readers took the first three letters, and 5 Marble 2026 was a day in March.
+- **A number under a format with a day in it is shown as the day Excel counts by it** (`formatTemporalValue`), and stays the number. This replaces "dash does not keep that calendar": since the formulas read 46000 as 2025-12-09 (`=A1=A2`, YEAR, TEXT), only the cell's face did not. Below 1 and after the year 9999 it is shown as a number; Excel has 0-Jan-00 and #### there.
+- **Hours past a day, 26:30, are a number with `[h]:mm`** in a cell that has no format.
+- **A dataset's new row and the words typed in it are one step of undo**; this replaces "two things, two undos". When no words come, the row is undone and there is nothing to redo, unless somebody else has filled it meanwhile.
+
+## 2026-12-27 — dash: INDIRECT, OFFSET, RAND, RANDBETWEEN
+
+- **A formula that says only when it is worked out what it reads waits for it.** When a cell it needs is not worked out yet, the evaluation stops (`Wait`, formula.ts), that cell comes first and then the formula again, so no half-known value is ever used and a circle is a circle. No formula without INDIRECT or OFFSET is touched by it.
+- **After an edit of cells such a formula is worked out like any other**, by what it read last time. If it reads something else now, all of the workbook is worked out; likewise, in a workbook with one of the two, after rows, sheets or names changed. `scripts/test-dash-calc.ts` holds every partial result against a calculation from nothing.
+- **RAND comes from what the workbook says** (`dash/src/chance.ts`): the cells of its spreadsheets, the cell it is in, and `rand`, a new optional field of the document that F9 sets. So two people end with the same numbers, opening and saving change nothing, and undo brings back the ones from before. It is not a source for secrets or draws, and the help says so.
+- **Not in the formula of a calculated column**: a column has no addresses, and no cell to take a number for. The formula says why. An Excel table with one keeps Excel's values.
+- **An imported RAND is not held against Excel's number**, nor is what hangs on it.
+- **A list of places** (`INDIRECT("'" & H1:H3 & "'!A:A")`, `OFFSET(A1, ROW(1:9) - 1, 0)`) gives one answer for each in SUMIF and its family, SUBTOTAL, COUNTBLANK, N and T, as in Excel; everywhere else it is refused with #VALUE!. `A1:OFFSET(…)` and `A1:INDEX(…)` are refused as before.
+
+## 2026-12-27 — dash: fonts, sizes, struck out, vertical alignment
+
+- **Four new optional fields of a cell's look**, on both kinds of sheet: `font`, `size` (points), `strike`, `valign` (`top`, `middle`, `bottom`). They are in `APPEARANCE_FIELDS`, so copying, filling, sorting and undo treat them like bold.
+- **The name of a font is untrusted** (`dash/src/fonts.ts`). It reaches the page only when it is letters, digits, spaces, dots and dashes, in quotes; any other name is kept for Excel and not drawn. Nothing is fetched for it.
+- **11 points are this grid's usual size**, and other sizes are drawn in proportion to it. What an Excel file calls its usual font and size is ours, whatever they are: only what differs is written to a cell. So a file whose usual font is Arial 10 is shown, and goes out again, in the usual one here.
+- **A row is as high as what is in it, and that is not stored** (`fitted` in fonts.ts): larger letters, or a text of several lines. A height in `rows` was set by hand and stays. This replaces the stored height of the day before ("a new line in a cell"): a stored one was wrong after a sort, a row put in above, somebody else's edit and the next opening. An Excel height without `customHeight` is stored only where Excel found more than dash would, for a long wrapped text; and ours go out without it. The rows of a dataset are all alike: larger letters are drawn there no larger than the row holds, and its panel offers no size.
+- **A cell that says nothing stands in the middle of a high row here, and at the bottom in Excel.** An import writes `bottom` into the cells of high rows; an export writes nothing for a cell that says nothing.
+- **dash's sync version is 6.** A version 5 build takes the four for content: whoever made a cell bold there would take its font away for everybody. Files of versions 3 to 5 are read.
+- **On paper, a number or a day that does not fit is `####`**, as on the screen; it was cut short and read as another one.
+- **Left out and named on import:** colours of the workbook's theme, parts of a text with a look of their own, rotated and indented text, thick and double borders.
+
+## 2026-12-27 — dash: conditional formats on a spreadsheet
+
+- **One optional field for each rule**, `'cfRule:<id>': { n, ref, rule }`, so that two people who change two rules both have their way. The rules are a dataset's (condfmt.ts); a formula is in `rule.f`, in the language of the cells and written for the first cell of the range, as in Excel. A dataset's `expr` is another language and is not read there. The build before keeps the fields and paints nothing.
+- **A rule about cells wins over the look that a cell has itself**, as in Excel. In a dataset the look set by hand wins, as before.
+- **The last one wins** (`n`), as in a dataset; Excel counts the other way round, and the order is turned over on the way in and out. "Stop if true" is the same in both.
+- **A formula in a rule moves as in Excel**: what has a `$` stays on its row or column, the rest keeps its distance, also over the edge of the sheet and back (`dash/src/relform.ts`). It can name cells of its own sheet, not of another one, no names and no tables.
+- **Sorting leaves a rule where it is**, as in Excel: it is about the place, and a rule over the whole range is right for every order. Insert, delete, cut, copy and fill move it. A rule whose formula has a `$` does not go to another sheet with copied cells; pasting only the formats brings none.
+- **Text beside a number is no match** (`>`, `<`), as in a dataset; Excel holds every text to be larger than every number. A text that reads as a number counts as that number.
+- **Only what is on the screen is worked out.** A rule that compares each cell with all of them is made into one with a limit first, from one walk over its range after an edit. The formulas of one drawing have a quarter of a second; the rest is drawn a moment later, while typing and scrolling go on. A formula that needs more than 40 ms for each cell paints nothing until it is changed, and that is said: without that a short formula could keep a file from opening.
+- **TODAY() in a rule is today.** In a cell it is the day of the last change, so that everybody has the same number.
+- **A rule and its range are one value.** Two people who change the same rule at the same moment, or one who changes it while the other fills its cells further, end with the same rule, which has one of the two changes.
+- **Left out and said on import:** averages with standard deviations, other sets of icons, formulas with another sheet or a function that dash lacks, rules that only newer versions of Excel have, more than 2,000 rules on a sheet. Not printed: bars and icons. The cells of a table placed on a spreadsheet follow the rules of its columns and those of the cells it lies on, and a rule about all of a column of it goes on with the rows it grows by. INDIRECT and OFFSET cannot be used in a rule. A colour scale mixes its colours a little lighter than Excel does, as in a dataset.
+
+## 2026-12-27 — dash: a pivot straight from cells
+
+- **The pivot's spec has one more object, `cells: { ref, cols, head?, names? }`**, and `from` is then a spreadsheet (`dash/src/pivotcells.ts`). The cells are read as a dataset each time the pivot is worked out; nothing of them is stored. The build before says that the sheet is not there, and keeps all of it.
+- **A field is a column of the sheet, not a heading.** `cols` says which column each field's id is, and it moves with inserted and deleted columns, by two people at once too. In Excel a field is its heading, and another heading empties the pivot.
+- **An empty row is no row**, and whole columns are read as far as they are filled. A range takes what is added inside it, not below it, as in Excel; whole columns take that too.
+- **A text that looks like a number is not in a sum**, as SUM has it in a cell. In a pivot of a dataset it is, as before. A time and a day are the numbers that SUM has for them; hours that are added up go on after 24. Nor are 007 and 7 one group, or 1.10 and 1.1. A column is one of numbers, or of days, when half of what is in it are. An error is in no total, and that is said above the pivot.
+- **What a filter hides on the spreadsheet is in the pivot**, as in Excel. A table that lies on the cells is not, and that is said: the pivot button makes one from that table when a cell of it is selected.
+- **The first row has the headings**, as in Excel, unless a number or a day in it says otherwise; a year is a heading. That it was read as data is said. Where one cell of the list was picked, a title above a full row of words that stands over numbers is left out, and that is said too.
+- **The list may move.** Cut and pasted as a whole it takes the pivot along; formatted as a table, the pivot is made from the table, and from the cells when that is a range again (a filter then lists every value that it let through before); another range typed for it gives each field the column with its heading, or else the one at its place; one that finds neither has no column, and `names` keeps its heading for when it is there again.
+- **An edit of the cells is drawn a moment later**, once for all that come together, so that a large list does not stop whoever types.
+- **Left:** columns picked with Ctrl are not joined; a title above the headings of whole columns, of a range that is selected, or of a list of two columns, becomes a heading; a row of totals under the list is one of its records, as in Excel; two days that a format like `mmm yyyy` shows alike are two groups of one name; when one person deletes a column that the pivot uses, another changes the pivot, and the first undoes, the field stays `#REF!`; when somebody has changed the pivot since, the undo of a paste or of a table that took it along is refused as a whole, as with any other field; one column cut out of the list leaves its field behind; a rule that runs out of time on paper is not named there.
+- **Its own sheet only**, not a place on the spreadsheet. In an .xlsx file a pivot is left out and named, as before.
+- **Sync version 6 is for fonts, conditional formats and pivots from cells together.** Older and newer versions in one room are told so in words, as before; between two previews of these days, both saying 6, nobody is: use the same one.
+
+## 2026-12-27 — dash: what points at cells that are cut goes along
+
+- **Cut and paste between spreadsheets moves the cells, as in Excel** (`dash/src/cellmove.ts`). References to them follow everywhere, with or without `$`, and those of the moved cells among themselves; their other references stay. Until now they went on pointing at the emptied place, and showed another number without a word.
+- **A range follows when all of it moved.** An edge that moved as a whole, straight along, takes its end of the range with it; every other part of a range that goes leaves the range as it is.
+- **A reference to a cell that was pasted over is `#REF!`.** The print area and charts are areas and keep theirs.
+- **The cut and the paste are one step of undo**, when nothing came between them. Pasted once more, the cells are a copy of those that were pasted.
+- **Checks on input go with their cells.** Merged cells, protected ranges, the filter and charts stay where they are.
+- **Undo moves the cells back**, and what has come to point at them since goes back with them, whoever wrote it: a range only as a whole, and no chart or print area. When somebody else has moved the cells on, the undo is refused. Who takes back their own typing after somebody has moved cells gets the formula as it would be now.
+- **A table on the sheet takes cut cells or none of them.** A heading, a calculated column, a formula and a value of another kind have no place there: nothing is pasted, and that is said. What is cut from a heading or a calculated column stays, nothing follows it, and that is said too.
+- **What somebody types at the same moment stays**, over a formula that follows and in the cell that is cut; a formula that they write about the cells follows too (docs/dash-collab.md §6.9c, rule 8). This is part of sync version 6.
+- **Left:** a dataset's cells have no address, so nothing follows to or from one; nor after Paste Special with rows and columns exchanged, nor in the range of a pivot of which only one column went; a chart whose cells go to another sheet follows when all of them do; what a conditional format names with only one `$` is a distance, and stays one.
+
+## 2026-12-28 — dash: a pivot's values go into an .xlsx
+
+- **A plain sheet, at the pivot's place and under its name** (`dash/src/pivotgrid.ts`), made while the file is written; nothing in the workbook changes. The list before the export says that the pivot itself is not in it. Read again it is a spreadsheet.
+- **It says what the page says**, from the same words (`pivotWords`): headings, "(blank)", totals, a label once and not repeated. Each field of the rows has its caption above its own column, where the page has them in one corner. All rows go out, though the page draws 2,000.
+- **Numbers, days, times and percentages are values with a format that shows them alike**; whatever a format cannot show the same way is the text of the page (hours before 0, which Excel has not). A text that begins with `=` stays one.
+- **What does not fit into a sheet of Excel is left out at the end and counted.** A pivot whose source is gone, or without a value, is not in the file, and that is said.
+- **A formula that names a pivot's tab** is an error here, since a pivot's cells have no address. In the file there are cells, and it reads them.
+
+## 2026-12-28 — dash: what the first release says about itself
+
+- **`dash/CHANGELOG.md` holds what a reader gets, one section per release**, as in spaces. The notes of the time before moved whole
+  to `dash/HISTORY.md`. The first lead-ins of a section are signed into the manifest and are all the update dialog shows.
+- **0.3.0 is the first version that is published.** The tags `dash-v0.1.0` and `dash-v0.2.0` have no release and no channel.
+- **"What's new" opens `dash-vX.Y.Z`**; `scripts/test-dash-release.ts` holds the address to `scripts/apps.mjs`.
+- **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
+- **What the engines say about their work is a sentence of the catalogues** (pivot, "Make this a dataset", "Format as table",
+  "Text to columns"), so it is made where it is said, in the reader's language. The reasons of errors in formulas and SQL are still English.
+
+## 2026-12-28 — dash: find and replace on spreadsheets
+
+- **One search for spreadsheets, the tables on them and datasets** (`dash/src/findcells.ts`, `find.ts`). "Values" is what a cell shows, or what
+  stands in the formula bar for it; "Formulas" is the formula, or what stands in the bar.
+- **It begins at the cursor**, as in Excel, and an edit made while the bar is open moves nobody.
+- **What nobody can see is no match**: hidden and filtered rows, hidden columns, cells under a merge or a table. It is counted, said, and not replaced.
+- **A replaced text is read as if it were typed**, from what stands in the bar. A text that only looks like a number or a day stays a text, as its apostrophe
+  says. In "Formulas" a formula is changed too, unless it could not be read then.
+- **Left alone and counted:** answers, protected cells (with "warn" as well: nobody is asked there), what a rule of the cell refuses, and digits that are only shown.
+- **Only what stands in the bar is changed**, in the reader's own way of writing it (`1:30:00`, `12,50`): the number underneath, which nobody sees, is
+  neither found nor changed. A link stays, since its name is the other record's.
+- **"Replace all" is for the search it was pressed for.** Another word, option or tab before a long search has ended, and it is not done; an edit meanwhile,
+  and the search is done again first.
+- **A large sheet is searched in pieces**, so that the page goes on; writing many cells is one step, and that one does stop it (100,000 cells: about 3 s).
+- **Left:** `*` and `?` stand for themselves; a selection is not searched by itself; pivots are not searched, and that is said.
+
+## 2026-12-26 — kernel: a recovery store that fails is tried again, and a copy that cannot be kept is said
+
+What the entry of 2026-12-22 left open.
+
+- **A failure is not remembered.** A database that did not open is opened again by the next copy, after a pause (1 s, doubling to a
+  minute). A connection that the browser closed (site data cleared, a storage failure), or that another page needs closed, is dropped
+  and opened anew. The older shared database is carried over once in a page, so nothing that was deleted comes back.
+- **What could not be read is not written over unseen.** If the copy of an earlier visit cannot be read when the document opens, it is
+  asked for once more. Then the app is handed it as soon as it can be read (`onLateRecovery`), and offers it without taking the keyboard;
+  the app compares it with the document as it was opened, not with the one on screen, which has been edited since;
+  only after that the next copy takes its place, so closing such an offer, or keeping the file, gives the old one up. A save before that
+  does not delete it. If another document has the window by then (slides: a dropped deck, a duplicate), the old copy stays for the
+  next opening, and what was said about the first document's copy goes with it. An app that does not listen (mail) keeps the old one for the next opening, and gets no new one until then.
+- **Discard takes the copy that was offered,** by its time, not one written since.
+- **A deletion does not wait, and is made up for.** Setting a password deletes every copy; if there is no database just then, they are
+  deleted as soon as there is one, though a sealed document opens it for nothing else. The same for the older shared database. After ten
+  tries, some seven minutes, it is left to the next opening. A deletion made late in a document without a password takes only what was
+  there when it was asked for. And the seal is asked again right before a copy is written, as opening may take a while.
+  Discarding one copy never takes the place of a deletion of all that is still owed. bento/draw deletes its copies and older
+  versions with a password now, as the others do.
+- **`putRecovery` still says yes or no; `recoveryFault` says why not:** too large, no room, no store, or refused by a host. For the first
+  two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where
+  the app writes the open file by itself and keeps a copy as well (slides, dash), it says that only the copy is missing, as long as that
+  is so. An older copy may still be there; the sentence does not say so. bento/mail does not say it yet.
+- **The size limit, corrected.** 127 MiB belongs to Chromium's newer IndexedDB engine, and a text with one character outside Latin-1
+  counts two bytes for each. Measured: 153 and 158 use that engine for data kept in memory, such as private windows, and 158 also for a
+  profile on disk when it is switched on; an ordinary profile kept 300 MB, and 149 has no limit in either.
+- **Follow-up, not built: a large copy as a Blob.** With that engine, text and UTF-8 bytes over the limit are refused and a Blob is kept
+  (140 MB tried; with today's engine 65, 130 and 250 MB, read back equal, the memory about the same, less disk than text). Slides 1.3.2
+  offers nothing from such a record and writes its own copy over it. To settle first: how soon the bytes of a deleted Blob leave the
+  disk (they were still there after 2.5 s), as a readable copy must go when a password is set.
+- Bars that lie over the page (slides, type, draw, dash) stand one under the other: `kernel/src/ui/stackbars.ts`.
+- Remembering the file handle (`save.ts`) and reading the picture cache (`blobs.ts`) settle on the transaction, too: ⌘S waited for one.
+
+Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/test-blobcache.ts` and, in the built apps,
+`scripts/test-recovery-notice-browser.mjs`.
+
+## 2026-12-28 — dash: the kernel's late offer and its notice meet what dash does with a file
+
+- **"Your changes are saved in the file" only of a file that dash writes by itself**: not of one that was changed when it was read (Save asks there), not of a
+  workbook without a file of its own, and not of one that is only shown.
+- **Another file in the window begins anew** (`otherFile`, recovery.ts): the sentence and the offers of the one before go, and what was still under way for it says
+  nothing. Its late copy stays in the browser for its own next opening. This also holds for another file of the same workbook.
+- **A late copy is compared with the workbook as it was opened**, both read the same way, so what is damaged in the file is no difference. Since the next copy takes
+  its place at once, it goes to the version history as well. In a shared workbook it is put back as edits or opened apart, as an early one is.
+- **No copy is written before the one from an earlier visit has been read**, and none of a workbook that is only shown: nobody could be offered it.
+- **Restore works after the content was replaced from JSON**, as in the other apps. It is refused when another file has the window.
+
+Guarded by `scripts/test-dash-nocopy-browser.mjs`.
+
+## 2026-12-25 — bento/spaces and bento/draw: a file holds only the pictures something in it names
+
+Deleting an item takes away its mention of a picture, not the picture. It stayed in `assets`, and went out with every save and copy.
+slides has had the rule since #442.
+
+- **Left out of the file, never of the open document** (`withoutUnusedAssets`, `withoutUnusedPictures`), at the moment of writing: save,
+  copies, invite, view-only, duplicate, export, password, update, and the preview inside. So undo has the bytes, the next file has
+  them again, and it is no edit: nothing goes to colleagues. draw used to take them out of the open drawing before a save, and that went
+  out as a delete: somebody deleted a picture, another saved, the first undid, and the picture was gone for both.
+- **A name anywhere counts,** not a list of fields: at any depth, in html (also written as entities or as part of an address), in a
+  document kept as text inside this one, in an asset that is not a picture, in a field this version does not know. In doubt it stays. A
+  file of a newer format, or with another policy, is written whole. The sync state is no mention: it knows every key there ever was.
+- **spaces keeps what its Trash and its version history show,** in the person's own file and in an invite to edit, as they are there to
+  bring it back (the maintainer's answer, 2026-12-28). It goes when they are cleared, and with an invite that leaves the history out.
+  **A view-only copy and an export never have it:** they have no history, and a picture that only a page in the Trash shows stays behind.
+  Such a page itself is still in a live view-only copy and in the JSON, as before. Whoever follows live gets everything that is
+  in the room, the Trash and its pictures too, but their file leaves those out again when they save it. A key written by hand
+  that is also a word in the text counts as named.
+- **A restore adds pictures, and takes none away** (`replaceDoc`): the recovery copy, a version or pasted JSON may lack one that the
+  history here, undo or a colleague still names. draw has no history, and undo ends there, so it does so only in a shared drawing.
+  No file gets anything unused by it. As with every deleted picture, somebody who joins while the document is still open gets it.
+- **A reference whose bytes are on their way** (`blobs`) goes by the same rule: named, it stays.
+- **A recovery copy still has the unused pictures.** Compared with the file it counts as the same, or every deleted picture would be
+  offered as unsaved work. A picture only the history shows counts as unused there: the file may have been written after the history was
+  cleared or shortened.
+- When somebody uses a picture again that a saved file lacks, it is sent again (“a picture that is used again is there for
+  everybody”), or asked for. Two cases are left:
+  - Somebody used it in a second place while it was deleted and saved here. Only the mention arrives, as it was in use there all the time.
+    It is missing here until somebody who has it is in the room.
+  - A large one, whose bytes the relay has dropped after its 30 idle days: the reference comes back with the undo and points to nothing,
+    and nobody asks, as a reference counts as there. Whoever closed the document in between does not get it back; the others have it.
+- **Open:** in slides, updating the app inside a file writes the unused pictures too.
+
+Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.
+
+## 2026-12-28 — kernel: two changes in one text are two changes
+
+The differ sent one span for a text, from the first change to the last. What stood between them was deleted and written anew, so two
+people who formatted the same words at once had them twice, and what somebody typed into them landed behind. Found and first mended
+in a trial of the spaces work, together with the rig that lets several people write at random (`scripts/test-spaces-live-random.ts`).
+
+- **What stays, stays** (`diffText`, `keptRuns`): each change goes as a text op of its own, numbered in a row, as a very large edit was
+  already sent. No new op, no new field: files up to slides 1.4.0 take them, tried with 1.3.2 and 1.4.0 as shipped.
+- **Behind an option of `diff`, `places`,** which only the session passes. Without it the engine mints the same bytes as ever, and the
+  frozen baseline of `scripts/test-sync-equiv.ts` stays as it is.
+- **The cost grows with the number of changes** (Myers), so a paragraph of any length is covered. A change of more than 1,000 tokens goes
+  as a whole, as before. So does one in more than 16 places, unless much text stays between them (40 characters for each), and one in
+  more than 100: every copy, older ones too, goes through the whole text for each.
+- **Other words in the place of the old ones are one change.** They share letters by chance, and kept, those would mix what two people
+  write there. So a stretch counts as kept only if it has at least two thirds the length of the larger change beside it.
+- **With an older copy** the words can still be there twice, by the older one's edits. The two never come apart.
+- **Tags can cross now** (`<b>c<i>def</b>g</i>`), where two people format words that overlap. The browser shows it, and what reads the text
+  without a browser has the words once. A colour or a highlight may end on the screen where the other one's mark ends, the same for both.
+  Nothing tidies it up when it arrives: each copy would send its own repair. Formatting the text again does.
+- **In spaces, of two colours or links for one word** an export and Markdown have the inner one, as the screen does.
+- **Who is touched:** slides and spaces (html), type, draw and talk (plain text). dash has an engine of its own; form and mail do not sync.
+- **Typing** costs the same: 21 to 23 ms to the next frame in a live paragraph of 20,000 characters (spaces, type), before and after.
+
+Guarded by `scripts/test-sync-two-places.ts` and, in the built app, `scripts/test-two-places-browser.mjs` (`--with <file>` puts one
+person into a shipped version). The other sync rigs diff as the apps do now; `scripts/test-spaces-live-random.ts --batched` looks for
+letters that are lost.
+
+## 2026-12-28 — bento/id: accounts and log are stored in the EU
+
+- **Every Durable Object of the directory is made in Cloudflare's jurisdiction `eu`** (maintainer, 2026-12-28), in one place
+  (`server/directory/src/stores.js`). Permanent from the first request on. The log's object says where it is (`storedIn` in
+  `/v1/log/info`). A platform that cannot name the jurisdiction gets no object; the one exception is a local directory (`DEV=1` and
+  `MAILER=log`) whose workerd answers that it has none. Its limits are in `server/directory/README.md`, "Where it is kept": the Worker
+  in front may run anywhere, and object ids are logged outside.
+- **Workers Logs are off** for the directory and the sign-in host. They are on by default for a new Worker and not bound to the EU.
+- **The privacy notice says** where the records are kept, and what is not covered.
+
+Guarded by `scripts/test-directory-stores.ts`.
+
+## 2026-12-25 — bento/spaces: what the first release says about itself
+
+- **`spaces/CHANGELOG.md` holds what a reader gets, one section per release.** The notes of the time before the first release
+  moved whole to `spaces/HISTORY.md`. The first six lead-ins of a section are signed into the manifest and are all the
+  update dialog shows, so the log of a cycle is rewritten for readers before a release.
+- **"What's new" opens `spaces-vX.Y.Z`**, the tag a spaces release gets. It pointed at `vX.Y.Z`, a release of slides.
+  `scripts/test-spaces-release.ts` holds the address to `scripts/apps.mjs`.
+- **Offline mode has its switch in About**, the kernel's, as in slides: the Share panel and `docs/security.md` send people there.
+- **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
+- **A first release has no tag to be compared with**, so its release check takes the commit before the app existed:
+  `node scripts/sweep.mjs --release spaces <commit> --since e0a495b24`.
+
+## 2026-12-28 — bento/spaces: a space is only written to its own file, and ⌘S takes the field with it
+
+- **A template opened is a new space** (`model.ts fromTemplate`: its own docId, no room, no mark; never for a file of a later version,
+  which is left as it is). It has no file of its own until its first save (`main.ts fileless`, the rule bento/slides has): a handle
+  that turns up is the template's and is let go, ⌘S asks with the `bento-copy` picker id, “Update this file” is not offered until then.
+  Every opening makes another identity, a reload too. The tab remembers which it made of this file (`main.ts madeHere`), and after a
+  reload offers what was written in them to the new space: the words come in, the identity never does.
+- **A dropped space was always imported as pages** and never takes the window's file. Rows now hold that, and the same for a dropped
+  template, a duplicate, a copy and a restored version.
+- **⌘S works in a dialog too.** Left to the browser it is “Save page as”, which writes the page without the document's changes. All other
+  shortcuts still stand down while a dialog is open.
+- **A field that is one edit is written before the save** (`settle.ts`): it is left and entered again, so what runs is what leaving it runs.
+  What a menu or a comment is still being given stays there and is not in the file: it is not an edit yet.
+- **A sentence that says what to do now stands 8 s** (`editor.notice hold`); an answer to the reader cuts in and it comes back after.
+- **A colour from a document is taken only as a plain colour** (`atmention.ts safeColor`, or the property `background-color`), never as a
+  whole `background`.
+- **A damaged value costs that value** (`sound.ts`, dash's rule of 2026-12-27): what the places that more than themselves hang on must be
+  is one table. What is something else is left out when the file is read, and named. Nothing is written by itself, and Save asks
+  before it writes over the file (“Update this file”, too). A shared space opens read-only then and not live, and no copy to share is made of
+  it: its missing value would go to everybody as a deletion. (Keys alone do not make a space shared: every space has them from its first
+  save on.) A type or field of a later build is no damage. A file of a later version is read the same way and never written over.
+- **Words in a line somebody deleted who may not have seen them** (`lostwords.ts`): with the caret in the line they are kept as before
+  (2026-12-25). Else the deletion stands and the writer is shown the words, with one button that puts them back as lines of their own.
+  What the other had seen is not in what they send, so it errs on the side of asking: about somebody who has just come or come back
+  (from where they left, and what was written in earlier windows of this file in the last two weeks), after a loss of the own connection,
+  and among people who are all there about the last 10 s. The saved file says which writers those were and from which clock on
+  (`collab.away`, additive: `[{ a, c, t }]`, no words; read and taken out at open, in no copy for others). The question stands until
+  it is answered, the line is back or its writer writes the words again; closing the window then is asked about. Words in two places
+  of a line are looked for one by one, as whole words; a short one that somebody else writes elsewhere does not count.
+- **Known, not cured:** of two people who move the same words between lines (⏎ in a line, ⌫ at its start)
+  while one is offline, each writes them anew: they are there twice, never gone.
+
+Guarded by `scripts/test-spaces-own-file-browser.mjs`, `test-spaces-notice-browser.mjs`, `test-spaces-values-browser.mjs`,
+`test-spaces-values-from-browser.mjs`, `test-spaces-sound.ts`, `test-spaces-lost-words-browser.mjs`, `test-spaces-live-random.ts` and its browser half.
+
+## 2026-12-28 — the packer: the opening screen's rules, the viewport line, the note for agents
+
+- **`scripts/postbuild-compress.mjs` finds the opening screen's rules by what they style** (`#bento-splash`), never as the first `<style>`
+  of the first `<body`: an app's own code can hold a page. A visible opening screen without rules fails the build.
+- **The built head keeps its plain viewport line**, though every app's `index.html` asks for `viewport-fit=cover`. With that, a page goes
+  under the notch of an iPhone held sideways, and only the top bars keep clear of it: page lists, thumbnails, row numbers, tabs and the
+  right-hand panels lay under it in all eight apps. With the plain line the browser keeps the whole page out, at the price of a margin.
+  First every side panel, grid and tab row takes `env(safe-area-inset-left/right)`, then the line. To measure it: a window of
+  852 × 393, CDP `Emulation.setSafeAreaInsetsOverride` with left 59, right 59, bottom 21, and `getBoundingClientRect` of every
+  control. That an app's CSS names the insets somewhere says nothing.
+- **The note for agents** names the app's own guide where it has one (`apps.mjs agents`), and says that a file with `collab.sync` is
+  changed through `window.bento`, not in the JSON. The app's own code in the file is as before in every app.
+
+Guarded by `scripts/test-shell-loader.ts`.
+
+## 2026-12-12 — bento/id Phase 1 launch rulings, production identity port, and live-open security floor
+
+**Decisions (maintainer, 2026-12-12).**
+
+- **Production identity port.** With the security floor (B5/M1) in place, every `home/web/build.mjs --identity` build — production (`kernel/src/directory-keys.ts`) and development (`--dev --directory-keys`) alike — now bundles the identity port (`main-identity-port.ts`, `idport.ts`, `__bentoIdentity` in the frame) and verifies the pinned `@noble/post-quantum` verifier. Plain builds without `--identity` still carry none of it. `idport.ts` imports `DIR_KEYS` from `identity.ts` so pinned keys appear once in the bundle.
+- **Production `--live` with live-open security floor.** `home/web/build.mjs --live` is allowed in production builds (always pinning `wss://sync.bento.page`; `--sync-origin` stays `--dev` only), and `release.mjs` gains `--home-web-live` alongside `--home-web-identity`. Two security-floor guards close the live-relay gap in `home/web/src/library.ts` and `verify.ts`:
+  1. **Wait for a fresh history (fail closed).** In a `--live` frame, a writable open carrying an active live session (`collab.on !== false`) or an encrypted envelope (`bento/enc`, which may hide one) waits for a fresh release history from the channel before starting; if the channel marks its release, it takes the M1 marked path without starting the marked release, and if the channel cannot be reached, it refuses to open (0 frames, 0 sockets). Plaintext non-live documents still open offline.
+  2. **Close live opens if marked mid-session.** Any writable open in a `--live` frame rechecks its app's release history periodically (15 minutes, and on tab return after 1 minute); if the release becomes marked `unsafe`, the open closes immediately (removing the frame and its relay socket, while keeping any plaintext recovery copy in memory).
+- **`[N3]` pre-launch audit fix.** `idport.ts` now checks `if (withdrawn) return null` at the entry of `whoami()` before calling `current()` (avoiding a lapsed-countersign directory check-in after "Stop using it"), and `scripts/test-home-web-identity.mjs` adds a row covering both a post-withdrawal lapsed `whoami` (0 directory calls) and a `whoami` in flight when "Stop using it" is pressed.
+- **Phase 1 directory & hosting rulings confirmed.**
+  - Roster transparency log VRF account-index input (`address` + generation hash) is confirmed (permanent from first deploy).
+  - `INCIDENT_ENROL = 'refuse'`, `MAIL_STOP_APPLIES = 'budget'`, ASCII-only email addresses in Phase 1, and one-visit held histories in `home/web` are confirmed.
+  - `PQ_SEALS = "on"` ships enabled from day 1 in `server/directory/wrangler.toml` (no legacy clients exist at initial launch; `DIR_PQ_KEY` is required alongside `DIR_KEY_JWK`).
+  - `site-src/id-privacy.html` drops stale `Planned` badges on browser sign-in, sign-out-everywhere, and sign-in host pages (keeping the 5 post-launch planned items: annual confirmation and deletion without a passkey).
+
+## 2026-12-28 — bento/id directory: the first deploy is checked before it, and sealing is not requiring
+
+- **A missing value stops the deploy, not the sign-in.** Almost every setting of the directory fails closed, so a deploy that
+  lacked one looked fine and nobody could sign in. `wrangler.toml` now lists every secret under `[secrets] required`, so wrangler
+  itself refuses; `server/directory/preflight.mjs` runs the worker's own readers over the `[vars]` and the secrets file and names what
+  is missing. The first deploy takes code and secrets in one step (`--secrets-file`). `scripts/test-directory-preflight.ts` holds the
+  three lists of secrets to each other.
+- **`DEV` is not a name `wrangler.toml` knows,** so a local directory is started with `--var DEV:1` even with a `.dev.vars`.
+- **The countersign key has a tool** (`dirkey.mjs`), and its successor is minted and pinned with it (`--next`), and stays offline.
+- **Making seals and requiring them are two steps.** `PQ_SEALS` is on from day one. An agent that REQUIRES seals (it pins
+  `DIRECTORY_PQ_KEYS`) is deployed only once every host that resolves proofs, the native apps included, makes seals for its own proofs
+  and accepts them in others', and 24 hours after the last of them does. A native app's certificate carries no seal today, so nothing
+  pins that key yet. This replaces the deploy order of the 2026-12-06 entries ("deploy, wait 24 hours").
+- **The host names are constants, so a rehearsal runs from a renamed copy** (`testnames.mjs`), on a domain that is never under
+  `bento.page`. `RUNBOOK.md` is the launch step by step, and `where.mjs` says how far it is; it never asks the roster log by itself,
+  whose first answer is permanent.
+
+## 2026-12-28 — bento/id: the rulings of 2026-12-12 are confirmed
+
+- **Confirmed by the maintainer (2026-12-28):** the log's account-index input; `PQ_SEALS` on from day one; ASCII mail addresses only for
+  now; no new browser sign-in while an incident is open, and the mail stop list holds back only setup links; production bento/home with
+  identity and live sessions, release histories kept for one visit, the "Planned" labels off. The three host names stay.
+- **The privacy notice describes the log,** its lines after a deletion included.
+- **A backup of accounts and log comes before the public launch,** not before the testers.
+
+## 2026-12-28 — bento/id: "Your passkeys" on the sign-in host's account page
+
+- **The page adds and removes a passkey over the routes the directory had.** No endpoint is new. The new passkey is made
+  first, then one that is on the account approves; the directory hears of it only then, so a closed prompt leaves nothing there.
+- **A change starts with a passkey used on this visit,** and that one approves.
+- **A person is told about their own passkeys** (maintainer, 2026-12-28). The answer to a proved sign-in on this host
+  (`POST /v1/web/signin`) names each passkey on the account with its credential id, when it was added and from where, in the three words
+  the mails use; what the record lacks is null and shown as "not known". The public answer is unchanged: no
+  credential ids, no date per passkey (the account's own times it always had). The page keeps the list in memory only, and asks for a
+  passkey again when one has joined since. With the credential ids, no device that has a passkey of the account is offered a second one.
+- **What waits is shown as waiting,** and offers no second change. The last passkey that can sign is never offered for removal; the
+  directory refuses an account with none, and a second change under a waiting one.
+- **Once a request signed by a passkey is sent, only the directory's own refusal means that nothing changed.** That holds for all four:
+  a passkey change, a deletion, a stopped reset, signing out everywhere. Without an answer the page says that it does not know.
+- **The page acts only on the account it names,** whatever another tab did meanwhile.
+
+Guarded by section 7 of `scripts/test-signin-host-pages.mjs` and by `scripts/test-signin-host.mjs`.
+
+## 2026-12-28 — kernel: opening a browser store has a time limit
+
+Chromium (149) can leave `indexedDB.open` without any answer when the site data are cleared in that moment: 15 times in some 3,600 tries
+made to hit it, for as long as was looked (20 s). Whoever waits for it would wait until the page is loaded again: no recovery
+copies, in slides no automatic saving into the file either, and ⌘S where it asks for a remembered file.
+
+- **After 5 s an open counts as failed** (`kernel/src/openlimit.ts`; recovery copies and versions in `autosave.ts`, also in the older shared
+  database, and the picture cache in `blobs.ts`). One that opens later is closed; the picture cache uses it from then on.
+- **A page that was busy for that long is not a store that does not answer:** the answer has one more moment to come in.
+- **This does not bring the recovery copies back in the same page.** The next copy tries again, which helps where the store was only slow.
+  After the fault itself no open was answered in that page any more, for as long as was looked (25 s); loaded again, it works. What goes
+  on at once is what waited: saving, and in slides the writing into the file.
+- **While the older shared database does not answer, no copy is written.** The first one would end the carrying over of what is in there.
+- **2 s for reading the remembered file** (`save.ts`): ⌘S then asks with a dialog, which the browser allows only for some 5 s after the key.
+  Nothing is given up for the session: the next ⌘S without a file looks again. Remembering a file has the 5 s, nobody waits for it.
+
+Guarded by rows in `scripts/test-autosave.ts`, `scripts/test-blobcache.ts` and `scripts/test-file-handle.ts`.
+
+## 2026-12-28 — bento/id: the backup of accounts and log
+
+**Decisions (maintainer, 2026-12-28).**
+
+- **A second provider in the EU, not Cloudflare,** over the common S3 interface, with nothing of one provider's own; which one is open.
+- **While the backup cannot be reached, changes that give or take wait or are refused, in plain words.** What stops something, signing in,
+  countersigning and the incident lever never depend on it (the table is in `server/directory/README.md`, "The backup").
+- **30 days of history.** Who keeps the second copy of the offline key is open, to be settled before the first real start.
+- **The testers' phase may run with `BACKUP = "off"`,** said by `where.mjs` and refused by `preflight.mjs check --open`; what is made
+  meanwhile is owed and written once it is on.
+- **A restored account the log knows a later change of is LOCKED** until a reset by mailed link.
+
+**Settled while building it.**
+
+- **The order is: owed, backup, log line, countersign, store.** The change is worked out on a copy in memory by the same code. So a change
+  the backup refused leaves no line in the log. A published checkpoint never has a line the backup lacks. The rule that nothing is
+  countersigned before the log has its line stands: a copy on its way carries its newest link without the countersign, and a restore
+  has the directory sign it once the line is in the log.
+- **The highest signed number is the newest, never the last arrival,** and a signing key counts by when the PROVIDER received an object,
+  because whoever has a key can write any time into it. A jump of numbers is not followed.
+- **Names in the bucket have a key of their own.** It is never changed for a bucket: objects under old names would stay for good.
+- **The owed list holds the platform's object ids,** not the hash of the address, and strikes a deleted account 31 days after its record.
+- **`src/stores.js` finds an object by the platform's id too** (`objectById`), still only in the EU jurisdiction.
+- **Time while the directory is closed does not count** (`CLOSED`, `src/closed.js`; for a restore and for any pause). What was waiting gets
+  what was left, at least 24 hours, counted from an accepted mail with a link that works. For this a waiting change wakes every hour.
+- **A restore goes into an empty, closed directory under a new Worker name,** the log first and only if it gives every checkpoint known.
+  The route exists only while `CLOSED` holds a restore number; each part is signed offline for the origin, the restore number and its object.
+- **An older day is held against the account's newest copy too,** not only against the log: a removal or a stop from minutes before a loss
+  is known there alone. What cannot be read from the bucket ends a restore; only what was read and is broken is passed over.
+- **A deletion alone does not wait for ever for a mail that is refused:** after 14 days it takes effect. Everything else waits.
+- **Another offline key is made with `backup.mjs newoffline`,** which keeps the signing keys and the names' key, and the old key beside the new one.
+- **A new `BACKUP_EPOCH` starts the list afresh.** Records of accounts struck from it before are not written again.
+- **The privacy notice says of the backup what is so on the day:** the fact `BACKUP` picks "running" or "Planned", and the build refuses when it
+  is not what `[vars] BACKUP` says. The notice changes before the deploy that switches it on.
+
+Guarded by `scripts/test-directory-backup.ts`, `scripts/test-directory-backup-writes.ts`, `scripts/test-directory-restore.ts` and the end of
+`scripts/test-id-local-e2e.mjs`.
+
+## 2026-12-28 — bento/id sign-in pages and bento/home: one look, inside the same policy
+
+`server/signin/public` and `home/web` take the look of bento.page: paper, night, the mark, one clear button. Only the look changed: words,
+ids, roles, hidden states and the order of focus are the ones they had.
+
+- **No font and no picture file.** The policies of both hosts allow none, and a look is no reason to open them. The type is the system's; the
+  mark is drawn in the markup on the sign-in host and with gradients in bento/home.
+- **A coral line ends what is bento/home's.** The bar over an open document, the strip that names the account and the notices are above it,
+  the document is below. A document may be as dark as the bar, or draw another line; it cannot take this one away. Keep it.
+- **No sign beside a heading where the page cannot say how it stands,** as after a request without an answer.
+- **The two answers of the consent dialog look the same,** so that the look recommends neither, and both are pale while it takes no press yet.
+- **The styles of bento/home are written tight,** one rule a line: the page has a byte budget (`scripts/lib/home-web-budget.mjs`).
+  The one of the build with bento/id was raised once, by 2 KB, and stands there too.
+
+## 2026-12-28 — bento.page: the pages come from site-src/ by one builder, and one file says what is out
+
+The start page and the page of each app are built by `scripts/build-site.mjs` from `site-src/` (`landing.html`, `parts/`, `assets/`).
+`scripts/build-landing.mjs` is gone. `node scripts/build-site.mjs --preview` builds a folder that opens from the disk.
+
+- **`site-src/suite.json` holds the state of each app** (out, next, later), one line per app, and every page reads it. In the real tree an
+  app is shown as out only when `releases/` holds its release as well, so no page can offer a file that is not there.
+- **bento/id and bento/home have no file there, so each has a sign of its own.** bento/id is out when the tree holds its privacy notice
+  (`id/privacy/index.html`), bento/home when it holds the status of its releases (`releases/home/status.json`). Until then their pages
+  say "coming next" and link to neither. `--preview --state id=next,home=next` shows that state.
+- **Every app's release builds these pages again**, not only a slides release: they embed no shell, and they say how large each app's file is.
+- **The pages share their styles, scripts, fonts and pictures** (`/assets/…`, addressed with a hash of the bytes), where the start page used to
+  be one self-contained file. They ask nothing of another site and keep nothing in the browser.
+- **Before anybody scrolls, a page asks for its first view and what lies within one more screen, and no more.** `loading="lazy"` in
+  site-src/ is what the builder turns into that (a browser's own rule for it differs with the network); the film of the start page fetches
+  its later pictures at the first scroll and waits for the one it needs. The rig weighs a page until the network has been quiet.
+- **A film is fetched whole and played from memory.** bento.page answers a request for a part of a file with all of it, and Safari does not
+  play a film from such a server.
+- **The pictures are the real apps**, captured from three example documents of an invented company (`scripts/site-pictures/`), and those
+  documents open in the released apps on the page itself.
+
+Guarded by `scripts/test-site.mjs` (links, the anchors that people linked, app states, foreign requests, sizes, words) and
+`scripts/test-site-browser.mjs` (thirteen screen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, weight and speed).
+
+## 2026-12-30 — bento.page: the new pages are held until launch day
+
+The pages of `site-src/` are in main and not on bento.page (maintainer, 2026-12-30). An app may still be released before that day.
+
+- **`"site"` in `site-src/suite.json` holds them.** Until it says `"out"`, `build-site.mjs` writes nothing into a real tree, whoever calls it
+  (a release of any app, a guestbook roll, a build by hand), and `release.mjs` leaves `/convert` and `/q` as well: a release starts from
+  the published tree, so what is not written stays as it is published. A preview is always built.
+- **`publish-site.mjs` refuses a publish that would change, add or take away one of these pages,** should site/ come from an older checkout.
+- **What an app brings itself is not held:** `/spaces/` is the app, opened with its first space, as `/slides/` is.
+- **A release of slides before that day** therefore leaves the help, the converter and `/llms.txt` as they are published now.
+
+Guarded by rows in `scripts/test-site.mjs`, `scripts/test-publish-gate.mjs` and `scripts/test-release-channel.mjs` (each app, held and out).
