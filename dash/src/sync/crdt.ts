@@ -1386,8 +1386,10 @@ export class DashSync {
   }
   /** By cell: what was beneath when this window made another kind of a lookup, which empties the column, and the edit that said so. Taken back, it is beneath again. */
   private cleared = new Map<string, { x: Val; r?: Reg }>()
+  /** …but where somebody had typed over it when it was taken back: once they take that back too, what they come upon is this emptiness, which nobody means any more (`revive`). */
+  private revived = new Map<string, { sh: string; rid: number; c: string; x: Val; r: Reg }>()
   /** Lookups that this person made and took back. If one is a lookup all the same, as a colleague's undo at that moment made it one again, another kind shows the values and does not empty it. */
-  private tookBack = new Set<string>()
+  private tookBack = new Map<string, boolean>() // (true: another kind has shown them since, and if that is taken back it is as before)
   /** it waits for its row, its column or its sheet, as it is */
   private parkVal(node: string, col: string, x: Val): void { (this.stash[node] ??= {})[vKey(col)] = clone(x) }
   /** A column was made a link or is none any more: what stands in it of edits that its author did not know is read again. */
@@ -1507,7 +1509,7 @@ export class DashSync {
     }
     const doc = this.doc as unknown as Record<string, unknown>, regs = this.regs[DOC_NODE] ?? {}
     for (const k of Object.keys(regs)) { const [of, name] = [k.slice(0, k.indexOf('.')), k.slice(k.indexOf('.') + 1)]; const bag = doc[of]; if (k.includes('.') && !(typeof bag === 'object' && bag !== null && Object.hasOwn(bag, name))) delete regs[k] }
-    this.cleared.clear()
+    this.cleared.clear(); this.revived.clear()
   }
 
   /** What was deleted is in nothing that leaves this window: no file, no invite, and not what somebody who joins is sent
@@ -2809,11 +2811,11 @@ export class DashSync {
     const t = scratch.sheets[0] as TableSheet, data = t.data[c], column = t.columns[0], odd: Array<[number, unknown]> = [], notes: Array<[string, Val]> = []
     if (data.enc === 'pack') return null
     const cells = new Set(l.flatMap((p) => (p.op === 'setCells' ? p.rids : []))), whole = l.some((p) => p.op === 'setColumn' && p.data), named = (rid: number): boolean => whole || cells.has(rid)
-    const left = keepsNone(from) && !keepsNone(column), shows = left && !this.undoing && this.tookBack.has(colNode(sh, c)); let emptied = false
+    const left = keepsNone(from) && !keepsNone(column), shows = left && this.tookBack.has(colNode(sh, c)); let emptied = false
     rleExpand(sheet.rids).forEach((rid, i) => {
       const n = rowNode(sh, rid), now = readCell(data, i) ?? null, then = readCell(was, i) ?? null
       // (a lookup shows nothing of what was in the column. Whoever makes another kind of it, and does not take it back, has an empty column before them, and that is what it is)
-      if (shows) return // (…but it was theirs, and they have taken it back: `tookBack`)
+      if (shows && (now === null || !this.undoing)) return // (…but it was theirs, and they have taken it back: `tookBack`)
       if (left && now === null) { const x = this.standing(sheet, c, i, rid); if (x.v !== null && x.v !== undefined) { emptied = true; this.cleared.set(`${n} ${vKey(c)}`, { x: clone(x) }); odd.push([rid, null]); return } }
       if (then === null && now === null) return
       const x = this.standing(sheet, c, i, rid)
@@ -2826,7 +2828,10 @@ export class DashSync {
       else if (!same(this.readsAs(x, column) ?? null, now) || (column.kind !== 'link' && Array.isArray(x.v) && recordsIn(x.v).length)) odd.push([rid, now])
       else if (isKept(x, now)) notes.push([n, x])
     })
-    if (left && this.undoing && !emptied) this.tookBack.add(colNode(sh, c)); else if (left || keepsNone(column)) this.tookBack.delete(colNode(sh, c))
+    const at = colNode(sh, c)
+    if (emptied) this.tookBack.delete(at)
+    else if (left && (shows || this.undoing)) this.tookBack.set(at, shows)
+    else if (keepsNone(column)) { if (this.undoing && this.tookBack.get(at)) this.tookBack.set(at, false); else this.tookBack.delete(at) }
     for (const [n, x] of notes) if (!this.typedOf(n, vKey(c), x.r)) (this.asTyped[n] ??= {})[vKey(c)] = clone(x)
     return { column, odd }
   }
@@ -2836,7 +2841,7 @@ export class DashSync {
     this.ends.set(n, { ...this.ends.get(n), ...patch })
     for (const [k, v] of Object.entries(patch)) {
       this.wrote.add(`${n} ${k}`)
-      const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }), ...(k === 'name' && !this.undoing ? sawOf([this.reg(n, k)], this.actor) : {}) })
+      const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }), ...(k === 'name' && !this.undoing ? sawOf([this.reg(n, k)], this.actor) : {}), ...(k === 'kind' && !this.undoing && keepsNone({ kind: v as Column['kind'] }) ? { saw: [[1, this.reg(n, k)?.[0] ?? 0, byOf(this.reg(n, k) ?? [0, ''])]] } : {}) }) // (a lookup by choice, and not by an undo: `tookBack`)
       this.setReg(n, k, [o.l, o.a])
     }
     if (!odd.length) return
@@ -3302,6 +3307,7 @@ export class DashSync {
     // the other does not, so the older of them is read as well.
     if (node[0] === 's' && op.k === 'comments') { this.applyOldComments(doc, op, res); return }
     if (older(op.l, op.a, this.reg(node, op.k))) return
+    if (op.k === 'kind' && op.saw && node[0] === 'c') this.tookBack.delete(node)
     if (isCmNode(node)) { this.applyCm(doc, op, res); return }
     if (node === DOC_NODE) {
       this.setReg(node, op.k, [op.l, op.a])
@@ -4310,6 +4316,21 @@ export class DashSync {
     else if (col) { const here = new Set(rleExpand(this.rids[sh] ?? []))
       for (const [rid, m] of of.rows) if (!here.has(rid) && m.has(col)) owe(rid, col)
       for (const rid of of.cols.get(col)?.keys() ?? []) if (!here.has(rid)) owe(rid, col) }
+  }
+  private revive(doc: DashDoc): Op[] {
+    const out: Op[] = [], due: Array<{ sh: string; rid: number; c: string; x: Val; r: Reg; age: Reg }> = []
+    for (const [k, e] of this.revived) {
+      const n = rowNode(e.sh, e.rid), r = this.reg(n, vKey(e.c)), age = this.ageOf(n, vKey(e.c)); if (!r || !age || cmpReg(age, e.r) !== 0) continue
+      const t = tableOf(doc, e.sh), i = t?.data[e.c] ? rleIndex(t.rids, e.rid) : -1; if (!t || i < 0) continue
+      this.revived.delete(k); if ((readCell(t.data[e.c], i) ?? null) === null && !this.beneath_(e.sh, e.rid, e.c)?.v) due.push({ ...e, r, age })
+    }
+    if (!due.length) return out
+    return this.whole(doc, () => {
+      const res: ApplyResult = { changed: false, structure: false }
+      for (const e of due) { const o = { ...cellOps({ a: this.actor, s: 0, l: 0, sh: e.sh }, e.c, [[e.rid, e.x]])[0], on: [[1, ...e.r]], from: [[1, ...e.age]], re: 1, ...this.stamp() } as unknown as Op; this.applyEffect(doc, clone(o), res); out.push(o) }
+      this.finish(doc)
+      return out
+    })
   }
   /** Somebody else has put the other of the two back, and did not know the value. */
   private layBack(doc: DashDoc): Op[] {
@@ -6742,11 +6763,13 @@ export class DashSync {
     }
   }
 
+  private turning = false
   /** the lines as they are now, for an undo step */
   lineMark(run?: unknown): unknown {
     this.prior = null
+    const back = this.turning; this.turning = false
     const began = (run as Mark | undefined)?.of === this ? (run as Mark) : { from: this.began.l, before: this.began.roots } // (of a run of typing: where it began)
-    return { of: this, actor: this.actor, upTo: { ...this.upTo }, from: began.from, l: this.lamport, before: began.before, roots: this.roots(), prior: this.priors, sure: this.wholes, n: this.done.length, sheets: this.versions.length, names: [...this.doc.sheets, ...Object.values(this.attic)].map((s) => [s.id, s.name, this.hidden(s.id)]), tables: new Map([...this.doc.sheets, ...Object.values(this.attic)].flatMap((s) => (s.kind === 'table' ? [[s.id, { columns: s.columns.map((c) => ({ id: c.id, name: c.name, type: c.type, kind: c.kind, to: c.to })), tableName: s.tableName, rids: s.rids.map((r) => [...r]) as TableSheet['rids'] }] as const] : []))) } satisfies Mark
+    return { of: this, actor: this.actor, ...(back ? { back } : {}), upTo: { ...this.upTo }, from: began.from, l: this.lamport, before: began.before, roots: this.roots(), prior: this.priors, sure: this.wholes, n: this.done.length, sheets: this.versions.length, names: [...this.doc.sheets, ...Object.values(this.attic)].map((s) => [s.id, s.name, this.hidden(s.id)]), tables: new Map([...this.doc.sheets, ...Object.values(this.attic)].flatMap((s) => (s.kind === 'table' ? [[s.id, { columns: s.columns.map((c) => ({ id: c.id, name: c.name, type: c.type, kind: c.kind, to: c.to })), tableName: s.tableName, rids: s.rids.map((r) => [...r]) as TableSheet['rids'] }] as const] : []))) } satisfies Mark
   }
   /** when this commit began, and what the sheets were then */
   private began: { l: number; roots: Record<string, string> } = { l: 0, roots: {} }
@@ -6777,7 +6800,7 @@ export class DashSync {
     const m = (mark ?? { of: this, actor: this.actor, from: 0, l: 0, before: {}, roots: {}, n: 0, sheets: 0 }) as Mark // (from before the workbook was shared)
     this.keptNow = []
     this.halved = 0
-    this.undoing = m
+    this.undoing = m; this.turning = !m.back
     // Plain values and looks: each cell is a thing of its own, and one that somebody else has written in stays.
     const each = patches.length > 0 && patches.every((p) => (p.op === 'setCanvasCells' || p.op === 'setCells' || p.op === 'setOverrides') && !p.whole && !('moved' in p))
     let out: Patch[] | null = patches.length && this.possible(doc, patches, m) ? this.remapped(doc, patches, m) : null
@@ -6795,14 +6818,14 @@ export class DashSync {
     }
     if (!out && patches.length) {
       // (a lookup that cannot be taken back, as somebody has changed the column since: another kind shows what was in it, and does not empty it)
-      for (const p of patches) if (p.op === 'setColumn' && 'kind' in p.patch && !keepsNone(p.patch as Partial<Column>) && keepsNone(tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col))) this.tookBack.add(colNode(p.sheet, p.col))
+      for (const p of patches) if (p.op === 'setColumn' && 'kind' in p.patch && !keepsNone(p.patch as Partial<Column>) && keepsNone(tableOf(doc, p.sheet)?.columns.find((c) => c.id === p.col))) this.tookBack.set(colNode(p.sheet, p.col), false)
       // (from here on no earlier step can take it that the lines are as it left them)
       this.others = this.done.length
       // (a type that somebody else has given the column since: that one stands, and is named)
       const type = patches.flatMap((p) => { const c = p.op === 'setColumn' && p.patch.type !== undefined ? tableOf(doc, p.sheet)?.columns.find((x) => x.id === p.col) : undefined, r = c && this.reg(colNode((p as { sheet: string }).sheet, c.id), 'type'); return c && r && !c.kind && ![this.actor, m.actor].includes(byOf(r)) ? [{ column: String(c.name), type: c.type }] : [] })[0]
       this.onRefused?.(type)
     } else for (const k of this.keptNow) this.onKept?.(k)
-    if (!out?.length) { this.prior = null; this.undoing = null }
+    if (!out?.length) { this.prior = null; this.undoing = null; this.turning = false }
     return out ?? []
   }
   /** …and with its values as the columns hold them now, where somebody has changed the type of one since: they are from before that. */
@@ -6824,7 +6847,7 @@ export class DashSync {
       // (rows have come or gone since, and the values of the step are by position: then what is there now is read)
       // (the values of the step are by position, of the rows that there were: each goes to its own row, also when as many have come as have gone)
       const had = m.tables?.get(sh)?.rids, from = had && !out.some((p) => (p.op === 'insertRows' || p.op === 'deleteRows') && p.sheet === sh) ? rleExpand(had) : null, now = rleExpand(t.rids), size = (d: ColumnData): number => (d.enc === 'dict' ? d.idx.length : d.enc === 'raw' ? d.v.length : -1)
-      const news = new Set<number>()
+      const news = new Set<number>(), unseen = keepsNone(m.tables?.get(sh)?.columns?.find((x) => x.id === c) as Column | undefined)
       if (from && !same(from, now) && l.some((p) => p.op === 'setColumn' && p.data && size(p.data) === from.length)) { const old = new Set(from); for (const rid of now) if (!old.has(rid)) news.add(rid); l.forEach((p, i) => { if (p.op === 'setColumn' && p.data && size(p.data) === from.length) l[i] = { ...p, data: alignColumnData(p.data, from, now) } }) }
       const moved = l.some((p) => p.op === 'setColumn' && p.data && p.data.enc !== 'pack' && (rleCount(t.rids) !== (p.data.enc === 'dict' ? p.data.idx : p.data.v).length))
       if (moved && l.length === 1) return l
@@ -6834,22 +6857,25 @@ export class DashSync {
       if (keepsNone(col) && keepsNone(to)) return l.flatMap((p): Patch[] => (p.op === 'setColumn' ? [{ ...p, data: undefined }] : []))
       // (another kind of a lookup is taken back: what was beneath is beneath again, where nobody has written since)
       if (keepsNone(to)) {
-        const again = rleExpand(t.rids).flatMap((rid): Array<[number, unknown]> => { const n = rowNode(sh, rid), e = this.cleared.get(`${n} ${vKey(c)}`); return e?.r && [this.reg(n, vKey(c)), this.ageOf(n, vKey(c))].some((x) => x && cmpReg(e.r!, x) === 0) ? [[rid, clone(e.x.v)]] : [] })
+        const again = rleExpand(t.rids).flatMap((rid): Array<[number, unknown]> => { const n = rowNode(sh, rid), e = this.cleared.get(`${n} ${vKey(c)}`); if (e?.r) this.revived.set(`${n} ${vKey(c)}`, { sh, rid, c, x: e.x, r: e.r }); return e?.r && [this.reg(n, vKey(c)), this.ageOf(n, vKey(c))].some((x) => x && cmpReg(e.r!, x) === 0) ? [[rid, clone(e.x.v)]] : [] })
         return again.length ? [...l.flatMap((p): Patch[] => (p.op === 'setColumn' ? [p] : [])), { op: 'setCells', sheet: sh, col: c, rids: again.map(([rid]) => rid), v: again.map(([, v]) => v) }] : l
       }
       const on = rleExpand(t.rids).flatMap((rid, i): Array<[number, unknown]> => {
         const n = rowNode(sh, rid), r = this.cellAuth(sh, rid, vKey(c), this.rowNames(n, c)), v0 = readCell(then, i) ?? null, v = isList(to) && !Array.isArray(v0) ? this.readsAs(valOf(v0, [0, ''], {}), to) ?? null : v0
         const of = this.ageOf(n, vKey(c)) ?? r ?? [0, ''], mine = [m.actor, this.actor], step = mine.includes(byOf(of)) && whenOf(of) >= m.from && whenOf(of) <= m.l, since = !step && !!r && !!byOf(r) && !mine.includes(byOf(r)) && !(of[0] >= m.from && of[0] <= m.l), own = step || (!since && [...mine, ''].includes(of[1].split('!')[0])) || (!!r && byOf(r) === m.actor && whenOf(r) >= m.from && whenOf(r) <= m.l)
         if (news.has(rid)) return [[rid, this.readsAs(this.standing(t, c, i, rid), to) ?? null]]
-        // (a lookup wrote nothing: what a colleague has put back beneath it is what there is, also where this step put it before)
-        if (keepsNone(col)) { const x = this.readsAs(this.standing(t, c, i, rid), to) ?? null; if (v === null && x !== null && r && ![m.actor, this.actor, ''].includes(byOf(r))) return [[rid, x]] }
+        // (a lookup wrote nothing: what is beneath it is what there is. And a step that was made while the column was one has seen only that it shows nothing)
+        if (v === null && (keepsNone(col) || unseen)) {
+          if (keepsNone(col) && m.back) return [] // (another kind of a lookup, done again: it empties the column again)
+          const x = this.readsAs(this.standing(t, c, i, rid), to) ?? null; if (x !== null) return [[rid, x]]
+        }
         // (`step`: what stands there is what this very step made of a value, also when a colleague wrote over it and took that back: `whose`)
         // (`since`: somebody else's undo has put this person's own older value back there after the step, which knows only what stood there before that)
         // (it is choices by now, and was none then: what stood there then, if nobody else has written it since)
         if (!same(v, v0) && own) return [[rid, v]]
         if (!same(v, v0) || moved || (Array.isArray(v) && !isList(to))) return [[rid, this.readsAs(this.standing(t, c, i, rid), to) ?? null]]
-        // (an undo of this person's has put back what was in the file, after the step, which knows what stood over that)
-        if (own && !step && r && byOf(r) === this.actor && whenOf(r) > m.l && of[1] === '') { const x = this.readsAs(this.standing(t, c, i, rid), to) ?? null; return [v, this.readsAs(valOf(clone(v), [0, ''], {}), to) ?? null].some((y) => plainly(x) === plainly(y)) ? [] : [[rid, x]] } // (`1,200.5` that is kept among numbers is the 1200.5 that stands there)
+        // (an undo of this person's has put back what was in the file, over something of somebody else's, after the step, which knows what stood over that)
+        if (own && !step && r && byOf(r) === this.actor && whenOf(r) > m.l && of[1] === '' && this.under.has(`${n} ${vKey(c)}`)) { const x = this.readsAs(this.standing(t, c, i, rid), to) ?? null; return [v, this.readsAs(valOf(clone(v), [0, ''], {}), to) ?? null].some((y) => plainly(x) === plainly(y)) ? [] : [[rid, x]] } // (`1,200.5` that is kept among numbers is the 1200.5 that stands there)
         if (own) return [] // (nobody else wrote it, or this step did)
         const e = this.typedOf(n, vKey(c), r), x = this.readsAs(this.standing(t, c, i, rid), to) ?? null
         // (what stood there then, read as the column is now, is what it would show if nobody had written in it)
@@ -6881,7 +6907,7 @@ export class DashSync {
     }
     // (…and so does a column, which may have been a lookup when it was deleted)
     const deep = (p: Extract<Patch, { op: 'addColumn' }>): { data?: ColumnData } => {
-      const t = tableOf(doc, p.sheet), d = p.data, c = p.column; if (!t || c.formula || d?.enc === 'pack') return {}
+      const t = tableOf(doc, p.sheet), d = p.data, c = p.column; if (!t || (c.formula && !keepsNone(c)) || d?.enc === 'pack') return {}
       let more = false
       const v = rleExpand(t.rids).map((rid, i) => {
         const is = (d && readCell(d, i)) ?? null, x = is === null || keepsNone(c) ? this.beneath_(p.sheet, rid, c.id) ?? this.layAt(p.sheet, rid, c.id) : undefined, y = x && ((keepsNone(c) ? x.v : this.readsAs(x, c)) ?? null)
@@ -7597,6 +7623,7 @@ export class DashSync {
     if (this.look) this.mineAgain(doc)
     const all = this.late.splice(0), late = [...all.filter(({ op }) => op.op !== 'set'), ...all.filter(({ op }) => op.op === 'set')], rows = this.rowsBack(doc)
     if (this.owed.size) rows.push(...this.layBack(doc))
+    if (this.revived.size) rows.push(...this.revive(doc))
     if (!late.length) return rows
     return [...rows, ...this.whole(doc, () => {
       const out: Op[] = [], res: ApplyResult = { changed: false, structure: true }
@@ -8211,7 +8238,7 @@ export interface Kept { axis: AxisName | 'cell'; count: number }
 interface Gave { r: Reg; l: number; hv: Record<string, number>; /** (what stands there has been looked at already: `mineAgain`) */ mine?: true; /** how old each value is that is given back without a time */ of?: Map<string, Reg>; /** how old what stood there was when somebody else's edit came to it: `stood` */ stood?: Map<string, Reg> }
 /** what an undo step says of the rows and columns of a dataset, by position */
 const ROWS_AND_COLUMNS: ReadonlySet<string> = new Set(['insertRows', 'deleteRows', 'addColumn', 'removeColumn', 'setOverrides'])
-interface Mark { of: DashSync; actor: string; /** `DashSync.upTo` when the step was made */ upTo?: Record<string, number>; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; tables?: Map<string, Pick<Named, 'columns' | 'tableName'> & { rids: TableSheet['rids'] }>; prior?: Map<string, unknown>; sure?: Set<string> }
+interface Mark { of: DashSync; actor: string; /** this step took another back: taken back itself, that one is done again */ back?: true; /** `DashSync.upTo` when the step was made */ upTo?: Record<string, number>; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; tables?: Map<string, Pick<Named, 'columns' | 'tableName'> & { rids: TableSheet['rids'] }>; prior?: Map<string, unknown>; sure?: Set<string> }
 type LineStep = { order: Order; l: number; a: string } | { meant: ReadonlyArray<readonly [LineId, Said]>; l: number; a: string } | { fresh: true } | { ids: readonly LineRun[]; dead: boolean; l: number; a: string } | { block: Block } | { blocks: readonly Block[] } | { src: string; from: number; to: number; dead: boolean; l: number; a: string }
 const stepped = (l: Lines, sh: string, ax: AxisName, s: LineStep): Lines => {
   if ('fresh' in s) return l.having(sh, {})

@@ -642,6 +642,8 @@ Rig: `scripts/lib/dash-typed.ts` keeps outside dash what everybody typed. In the
    A lookup and a rollup show nothing of what is in the column, and write nothing: it stays beneath, unseen (`keepsNone` in `value.ts`, `asTyped`), in the saved file too. Whoever takes the kind back sees it
    again, with what others typed or took back meanwhile. Whoever makes another kind of it by choice has an empty column before them, and so it is written (`readOnly_`), until they take that back (`cleared`).
    A lookup that its maker has taken back, or could not as somebody had changed the column since, shows the values under another kind and does not empty them (`tookBack`).
+   What somebody types into the emptied column, and takes back after the choice was, comes upon an emptiness that nobody means any more: who had made the choice says the value again (`revive`). A step that was
+   made while the column was a lookup knows of a cell only that it showed nothing (`unseen`).
    A value that no edit has, only the file, would be lost where a row and a column that were both deleted cross, when one person puts back the row and another the column. So it is said, as
    old as the file, once both are there again, and not before: by whoever puts the second one back, or by who had put back the first (`layOf`, `layThere`, `layBack`).
 1. **A type or a kind says how a column is read, and writes nothing** (`readOnly_`, `mintRead`). It goes out as that word. With it go only the cells that nobody else would read as

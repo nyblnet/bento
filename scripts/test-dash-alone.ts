@@ -204,7 +204,7 @@ for (const [turns, what] of [[false, 'by one person: with sync, for a colleague 
   refused = places = 0
   const bad: string[] = [], N = turns ? Math.ceil(RUNS / 2) : RUNS, FROM = ONLY || (turns ? SEED + 2e8 : SEED)
   // (…and those that were wrong once: a whole column was empty after a colleague's undo and one's own; a lookup deleted and back)
-  const ONCE = ONLY || !turns ? [] : [200000859, 200001206, 200004850, 200005745, 200006307, 200014476]
+  const ONCE = ONLY ? [] : turns ? [200000859, 200001206, 200004850, 200005745, 200006307, 200014476, 200012213, 200009148] : [1537, 1595, 1718, 4895, 6080, 19835]
   for (const n of [...ONCE, ...Array.from({ length: ONLY ? 1 : N }, (_, i) => FROM + i)]) {
     const { R } = dice(n), i = Math.floor(R() * START.length); let acts = Array.from({ length: ACTS }, () => act(R)), how = run(START[i](), acts, turns)
     if (!how) continue
