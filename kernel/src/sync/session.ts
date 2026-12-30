@@ -1351,7 +1351,7 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, places: true, lost: this.lost })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()
@@ -2148,7 +2148,8 @@ export class SyncSession {
   private projectToAudience(ops: Op[] = [], all = !ops.length) {
     const cfg = this.showCfg, was = this.showSent
     if (!cfg || !was) return
-    const old = ops.flatMap((op) => cfg.projectOp(op) ?? [])
+    // what a writer had before them is for writers: an audience has no value of its own to look for
+    const old = ops.map((op) => (op.op === 'set' && op.pr ? { ...op, pr: undefined } : op)).flatMap((op) => cfg.projectOp(op) ?? [])
     this.keepShowOps(old)
     if (this.showAway) return
     // the differ leaves such a picture to the room's blob store, which the audience has
