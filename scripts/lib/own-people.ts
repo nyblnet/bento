@@ -48,6 +48,8 @@ const TENS = ['7', '8', '9'], MORE = TENS.flatMap((a) => ['17', ...TENS].map((b)
 const plain = new Set(PLAIN)
 /** those words in a text: whole ones */
 export const find = (text: string): string[] => (text.match(/⟨\d+⟩|Not decided(?![A-Za-zÄÖÜäöüß0-9])|[A-Za-zÄÖÜäöüß0-9]+/g) ?? []).filter((w) => w[0] === '⟨' || plain.has(w))
+/** …and in letters somebody is shown: of "⟨11⟩⟨1⟩" beside a "⟨1⟩" they may be "11⟩⟨1", whose signs are whose nobody can say */
+const seen = (text: string): string[] => [...new Set([...find(text), ...(text.match(/\d+/g) ?? []).map((n) => `⟨${n}⟩`)])]
 /** a life's words, in an order of its own; `alone`: those between signs. `of`: one that `of` is a part of, or that is a part of `of`,
  *  if one is left: what is there when somebody types a letter more, or takes one away */
 export function words(alone: boolean, rnd: (n: number) => number): (of?: string, longer?: boolean) => string {
@@ -83,7 +85,7 @@ export class Person {
     this.store = new Store(C(file)); this.session = new SyncSession(this.store)
     this.session.onWordsLost = (l: any[]) => { this.told.push(...l) }
     // a line that came back without letters of theirs: the page tells them what they had written (editor.ts)
-    this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: find(wordsOf(m.letters).join(' ')).filter((w) => !find(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
+    this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: seen(wordsOf(m.letters).join(' ')).filter((w) => !find(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
     this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
   }
   nodes(): Map<string, string> { return new Map(this.doc.pages.flatMap((p: any) => [[p.id, JSON.stringify({ ...p, blocks: 0 })], ...p.blocks.map((b: any) => [b.id, JSON.stringify(b)])])) }
