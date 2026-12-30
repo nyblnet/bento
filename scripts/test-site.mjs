@@ -100,6 +100,9 @@ const suite = readSuite(), site = await builtSite({ suite, slides: true }), ALL 
   // sharing, as the apps have it: only the copy that Share makes is for others, and the file it was made from is the owner's
   const t = Object.fromEntries(Object.entries(site.pages).map(([k, h]) => [k, text(h)])), plain = Object.keys(t).filter((k) => PLAIN_COPY.test(t[k]) || (/send the copy|a copy to send|send the copy it saves/i.test(t[k]) && !/keep your own/i.test(t[k])))
   ok(!plain.length && ['index.html', 'help/index.html', ...SHOWN.map((k) => `apps/${k}/index.html`)].every((k) => /keep your own/i.test(t[k])), 'every page that says how to share says to keep the own file, and none calls every plain copy a file of its own', plain)
+  // the relay cannot read, and it does see that somebody is there (docs/security.md, "What the relay sees")
+  const MORE = /learns nothing|only ever sees ciphertext/i, said = [...Object.entries(t), ...['scripts/build-announcement-deck.mjs', 'README.md'].map((f) => [f, readFileSync(join(SRC, '..', f), 'utf8')])].filter(([, x]) => MORE.test(x)).map(([f]) => f)
+  ok(!said.length && MORE.test('stores ciphertext, learns nothing'), 'no page, deck or README says more of the relay than docs/security.md', said)
   ok(!/session and send the file|send the file[^.]{0,40}joins/i.test(readFileSync(join(SRC, '../scripts/build-announcement-deck.mjs'), 'utf8')), 'the announcement deck says to send the copy that Share makes')
   ok(/changed offline comes in when they are back\. Where two people changed the same number, colour or cell, one version stands/.test(t['index.html']), 'the start page says what becomes of two changes to one thing')
   const llms = readFileSync(join(site.out, 'llms.txt'), 'utf8').split('\n'), line = (n) => llms.find((l) => l.startsWith(`- [${n}]`)) ?? ''

@@ -104,14 +104,14 @@ const s3 = slide({
 
 const s4 = slide({
   id: 'an-collab', background: INK, transition: 'fade',
-  notes: 'Collaboration without accounts, now per-person. New decks mint an owner key; "Invite to edit" carries an owner-signed invite, and each device that opens it mints its OWN key and joins via that signature chain. The blind relay verifies the chain per socket and drops unsigned writes — so read-only copies cannot write and the owner can REMOVE any one person, all cryptographically enforced, no permissions table to misconfigure. The People panel shows key-verified identities with fingerprints. The relay itself stores only ciphertext and learns nothing. Offline edits merge back through our own CRDT (character-level text merging), verified by a convergence rig across hundreds of thousands of checks.',
+  notes: 'Collaboration without accounts, now per-person. New decks mint an owner key; "Invite to edit" carries an owner-signed invite, and each device that opens it mints its OWN key and joins via that signature chain. The blind relay verifies the chain per socket and drops unsigned writes — so read-only copies cannot write and the owner can REMOVE any one person, all cryptographically enforced, no permissions table to misconfigure. The People panel shows key-verified identities with fingerprints. The relay itself stores ciphertext, never the content; it does see timing, sizes and IP addresses. Offline edits merge back through our own CRDT (character-level text merging), verified by a convergence rig across hundreds of thousands of checks.',
   elements: [
     kick(96, 96, 'TOGETHER, LIVE'),
     text({ x: 90, y: 140, w: 1100, h: 180, html: 'The file is<br>the invitation.', fontSize: 76, fontFamily: FR, fontWeight: 900, color: '#fff', lineHeight: 1.02 }),
     text({ x: 96, y: 350, w: 1080, h: 120, html: 'Share the deck and send the copy that Share makes — anyone who opens it joins. <b>E2EE</b>, keys never leave the file, offline edits merge both ways. Access is <b>per-person</b>: each device holds its own key, read-only copies can’t write, and the owner can remove anyone — enforced at the blind relay, not by courtesy.', fontSize: 20, color: MIST, lineHeight: 1.55, fx: { enter: 'fade-up' } }),
     ...[
       ['E2EE', 'AES-GCM; keys live in your file'],
-      ['BLIND RELAY', 'stores ciphertext, learns nothing'],
+      ['BLIND RELAY', 'stores ciphertext, never the content'],
       ['PER-PERSON RBAC', 'own key each; owner revokes'],
       ['OWN CRDT', 'char-level merges, fuzz-tested'],
     ].map(([h, b], i) => [
