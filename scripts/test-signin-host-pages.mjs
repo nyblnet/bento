@@ -206,7 +206,7 @@ await ctx.route(`${DIR}/**`, async (route) => {
     if (twist === 'not-yet' && u.pathname === '/v1/web/signout/challenge') { status = 501; out = { error: 'not-implemented' } }
     return route.fulfill({ status, headers: cors, body: JSON.stringify(out) })
   }
-  const SIGNED = ['/v1/roster/request', '/v1/roster/delete', '/v1/roster/reset/void']
+  const SIGNED = ['/v1/roster/setup', '/v1/roster/reset', '/v1/roster/request', '/v1/roster/delete', '/v1/roster/reset/void']
   if (['lost', 'garbled', 'error'].includes(twist) && SIGNED.includes(u.pathname)) { // the directory acts, and its answer does not arrive
     await W.handler(new Request(r.url(), { method: 'POST', headers: { origin, 'content-type': 'text/plain' }, body: r.postData() || '' }))
     if (twist === 'error') return route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: '{"error":"internal"}' })
@@ -909,12 +909,44 @@ try {
       const q = await fresh(), qe = addr(`bak${kind}`)
       if (kind === 'reset') { W.env.BACKUPS.down = false; await setUp(await fresh(), qe); W.env.BACKUPS.down = true }
       await q.goto(await mailedLink(kind, qe)); await settled(q); await click(q, '#make', ['loading', 'ready', 'working'])
-      const f = [await state(q), await q.locator('#why-backup').isVisible(), await flat(q, '#why-backup')], none = !(await W.store(qe)).get(kind === 'setup' ? 'head' : 'pend')
+      const says = async () => (await q.locator('[data-for=failed]').innerText()).replace(/\s+/g, ' ')
+      const f = [await state(q), await says()], none = !(await W.store(qe)).get(kind === 'setup' ? 'head' : 'pend')
       W.env.BACKUPS.down = false
       await click(q, '#retry', ['failed']); await click(q, '#make', ['ready', 'working'])
       const f2 = await state(q)
-      ok(f[0][1] === 'backup' && f[1] && /Your link still works: try again/.test(f[2]) && none && f2[0] === done, `${page} while the backup cannot be reached: says so, nothing is made, and the same link works a little later (${f[0]}; ${f2})`)
-      await q.close(); W.env.BACKUPS.down = true
+      ok(f[0][1] === 'backup' && /Your link still works: try again/.test(f[1]) && !/ask for a new one/.test(f[1]) && none && f2[0] === done, `${page} while the backup cannot be reached: says only that, nothing is made, and the same link works a little later (${f[0]}; ${f2})`)
+      await q.close()
+      // the directory itself: closed, and an answer that is lost after it acted
+      const q2 = await fresh(), e2 = addr(`now${kind}`); if (kind === 'reset') await setUp(await fresh(), e2)
+      const l2 = await mailedLink(kind, e2), say2 = async () => (await q2.locator('[data-for=failed]').innerText()).replace(/\s+/g, ' ')
+      await q2.goto(l2); await settled(q2)
+      W.env.CLOSED = 'pause-2027'; await click(q2, '#make', ['loading', 'ready', 'working']); W.env.CLOSED = ''
+      const c = [await state(q2), await say2()]
+      ok(c[0][1] === 'closed' && /your link is not the reason: try again in a few minutes/.test(c[1]) && !/ask for a new one/.test(c[1]), `${page} while the directory is closed: the link is not blamed (${c[0]})`)
+      twist = 'error'; await click(q2, '#retry', ['failed']); await click(q2, '#make', ['ready', 'working']); twist = null
+      const d = [await state(q2), await say2()], acted = (await W.store(e2)).get(kind === 'setup' ? 'head' : 'pend')
+      ok(!!acted && d[0][1] === 'no-answer' && /^No answer bento\/id did not answer, so this may have gone through or not/.test(d[1]) && !/Nothing (was set up|changed)|ask for a new one/.test(d[1]), `${page}, the answer lost after the directory acted: it does not say that nothing happened (${d[0]})`)
+      await q2.close()
+      const q3 = await fresh(); await q3.goto(l2.replace(/t=[^&]+/, `t=${'A'.repeat(43)}`)); await settled(q3)
+      await click(q3, '#make', ['loading', 'ready', 'working'])
+      if (kind === 'setup') {
+        const x2 = (await q3.locator('[data-for=failed]').innerText()).replace(/\s+/g, ' ')
+        ok((await state(q3))[1] === 'exists' && /^Already set up .*sign in on your account/.test(x2) && !/Nothing was set up|ask for a new one/.test(x2), `${page} for an address that has an account: it says so, and to sign in (${await state(q3)})`)
+        const link = () => q3.locator('[data-why=exists] a').evaluate((a) => {
+          a.focus({ focusVisible: true })
+          const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+          const s = getComputedStyle(a), card = getComputedStyle(a.closest('section')).backgroundColor, ratio = (c) => { const [x, y] = [lum(c), lum(card)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+          return { ink: s.color === getComputedStyle(a.parentElement).color, line: s.textDecorationLine, text: ratio(s.color), ring: s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 2 ? ratio(s.outlineColor) : 0 }
+        })
+        const looks = []
+        for (const m of [{ colorScheme: 'light' }, { colorScheme: 'dark' }, { colorScheme: 'light', forcedColors: 'active' }]) { await q3.emulateMedia(m); looks.push(await link()) }
+        await q3.emulateMedia({ colorScheme: null, forcedColors: null })
+        ok(looks.every((l) => l.line === 'underline' && l.text >= 7 && l.ring >= 3) && looks[0].ink && looks[1].ink, `a link inside a text: its ink, underlined, with the focus ring, in light, dark and forced colours (contrast ${looks.map((l) => `${l.text.toFixed(1)}, ring ${l.ring.toFixed(1)}`).join('; ')})`)
+        await q3.goto('about:blank'); await q3.goto(`${S}/setup#v=1&e=${encodeURIComponent(addr('nolink'))}&t=${'A'.repeat(43)}`); await settled(q3); await click(q3, '#make', ['loading', 'ready', 'working'])
+      }
+      const u = [await state(q3), (await q3.locator('[data-for=failed]').innerText()).replace(/\s+/g, ' ')]
+      ok(u[0][0] === 'failed' && !/try again in a few minutes/.test(u[1]) && /ask for a new one/.test(u[1]), `${page} with a link that is no good: only that a new one is needed (${u[0]})`)
+      await q3.close(); W.env.BACKUPS.down = true
     }
     W.env.BACKUPS.down = false
     x = await twoOf('ros')
