@@ -1321,7 +1321,7 @@ export class DashSync {
    * value is always read from what was typed. It counts as long as that edit (`r`) is the one that the cell holds.
    */
   private asTyped: Record<string, Record<string, Val>> = {}
-  private typedOf(node: string, key: string, r: Reg | undefined): Val | undefined { const e = this.asTyped[node]?.[key]; return e && cmpReg(e.r, r ?? [0, '']) === 0 ? e : undefined } // (what was in the file has no edit, and is as old as can be)
+  private typedOf(node: string, key: string, r: Reg | undefined): Val | undefined { const e = this.asTyped[node]?.[key]; return e && cmpReg(e.r, r ?? [0, '']) === 0 && !(e.r[0] <= 0 && this.births[node]) ? e : undefined } // (what was in the file has no edit, and is as old as can be; a row that was put in since has nothing of it)
 
   // --- a value of a dataset: where it comes from (value.ts), and the one way into the document (`putVals`, `valShown`)
 
@@ -1435,6 +1435,7 @@ export class DashSync {
       const sh = nodeSheet(n), c = keyCol(k), rid = Number(nodeTail(n))
       if (!(this.rekinded.has(colNode(sh, c)) || (all && e.as !== undefined))) continue
       const t = tableOf(doc, sh), col = t?.columns.find((x) => x.id === c), i = t ? rleIndex(t.rids, rid) : -1, r = this.cellAuth(sh, rid, k, this.rowNames(n, c)) ?? [0, ''] // (a value of the file has no edit)
+      if (r[0] <= 0 && r[1] === '' && this.births[n]) continue // (nor is it in a row that was put in since: what is in that, its insert or an edit says)
       if (!t || !col || i < 0 || cmpReg(r, e.r) !== 0 || this.notHere(n, k, r) || !room(t, c) || [colNode(sh, c), shNode(sh)].some((x) => this.births[x] && !regNewer(r, this.births[x]))) continue
       const v = this.valShown(t, rid, c, e) ?? null, was = readCell(t.data[c], i) ?? null
       if (!same(v, was)) applyPatch(doc, { op: 'setCells', sheet: sh, col: c, rids: [rid], v: [clone(v)] })
