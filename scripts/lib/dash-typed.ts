@@ -258,6 +258,9 @@ export class Typed {
       const been = (kind: string | null): boolean => [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && (o.v ?? null) === kind && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)), names = (q: any): string[] => [...this.called(w, x.sheet, q)].filter(Boolean)
       if (typed !== '' && each(shown) === each(typed) && been('multi')) continue
       if (Array.isArray(x.v) && Array.isArray(is) && x.v.length === is.length && been('link') && x.v.every((q: any, i: number) => typeof q === 'number' && typeof is[i] === 'number' && names(q).some((y) => names(is[i]).includes(y)))) continue
+      // (…nor is a record in a link that was text for a while, if it was deleted or had no name then: docs/dash-release.md)
+      if (x.start && Array.isArray(x.v) && (is === null || Array.isArray(is)) && x.v.length > 0 && been('link') && [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}`)
+        && x.v.every((q: any) => typeof q === 'number' && ((is as any[] | null)?.includes(q) || this.dead(w, x, q) || this.called(w, x.sheet, q, true).has('') || (is as any[] | null)?.some((y) => names(y).some((z) => names(q).includes(z)))))) continue
       // (a change of type or kind that somebody made of this very value: its edit says of which stamp each value was made (`on`), and that is what is shown)
       if (this.madeOf(w, x, is, typed, shown)) continue
       const plain = col.kind !== 'link' || [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)) // (or it was none in between)

@@ -6857,7 +6857,7 @@ export class DashSync {
       if (keepsNone(col) && keepsNone(to)) return l.flatMap((p): Patch[] => (p.op === 'setColumn' ? [{ ...p, data: undefined }] : []))
       // (another kind of a lookup is taken back: what was beneath is beneath again, where nobody has written since)
       if (keepsNone(to)) {
-        const again = rleExpand(t.rids).flatMap((rid): Array<[number, unknown]> => { const n = rowNode(sh, rid), e = this.cleared.get(`${n} ${vKey(c)}`); if (e?.r) this.revived.set(`${n} ${vKey(c)}`, { sh, rid, c, x: e.x, r: e.r }); return e?.r && [this.reg(n, vKey(c)), this.ageOf(n, vKey(c))].some((x) => x && cmpReg(e.r!, x) === 0) ? [[rid, clone(e.x.v)]] : [] })
+        const again = rleExpand(t.rids).flatMap((rid): Array<[number, unknown]> => { const n = rowNode(sh, rid), e0 = this.cleared.get(`${n} ${vKey(c)}`), e = e0?.r && [m.actor, this.actor].includes(byOf(e0.r)) && whenOf(e0.r) >= m.from && whenOf(e0.r) <= m.l ? e0 : undefined /* (of this very step, and not of one before it) */; if (e?.r) this.revived.set(`${n} ${vKey(c)}`, { sh, rid, c, x: e.x, r: e.r }); return e?.r && [this.reg(n, vKey(c)), this.ageOf(n, vKey(c))].some((x) => x && cmpReg(e.r!, x) === 0) ? [[rid, clone(e.x.v)]] : [] })
         return again.length ? [...l.flatMap((p): Patch[] => (p.op === 'setColumn' ? [p] : [])), { op: 'setCells', sheet: sh, col: c, rids: again.map(([rid]) => rid), v: again.map(([, v]) => v) }] : l
       }
       const on = rleExpand(t.rids).flatMap((rid, i): Array<[number, unknown]> => {
