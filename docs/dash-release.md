@@ -11,9 +11,9 @@ list of August is done but for the points below; it is in this file's history.
    Firefox or on a phone, and no live session has run over the real relay.
 3. **Fill in the date** of `## [0.3.0]` in `dash/CHANGELOG.md`. The notes ride in the
    signed manifest and cannot be corrected for a version.
-4. **Texts outside dash**: `claude/dash-release-texts` has the lines for the
-   landing page, `llms.txt`, the sitemap, `docs/security.md` and
-   `docs/RELEASING.md`. They say that dash is out, so they are merged with the release.
+4. **Texts outside dash**: `claude/dash-release-texts` has the lines for the README, the
+   notices, `docs/security.md` and `docs/RELEASING.md`. They say that dash is out, so
+   they are merged after the release. The pages of the site wait for launch day.
 5. **The release check** (`node scripts/sweep.mjs --release dash <commit>`). The
    previous release tag it compares with is `dash-v0.2.0`, which was never published.
    Rehearsed on 28 December, before the last repairs: 292 of 294 steps. Two of 4,000 random lives
@@ -95,6 +95,11 @@ For after 0.3.0:
 - A text made choices and text again by somebody (not undone) loses repeated phrases. A long text read back as text should be as it was typed.
 - Before a column becomes a lookup or a rollup, the form should say that its own values are put away until that is undone, and that another kind chosen instead leaves the column empty.
 - A text like `2024-03-01 14:00, x` is made the date 2024-03-01 by the type "date", without a word about the rest. It should be left as it is and counted among what cannot be read.
+- The lives with versions of 30 December (50,000 from 960,000,000, `VERS=0.05 --lives`) in which a typed value is gone and that nobody has taken apart yet; no copies differ in any of them. `STEPS=140 SEED_ONLY=…`:
+  960010284, 960010464, 960020777, 960041109, 960041217, 960050218, 960050247, 960051082, 960081089, 960081143, 960100480, 960110142, 960111107,
+  960130407, 960131158, 960140817, 960141011, 960160071, 960161050, 960190556, 960190860, 960191206, 960200637, 960201078, 960220933, 960280968,
+  960290303.
+  `STEPS=70`: 960120343, 960241348. Known by its cause is only 960051082 (a date read out of a longer text, above).
 - A version that was put back and undone by somebody else, and whose value a third person passes on without having heard of the undo: a value typed before it is gone (`VERS=0.05 STEPS=140 SEED_ONLY=960071102`, 1 of 50,000 lives with versions).
 - A version put back from a file that was opened again after a row of a spreadsheet had been deleted: what somebody had typed in that row comes back with it, also where the version had an empty cell. Everybody sees the same.
 - A link made plain text goes on showing the name of a record that is deleted afterwards, the same in every copy, where the rig expects an empty cell (1 of 20,000 random lives, `SEED_ONLY=142903141224 STEPS=140`; also before 30 December).
