@@ -97,6 +97,9 @@ Good to know before you rely on it:
 - **Typing in a row that somebody else is just deleting.** The delete stands, and dash
   tells you what you had typed. If they take the delete back, your text comes back with
   the row, unless you had closed your window by then.
+- **The file of a workbook that is or was shared can still hold some of what was
+  deleted**, such as the name of a measure or a named range. "Save as new workbook…"
+  makes one without it.
 - **Everybody you invite to edit can edit everything.** Protecting a range guards
   against slips, not against people. For somebody who should only read there is a
   reading copy, or a view-only copy that follows live.
