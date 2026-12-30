@@ -170,6 +170,8 @@ export class SyncSession {
   private held: { doc: DashDoc; state: SyncStateJSON; tail: Op[] } | null = null
   /** this document changed in a way no edit says: its state describes another one */
   private tainted = false
+  /** …and the edits that there were until then: what they say was put away with the content */
+  private putAway = new Set<string>()
   private bornWithCollab = false
   private explicitShare = false
   /** the current sheet, for presence — view state, never in the document */
@@ -239,6 +241,7 @@ export class SyncSession {
     this.asked.clear()
     for (const l of [this.gaveNow, this.wantedFor, this.leftOut, this.gaveUp, this.heardHas, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
+    this.putAway.clear()
     this.toldFull = false
     this.begun = false
     this.edited = false
@@ -500,7 +503,7 @@ export class SyncSession {
       if (!other && !swapping) {
         // (its rows and columns are named as it says)
         if (next !== store.doc) this.state.readLinesOf(next, true)
-        if (next !== store.doc) { this.edited = true; this.tainted = true; this.begun = true; this.state.origin = undefined }
+        if (next !== store.doc) { this.edited = true; this.tainted = true; this.putAway = new Set(this.log.map((o) => `${o.a}:${o.s}`)); this.begun = true; this.state.origin = undefined }
         replace(next)
         return
       }
@@ -1499,7 +1502,6 @@ export class SyncSession {
     // no edits in it, and no text: only how far the clock had got, so that what is done
     // from this file counts as later than what is in it
     const bare = { v: SYNC_V, lamport: this.state.lamport, vv: {}, regs: {}, pos: {}, births: {}, tombs: {}, rpos: {}, rnamed: {}, base: {}, stash: {}, cut: 1 as const, o: h, h } satisfies SavedSync
-    if (this.tainted) { c.sync = bare; return }
     this.begin()
     const unsent = edits ? this.log.filter((o) => !this.isStored(o)) : []
     // (a sheet deleted since: that it was is said, and not what had been written on it. The numbers stay, the others count them.)
@@ -1512,6 +1514,15 @@ export class SyncSession {
       return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o), ...(un.length ? { un } : {}) }
     }
     const log = (gone.size ? unsent.map(said) : unsent).map((o) => this.state.unnamed(o))
+    const alone = (): SavedSync => JSON.parse(JSON.stringify({ ...bare, ...(log.length ? { log } : {}) })) as SavedSync
+    // (an earlier version was put back here: what is known is not about this content, and what was written until then was put away with it, and has only its number, for
+    // which the others wait. What was typed after it nobody else has, and it is said all the same)
+    if (this.tainted) {
+      const old = (o: Op): boolean => this.putAway.has(`${o.a}:${o.s}`)
+      if (log.every(old)) { c.sync = bare; return }
+      for (const [i, o] of log.entries()) if (old(o)) log[i] = { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified' }
+      c.sync = alone(); return
+    }
     const state = this.state.toJSON(false, false)
     const whole: SavedSync = { ...foldRows(state), ...(edits ? this.state.mineOut() : {}), h, ...(log.length ? { log } : {}) }
     const text = JSON.stringify(whole)
@@ -1519,7 +1530,7 @@ export class SyncSession {
       if (!this.toldFull) { this.toldFull = true; queueMicrotask(() => this.emitNotice({ code: 'file-full', permanent: true, ops: 0 })) }
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
       // (but for the edits that nobody else has: without them this person saw what they had typed, and the others never did)
-      c.sync = JSON.parse(JSON.stringify({ ...bare, ...(log.length ? { log } : {}) })) as SavedSync
+      c.sync = alone()
       return
     }
     c.sync = JSON.parse(text) as SavedSync
