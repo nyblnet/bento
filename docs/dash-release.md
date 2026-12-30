@@ -32,7 +32,7 @@ list of August is done but for the points below; it is in this file's history.
   900140470, 900160066, 900200122, 900220017, 900260174, 900280414 in `test-dash-sync-apart.ts --lives`.
 - **Sharing stopped, and the state does not fit into the file** (16 MB): what is typed then reaches nobody once the file has been closed. The notice about the full file does not say that.
 - **Sharing stopped, and “Go live” pressed without a connection,** then saved and closed: if the room has gone by the time it is live, who wrote in the same place is not told.
-- **A history of changes over 16 MB** (hundreds of thousands of rows written or brought back) is not in the file any more. What nobody else has yet still is. The person is told once, and to save a new workbook and share that: whoever opens the file later may see something else than the others.
+- **A history of changes over 16 MB** (hundreds of thousands of rows written or brought back; a lookup or a rollup in a table of 100,000 rows brings it nearer, about 6 MB for the first) is not in the file any more. What nobody else has yet still is. The person is told once, and to save a new workbook and share that: whoever opens the file later may see something else than the others.
 - **Links, undone in a large column:** making 100,000 rows links takes about two seconds, taking that back 1.4.
 - **Sync, when “Convert to range” is used on a dataset's own tab while people are apart** (the one act that puts something else under its
   id): copies can then know different things about it, one random life in four. In 4,000 of them (`CONVERT=1`) none differed in

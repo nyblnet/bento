@@ -100,6 +100,10 @@ Good to know before you rely on it:
 - **The file of a workbook that is or was shared can still hold some of what was
   deleted**, such as the name of a measure or a named range. "Save as new workbook…"
   makes one without it.
+  Two more that people do not see but that a shared workbook sends: what was in a
+  column before it became a lookup or a rollup, and what somebody typed and removed
+  while sharing was stopped, if they share again without closing the workbook. What was
+  deleted before a workbook was first shared is not sent.
 - **Everybody you invite to edit can edit everything.** Protecting a range guards
   against slips, not against people. For somebody who should only read there is a
   reading copy, or a view-only copy that follows live.
