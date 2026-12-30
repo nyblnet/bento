@@ -16,7 +16,7 @@ type Reg = [number, string]
 const KEEPS_NONE = ['lookup', 'rollup']
 interface Said { /** it stood there when it all began, and nobody has written there since */ start?: true; /** a kind that keeps no values (a lookup, a rollup) took it away */ emptied?: true; /** (whose edit it was, where the stamp is that of what it was made of) */ a?: string; by: any; sheet: string; rid: number; col: string; v: unknown; r: Reg; s: number; gone?: boolean; away?: true; /** the versions put back that took it away (each may be undone, by itself: then by the last edit of that undo, and for whoever has heard it) */ put?: Map<object, any>; /** the number of the undo that took it back: who has not heard of that has it still */ goneAt?: number; told?: boolean; shut?: boolean }
 const newer = (x: Reg, y: Reg): boolean => x[0] > y[0] || (x[0] === y[0] && x[1] > y[1])
-const READ = ['number', 'percent', 'bool', 'date', 'text']
+const READ = ['number', 'money', 'percent', 'bool', 'date', 'text']
 
 /** Time goes by for everybody. (dash tells somebody that what they typed is gone only within two minutes of it: whoever was away for longer is told nothing.) */
 const clock = Date.now.bind(Date); let ahead = 0; Date.now = () => clock() + ahead
@@ -263,11 +263,13 @@ export class Typed {
       // (a link made text is what its records are called, without those that were deleted, and a type reads that: `y` is a yes)
       if (Array.isArray(x.v) && x.v.length > 0 && x.v.length < 6 && !Array.isArray(is) && is !== null && x.v.every((q: any) => typeof q === 'number')) {
         const said = x.v.map((q: any) => [...names(q).slice(0, 6), ...(this.dead(w, x, q) || this.called(w, x.sheet, q, true).has('') ? [''] : [])]).reduce((l: string[][], n: string[]) => l.flatMap((y) => n.map((z) => (z ? [...y, z] : y))), [[]] as string[][]).map((y: string[]) => y.join(', ')).filter(Boolean)
-        if (said.some((y: string) => y === shown || READ.some((q) => String(readBack(y, q)) === shown))) continue
+        if (said.some((y: string) => y === shown || (been('multi') && each(y) === each(shown)) || READ.some((q) => String(readBack(y, q)) === shown))) continue
       }
       // (…nor is a record in a link that was text for a while, if it was deleted or had no name then: docs/dash-release.md)
       if (x.start && Array.isArray(x.v) && (is === null || Array.isArray(is)) && x.v.length > 0 && been('link') && [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}`)
         && x.v.every((q: any) => typeof q === 'number' && ((is as any[] | null)?.includes(q) || this.dead(w, x, q) || this.called(w, x.sheet, q, true).has('') || (is as any[] | null)?.some((y) => names(y).some((z) => names(q).includes(z)))))) continue
+      // (…also where a version had been put over it and taken off, which gives the value another stamp: `1,234` made 1234 by whoever chose the type)
+      if (typeof is === 'number' && /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(typed) && Number(typed.replace(/,/g, '')) === is && [...this.all.values()].some(({ o }) => o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) && o.v[o.rids.indexOf(x.rid)] === is && newer([o.l, o.a], x.r))) continue
       // (a change of type or kind that somebody made of this very value: its edit says of which stamp each value was made (`on`), and that is what is shown)
       if (this.madeOf(w, x, is, typed, shown)) continue
       const plain = col.kind !== 'link' || [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)) // (or it was none in between)
