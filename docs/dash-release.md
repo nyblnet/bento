@@ -94,6 +94,7 @@ For after 0.3.0:
   as that of a column does.
 - A text made choices and text again by somebody (not undone) loses repeated phrases. A long text read back as text should be as it was typed.
 - Before a column becomes a lookup or a rollup, the form should say that its own values are put away until that is undone, and that another kind chosen instead leaves the column empty.
+- "Text to columns" in a shared dataset: the values reach everybody, the record of how they were made (`steps`) stays with whoever split. A table on a spreadsheet then grows by typing below it for the others and not for them.
 - A notice about a link says the number of the record and not its name (`yours`, `theirs` in `clash.ts`; `said` in `crdt.ts`).
 - Two more places compare a link's numbers with a text by their bare words, and so may leave out a notice: `applyCell` (a column that is put in again) and `notThere`, both in `sync/crdt.ts`.
 - A quiet mark at a cell whose newest value is known to be missing and that nobody can give, the same for all.

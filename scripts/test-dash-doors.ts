@@ -80,6 +80,18 @@ for (const kind of ['lookup', 'rollup']) { const [, A, B] = await pair(), F = A.
   // (whoever only reads and follows live)
   const v = readerCopy(A.doc); A.session.stampInto(v); const R: any = new Win(copy(v)).join(); await until(() => R.tr.status === 'open', 3000); await settle(300); ok(!out(R.file()), `the file that whoever only follows saves: nothing of it (${kind})`); end(A, B, R) }
 
+console.log('“Text to columns” over what a colleague typed, unheard')
+{ const { planTableSplit } = await import('../dash/src/tocolumns.ts') as any, got: string[] = []
+  // (how the columns were made, `steps`, is kept only by whoever split: docs/dash-collab.md §6.10. Everything else is compared)
+  const but = (w: any): string => JSON.stringify(JSON.parse(w.see()), (k, v) => (k === 'steps' ? undefined : v))
+  for (const later of ['who splits', 'who types']) for (const row of [1, 2]) { const [, A, B] = await pair(), t = (w: any): any => w.doc.sheets.find((s: any) => s.id === 't'), told: any[] = []; A.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [1, 2], v: ['p, q', 'r'] }); A.commit({ op: 'setCells', sheet: 't', col: 'c', rids: [1, 2], v: ['old', 'old'] }); await until(() => A.see() === B.see(), 3000); await settle(80)
+    B.session.onClash = (l: any[]) => told.push(...l.map((x) => x.yours)); const taken = B.session.onTaken; B.session.onTaken = (x: any) => { told.push(...x.said); taken?.(x) }
+    A.leave(); B.leave(); const w = later === 'who splits' ? A : B; for (let i = 0; i < 9; i++) w.set('Z9', i)
+    const plan = planTableSplit(t(A), 'a', { by: ',' }, { into: [{ id: 'a', name: 'A' }, { id: 'c', name: 'C' }] }); if (!plan.patches.length) throw new Error('nothing was split'); A.store.commit(plan.patches); B.commit({ op: 'setCells', sheet: 't', col: 'c', rids: [row], v: ['typed'] })
+    A.join(); B.join(); await open(A, B); const same = await until(() => but(A) === but(B), 4000); await settle(150); B.session.clashNow(); await settle(50); const d = t(B).data.c, v = (d.enc === 'dict' ? d.idx.map((i: any) => (i === null ? null : d.dict[i])) : d.v)[row - 1]
+    got.push(`${later} later, row ${row}: ${same ? 'same' : 'NOT the same'}, ${v === 'typed' ? 'it stands' : told.includes('typed') ? 'they are told' : `LOST, ${JSON.stringify(v)} is shown`}`); end(A, B) }
+  ok(got.every((x) => /: same, (it stands|they are told)$/.test(x)), 'what the colleague typed stands, or they are told', got) }
+
 console.log('a sheet is imported')
 { const [, A, B] = await pair(); A.leave(); A.set('B1', 'before'); const sheet = { id: 'imp', name: 'Grid', kind: 'canvas', cells: { A1: { v: 'imported' }, A2: { f: 'A1' } } }; for (const p of importPatches(A.doc, [sheet])) A.store.commit(p); const id = A.doc.sheets.find((s: any) => s.cells?.A1?.v === 'imported')?.id; A.store.commit({ op: 'setCanvasCells', sheet: id, cells: { B1: { v: 'in it' } } }); A.set('B2', 'after'); B.set('C1', 'meanwhile'); A.join()
   const it = (w: any): any => w.doc.sheets.find((s: any) => s.id === id)?.cells; ok(await until(() => has([A, B], { B1: 'before', B2: 'after', C1: 'meanwhile' }) && it(B)?.B1?.v === 'in it' && A.see() === B.see(), 5000), 'away from the room, with typing before, in it and after: both have all of it', [see([A, B], ['B1', 'B2', 'C1']), it(B)]); end(A, B) }
