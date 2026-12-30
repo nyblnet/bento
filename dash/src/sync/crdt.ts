@@ -6870,7 +6870,7 @@ export class DashSync {
         if (v === null && (keepsNone(col) || unseen)) {
           const at = this.standing(t, c, i, rid), x = this.readsAs(at, to) ?? null
           // (another kind of a lookup, done again: it empties the column again, of what it had emptied, and not of what somebody has typed since)
-          if (keepsNone(col) && m.back) return x === null || same(this.cleared.get(`${n} ${vKey(c)}`)?.x.v ?? null, at.v ?? null) ? [] : [[rid, x]]
+          if (keepsNone(col) && m.back) return x === null || plainly(this.cleared.get(`${n} ${vKey(c)}`)?.x.v ?? null) === plainly(at.v ?? null) ? [] : [[rid, x]]
           if (x !== null) return [[rid, x]]
         }
         // (`step`: what stands there is what this very step made of a value, also when a colleague wrote over it and took that back: `whose`)
