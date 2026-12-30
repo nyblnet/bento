@@ -53,6 +53,8 @@ const two = (doc = base()): { net: Net; ann: Person; bob: Person } => {
 /** all are there and have heard all: a greeting with keys is signed first, which takes a moment */
 const settle = async (net: Net): Promise<void> => { for (let i = 0; i < 4; i++) { net.settle(first); for (let k = 0; k < (net.people[0].doc.collab.ownerPriv ? 1500 : 1); k++) await new Promise((r) => setImmediate(r)); soon() } net.settle(first) }
 const meet = async (net: Net): Promise<void> => { for (const p of net.people) if (p.away) net.back(p); await settle(net) }
+/** one of those who are away is back, the others are not */
+const meet2 = async (net: Net, p: Person): Promise<void> => { net.back(p); net.settle(first) }
 const alike = (net: Net): boolean => new Set(net.people.map((p) => p.body())).size === 1
 
 console.log('\nwho gets the note\n')
@@ -130,6 +132,24 @@ console.log('\nwritten, and taken back\n')
     await meet(net)
     ok(grid(ann)[0][1] === '200' && alike(net), 'he writes 200 himself, and has not seen that she took hers back: his stands')
   }
+  for (const last of ['y', 'Q']) {
+    // x, then y, then x again by another who had not seen the first; a third has seen the first x and changes it
+    const { net, ann, bob } = two(base([['x0', 'b']])), cem = new Person(net, 'Cem', ann.file()), dan = new Person(net, 'Dan', ann.file())
+    net.people.push(cem, dan); net.settle(first)
+    cell(ann, 0, 0, 'x'); net.settle(first); net.leave(cem); cell(bob, 0, 0, 'y'); net.settle(first); cell(ann, 0, 0, 'x'); net.settle(first)
+    for (const n of ['1', '2', '3', '4', '5', '6']) step(cem, (t) => { t.push([n, '']) })
+    net.leave(dan); await meet2(net, cem); for (let i = 0; i < 9; i++) cell(dan, 0, 0, `${last}${i}`); cell(dan, 0, 0, last)
+    await meet(net)
+    ok(grid(ann)[0][0] === last && alike(net) && !ann.told.length, `one who had seen her “x” makes it “${last}”, while a third brings an “x” of before: “${grid(ann)[0][0]}”, and she is told nothing (${ann.told.length})`)
+  }
+  {
+    // a slip taken back, beside more words than a few
+    const { net, ann, bob } = two(base([['Rent', '100', ''], ...Array.from({ length: 300 }, (_, i) => [`r${i}`, 'x', ''])]))
+    cell(ann, 0, 1, '200'); net.settle(first); net.leave(bob); cell(ann, 0, 1, '100'); step(ann, (t) => { t.slice(1).forEach((r, i) => { r[2] = `w${i}` }) })
+    const f = ann.file(); ann.close(); ann.open(f); for (const x of ['a', 'b', 'c', 'd', 'e']) step(bob, (t) => { t.push([x, '', '']) })
+    await meet(net)
+    ok(grid(bob)[0][1] === '100' && alike(net), 'a slip taken back stays so beside 300 words of hers, after the file was closed')
+  }
   for (const last of ['', 'Open']) {
     const { net, ann, bob } = two(), cem = new Person(net, 'Cem', ann.file()); net.people.push(cem); net.settle(first)
     cell(ann, 1, 1, 'Done'); cell(bob, 1, 1, 'Done'); await settle(net); cell(cem, 1, 1, last); await settle(net)
@@ -139,7 +159,8 @@ console.log('\nwritten, and taken back\n')
     const { net, ann, bob } = two(base([['Rent', '100'], ['Food', '50']]))
     cell(ann, 0, 1, '150'); net.settle(first); net.leave(bob); cell(ann, 0, 1, '200')
     const f = ann.file(); ann.close(); ann.open(f); cell(ann, 0, 1, '100')
-    step(bob, (t) => { t.push(['Gas', '9']) }); step(bob, (t) => { t.push(['Tax', '7']) }); await meet(net)
+    for (const x of ['Gas', 'Tax', 'Tea', 'Pen', 'Ink']) step(bob, (t) => { t.push([x, '9']) })
+    await meet(net)
     ok(grid(bob)[0][1] === '100' && alike(net), 'taken back after the file was closed and opened: it stays so as well')
   }
   {
@@ -162,16 +183,16 @@ console.log('\nwritten, and taken back\n')
     w.local({ n: 'alpha' }, [2, 'me']); w.meet({ n: 'alpha beta' }, [4, 'b'], () => true)
     ok(w.meet({ n: 'gamma' }, [6, 'c'], () => false).clash[0]?.mine === '"alpha"', 'a note he wrote on in, and somebody puts another there who had seen neither: she is told, too')
   }
-  for (const [a, b] of [['5', '15'], ['Ann', 'Annex'], ['Ann', 'Bea']]) {
-    const { net, ann, bob } = two(base([['No', 'Note', 'State'], ['8', 'y', 'done'], [a, '', 'open']]))
-    net.leave(bob); cell(bob, 2, 1, 'HIS'); step(ann, (t) => { t.splice(2, 1) }); step(ann, (t) => { t.push([b, '', 'open']) })
+  for (const [a, b] of [['5', '15'], ['Ann', 'Annex'], ['Ann', 'Bea']]) for (const state of [false, true]) {
+    const { net, ann, bob } = two(base([['No', 'Note', 'State'], ['8', 'y', 'done'], state && a === '5' ? ['2026-01-05', '', a] : [a, '', 'open']]))
+    net.leave(bob); cell(bob, 2, 1, 'HIS'); step(ann, (t) => { t.splice(2, 1) }); step(ann, (t) => { t.push(state && a === '5' ? ['2026-01-05', '', b] : [b, '', 'open']) })
     await meet(net)
     ok(grid(ann)[2][1] === '' && bob.told[0]?.mine === 'HIS', `the row “${a}” deleted, a row “${b}” put in: what he wrote in the one is not in the other`)
   }
   {
-    const { net, ann, bob } = two(), line = (p: Person): string => p.doc.pages[0].blocks.find((b: any) => b.id === 'b1')?.html, del = (p: Person): void => { p.me().store.goToPage('p0'); p.store.commit(() => { p.doc.pages[0].blocks = p.doc.pages[0].blocks.filter((b: any) => b.id !== 'b1') }, { scope: 'page' }); p.session.flush(); soon() }
-    net.leave(ann); net.leave(bob); del(ann); back(ann); ann.store.commit(() => { ann.doc.pages[0].blocks.find((b: any) => b.id === 'b1').html = 'line HERS' }, { scope: 'page' }); ann.session.flush(); soon()
-    for (let i = 0; i < 4; i++) { del(bob); back(bob) }
+    const { net, ann, bob } = two(), line = (p: Person): string => p.doc.pages[0].blocks.find((b: any) => b.id === 'b1')?.html, del = (p: Person): void => { p.me().store.goToPage('p0'); p.store.commit(() => { p.doc.pages[0].blocks = p.doc.pages[0].blocks.filter((b: any) => b.id !== 'b1') }, { scope: 'doc' }); p.session.flush(); soon() }
+    net.leave(ann); net.leave(bob); del(ann); back(ann); ann.store.commit(() => { ann.doc.pages[0].blocks.find((b: any) => b.id === 'b1').html = 'line HERS' }, { scope: 'doc' }); ann.session.flush(); soon()
+    for (let i = 0; i < 4; i++) { del(bob); back(bob); bob.session.flush(); soon() }
     await meet(net)
     ok(line(ann) === 'line HERS' && line(bob) === 'line HERS', `she takes a deletion back and types on at once: “${line(bob)}”`)
   }
@@ -199,7 +220,7 @@ console.log('\nhad they seen it? the chain of what stands on what\n')
 console.log('\nput away before anybody shared it\n')
 {
   const net = new Net(), ann = new Person(net, 'Ann', base(undefined, { ...KEYS, on: false, shared: false })); net.people = [ann]
-  cell(ann, 1, 0, 'PUTAWAY'); cell(ann, 1, 0, ''); step(ann, (t) => { t.push(['PUTAWAY', 'x']) }); const names = J(ann.session.state.regs).match(/"nm"|[a-z0-9]{5}x/g) ?? []
+  cell(ann, 1, 0, 'PUTAWAY'); cell(ann, 1, 0, ''); step(ann, (t) => { t.push(['PUTAWAY', 'x']) }); const names = J(ann.session.state.regs).match(/"nm"|\b[a-z0-9]{5}x\b/g) ?? []
   step(ann, (t) => { t.pop() }); step(ann, (t) => { t.forEach((r, i) => r.push(i ? '' : 'PUTAWAY')) }); step(ann, (t) => { t.forEach((r) => r.pop()) })
   ann.me().store.commit(() => { ann.doc.pages[0].title = 'PUTAWAY' }, { scope: 'doc' }); ann.session.flush(); ann.me().store.commit(() => { ann.doc.pages[0].title = 'Page' }, { scope: 'doc' }); ann.session.flush(); soon()
   // saved, closed and opened, as the changelog asks for; then she goes live and invites somebody

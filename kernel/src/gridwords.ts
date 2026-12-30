@@ -148,11 +148,12 @@ function remember(id: string, g: Grid, nm: string[]): void {
 }
 const recall = (id: string, g: Grid): string[] | undefined => (id ? memory.stood.get(keyOf(id, g)) : undefined)
 
-/** One line, some of it written on since: its first text is the same, or that with whole words more, and no other text is another. */
+/** One line, some of it written on since: its first text is the same, or that with whole words more, and
+ *  no other text is another: written on at its end, a letter is enough. */
 const nearly = (a: readonly string[], b: readonly string[]): boolean =>
   {
   const both = a.flatMap((v, i) => (v && b[i] ? [[v, b[i]]] : [])), [x, y] = both[0] ?? ['', '']
-  return a.length === b.length && (holds(x, y) || holds(y, x)) && both.every(([v, w]) => v.includes(w) || w.includes(v)) && alike(a, b) > 0
+  return a.length === b.length && (holds(x, y) || holds(y, x)) && both.every(([v, w]) => v.startsWith(w) || w.startsWith(v) || holds(v, w) || holds(w, v)) && alike(a, b) > 0
 }
 
 const fresh = (): string => `${Math.random().toString(36).slice(2, 7)}x`
@@ -288,7 +289,7 @@ export class GridWatch implements Watch {
     return n
   }
 
-  mine(knew: (r: Reg) => Knew): Mine[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.risk(knew) && !knew(c.own.r) ? [c.own] : []))) }
+  mine(knew: (r: Reg) => Knew): Mine[] { return this.rows.flatMap((x) => x.cells.flatMap((c) => (c.own?.risk(knew) && !c.own.seen(knew) ? [c.own] : []))) }
   meet(value: unknown, r: Reg, knew: (r: Reg) => Knew, nm?: string[]): { value?: Grid; clash: Clash[] } {
     const grid = this.read(value), n = this.fit(grid, nm), clash: Clash[] = []
     // one that is mine alone stays, or stays out, unless they had seen it, or it was so once on a guess
@@ -319,10 +320,10 @@ export class GridWatch implements Watch {
     const fit = <T extends { id: string }>(x: { list: T[]; lost: T[] }, there: Map<string, number>, most: number): void => { for (let i = x.list.length - 1; i >= 0 && x.list.length > most; i--) if (!there.has(x.list[i].id)) x.lost.push(...x.list.splice(i, 1)) }
     fit(rows, tr, this.most[0]); fit(cols, tc, this.most[1])
     // a row or a column they took out, with words of mine in it that they had not seen
-    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.flatMap((c) => (c?.own?.risk(knew) && !knew(c.own.r) ? [c.own] : [])); if (w.length) clash.push({ ...told(name, w.find((m) => m.other) ?? w[0], null, w.map((m) => m.v).join(' · ')), line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
+    const words = (name: string, l: Cell[], ids: string[]): void => { const w = l.flatMap((c) => (c?.own?.risk(knew) && !c.own.seen(knew) ? [c.own] : [])); if (w.length) clash.push({ ...told(name, w.find((m) => m.other) ?? w[0], null, w.map((m) => m.v).join(' · ')), line: l.flatMap((c, n): Array<[string, string]> => (c?.v ? [[ids[n], c.v]] : [])) }) }
     for (const x of rows.lost) words(`${x.id} `, x.cells, this.cols.map((c) => c.id))
     for (const c of cols.lost) words(` ${c.id}`, rows.list.map((r) => r.cells[mc.get(c.id)!]), rows.list.map((r) => r.id))
-    const keep = (row: string, col: string, c: Cell | undefined): void => { if (c?.own?.words && knew(c.own.r)) { this.went.set(`${row} ${col}`, c); if (this.went.size > 500) this.went.delete(this.went.keys().next().value!) } }
+    const keep = (row: string, col: string, c: Cell | undefined): void => { if (c?.own?.words && c.own.seen(knew)) { this.went.set(`${row} ${col}`, c); if (this.went.size > 500) this.went.delete(this.went.keys().next().value!) } }
     for (const x of rows.lost) x.cells.forEach((c, k) => keep(x.id, this.cols[k].id, c))
     for (const c of cols.lost) for (const x of rows.list) keep(x.id, c.id, x.cells[mc.get(c.id)!])
     const next = rows.list.map((x): Row => {
@@ -382,10 +383,8 @@ export class GridWatch implements Watch {
     return g
   }
 
-  save(most = Infinity): unknown {
-    const all = (slips: boolean): unknown[] => this.rows.flatMap((r, i) => r.cells.flatMap((c, k) => (c.own && (slips || !c.own.slip) ? [[i, k, ...c.own.save()]] : [])))
-    let cells = all(true)
-    if (J(cells).length > most) cells = all(false)
+  save(slips = true): unknown {
+    const cells = this.rows.flatMap((r, i) => r.cells.flatMap((c, k) => (c.own && (slips || !c.own.slip) ? [[i, k, ...c.own.save()]] : [])))
     const own = (l: Array<{ own?: Line }>): unknown[] => l.flatMap((x, i) => (x.own ? [[i, x.own.r]] : []))
     return [cells, own(this.rows), own(this.cols), this.out.slice(-20).map((o) => [o.id, [...o.was].map(([k, w]) => [k, [...w].slice(0, 6)]), o.own.r])]
   }

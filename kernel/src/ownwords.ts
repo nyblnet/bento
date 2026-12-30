@@ -63,8 +63,8 @@ export interface Watch {
   readonly idle: boolean
   /** what the parts of this value are called, if it is the one this copy has now */
   names?(value: unknown): string[] | undefined
-  /** `most`: how long it may be before what was taken back is left out: words come first */
-  save(most?: number): unknown
+  /** `slips`: also what was taken back */
+  save(slips?: boolean): unknown
   /** marks that `save` gave for this same value. `other`: in another browser */
   load(value: unknown, saved: unknown, other?: boolean): boolean
 }
@@ -121,23 +121,26 @@ export class Mine {
   }
   /** Something else stands there now. */
   judge(theirs: string | null, knew: (r: Reg) => Knew): 'mine' | 'theirs' | 'clash' {
-    const k = knew(this.r)
+    const k = this.seen(knew)
     if (k) return 'theirs'
     // (what I took back they had not seen at all: then they wrote the same by themselves, and mean it)
     if (!this.was.has(mark(theirs)) || (this.slip && knew(this.slip) === false)) return this.risk(knew) ? 'clash' : 'theirs'
     if (k === undefined || k === null) { if (!mayGuess(k, this.tried)) return this.risk(knew) ? 'clash' : 'theirs'; this.tried++ }
     return 'mine'
   }
-  /** Somebody wrote the same at the same time, and theirs stands: whoever sees it has seen mine. */
-  alike(r: Reg, knew: (r: Reg) => Knew): void { if (knew(this.r) === false) this.r = r }
-  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other || !same(this.first, this.r) ? [this.tried, this.other ? 1 : 0, this.slip ? 1 : 0, [this.first[0], this.first[1]]] : [])] }
+  /** Somebody wrote the same at the same time, and theirs stands: whoever has seen that has seen mine, too. */
+  alike(r: Reg, knew: (r: Reg) => Knew): void { if (this.seen(knew) === false) this.also = r }
+  private also?: Reg
+  seen(knew: (r: Reg) => Knew): Knew { const k = knew(this.r); return k === false && this.also ? knew(this.also) : k }
+  save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other || this.also || !same(this.first, this.r) ? [this.tried, this.other ? 1 : 0, this.slip ? 1 : 0, [this.first[0], this.first[1]], ...(this.also ? [[this.also[0], this.also[1]]] : [])] : [])] }
   static load(v: string | null, s: unknown, other = false): Mine | null {
     if (!Array.isArray(s) || s[0] !== mark(v) || typeof s[1] !== 'string') return null
     const r = stamp(s[3])
     if (!r || !Array.isArray(s[2]) || s[2].length > MOST_WAS || !s[2].every((w) => typeof w === 'string')) return null
     const m = new Mine(v, s[1], r, s[2] as string[])
     m.tried = Math.max(0, Number(s[4]) || 0); m.other = other || !!s[5]
-    const first = stamp(s[7])
+    const first = stamp(s[7]), also = stamp(s[8])
+    if (also) m.also = also
     if (first) { m.first = first; if (s[6]) m.slip = first }
     return m
   }
@@ -223,7 +226,7 @@ export class NamedWatch implements Watch {
     return puts.size ? { value: out.value, clash } : { clash }
   }
 
-  mine(knew: (r: Reg) => Knew): Mine[] { return [...this.marks.values()].filter((m) => m.risk(knew) && !knew(m.r)) }
+  mine(knew: (r: Reg) => Knew): Mine[] { return [...this.marks.values()].filter((m) => m.risk(knew) && !m.seen(knew)) }
   place(part: string): PlaceNow { return { says: this.parts.read(this.now).get(part) ?? null, own: this.marks.has(part) && !this.marks.get(part)!.slip } }
   mend(lost: readonly Clash[]): unknown {
     const puts = new Map(lost.map((c) => [c.part, c.mine])), out = this.parts.write(this.now, puts, this.now)
@@ -232,10 +235,7 @@ export class NamedWatch implements Watch {
   }
 
 
-  save(most = Infinity): unknown {
-    const all = (slips: boolean): unknown[] => [...this.marks].flatMap(([k, m]) => (m.slip && !slips ? [] : [[k, ...m.save()]])), l = all(true)
-    return J(l).length > most ? all(false) : l
-  }
+  save(slips = true): unknown { return [...this.marks].flatMap(([k, m]) => (m.slip && !slips ? [] : [[k, ...m.save()]])) }
   load(value: unknown, saved: unknown, other = false): boolean {
     this.now = value
     const at = this.parts.read(value)
@@ -523,7 +523,10 @@ export class OwnWords {
     let size = 0
     for (const w of [...this.kept.values()].reverse()) {
       if (w.watch.idle || now - w.at > KEEP_MS || !this.view.item(w.node)) continue
-      const one = [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save(SAVE_SIZE / 8)], n = J(one).length
+      const entry = (slips: boolean): unknown[] => [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save(slips)]
+      let one = entry(true), n = J(one).length
+      // words come before what was taken back: that has half the room at most
+      if (size + n > SAVE_SIZE / 2) { one = entry(false); n = J(one).length }
       if (size + n > SAVE_SIZE) continue
       size += n; out.push(one)
     }
