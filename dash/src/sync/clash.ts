@@ -97,7 +97,9 @@ export class Clashes {
       if (!w || !x || !same(w.r, r) || (same(x.r, r) && !(this.replaced.has(`${id} ${r}`) && x.f === undefined && text(x.v) === ''))) continue // (it stands, or its place is empty)
       this.told.add(`${id} ${r}`)
       const yours = w.f ?? text(w.v), theirs = x.f ?? text(x.v)
-      if (yours === theirs) continue
+      // (a link's numbers are records: a link to record 3 is not the text “3”)
+      const records = (v: unknown): boolean => Array.isArray(v) && v.some((y) => typeof y === 'number')
+      if (yours === theirs && records(w.v) === records(x.v)) continue
       out.push({ sheet: w.sheet, ...(w.key !== undefined ? { key: w.key } : { col: w.col, ...(w.rid !== undefined ? { rid: w.rid } : {}) }), yours: yours.slice(0, 80), theirs: theirs.slice(0, 80), ...(w.f === undefined ? { back: w.v ?? null } : {}) })
     }
     this.due.clear(); this.replaced.clear()

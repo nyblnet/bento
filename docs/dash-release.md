@@ -91,6 +91,9 @@ For after 0.3.0:
 - Also first: what somebody typed in a row that was deleted and brought back meanwhile (the first of the known limits above). To begin with the
   notice in the two silent cases; then their own window writes it again. For that the edit that puts a row back has to say what its author had heard (`hv`),
   as that of a column does.
+- A text made choices and text again by somebody (not undone) loses repeated phrases. A long text read back as text should be as it was typed.
+- A notice about a link says the number of the record and not its name (`yours`, `theirs` in `clash.ts`; `said` in `crdt.ts`).
+- Two more places compare a link's numbers with a text by their bare words, and so may leave out a notice: `applyCell` (a column that is put in again) and `notThere`, both in `sync/crdt.ts`.
 - A quiet mark at a cell whose newest value is known to be missing and that nobody can give, the same for all.
 - A percent or a duration made text should be what the cell showed (`12%`, `1:30`), by the reader's locale; it is `0.12` and the number of
   seconds now. Both together: text is read back the right way since 0.3.0, so nothing is lost by it.
