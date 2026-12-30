@@ -108,7 +108,7 @@ const s4 = slide({
   elements: [
     kick(96, 96, 'TOGETHER, LIVE'),
     text({ x: 90, y: 140, w: 1100, h: 180, html: 'The file is<br>the invitation.', fontSize: 76, fontFamily: FR, fontWeight: 900, color: '#fff', lineHeight: 1.02 }),
-    text({ x: 96, y: 350, w: 1080, h: 120, html: 'Start a live session and send the file — anyone who opens a copy joins. <b>E2EE</b>, keys never leave the file, offline edits merge both ways. Access is <b>per-person</b>: each device holds its own key, read-only copies can’t write, and the owner can remove anyone — enforced at the blind relay, not by courtesy.', fontSize: 20, color: MIST, lineHeight: 1.55, fx: { enter: 'fade-up' } }),
+    text({ x: 96, y: 350, w: 1080, h: 120, html: 'Share the deck and send the copy that Share makes — anyone who opens it joins. <b>E2EE</b>, keys never leave the file, offline edits merge both ways. Access is <b>per-person</b>: each device holds its own key, read-only copies can’t write, and the owner can remove anyone — enforced at the blind relay, not by courtesy.', fontSize: 20, color: MIST, lineHeight: 1.55, fx: { enter: 'fade-up' } }),
     ...[
       ['E2EE', 'AES-GCM; keys live in your file'],
       ['BLIND RELAY', 'stores ciphertext, learns nothing'],
