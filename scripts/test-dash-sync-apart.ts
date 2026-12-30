@@ -639,10 +639,10 @@ console.log('\nwhat a file carries')
   void copyDocJson
   ok(!JSON.stringify(duplicateWorkbook(A.doc)).includes('SECRET') && !duplicateWorkbook(A.doc).collab, '“Save as new workbook…” starts with none')
   A.doc.collab.on = false
-  ok(A.file().collab.sync === undefined && !JSON.stringify(A.file()).includes('SECRET'), 'a workbook whose sharing was stopped carries none')
+  { const l = A.file(); ok(l.collab.sync?.v && l.collab.sync.log === undefined && !JSON.stringify(l).includes('SECRET'), 'a workbook whose sharing was stopped carries the state, with nothing that was deleted, and no edits') }
   const stopped = copy(own); stopped.collab.on = false
   const S: any = new Win(stopped)
-  ok(S.file().collab.sync === undefined, 'also when the file still had one')
+  ok(S.file().collab.sync?.v && S.file().collab.sync.log === undefined, 'also when it is opened again')
   A.close(); I.close(); S.close()
 }
 {
@@ -763,7 +763,7 @@ console.log('\nrandom lives')
     if (seed >= ORDINARY) { const has = ordinary(start, prng(seed * 31)); if (say || opts.tell) console.log(`    starts with ${has.join(', ')}`) }
     const files: any[] = [start], wins: any[] = []
     // (whose file it is: everybody who has written in it, one after the other)
-    const whose = new WeakMap<object, Array<[string, number]>>(), CUT = Number(process.env.CUT ?? 0), keep = (w: any): any => { if (CUT) w.noRoom = rnd() < CUT; const f = w.file(); whose.set(f, [[w.session.actor, w.session.state.vv[w.session.actor] ?? 0], ...w.whose]); return f }
+    const whose = new WeakMap<object, Array<[string, number, Set<unknown>]>>(), CUT = Number(process.env.CUT ?? 0), keep = (w: any): any => { if (CUT) w.noRoom = rnd() < CUT; const f = w.file(); whose.set(f, [[w.session.actor, w.session.state.vv[w.session.actor] ?? 0, typed.deletedNow(w)], ...w.whose]); return f }
     const open = (f: any) => { const w: any = new Win(copy(f)); w.whose = whose.get(f) ?? []; w.was = w.whose.map(([a]: any) => a); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync, true); typed.watch(w); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
     const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
     // (VERS, or 0.05 in the seeds from 300,000,000 on: an earlier version is put back now and then, for everybody, and undone: about.ts, recovery.ts `versionForAll`)
@@ -842,7 +842,7 @@ console.log('\nrandom lives')
     // (What was typed is looked at before that: nobody but this rig shows a dataset again whose deleter has saved and closed, and a file leaves out what was in it)
     // (each window looks after what its own person typed, and a file says who that was. Whose file nobody has opened again has left for good: counted apart)
     for (const w of [...all, late]) w.session.clashNow?.()
-    typed.returned = (actor, n) => [...all, late].some((w) => w.session.actor === actor || w.whose.some(([a, upTo]: any) => a === actor && upTo >= n))
+    typed.returned = (actor, n, x) => [...all, late].some((w) => w.session.actor === actor || w.whose.some(([a, upTo, not]: any) => a === actor && upTo >= n && !not.has(x)))
     const lost_ = [...new Set([...all, late].flatMap((w) => typed.lost(w)))]
     // …and then all that was deleted is shown again: whoever has it, has all of it, and the others ask
     if (apart < 0) {

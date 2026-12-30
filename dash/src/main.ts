@@ -2084,7 +2084,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
   })
   // Half the workbook may be another at once: who did that, and what it is.
-  sync.onVersion = ({ name, at }) => { const who = name || t('Somebody else'); toast(at === null ? t('{name} replaced the content of this workbook.', { name: who }) : t('{name} put back the version from {when}.', { name: who, when: new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }), true) }
+  sync.onVersion = ({ name, at, undone }) => { const who = name || t('Somebody else'); toast(undone ? t('{name} undid that: the earlier content is back.', { name: who }) : at === null ? t('{name} replaced the content of this workbook.', { name: who }) : t('{name} put back the version from {when}.', { name: who, when: new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }), true) }
   // A table that grows (growthui.ts). Only its own line in the strip is taken away again.
   installGrowth({ store, grid, names: () => sync.state, say: (m, stands) => toast(m, stands), strip: (of, n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = of } else if (findingsEl.dataset.of === of) showFindings(findingsEl, []) }, showing: () => (findingsEl.hidden ? null : findingsEl.dataset.of ?? '') })
   // Rows and columns that come and go under this person's hands (gridshift.ts).

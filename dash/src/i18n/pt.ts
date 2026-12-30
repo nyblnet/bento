@@ -1323,6 +1323,7 @@ export const pt: Catalog = {
   "Restored the unsaved changes from {when}.": "Alterações não salvas de {when} restauradas.",
   "This workbook is shared: the others get this too.": "Esta pasta de trabalho está compartilhada: os outros também recebem isto.",
   "This version can’t be put into this shared workbook. You can open it as a separate workbook.": "Não é possível colocar esta versão nesta pasta de trabalho compartilhada. Você pode abri-la como uma pasta de trabalho separada.",
+  "{name} undid that: the earlier content is back.": "{name} desfez isso: o conteúdo anterior está de volta.",
   "{name} put back the version from {when}.": "{name} restaurou a versão de {when}.",
   "{name} replaced the content of this workbook.": "{name} substituiu o conteúdo desta pasta de trabalho.",
   "Replaced the content of this workbook.": "O conteúdo desta pasta de trabalho foi substituído.",

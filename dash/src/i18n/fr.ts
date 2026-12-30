@@ -1317,6 +1317,7 @@ export const fr: Catalog = {
   "Restored the unsaved changes from {when}.": "Modifications non enregistrées de {when} restaurées.",
   "This workbook is shared: the others get this too.": "Ce classeur est partagé : les autres le reçoivent aussi.",
   "This version can’t be put into this shared workbook. You can open it as a separate workbook.": "Cette version ne peut pas être placée dans ce classeur partagé. Vous pouvez l’ouvrir comme classeur séparé.",
+  "{name} undid that: the earlier content is back.": "{name} a annulé cela : le contenu précédent est de retour.",
   "{name} put back the version from {when}.": "{name} a restauré la version du {when}.",
   "{name} replaced the content of this workbook.": "{name} a remplacé le contenu de ce classeur.",
   "Replaced the content of this workbook.": "Le contenu de ce classeur a été remplacé.",

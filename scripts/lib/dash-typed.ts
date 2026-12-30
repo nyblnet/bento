@@ -51,7 +51,9 @@ export class Typed {
     for (const x of this.said) if (own.has(x.r[1])) { if (!this.here(w, x)) x.shut = true; else { const m = st.mine?.get(`r\u001f${x.sheet}\u001f${x.rid} v\u001f${x.col}`); if (m && m.x.r[0] === x.r[0] && m.x.r[1] === x.r[1]) x.shut = false } }
   }
   /** Is this person here again, with a file that they saved after their edit `s`? (Whoever opens an older file of theirs knows nothing of what they did later.) */
-  returned?: (actor: string, s: number) => boolean
+  returned?: (actor: string, s: number, x?: unknown) => boolean
+  /** what this window's own person typed and that stands in something deleted now: the file it saves does not say that they typed it, and whoever opens that one looks after it no more than after what came later */
+  deletedNow(w: any): Set<unknown> { return new Set(this.said.filter((x) => x.r[1] === w.session.actor && !this.here(w, x))) }
   /** the edits of versions put back that covered it */
   private versions(x: Said): any[] {
     const col = `c\u001f${x.sheet}\u001f${x.col}`
@@ -61,7 +63,7 @@ export class Typed {
   why(x: Said): string {
     // (their last act on this cell: an undo may have brought back what they had typed before)
     const act = Math.max(x.s, ...[...this.all.values()].flatMap(({ o }) => (o.a === x.r[1] && !o.re && (o.op === 'cell' ? o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) : o.op === 'rins' && o.sh === x.sheet && o.rids.includes(x.rid)) ? [o.s] : [])))
-    if (this.returned && !this.returned(x.r[1], act)) return 'who typed it has left for good'
+    if (this.returned && !this.returned(x.r[1], act, x)) return 'who typed it has left for good'
     if (this.clashed.has(`${x.sheet} ${x.col}:${x.rid} ${(Array.isArray(x.v) ? x.v.join(', ') : String(x.v ?? '')).slice(0, 80)}`)) return 'its writer was told that somebody else wrote there too'
     if (x.shut) return 'it stood in something deleted when its writer closed'
     // (a version that was put back covered it, and the writer heard of that by a state alone, which knows both values: docs/dash-collab.md §6.9g, 5)

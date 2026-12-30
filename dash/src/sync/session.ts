@@ -34,7 +34,7 @@ import { foldRows } from './runs.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
 import { stampFits } from '../sheetfilter.ts'
-import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
+import { lsGet, lsJson, lsSetJson } from '../../../kernel/src/storage.ts'
 import { presenceName, actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
 export interface PresenceInfo {
@@ -136,6 +136,8 @@ const EDIT_ASKS = 6
 /** …how often for a sheet, and how long one who has not all of it leaves the answer to others */
 const ASKS = 2, LEND_AFTER_MS = 1000, WANT_MS = 2500, GIVE_MAX = 20_000_000
 const TELL_AGAIN_MS = 60_000
+/** which versions put back this browser has told of, or made; and how long the next notice about one waits */
+const VERSIONS_TOLD = 'bento-dash-versions-told', VERSION_PAUSE_MS = 3_000
 const keyOf = (o: Op): string => `${o.a}:${o.s}`
 const PEER_TTL_MS = 13000
 /** a backup is at most a few saves old */
@@ -204,7 +206,12 @@ export class SyncSession {
 
   enableSharing() {
     this.explicitShare = true
+    this.wasShared = true
   }
+
+  /** Others may have this workbook: it is shared, or it was, and was stopped. Then what is done here is kept so that it can reach them when it is live again. */
+  get onceShared(): boolean { return this.wasShared || collabOf(this.store.doc)?.on === true }
+  private wasShared = false
 
   /** What a file says of its formulas is looked through while nobody does anything, a few milliseconds at a
    *  time: the first key in a file of a hundred thousand of them waited for all of it. */
@@ -224,6 +231,7 @@ export class SyncSession {
     this.explicitShare = false
     if (!doc.collab) void this.ensureCollab()
     const saved = this.savedState(doc)
+    this.wasShared = !!saved || (!!collabOf(doc) && collabOf(doc)!.on !== false)
     // it belongs in the file; here, `state` is the one that is kept up to date
     // (a new object: a swap can hand the same one in twice)
     if (collabOf(doc)?.sync !== undefined) { const { sync: _s, ...c } = collabOf(doc)!; doc.collab = c as DashDoc['collab'] }
@@ -295,7 +303,7 @@ export class SyncSession {
    *  untrusted: whatever is wrong with it, the workbook opens. */
   private savedState(doc: DashDoc): SavedSync | null {
     const c = collabOf(doc)
-    if (!c?.sync || c.on === false) return null
+    if (!c?.sync) return null
     try {
       const saved = readState(c.sync, true)
       return saved && saved.h === contentHash(doc) ? saved : null
@@ -356,11 +364,34 @@ export class SyncSession {
     this.begin()
     return mintDiff(this.store.doc, JSON.parse(JSON.stringify(this.state.toJSON(true))) as SyncStateJSON, heard(this.state.lamport) + 1, target)
   }
-  /** somebody else has put another version here */
-  onVersion?: (v: { name: string; at: number | null }) => void
+  /** somebody else has put another version here, or has taken that back (`undone`) */
+  onVersion?: (v: { name: string; at: number | null; undone: boolean }) => void
+  /** Told once in this browser, also when an older file is opened again; and of many at once, only the last */
   private versionBy(ops: Op[]) {
-    const o = ops.find((x) => Array.isArray(x.ver) && x.s > (this.state.vv[x.a] ?? 0)), [name, at] = o?.ver ?? []
-    if (o) this.onVersion?.({ name: presenceName(name), at: typeof at === 'number' && Number.isFinite(at) && Math.abs(at) < 8.64e15 ? at : null })
+    for (const o of ops) {
+      if (!Array.isArray(o.ver) || o.s <= (this.state.vv[o.a] ?? 0) || !validOp(o as unknown) || !this.versionNew(o)) continue
+      const [name, at, undone] = o.ver
+      this.versionDue = { name: presenceName(name), at: typeof at === 'number' && Number.isFinite(at) && Math.abs(at) < 8.64e15 ? at : null, undone: undone === true }
+    }
+    if (this.versionDue && !this.versionTimer) this.tellVersion()
+  }
+  private versionDue: { name: string; at: number | null; undone: boolean } | null = null
+  private versionTimer: ReturnType<typeof setTimeout> | null = null
+  private tellVersion() {
+    const v = this.versionDue
+    this.versionDue = this.versionTimer = null
+    if (!v) return
+    this.onVersion?.(v)
+    this.versionTimer = setTimeout(() => this.tellVersion(), VERSION_PAUSE_MS)
+    ;(this.versionTimer as { unref?: () => void }).unref?.()
+  }
+  private versionsTold = new Set<string>()
+  private versionNew(o: Op): boolean {
+    const k = keyOf(o).slice(0, 80), kept = lsJson<unknown>(VERSIONS_TOLD, []), l = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : []
+    if (this.versionsTold.has(k) || l.includes(k)) return false
+    this.versionsTold.add(k)
+    lsSetJson(VERSIONS_TOLD, [...l, k].slice(-50))
+    return true
   }
 
   /**
@@ -370,7 +401,7 @@ export class SyncSession {
    * so does what the room turns out to have held already.
    */
   restore(ops: Op[], when?: { at: number | null }): (() => boolean) | null {
-    if (when && ops.length) ops[0].ver = [this.presence().name, when.at]
+    if (when && ops.length) { ops[0].ver = [this.presence().name, when.at]; this.versionNew(ops[0]) }
     const before = JSON.stringify(this.store.doc), open = this.store.doc
     this.makeHere(ops)
     const after = JSON.parse(JSON.stringify(this.store.doc)) as DashDoc
@@ -380,6 +411,7 @@ export class SyncSession {
     return () => {
       if (this.store.doc !== open || this.store.readOnly) return false
       const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, ops[0].l, was, ops)
+      if (when && back?.length) { back[0].ver = [this.presence().name, when.at, true]; this.versionNew(back[0]) }
       if (back) this.makeHere(back)
       return !!back
     }
@@ -387,6 +419,7 @@ export class SyncSession {
   /** somebody's edits, made in this window: `restore` and its undo */
   private makeHere(ops: Op[]) {
     this.begin()
+    this.clash.heard(ops, true)
     this.remember(ops)
     this.applying = true
     try {
@@ -1064,8 +1097,10 @@ export class SyncSession {
 
   applyRemote(ops: Op[]) {
     this.versionBy(ops)
+    // (what this window has had is replayed by the room: it is no news)
+    const news = ops.filter((o) => !this.known.has(keyOf(o)))
     this.remember(ops)
-    if (this.clash.heard(ops)) this.clashLater()
+    if (this.clash.heard(news)) this.clashLater()
     if (this.held) { this.held.tail.push(...ops); return }
     this.begin()
     this.applying = true
@@ -1496,9 +1531,10 @@ export class SyncSession {
    *
    * WHAT WAS ON A DELETED SHEET IS IN NO FILE (`DashSync.toJSON`).
    *
-   * ONLY A SHARED WORKBOOK. The state tells of deleted rows and cells, with their
-   * values; one that nobody shared, or whose sharing was stopped, carries none.
-   * Nor does a copy that cannot write.
+   * ONLY A WORKBOOK THAT IS SHARED, OR WAS. One that nobody shared carries none, nor does a copy that cannot write.
+   * One whose sharing was stopped carries the state, brought up to date, and no edits: an edit has the text that was
+   * typed and removed again, a state has not. Live again, the state is sent (`onlyInState`): what was typed meanwhile
+   * reached nobody once the file had been closed.
    *
    * It is a state, a hash of the content it describes (origin.ts), and the edits
    * the relay does not have. `edits: false` leaves those out, for a copy that is
@@ -1515,13 +1551,14 @@ export class SyncSession {
     if (refs) doc.refs = JSON.parse(JSON.stringify(refs))
     if (!c) return
     delete c.sync
-    if (c.on === false || !copyCanWrite(c)) return
+    const stopped = c.on === false
+    if ((stopped && !this.onceShared) || !copyCanWrite(c)) return
     const h = contentHash(doc)
     // no edits in it, and no text: only how far the clock had got, so that what is done
     // from this file counts as later than what is in it
     const bare = { v: SYNC_V, lamport: this.state.lamport, vv: {}, regs: {}, pos: {}, births: {}, tombs: {}, rpos: {}, rnamed: {}, base: {}, stash: {}, cut: 1 as const, o: h, h } satisfies SavedSync
     this.begin()
-    const unsent = edits ? this.log.filter((o) => !this.isStored(o)) : []
+    const unsent = edits && !stopped ? this.log.filter((o) => !this.isStored(o)) : []
     // (a sheet deleted since: that it was is said, and not what had been written on it. The numbers stay, the others count them.)
     const gone = new Set(unsent.map(sheetOf).filter((id): id is string => id !== undefined && this.state.hidden(id)))
     const said = (o: Op): Op => {

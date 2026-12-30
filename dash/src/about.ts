@@ -336,6 +336,8 @@ export function openAbout(hooks: AboutHooks): void {
 // commands. Each is its own small dialog rather than a section of About.
 
 /** Is this workbook shared? Then other content is put in as edits, for everybody (recovery.ts `versionForAll`): in its place nobody else would hear of it. */
+/** …or was it once? Those who have it get what is done here when it is live again. */
+const others = (hooks: AboutHooks): boolean => live(hooks.store.doc) || !!hooks.sync?.onceShared
 const live = (doc: DashDoc): boolean => { const c = (doc as { collab?: { on?: boolean } }).collab; return !!c && c.on !== false }
 
 /** The local timeline: restore an earlier auto-saved version. */
@@ -379,7 +381,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
         // Held BEFORE the swap: `replaceDoc` empties both undo stacks, so this
         // object is the only route back to the workbook on screen right now.
         const before = store.doc
-        if (live(before) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, restored, t('Restored the version from {when}.', { when: stamp }), snap.at); return }
+        if (others(hooks) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, restored, t('Restored the version from {when}.', { when: stamp }), snap.at); return }
         if (!replaceWorkbook(hooks, restored)) {
           alert(t('That version has no table sheet to show.'))
           return
@@ -463,7 +465,7 @@ export function openReplaceJson(hooks: AboutHooks): void {
     }
     // Undo does NOT reach across this. Store.replaceDoc empties both stacks,
     // so unlike slides there is no ⌘Z back — say so before, not after.
-    if (!live(store.doc) && !confirm(t('Replace this workbook with the pasted JSON? This cannot be undone.'))) return
+    if (!others(hooks) && !confirm(t('Replace this workbook with the pasted JSON? This cannot be undone.'))) return
     // THE ROOM BELONGS TO THIS FILE, NOT TO THE PASTED TEXT. Content is
     // replaced; the collaboration credentials are this workbook's and stay.
     //
@@ -486,7 +488,7 @@ export function openReplaceJson(hooks: AboutHooks): void {
       ? res.doc
       : { ...res.doc, collab: keep } as DashDoc
     // (everybody gets it, as edits, and one click takes it back)
-    if (live(store.doc) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, { ...merged, docId: store.doc.docId }, t('Replaced the content of this workbook.'), null); return }
+    if (others(hooks) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, { ...merged, docId: store.doc.docId }, t('Replaced the content of this workbook.'), null); return }
     if (!replaceWorkbook(hooks, merged)) {
       outNote.textContent = t('That workbook has no table sheet to show.')
       return

@@ -53,8 +53,8 @@ export class Clashes {
   wroteNow(): void { for (const w of [...this.wrote.values()].reverse()) { if (w.key === undefined) continue; if (w.read) break; const x = this.seen().nowAt(w); w.v = x?.v; w.f = x?.f; w.read = true } }
 
   private all(): Map<string, Place & { v: unknown; f?: string; r: Reg; s: number }> { const m = new Map<string, Place & { v: unknown; f?: string; r: Reg; s: number }>(this.wrote); for (const w of this.seen().ownWritten()) m.set(idOf(w), w); return m }
-  /** Edits that came. True if one of them may have taken the place of something of this person's. */
-  heard(ops: readonly Op[]): boolean {
+  /** Edits that came (`own`: that this person made, by putting a version back: they know what goes). True if one of them may have taken the place of something of this person's. */
+  heard(ops: readonly Op[], own = false): boolean {
     for (const o of ops) if (o.op === 'ins' && o.hv && o.n?.[0] === 'c') { this.brought.delete(o.n); this.brought.set(o.n, o.hv); if (this.brought.size > KEPT) this.brought.delete(this.brought.keys().next().value!) }
     const along = (o: Op): Record<string, number> | undefined => (o.op === 'cell' && o.from ? this.brought.get(`c\u001f${o.sh}\u001f${o.col}`) : undefined)
     const l = ops.filter((o) => o.a !== this.me() && !o.re && (!o.from || along(o)) && (o.op === 'cell' ? !o.on : o.op === 'cvc' ? !o.at : o.op === 'set' && o.k === 'name'))
@@ -62,7 +62,7 @@ export class Clashes {
     if (!l.length && !whole.length) return false
     const all = this.all(); if (!all.size) return false
     // (a sheet that is put in over one that is there takes the place of all that was in it)
-    for (const o of whole) for (const [id, w] of all) if (w.sheet === o.sheet && newer(o.at, w.r) && w.s > (o.hv[w.r[1]] ?? 0) && !this.told.has(`${id} ${w.r}`)) { this.due.set(id, w.r); this.replaced.add(`${id} ${w.r}`) }
+    for (const o of whole) for (const [id, w] of all) if (w.sheet === o.sheet && newer(o.at, w.r) && w.s > (o.hv[w.r[1]] ?? 0) && !this.told.has(`${id} ${w.r}`)) { if (own) { this.told.add(`${id} ${w.r}`); continue } this.due.set(id, w.r); this.replaced.add(`${id} ${w.r}`) }
     for (const o of l) {
       // (`saw` goes along with the cells, once: an edit may have any number of both)
       const hv = along(o), runs = o.saw ?? []; let run = 0, end = runs[0]?.[0] ?? 0
@@ -70,7 +70,7 @@ export class Clashes {
         while (run < runs.length && i >= end) end += runs[++run]?.[0] ?? 0
         const saw: Reg | undefined = run < runs.length ? [runs[run][1], runs[run][2]] : undefined
         const id = idOf(p), w = all.get(id); if (!w || !newer([o.l, o.a], w.r) || (hv && w.s <= (hv[w.r[1]] ?? 0))) return
-        if (same(saw, w.r)) { this.told.add(`${id} ${w.r}`); this.due.delete(id) } else if (!this.told.has(`${id} ${w.r}`)) this.due.set(id, w.r)
+        if (own || same(saw, w.r)) { this.told.add(`${id} ${w.r}`); this.due.delete(id) } else if (!this.told.has(`${id} ${w.r}`)) this.due.set(id, w.r)
       }
       if (o.op === 'cell') o.rids.forEach((rid, i) => each({ sheet: o.sh, col: o.col, rid }, i))
       else if (o.op === 'cvc') o.keys.forEach((key, i) => { if (o.m[i] & 1) each({ sheet: o.sh, key }, i) })

@@ -1317,6 +1317,7 @@ export const ja: Catalog = {
   "Restored the unsaved changes from {when}.": "{when} の未保存の変更を復元しました。",
   "This workbook is shared: the others get this too.": "このブックは共有されています。この内容はほかの人にも反映されます。",
   "This version can’t be put into this shared workbook. You can open it as a separate workbook.": "このバージョンは、この共有ブックに入れることができません。別のブックとして開くことができます。",
+  "{name} undid that: the earlier content is back.": "{name}が元に戻しました。前の内容に戻っています。",
   "{name} put back the version from {when}.": "{name}が {when} のバージョンを復元しました。",
   "{name} replaced the content of this workbook.": "{name}がこのブックの内容を置き換えました。",
   "Replaced the content of this workbook.": "このブックの内容を置き換えました。",

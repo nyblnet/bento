@@ -1317,6 +1317,7 @@ export const zhHant: Catalog = {
   "Restored the unsaved changes from {when}.": "已還原 {when} 的未儲存變更。",
   "This workbook is shared: the others get this too.": "此活頁簿已共用：其他人也會收到此內容。",
   "This version can’t be put into this shared workbook. You can open it as a separate workbook.": "無法將此版本放入此共用活頁簿。您可以將其作為個別的活頁簿開啟。",
+  "{name} undid that: the earlier content is back.": "{name} 已復原該操作：先前的內容已還原。",
   "{name} put back the version from {when}.": "{name} 已還原 {when} 的版本。",
   "{name} replaced the content of this workbook.": "{name} 已取代此活頁簿的內容。",
   "Replaced the content of this workbook.": "已取代此活頁簿的內容。",

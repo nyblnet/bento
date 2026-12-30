@@ -25611,3 +25611,11 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 - **Where edits cannot say a version, nothing is changed,** and it is offered as a separate workbook.
 
 Guarded by `scripts/test-dash-doors.ts`, `scripts/test-dash-restore-browser.mjs` and the random lives from seed 300,000,000 on.
+
+## 2026-12-30 — dash: a file whose sharing was stopped keeps its state
+
+- **As in the other apps** (2026-12-25), and without the list of unsent edits: nothing that was typed and removed again is in the file. Live again, the state is sent, and all that stands arrives.
+  Before, what was typed while it was stopped reached nobody once the file had been closed and opened, and nobody was told.
+- An undo of "Start from scratch" is refused, as any undo of a sheet that was replaced, also when what somebody else has in the new one was written before it and heard of since.
+
+Guarded by `scripts/test-dash-doors.ts` and `scripts/test-dash-sync-apart.ts`.

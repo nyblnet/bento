@@ -75,39 +75,48 @@ export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: numb
   const ops: Op[] = sync.follow(store.doc, target)
   const patches = diffDocs(store.doc, target)
   if (!patches) return null
-  for (const p of patches) {
-    const p1 = copy(p) as Patch
-    // JSON has no undefined, which is how a column's property is taken away
-    if (p.op === 'setColumn') (p1 as typeof p).patch = { ...p.patch }
-    if (committableList(store.doc, [p1]).length !== 1) return null
-    ops.push(...sync.local(store.doc, [p1]))
-    store.commit(p1)
-    ops.push(...sync.untie(store.doc))
-    sync.settle(store.doc)
-    if (sync.unsynced) return null
+  const mint = (patches: Patch[]): boolean => {
+    for (const p of patches) {
+      const p1 = copy(p) as Patch
+      // JSON has no undefined, which is how a column's property is taken away
+      if (p.op === 'setColumn') (p1 as typeof p).patch = { ...p.patch }
+      if (committableList(store.doc, [p1]).length !== 1) return false
+      ops.push(...sync.local(store.doc, [p1]))
+      store.commit(p1)
+      ops.push(...sync.untie(store.doc))
+      sync.settle(store.doc)
+      if (sync.unsynced) return false
+    }
+    return true
   }
-  const level = new Map<string, number>(), seq = new Map<string, number>()
+  if (!mint(patches)) return null
   const from = after.reduce((l, o) => Math.max(l, levelOf(o) + 1), 0)
-  for (const o of ops) {
-    const { needs, does } = touches(o)
-    needs.push(...(o.b ?? []))
-    let l = 0
-    for (const k of needs) l = Math.max(l, level.get(k) ?? 0)
-    for (const k of does) l = Math.max(l, level.get(k) ?? 0)
-    for (const k of does) level.set(k, l + 1)
-    if (from + l >= LEVELS) return null
-    o.l = clock
-    o.a = restoreActor(from + l, id)
-    o.s = (seq.get(o.a) ?? 0) + 1
-    seq.set(o.a, o.s)
+  for (let again = false; ; again = true) {
+    const level = new Map<string, number>(), seq = new Map<string, number>()
+    for (const o of ops) {
+      const { needs, does } = touches(o)
+      needs.push(...(o.b ?? []))
+      let l = 0
+      for (const k of needs) l = Math.max(l, level.get(k) ?? 0)
+      for (const k of does) l = Math.max(l, level.get(k) ?? 0)
+      for (const k of does) level.set(k, l + 1)
+      if (from + l >= LEVELS) return null
+      o.l = clock
+      o.a = restoreActor(from + l, id)
+      o.s = (seq.get(o.a) ?? 0) + 1
+      seq.set(o.a, o.s)
+    }
+    // Not trusted: made on a second copy of the file, as everybody else will make them.
+    const doc = copy(base), check = stateOf('check', state)
+    check.adopt(doc)
+    const sent = copy(ops)
+    check.apply(doc, sent)
+    check.settle(doc)
+    if (sameContent(doc, target)) return sent
+    // (a row that was deleted comes back with what was last in it, also where the version has an empty cell: that is said, once)
+    const left = again ? null : diffDocs(doc, target)
+    if (!left?.length || !left.every((p) => p.op === 'setCells') || !mint(left)) return null
   }
-  // Not trusted: made on a second copy of the file, as everybody else will make them.
-  const doc = copy(base), check = stateOf('check', state)
-  check.adopt(doc)
-  const sent = copy(ops)
-  check.apply(doc, sent)
-  check.settle(doc)
-  return sameContent(doc, target) ? sent : null
 }
 
 /** A place in a workbook where the restored work is not what is on screen. */

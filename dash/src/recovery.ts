@@ -494,9 +494,9 @@ function keptText(kept: Overlap[]): string {
 export async function versionForAll(host: WorkbookHost, target: DashDoc, said: string, at: number | null): Promise<void> {
   const session = host.session!, open = host.store.doc
   await new Promise((r) => setTimeout(r, 20)) // a large workbook takes a while: show the press
-  if (host.store.readOnly || host.store.doc !== open) return
   let ops: Op[] | null = null
-  try { ops = session.planVersion(target) } catch (err) { console.warn('[dash] the version cannot be made into edits:', err) }
+  // (read-only by now, or another workbook: it is said and offered apart, as below)
+  if (!host.store.readOnly && host.store.doc === open) try { ops = session.planVersion(target) } catch (err) { console.warn('[dash] the version cannot be made into edits:', err) }
   if (!ops) { offerApart(host, target, at ?? Date.now(), t('This version can’t be put into this shared workbook. You can open it as a separate workbook.')); return }
   const undo = ops.length ? session.restore(ops, { at }) : null
   host.afterSwap?.(host.store.doc)

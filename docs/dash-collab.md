@@ -439,10 +439,19 @@ typed afterwards could stand in another cell for the others.
   told (§6.9g). Cells of a column that the version brings back come along with its insert; that insert says what its maker had heard of (`hv`), and
   clash.ts reads it there.
 - A cell that the version has just as it is gets no edit.
-- The first edit has `ver: [name, time of the version | null]`: whoever hears it is told once who did this. It decides nothing; a copy that does not know it
-  loses the notice only.
+- The first edit has `ver: [name, time of the version | null]`, and with `true` after them the first edit of its undo: whoever hears it is told who did this,
+  once in a browser (`bento-dash-versions-told`), of many at once only the last. It decides nothing; a copy that does not know it loses the notice only.
+- Who put it back is told of nothing that went by it, also when the room replays those edits.
+- An empty cell of the version, in a row that was deleted since with something in it, is said in a second round (`mintDiff`): the row brings back what was last in it.
 - Where edits cannot say the version (mintDiff gives null), nothing is changed, and it is offered as a separate workbook.
 - A row that was deleted before, comes back afterwards as it last stood: with what the version had in it, also when the version was taken back in between.
+
+### 6.5c Sharing stopped
+
+A file whose sharing was stopped keeps its state, brought up to date, and no edits (`stampInto`): an edit has the text of what was typed and removed again, a
+state has not. Opened and live again, the window sees that it knows more than the room (`onlyInState`) and sends its state. Until 2026-12-30 such a file had
+nothing, and what was typed while it was stopped reached nobody once the file had been closed. A workbook that nobody ever shared carries none.
+A version put back meanwhile is edits too (`onceShared`).
 
 ### 6.6 Bulk column adds cost one register per cell
 

@@ -693,8 +693,8 @@ function some(o: CellOp, on: readonly number[]): CellOp {
 }
 
 export interface OpBase {
-  /** on the first of the edits that put another version of the workbook here (`SyncSession.restore`): who did it, and of when that version is, for the notice that the others get */
-  ver?: [string, number | null]
+  /** on the first of the edits that put another version of the workbook here (`SyncSession.restore`): who did it, and of when that version is, for the notice that the others get; `true`: they took that back */
+  ver?: [string, number | null, true?]
   a: string // actor
   s: number // per-actor contiguous sequence (delivery / version vector)
   l: number // lamport (conflict order)
