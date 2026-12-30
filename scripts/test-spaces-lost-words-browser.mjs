@@ -57,6 +57,7 @@ const joinUp = async (p, id) => { await p.locator(`[data-edit="${id}"]`).click()
 const del = async (p, ...ids) => { await p.evaluate((ids) => window.bento.removeBlocks(ids), ids); await wait(750) }
 
 /** two people in one shared space of their own */
+const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : ''
 async function pair(more = []) {
   const doc = { format: 'bento/spaces', version: 1, docId: `words-${process.pid}-${++n}`, title: 'Two', home: 'pg', theme: {}, pages: [
     { id: 'pg', title: 'Page', blocks: [...[0, 1, 2, 3, 4].map((i) => ({ id: `b${i}`, type: 'p', html: `line ${i}` })), { id: 'tb', type: 'table', rows: [['x', 'y'], ['1', '2']], html: 'x y' }, ...more] }, { id: 'q', title: 'Other', blocks: [{ id: 'q1', type: 'p', html: 'other' }] }] }
@@ -70,6 +71,7 @@ async function pair(more = []) {
   return { A, B, cb, url, close: async () => { await ca.close(); await cb.close() } }
 }
 async function row(name, fn, more) {
+  if (ONLY && !name.includes(ONLY)) return
   console.log(`\n${name}\n`)
   let w
   try { w = await pair(more); await fn(w); const e = [...w.A.errors, ...w.B.errors]; if (e.length) ok(false, e[0]) } catch (e) { ok(false, `${name}: ${String(e?.message ?? e).split('\n')[0]}`) } finally { away.clear(); await w?.close() }
@@ -180,6 +182,45 @@ try {
     ok(/MINE/.test(await bar(B)), 'asked, seconds after it was written')
     await A.evaluate(() => window.bento.undo()); await wait(1500)
     ok(!(await bar(B)) && (await html(B)).filter((h) => /MINE/.test(h)).length === 1, 'the line is back: the question goes, and the words are there once')
+  })
+  // a line deleted and put back by somebody who had not seen the words: they go in again (kernel/src/ownletters.ts)
+  await row('written apart, the line deleted and that taken back', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    await del(A, 'b2'); await A.evaluate(() => window.bento.undo()); await wait(700); await together(A, B); await wait(800)
+    const [a, b] = [await html(A), await html(B)]
+    ok(b[2] === 'line 2 MINE' && a.join('|') === b.join('|') && !(await bar(B)), `the words are in the line, for both, and nobody is asked (${b.slice(0, 4).join(' | ')})`)
+    ok(await A.evaluate(() => [...document.querySelectorAll('.sp-page-inner [data-edit]')].some((e) => e.textContent.trim() === 'line 2 MINE')), 'and on the screen')
+  })
+  await row('the same with a file saved, closed and opened again', async (w) => {
+    const { A, B, cb } = w
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    const saved = file(await now(B)); await B.close({ runBeforeUnload: false }); const again = await open(cb, saved); w.B = again
+    await del(A, 'b2'); await A.evaluate(() => window.bento.undo()); await wait(700); await together(A, again); await wait(3000)
+    ok((await html(A))[2] === 'line 2 MINE' && (await html(again))[2] === 'line 2 MINE' && !(await bar(again)), `the words are in it again, and nobody is asked (${(await html(A)).slice(0, 4).join(" | ")}) ${await bar(again)}`)
+    ok(await again.evaluate(() => [...document.querySelectorAll('.sp-page-inner [data-edit]')].some((e) => e.textContent.trim() === 'line 2 MINE')), 'and on the screen')
+  })
+  await row('put back otherwise than it was', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    await del(A, 'b2'); await A.evaluate(() => window.bento.undo()); await wait(300); await write(A, 'b2', ' THEIRS'); await together(A, B); await wait(1200)
+    const b = await html(B), said = await bar(B)
+    ok((/MINE/.test(b[2]) && /THEIRS/.test(b[2])) || /MINE/.test(said), `the words are there, or their writer is told (${b.slice(0, 4).join(' | ')}; ${said.slice(0, 90)})`)
+  })
+  await row('both here: the line goes while words are typed in it, and comes back', async ({ A, B }) => {
+    await write(B, 'b2', ''); await B.keyboard.type(' MINE'); await wait(100); await del(A, 'b2'); await wait(1200)
+    ok((await html(B)).includes('MINE'), `the words are kept as a line of their own (${(await html(B)).slice(0, 4).join(' | ')})`)
+    await B.keyboard.type(' MORE'); await wait(500)
+    await A.evaluate(() => window.bento.undo()); await wait(1500)
+    const b = await html(B)
+    ok(b.filter((h) => /MINE/.test(h)).length === 1 && b[2] === 'line 2 MINE MORE' && (await html(A)).join('|') === b.join('|'), `that taken back, they are in it again, with what came after, and only there (${b.slice(0, 4).join(' | ')})`)
+    await B.keyboard.type('!'); await wait(700)
+    ok((await html(B))[2] === 'line 2 MINE MORE!', `and the caret is where it was (${(await html(B)).slice(0, 4).join(' | ')})`)
+  })
+  await row('put back by hand, and then the line comes back', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await del(A, 'b2'); await together(A, B)
+    await press(B, 'Put my words back'); await wait(1000)
+    await A.evaluate(() => window.bento.undo()); await wait(1500)
+    const b = await html(B)
+    ok(b.filter((h) => /MINE/.test(h)).length === 1 && (await html(A)).join('|') === b.join('|'), `the words are there once (${b.slice(0, 5).join(' | ')})`)
   })
   await row('written, saved and closed while the one who deleted was away', async (w) => {
     const { A, B, cb } = w

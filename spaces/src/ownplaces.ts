@@ -8,6 +8,7 @@ import { GridWatch, nameGrid } from '../../kernel/src/gridwords.ts'
 import { byId, byKey, NamedWatch, single, words, type Parts, type WordsHost } from '../../kernel/src/ownwords.ts'
 import { DOC_NODE } from '../../kernel/src/sync/crdt.ts'
 import { fieldByKey, propHtml } from './fields.ts'
+import { rebaseText } from './remotetext.ts'
 import { TABLE_MAX_COLS, TABLE_MAX_ROWS, tableOf, writeTable, type Block, type SpacesDoc } from './model.ts'
 import { titleResolver } from './relations.ts'
 
@@ -32,6 +33,7 @@ export function placesOf(doc: () => SpacesDoc): WordsHost {
       return (value, r) => new NamedWatch(parts, value, r)
     },
     name: (k, item, before, had, after, gone) => (k === 'rows' && item.type === 'table' ? nameGrid(grid({ rows: before }), had, grid({ rows: after }), gone, String(item.id)) : undefined),
+    rebase: rebaseText,
     put(k, item, value) {
       const b = item as unknown as Block
       if (k === 'rows') {

@@ -92,8 +92,8 @@ export function unitAfter(toks: readonly Letter[], id: string): number | null {
   return null
 }
 
-/** For every token of `a`, the token of `b` it still is, or -1: a longest common
- *  subsequence, between the start and the end the two share. */
+/** For every token of `a`, the token of `b` it still is, or -1: as many as can be paired, in pieces as whole as can be, between the
+ *  start and the end the two share. */
 export function matchTokens(a: readonly string[], b: readonly string[]): Int32Array {
   const map = new Int32Array(a.length).fill(-1)
   let p = 0
@@ -104,12 +104,21 @@ export function matchTokens(a: readonly string[], b: readonly string[]): Int32Ar
   // two whole pages of text that share nothing: not worth the square of it
   if (!n || !m || n * m > 4_000_000) return map
   const w = m + 1
-  const len = new Uint16Array((n + 1) * w)
+  // two points for a token, and one more if the next is the same on both sides, too: of two ways to pair as many, the one in whole
+  // pieces. Letters found one here and one there are no words.
+  const best = new Uint32Array((n + 1) * w), here = new Uint32Array((n + 1) * w)
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
-    len[i * w + j] = a[p + i] === b[p + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1])
+    const at = i * w + j, on = at + w + 1
+    if (a[p + i] === b[p + j]) here[at] = 2 + Math.max(best[on], here[on] && here[on] + 1)
+    best[at] = Math.max(here[at], best[at + w], best[at + 1])
   }
-  for (let i = 0, j = 0; i < n && j < m;) {
-    if (a[p + i] === b[p + j] && len[i * w + j] === len[(i + 1) * w + j + 1] + 1) { map[p + i] = p + j; i++; j++ } else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) i++
+  for (let i = 0, j = 0, on = false; i < n && j < m;) {
+    const at = i * w + j
+    if (here[at] && (on || here[at] === best[at])) {
+      map[p + i] = p + j
+      on = !!here[at + w + 1] && here[at] === here[at + w + 1] + 3
+      i++; j++
+    } else if (best[at + w] >= best[at + 1]) i++
     else j++
   }
   return map
@@ -150,6 +159,8 @@ export function rebaseText(before: string, after: string, mine: string): string 
  *  stood there, their letters stay around it; where they wrote something else, it is theirs as it is. */
 export function rebaseValue(before: string, after: string, mine: string): string {
   const at = before ? after.indexOf(before) : -1
+  // (what mine adds may be there already: they wrote on in it before I took it back and did it again)
+  if (mine !== before && after.includes(mine)) return after
   return before === after ? mine : at < 0 ? after : after.slice(0, at) + mine + after.slice(at + before.length)
 }
 

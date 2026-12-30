@@ -6,7 +6,7 @@
 // that a cell is the same cell for everybody, whatever was put in, taken out or moved around it. A table nobody named (never
 // written, put back by undo, or written by a copy on an older version) has its places for names; what it is to one with names
 // is then found by what the lines say (`pair`).
-import { mark, mayGuess, Mine, stamps, type Clash, type Gone, type Knew, type Watch } from './ownwords.ts'
+import { mark, mayGuess, Mine, stamps, wentAlong, type Clash, type Gone, type Knew, type Watch } from './ownwords.ts'
 import type { Reg } from './sync/crdt.ts'
 
 export type Grid = readonly (readonly string[])[]
@@ -182,6 +182,8 @@ function nameLines(a: Grid, names: readonly string[], b: Grid, gone: Gone[], wha
   if (gone.length > 600) gone.splice(0, gone.length - 600)
   return out
 }
+/** Its columns as rows. */
+const turned = (g: Grid): string[][] => places(wide(g)).map((_, k) => column(g, k))
 /** What each column says, empty cells aside: rows come and go. */
 const texts = (g: Grid): string[][] => places(wide(g)).map((_, k) => column(g, k).filter(Boolean))
 /** What rows and columns of a table are called after a step of this person's. */
@@ -198,7 +200,7 @@ export function nameGrid(before: Grid, had: string[] | undefined, after: Grid, g
   // every line is there just as it is
   const known = new Set([...n.r.map((x) => `r${x}`), ...n.c.map((x) => `c${x}`), ...gone.map((g) => g.is[0] + g.name)]), old = recall(id, after)
   const plain = (a: Grid, b: Grid): boolean => { const l = new Set(a.map((r) => J(r))); return b.every((r) => l.has(J(r))) }
-  const out = old && !(had && w === W && plain(before, after)) && old.every((l, i) => l.split(' ').every((x) => known.has('rc'[i] + x)))
+  const out = old && !(had && (w === W ? plain(before, after) : before.length === after.length && plain(turned(before), turned(after)))) && old.every((l, i) => l.split(' ').every((x) => known.has('rc'[i] + x)))
     ? old : packNames({ r: nameLines(was, n.r, after, gone, 'r'), c })
   remember(id, before, packNames(n)); remember(id, after, out)
   return out
@@ -331,6 +333,7 @@ export class GridWatch implements Watch {
         const what = c.own?.judge(t, knew) ?? 'theirs'
         if (what === 'mine') { keep(c.own!); return c }
         if (what === 'clash') clash.push({ part: `${i},${k}`, mine: c.v, theirs: t })
+        if (!c.own && wentAlong(c.lent, c.v, t, knew([c.at]))) { clash.push({ part: `${i},${k}`, mine: c.lent!.v!, theirs: t }); c.lent = undefined }
         const lent = c.lent ?? (what === 'theirs' && c.v ? c.own : undefined), past = knew([c.at]) ? before(c) : c.past
         return lent && lent.v === t ? { v: t, at: r, own: lent, past } : { v: t, at: r, lent, past }
       }) }

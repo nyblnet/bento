@@ -386,7 +386,7 @@ export const elKey = (sl: string, el: string): string => sl + SEP + el
 export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
 /** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
 /** `places`: see diffText. */
-interface DiffOpts { text?: boolean; places?: boolean; prev?: boolean; names?: (node: string, k: string, before: unknown, after: unknown, back?: boolean) => string[] | undefined; lost?: Map<string, Lost> }
+interface DiffOpts { text?: boolean; places?: boolean; prev?: boolean; names?: (node: string, k: string, before: unknown, after: unknown, back?: boolean) => string[] | undefined; lost?: Map<string, Lost>; /** a node I delete, just before its letters go */ going?: (id: string) => void }
 
 /** The most characters the relay takes in one frame (its MAX_FRAME). */
 export const RELAY_FRAME = 1_900_000
@@ -1138,6 +1138,7 @@ export class SyncEngine {
     for (const [id, sl] of bSlides) {
       if (aSlides.has(id)) continue
       const cas = C(this.S, sl).map((e) => elKey(id, e.id)).filter((k) => !aEls.has(k))
+      for (const k of [id, ...cas]) opts.going?.(k)
       const o = push<DelOp>({ ...this.stamp(), op: 'del', kind: 'slide', id, cas })
       this.tombs[id] = [o.l, o.a]
       this.stashNode(sl as unknown as Record<string, unknown>, id)
@@ -1214,6 +1215,7 @@ export class SyncEngine {
     for (const [id, rec] of bEls) {
       if (aEls.has(id)) continue
       if (this.tombs[id] && this.dead(id)) continue // died with its slide above
+      opts.going?.(id)
       const o = push<DelOp>({ ...this.stamp(), op: 'del', kind: 'element', id })
       this.tombs[id] = [o.l, o.a]
       this.stashNode(rec.el as unknown as Record<string, unknown>, id)
@@ -1693,6 +1695,22 @@ export class SyncEngine {
   /** A node by its key, or the document itself. */
   nodeAt(doc: BentoDoc, id: string): Record<string, unknown> | undefined {
     return id === DOC_NODE ? doc as unknown as Record<string, unknown> : this.findNode(doc, id)
+  }
+  /** A node's text, and its letters if it has any. */
+  textAt(doc: BentoDoc, id: string): { html: string; toks?: ReadonlyArray<TxtTok> } | undefined {
+    const html = this.nodeAt(doc, id)?.[this.S.text]
+    return typeof html === 'string' ? { html, toks: this.txt[id]?.toks } : undefined
+  }
+  putText(doc: BentoDoc, id: string, html: string): void { const n = this.nodeAt(doc, id); if (n) n[this.S.text] = html }
+  /** The nodes that go or come anew with these edits, or with a whole copy in that state. */
+  comings(from: readonly Op[] | SyncStateJSON): string[] {
+    if (Array.isArray(from)) return (from as readonly Op[]).flatMap((o) => (o.op === 'del' ? [o.id, ...(o.cas ?? [])]
+      : o.op === 'txt' ? (!this.txt[o.el] || cmpReg(this.txt[o.el].sd, o.sd) ? [o.el] : [])
+      : o.op === 'set' ? (o.k === this.S.text ? [o.el ?? o.sl ?? DOC_NODE] : [])
+      : o.op !== 'ins' ? [] : [o.id, ...(o.kind === 'slide' ? C(this.S, o.node as Slide).map((e) => elKey(o.id, e.id)) : [])]))
+    const { births = {}, tombs = {}, txt = {} } = from as SyncStateJSON
+    const newer = (x: Record<string, Stamp>, y: Record<string, Stamp>) => Object.keys(x ?? {}).filter((id) => isStamp(x[id]) && (!y[id] || regNewer(x[id], y[id])))
+    return [...new Set([...newer(births, this.births), ...newer(tombs, this.tombs), ...Object.keys(txt).filter((id) => isStamp(txt[id]?.sd) && (!this.txt[id] || cmpReg(txt[id].sd, this.txt[id].sd)))])]
   }
   private findNode(doc: BentoDoc, id: string): Record<string, unknown> | undefined {
     return (id.includes(SEP) ? this.findEl(doc, id) : this.findSlide(doc, id)) as

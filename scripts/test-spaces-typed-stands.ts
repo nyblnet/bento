@@ -144,6 +144,8 @@ async function play(ann: Act, bob: Act, w: Way): Promise<string> {
     one.join(); await settle(120); two.join()
     if (!await until(() => a.body() === b.body() && a.store.block('x1')?.html === b.store.block('x1')?.html && (a.store.block('x1')?.html.length ?? 0) >= 22, 12_000)) return 'not the same'
     await settle(150)
+    // letters of a window that was closed come back a moment later (kernel/src/ownletters.ts)
+    if (!count(a.store.doc) && await until(() => count(a.store.doc) > 0, 4500)) await settle(300)
     const n = count(a.store.doc)
     return a.body() !== b.body() ? 'not the same' : n === 1 ? 'there' : n ? `there ${n} times` : 'gone'
   } finally { shut(a); shut(b) }
@@ -155,7 +157,7 @@ await Promise.all(Array.from({ length: 12 }, async () => { while (todo.length) a
 /** What is lost today: a line put back by undo or pasted is a new one with Bob's words in it, and these are each one value. */
 const LOSES = (name: string): boolean => {
   const [, what, does] = /^Ann: (.*?)\. Bob (.*)$/.exec(name)!
-  if (what === 'a word in a line') return /joins|cuts|deletes/.test(does)
+  if (what === 'a word in a line') return /^(joins it to the line above|cuts it and pastes it below)$/.test(does)
   // both typed in one place: one stands, and the other is told (test-ownwords.ts)
   return /^(types (in the same cell|another value|another title|another))$/.test(does) && what !== 'a word in a new row'
 }

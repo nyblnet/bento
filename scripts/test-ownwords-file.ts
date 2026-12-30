@@ -60,7 +60,7 @@ console.log('\nwho gets the note\n')
   net.leave(ann)
   cell(ann, 1, 1, 'SECRETIVE'); ann.me().store.commit(() => { ann.doc.pages[0].title = 'SECRETIVE too' }, { scope: 'doc' })
   const file = ann.file(), own = file.collab.own
-  ok(Array.isArray(own) && own.length >= 2, `Ann's own file has it (${J(own).length} characters for two changes)`)
+  ok(own?.marks?.length >= 2, `Ann's own file has it (${J(own).length} characters for two changes)`)
   ok(!/SECRETIVE|Page|"d"/.test(J(own)), 'it has none of the words in it, hers or anybody else\'s')
   const has = (x: unknown): boolean => /"own"\s*:/.test(typeof x === 'string' ? x : J(x))
   ok(has(file), '(and this rig can see it)')
@@ -90,7 +90,7 @@ console.log('\nits size\n')
   for (let i = 0; i < 300; i++) ann.me().store.commit(() => { ann.doc.pages[0].blocks.push({ id: `im${i}`, type: 'image', src: '', caption: '' }) }, { scope: 'page' })
   ann.session.flush()
   for (let i = 0; i < 300; i++) { ann.me().store.commit(() => { ann.doc.pages[0].blocks.find((b: any) => b.id === `im${i}`).caption = `caption ${i}` }, { scope: 'page' }); ann.session.flush() }
-  const own = ann.file().collab.own ?? []
+  const own = ann.file().collab.own?.marks ?? []
   ok(J(own).length <= 66_000 && own.length >= 300, `2,000 cells and 300 captions of hers: ${J(own).length} characters of note, ${own.length} values in it`)
 }
 

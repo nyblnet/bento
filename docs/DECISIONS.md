@@ -25472,3 +25472,21 @@ looks after what this copy's own person wrote in the other. It replaces `spaces/
 
 Guarded by `scripts/test-ownwords.ts` (people at random; its record of who wrote and who took out is no part of the app),
 `scripts/test-ownwords-file.ts`, `scripts/test-sync-replaced.ts` and `scripts/test-spaces-typed-stands.ts`.
+
+## 2026-12-30 — letters typed in a line that somebody deleted and put back
+
+A line put back by undo is a new one, with the text of whoever put it back; what others had typed in it meanwhile was gone, and nobody was
+told. `kernel/src/ownletters.ts` puts it in again, on the copy of whoever typed it.
+
+- **The same rules as for whole values** (above), read off the letters: each has the name of its writer. Where the line says what mine says
+  without my last letters, they had not been seen, and go in again. Where it says something else, it stands, and the writer is asked with
+  the notice there is for a deleted line.
+- **Letters of an earlier window of the same file wait for a turn** of 1.5 s per window that is here: several windows may have the same
+  letters, and each would put them in. They go in at once when the file is saved.
+- **The file keeps the names a person wrote under**, for 14 days and 20 windows, and which lines they put back themselves
+  (`collab.own.letters`). No text.
+- **In spaces, a line that stood for a deleted one goes when that one is back** with the words in it; what was written on in it goes along.
+  The words stood twice before, with both people online.
+
+Guarded by `scripts/test-ownwords.ts` (lines typed in, deleted, joined and put back at random), `scripts/test-spaces-typed-stands.ts` and
+`scripts/test-spaces-lost-words-browser.mjs`.

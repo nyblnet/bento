@@ -21,12 +21,15 @@ const LIVES = arg('--lives', 300), FROM = arg('--from', 1), PEOPLE = arg('--peop
 console.warn = () => {}
 const J = JSON.stringify
 
+/** A line everybody types in, each behind a sign of their own that no other line has: an undo compares texts, and two that are
+ *  alike in many places can be compared in many ways. */
+const signs = (n: number): string => [0, 1, 2, 3].map((i) => String.fromCharCode(0x4e00 + n * 4 + i)).join(' ') + ' '
 /** Tables as people have them: full, with empty cells, an empty row at the end, one row, long texts. */
 const TABLES = [[['a', 'b', 'c'], ['1', '2', '3'], ['4', '5', '6']], [['Name', 'Day', ''], ['', '', ''], ['Ben', '', ''], ['', '', '']], [['', '']], [['x', 'x'], ['x', 'x'], ['x', 'x']], [['long '.repeat(40), 'b'], ['1', 'text '.repeat(30)], ['', '']]]
 const base = (k: number): any => ({
   format: 'bento/spaces', version: 1, docId: `own-${k}`, title: 'Space', home: 'p0', theme: {}, collab: { room: 'wss://none.test/d/r', key: 'k', on: true, v: 2 },
   footnotes: { n1: 'note' }, templates: [], pages: [
-    { id: 'p0', title: 'Page', aliases: ['One'], blocks: [{ id: 'pr', type: 'prop', key: 'project', value: 'plan', html: 'Project: plan' }, { id: 'b1', type: 'p', html: 'line', comments: [{ id: 'c1', author: 'x', at: 't', text: 'hm' }] },
+    { id: 'p0', title: 'Page', aliases: ['One'], blocks: [{ id: 'pr', type: 'prop', key: 'project', value: 'plan', html: 'Project: plan' }, { id: 'b1', type: 'p', html: signs(0), comments: [{ id: 'c1', author: 'x', at: 't', text: 'hm' }] },
       { id: 'tb', type: 'table', rows: TABLES[k % TABLES.length], html: 't' }, { id: 'im', type: 'image', src: '', caption: 'cap' }] },
     { id: 'p1', title: 'Other', blocks: [{ id: 'q', type: 'p', html: '<a href="#p/p0">Page</a>' }] }],
 })
@@ -49,7 +52,20 @@ export function life(seed: number, people = 2 + (seed % 3)): { wrong: string[]; 
     const host = (): any => { const l = [pg, ...pg.blocks.filter((b: any) => b.id === 'b1')]; return pick(l) }
     if (!undo && !pg) return
     if (k >= 34 && k < 52) p.session.flush()
-    if (k < 34 && t) grid((g) => {
+    const line = rnd(5) === 0 && pg?.blocks.filter((b: any) => b.type === 'p')
+    if (!undo && line?.length) {
+      const b = pick(line as any[]), at = pg.blocks.indexOf(b), w = word(), j = rnd(8)
+      if (j < 5) { step(() => { const i = ([...b.html.matchAll(/[\u4e00-\u9fff]/g)][net.people.indexOf(p)]?.index ?? -1) + 1; b.html = `${b.html.slice(0, i)}${w}${b.html.slice(i)}` }); what = `types ${w} in the line ${b.id}` }
+      else if (j < 6) { step(() => { pg.blocks.splice(at + 1, 0, { id: `L${id()}`, type: 'p', html: `${w}${signs(++ids)}` }) }); what = `a line ${w} under ${b.id}` }
+      else {
+        p.session.flush()
+        if (j === 7 && at && pg.blocks[at - 1].type === 'p') { step(() => { pg.blocks[at - 1].html += b.html; pg.blocks.splice(at, 1) }); for (const x of String(b.html).match(WORD) ?? []) rec.joined.add(x); what = `joins ${b.id} to the line above, and takes it back` }
+        else { step(() => { pg.blocks.splice(at, 1) }); what = `deletes the line ${b.id}, and takes it back` }
+        p.session.flush(); for (let i = rnd(6); i > 0; i--) net.step(rnd)
+        p.me().store.undo()
+      }
+    }
+    else if (k < 34 && t) grid((g) => {
       const r = rnd(g.rows.length), c = rnd(g.rows[0].length), w = word(), old = g.rows[r][c]
       g.rows[r][c] = rnd(3) ? w : rnd(2) ? `${old} ${w}` : `${w}${old}`; what = `types ${w} in cell ${r},${c} (was ${J(old).slice(0, 20)})`
       if (rnd(4) === 0) g.rows[r][c] = '', what = `empties cell ${r},${c} (was ${J(old).slice(0, 20)})`
@@ -68,7 +84,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { wrong: string[]; 
     else if (k < 80) { const w = word(), l = pg.aliases ?? []; const drop = l.length && rnd(3) === 0; step(() => { pg.aliases = drop ? l.slice(1) : [...l, w]; if (!pg.aliases.length) delete pg.aliases }, 'doc'); what = drop ? `drops the name ${l[0]}` : `another name ${w}` }
     else if (k < 82) { const w = word(); if (rnd(4) || !d.templates?.length) { const x = { ...makeTemplate({ id: 'x', title: '', blocks: [] }, w), id: id() }; step(() => putTemplate(d, x), 'doc'); what = `a template ${w}` } else { const x = pick(d.templates as any[]); step(() => removeTemplate(d, x.id), 'doc'); what = `removes template ${x.name}` } }
     else if (k < 84) { const w = word(), key = `n${rnd(3)}`; step(() => { d.footnotes = { ...d.footnotes, [key]: w } }, 'doc'); what = `the note ${key} is ${w}` }
-    else if (k < 86) { const b = pick(pg.blocks as any[]); step(() => { pg.blocks = pg.blocks.filter((x: any) => x !== b) }); what = `deletes ${b.id}` }
+    else if (k < 86 && pg.blocks.length) { const b = pick(pg.blocks as any[]); step(() => { pg.blocks = pg.blocks.filter((x: any) => x !== b) }); what = `deletes ${b.id}` }
     else if (k < 97) { const n = 1 + rnd(2); for (let i = 0; i < n; i++) st.undo(); what = `takes back ${n}` }
     else { st.redo(); what = 'does it again' }
     // the session sends after 90 ms: words typed one after the other may go together, two changes to a table's lines by hand do not

@@ -52,6 +52,9 @@ const same = (a: Reg, b: Reg): boolean => a[0] === b[0] && a[1] === b[1]
 const less = (a: Reg, b: Reg): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
 const MOST_WAS = 40, MOST_STAMPS = 8
 
+/** Somebody who had seen mine wrote on in it (`now`), and now somebody puts `theirs` there who had not seen that: mine went with it. */
+export const wentAlong = (lent: Mine | undefined, now: string | null, theirs: string | null, knew: Knew): boolean => !!lent?.v && !!theirs && !knew && !!now?.includes(lent.v) && !theirs.includes(lent.v)
+
 /** One place: what I wrote there, the stamps it went out under, and what stood there before. */
 export class Mine {
   v: string | null
@@ -155,6 +158,8 @@ export class NamedWatch implements Watch {
   meet(value: unknown, r: Reg, knew: (rs: readonly Reg[]) => Knew): { value?: unknown; clash: Clash[] } {
     const theirs = this.parts.read(value), puts = new Map<string, string | null>(), clash: Clash[] = []
     for (const [k, m] of this.lent) if ((theirs.get(k) ?? null) === m.v) { this.lent.delete(k); if (!this.marks.has(k)) this.marks.set(k, m) }
+    const here = this.parts.read(this.now)
+    for (const [k, m] of this.lent) if (!this.marks.has(k) && wentAlong(m, here.get(k) ?? null, theirs.get(k) ?? null, knew([this.since.get(k) ?? this.first]))) { this.lent.delete(k); clash.push({ part: k, mine: m.v!, theirs: theirs.get(k) ?? null }) }
     for (const [k, m] of this.marks) {
       const t = theirs.get(k) ?? null
       if (t === m.v) continue
@@ -267,6 +272,8 @@ export interface WordsHost {
   watch(k: string, item: Record<string, unknown>, node: string): ((value: unknown, r: Reg, names?: string[]) => Watch) | undefined
   /** What the parts of a value are called that has no names in it, from what they were called before (gridwords.ts). */
   name?(k: string, item: Record<string, unknown>, before: unknown, had: string[] | undefined, after: unknown, gone: Gone[]): string[] | undefined
+  /** The change from `before` to `after`, two texts, made in `mine`. */
+  rebase(before: string, after: string, mine: string): string
   /** Write a value where words were put back, with all that follows from it. */
   put(k: string, item: Record<string, unknown>, value: unknown): void
 }

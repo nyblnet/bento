@@ -50,6 +50,7 @@ import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } f
 import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
 import { OwnWords, type LostWords, type WordsHost } from '../ownwords.ts'
+import { OwnLetters, type Missing } from '../ownletters.ts'
 
 /**
  * The store the session drives, reduced to what it actually touches.
@@ -1075,7 +1076,15 @@ export class SyncSession {
         return !r || (r[0] === h[0] && r[1] === h[1]) ? r : [h[0], h[1], undefined, r[3]] },
     })
     // the file's private note of them: read, and out of the document that others may be sent
-    if (doc.collab && 'own' in doc.collab) { this.own?.load(doc.collab.own); delete doc.collab.own }
+    const note = doc.collab?.own as { marks?: unknown; letters?: unknown } | undefined
+    if (doc.collab && 'own' in doc.collab) { this.own?.load(note?.marks); delete doc.collab.own }
+    this.ownLetters = this.host.words && new OwnLetters({
+      toks: (id) => this.state.txt[id]?.toks,
+      text: (id) => this.state.textAt(this.store.doc as never, id)?.html,
+      born: (id) => ({ line: String(this.state.births[id]), letters: String(this.state.txt[id]?.sd ?? '') }),
+      put: (id, html) => this.state.putText(this.store.doc as never, id, html),
+      rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
+    }, this.actor, note?.letters)
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.roomVV = {}
@@ -1363,7 +1372,7 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v, back) => this.own?.nameParts(n, k, was, v, back) })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v, back) => this.own?.nameParts(n, k, was, v, back), going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()
@@ -1372,6 +1381,7 @@ export class SyncSession {
     if (ops.length) try { this.own?.wrote(ops, DOC_NODE, (n) => this.state.nodeAt(before as never, n)) } catch (err) { console.error('[bento-sync] looking after words failed', err) }
     // the edit itself goes out whatever happens here
     if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
+    for (const o of ops) if (o.op === 'ins') for (const id of this.state.comings([o])) this.ownLetters?.came(id)
     this.shadow = JSON.stringify(this.store.doc)
     if (this.tooLargeAt && !this.tooLarge) { this.tooLargeAt = 0; this.storeSoon() } // made smaller: once more
     // A slide this copy just (re)inserted gets back the elements others added
@@ -1561,6 +1571,7 @@ export class SyncSession {
     const view = this.host.captureView?.()
     try {
       this.own?.hear(ops, DOC_NODE)
+      this.ownLetters?.before(this.state.comings([...ops, ...this.state.waiting()]))
       const res = this.state.apply(this.store.doc, ops)
       if (res.changed) this.putBack()
       if (res.changed) this.afterRemoteChange(res.structure, view)
@@ -1580,6 +1591,11 @@ export class SyncSession {
   }
 
   private own: OwnWords | undefined
+  private ownLetters: OwnLetters | undefined
+  /** Will letters of this person's go into that line again in a moment? */
+  willMend(node: string): boolean { return !!this.ownLetters?.waits(node) }
+  /** Lines that somebody put back without the letters this person had typed in them, and otherwise than they were. */
+  onLettersLost: ((lines: Missing[]) => void) | null = null
   /** Words of this person's that somebody replaced with others, not having seen them. */
   onWordsLost: ((lost: LostWords[]) => void) | null = null
 
@@ -1590,7 +1606,12 @@ export class SyncSession {
   private putBack(): void {
     if (!this.own || this.store.readOnly) return
     try {
-      const { put, lost } = this.own.look()
+      const { put, lost } = this.own.look(), lines = this.ownLetters?.after()
+      put.push(...lines?.now ?? [])
+      if (lines?.lost.length) this.onLettersLost?.(lines.lost)
+      // another window of this person's may put the same letters back: one after the other, and none twice
+      const turn = [this.actor, ...this.peersMap.keys()].sort().indexOf(this.actor) + 1
+      for (const p of lines?.later ?? []) setTimeout(() => { this.flush(); if (!this.store.readOnly && p()) { this.flush(); this.store.setDirty(true); for (const ev of this.host.changeEvents) this.quietly(() => this.store.emit(ev)) } }, turn * 1500)
       if (put.length) {
         this.shadow = JSON.stringify(this.store.doc)
         for (const p of put) p()
@@ -2432,6 +2453,7 @@ export class SyncSession {
     const view = this.host.captureView?.()
     try {
       const had = JSON.stringify(this.have)
+      this.ownLetters?.before([...this.state.comings(rstate), ...this.state.comings(this.state.waiting())])
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
       if (res.changed) {
         this.putBack()
@@ -2499,10 +2521,12 @@ export class SyncSession {
     if (doc.collab.role === 'audience') { delete doc.collab.sync; return }
     if (doc.collab.on === false && !doc.collab.sync && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
+    const waits = doc === this.store.doc && !this.store.readOnly ? this.ownLetters?.hurry() ?? [] : []
+    if (waits.length) { for (const p of waits) p(); this.flush() }
     doc.collab.sync = copy(this.state.toJSON())
     // for this person's own file only: copies for others take over what they know of `collab`, and this is not in it
-    const own = this.own?.save() ?? []
-    if (own.length) doc.collab.own = own; else delete doc.collab.own
+    const marks = this.own?.save() ?? [], letters = this.ownLetters?.save(!!this.state.vv[this.actor]) ?? {}, some = Object.keys(letters).length > 0
+    if (marks.length || some) doc.collab.own = { ...(marks.length && { marks }), ...(some && { letters }) }; else delete doc.collab.own
   }
 
   // --- plumbing -------------------------------------------------------------

@@ -24,7 +24,8 @@ import { takeDownRemote } from './remotemedia.ts'
 import { renderPage, renderBlock, renderBlocks, renderFootnotes, toneLabel, paintCode, type RenderOpts } from './render'
 import { htmlUnits, matchTokens, writtenSince } from './remotetext.ts'
 import { tokenize } from '../../kernel/src/sync/crdt.ts'
-import { RemotePaint, pointAt, type RemotePaintHost, type Seat } from './remotepaint.ts'
+import type { Missing } from '../../kernel/src/ownletters.ts'
+import { RemotePaint, pointAt, unitAt, type RemotePaintHost, type Seat } from './remotepaint.ts'
 import type { Arrival } from './arrival.ts'
 import { blockKey } from './sync/session.ts'
 import { notesOnPage } from './footnotes.ts'
@@ -106,7 +107,7 @@ import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
 import { leftSaid } from './sound.ts'
-import { Unseen, partsOf, saidIn, sayOf, takeAway, times, type Mine } from './lostwords.ts'
+import { Unseen, partsOf, saidIn, sayOf, takeAway, times, wordsOf, type Mine } from './lostwords.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
@@ -1150,6 +1151,7 @@ export class Editor {
       linked: (on) => this.unseen?.link(on, session.clock(), Date.now()),
     })
     session.onPeers(() => { this.collab?.onPeersChanged(); look() })
+    session.onLettersLost = (lines) => { for (const l of lines) this.without.set(l.node, l) }
     const look = (): void => this.unseen?.peers(session.peers(), session.clock(), Date.now())
     setInterval(look, 2500)
     this.unseen = new Unseen(session.actor, session.clock(), takeAway(this.store.doc))
@@ -1852,6 +1854,7 @@ export class Editor {
         host.focus({ preventScroll: true })
         getSelection()?.collapse(...pointAt(host, Math.max(0, (seat.wrote?.before ?? 0) - (htmlUnits(html) - htmlUnits(text)))))
       }
+      this.stand.push({ id: back.id, for: seat.id, html: text })
       // made here, after that: deleted too, it is all what they wrote
       this.entered = { id: back.id, clock: this.entered?.clock ?? 0 }
       this.notice(t('Someone deleted this line. What you wrote in it is kept as a new line.'))
@@ -1866,6 +1869,10 @@ export class Editor {
   private unseen: Unseen | null = null
   private mine: Map<string, Mine> | null = null
   private lost: Mine[] = []
+  /** lines that are just back without letters of mine, and otherwise than they were (kernel/src/ownletters.ts) */
+  private readonly without = new Map<string, Missing>()
+  /** Lines this copy put in for one that was deleted, with the words I had written there. That one may come back, and the words with it. */
+  private stand: Array<{ id: string; for: string; html: string; words?: string[] | null }> = []
   private lostBar: HTMLElement | null = null
 
   /** Just before a change is taken in: what I wrote that its sender may not know. */
@@ -1889,9 +1896,11 @@ export class Editor {
 
   /** …and after it: is one of those lines gone? */
   private wordsGone(a: Arrival): void {
-    const mine = this.mine
+    const mine = this.mine, without = new Map(this.without)
     this.mine = null
-    if (!mine && !this.lost.length) return
+    this.without.clear()
+    if (this.stand.some((x) => this.store.block(x.for))) queueMicrotask(() => this.standDown())
+    if (!mine && !this.lost.length && !without.size) return
     const gone = new Set(a.gone), before: string[] = [], after: string[] = []
     for (const ch of a.pages) for (const b of ch.blocks) {
       if (b.before !== undefined) before.push(sayOf(b.before))
@@ -1901,14 +1910,44 @@ export class Editor {
     // A short word that somebody writes elsewhere is not mine come back. (A line that is back: stillLost.)
     for (const m of this.lost) partsOf(m).forEach((w, i) => { if (m.need && w.length < 12) m.need[i] = Math.max(1, m.need[i] + times(w, after) - times(w, before)) })
     if (this.lost.length) queueMicrotask(() => this.offerWords())
-    if (!mine) return
-    const lines = [...mine].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m)
+    const lines = [...mine ?? []].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m)
+    for (const [k, l] of without) for (const p of this.store.doc.pages) p.blocks.forEach((b, i) => {
+      if (blockKey(p.id, b.id) === k) lines.push({ page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify({ ...b, html: l.html }), words: wordsOf(l.letters).filter((w) => !String(b.html ?? '').includes(w)), prev: [b.id, ...p.blocks.slice(0, i).map((x) => x.id).reverse()] })
+    })
     if (!lines.length) return
     for (const m of lines) if (gone.has(m.page)) before.push(sayOf(m.json))
     const now = this.texts()
     for (const m of lines) m.need = partsOf(m).map((w) => Math.max(1, times(w, now) - times(w, after) + times(w, before)))
     // what is kept by itself is kept a moment later: the line with the caret in it, words that went along when lines were joined
     setTimeout(() => { this.lost.push(...lines); this.offerWords() }, 700)
+  }
+
+  /** A line is back, with my words in it: the one that stood for it goes, and what was written on there goes into the first. */
+  private standDown(): void {
+    const s = this.store, page = s.page, at = this.main.querySelector<HTMLElement>('[data-edit]:focus'), sel = getSelection()
+    const here = at && sel?.anchorNode && at.contains(sel.anchorNode) ? unitAt(at, sel.anchorNode, sel.anchorOffset) : 0
+    let caret: { id: string; u: number } | null = null, some = false
+    const list = this.stand.filter((x) => s.block(x.for) && s.block(x.id))
+    this.stand = this.stand.filter((x) => !list.includes(x))
+    if (!list.length || s.readOnly) return
+    this.session?.repair(() => {
+      for (const x of list) {
+        const back = s.block(x.for)!, now = s.block(x.id)!, from = String(back.html ?? '').indexOf(x.html), home = s.doc.pages.find((p) => p.blocks.includes(now))
+        // words of several places: each is in the line again, and the one that had them all has nothing more
+        const each = from < 0 && now.html === x.html && x.words?.every((w) => String(back.html).includes(w.trim()))
+        if (each && home && !now.comments?.length) { home.blocks.splice(home.blocks.indexOf(now), 1); some = true; continue }
+        if (from < 0 || !home || !String(now.html ?? '').includes(x.html) || now.comments?.length || home.blocks.some((b) => b.parent === x.id)) continue
+        const html = String(back.html)
+        back.html = html.slice(0, from) + now.html + html.slice(from + x.html.length)
+        home.blocks.splice(home.blocks.indexOf(now), 1)
+        if (at?.dataset.edit === x.id) caret = { id: x.for, u: htmlUnits(html.slice(0, from)) + here }
+        some = true
+      }
+    })
+    if (!some) return
+    if (page) this.paintPage()
+    const c = caret as { id: string; u: number } | null, host = c && this.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(c.id)}"]`)
+    if (host && c) { host.focus({ preventScroll: true }); getSelection()?.collapse(...pointAt(host, c.u)) }
   }
 
   /** Of the lines that went, those that are still missing. */
@@ -1932,6 +1971,8 @@ export class Editor {
   }
 
   private offerWords(): void {
+    // about to go in again by themselves: then there may be nothing to ask
+    if (this.lost.some((m) => this.session?.willMend(blockKey(m.page, m.id)))) { this.wordsSoon(); return }
     const was = this.lost, bar0 = this.lostBar
     this.lost = this.stillLost()
     if (bar0?.isConnected && this.lost.length === was.length && bar0.dataset.of === this.lost.map((m) => m.id).join()) return
@@ -1977,6 +2018,7 @@ export class Editor {
         const above = m.prev.map((x) => put.get(x) ?? x).find((x) => page.blocks.some((b) => b.id === x))
         page.blocks.splice(above ? page.blocks.findIndex((b) => b.id === above) + 1 : 0, 0, back)
         put.set(m.id, id)
+        if (back.html) this.stand.push({ id, for: m.id, html: String(back.html), words: m.words })
         first ||= page.id
       }
     })

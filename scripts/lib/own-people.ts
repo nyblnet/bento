@@ -37,6 +37,7 @@ const { register } = await import('node:module')
 register('./ts-resolve-hooks.mjs', import.meta.url)
 const { Store } = await import('../../spaces/src/store.ts')
 const { SyncSession } = await import('../../spaces/src/sync/session.ts')
+const { wordsOf } = await import('../../spaces/src/lostwords.ts')
 
 const C = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 /** the words of a space: a number between two signs, so that each is found once and is a part of no other */
@@ -52,6 +53,8 @@ export class Person {
     this.stood = new Map(); this.me()
     this.store = new Store(C(file)); this.session = new SyncSession(this.store)
     this.session.onWordsLost = (l: any[]) => { this.told.push(...l) }
+    // a line that came back without letters of theirs: the page tells them what they had written (editor.ts)
+    this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: (wordsOf(m.letters).join(' ').match(/\d+/g) ?? []).map((w) => `⟨${w}⟩`).filter((w) => !(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
     this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
   }
   nodes(): Map<string, string> { return new Map(this.doc.pages.flatMap((p: any) => [[p.id, JSON.stringify({ ...p, blocks: 0 })], ...p.blocks.map((b: any) => [b.id, JSON.stringify(b)])])) }
@@ -129,12 +132,16 @@ export class Record {
   /** the line, or the page, each word was written in */
   private home = new Map<string, string>()
   wrong: string[] = []
+  /** Words of a line somebody joined to the one above and took back. Whoever deletes and restores that one in between puts it
+   *  back with them, and so they stand twice: two people who undo in one place at once. Nothing is lost. */
+  joined = new Set<string>()
   /** `act` of `p` is done: what appeared is theirs, what went they took out. `undo`: they may take out only their own. */
   after(p: Person, before: Map<string, number>, undo: boolean, what: string): void {
-    const now = wordsIn(p.doc)
+    const now = wordsIn(p.doc), there = p.nodes(), kept = (w: string): boolean => there.has(this.home.get(w)!) || !this.home.get(w)
     for (const w of now.keys()) if (!before.has(w) && !this.by.has(w)) { this.by.set(w, p.name); this.home.set(w, homeOf(p.doc, w)) }
     for (const w of before.keys()) if (!now.has(w)) {
-      if (undo && this.by.get(w) !== p.name && !this.out.get(w)?.has(p.name)) this.wrong.push(`${what} of ${p.name} took out ${w} of ${this.by.get(w)}`)
+      // (one that goes with its line: the page of whoever wrote it says so)
+      if (undo && kept(w) && this.by.get(w) !== p.name && !this.out.get(w)?.has(p.name)) this.wrong.push(`${what} of ${p.name} took out ${w} of ${this.by.get(w)}`)
       if (!this.out.has(w)) this.out.set(w, new Set()); this.out.get(w)!.add(p.name)
     }
   }
@@ -149,7 +156,7 @@ export class Record {
     const there = new Set(people[0].doc.pages.flatMap((p: any) => [p.id, ...p.blocks.map((b: any) => b.id)]))
     for (const [w, by] of this.by) {
       const n = doc.get(w) ?? 0
-      if (n > 1) twice.push(w)
+      if (n > 1 && !this.joined.has(w)) twice.push(w)
       if (said.get(by)!.has(w)) { told++; if (n) idle++ }
       if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.includes(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else lost.push(`${w} of ${by}`) }
     }
