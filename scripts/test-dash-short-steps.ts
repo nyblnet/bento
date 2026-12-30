@@ -26,7 +26,9 @@ const RUNS = Number(process.env.RUNS ?? 6000), ONLY = Number(process.env.ONLY ??
 const real = Math.random, warn = console.warn; if (!ONLY) console.warn = () => {}
 const apart: string[] = [], texts: string[] = [], gone: string[] = [], typed = new Typed(); let acted = 0
 const text = (w: any): string => { const c = C(w), d = T(w).data.b; return c ? `${c.kind ?? c.type} ${JSON.stringify(d?.enc === 'dict' ? d.idx.map((i: any) => (i === null ? null : d.dict[i])) : d?.v)}` : 'no column' }
-for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) {
+// (…and those that were wrong once: a link to record 3 taken for the text "3"; a value whose writer is told)
+const ONCE = ONLY || PEOPLE !== 2 || GONE ? [] : [28654, 169571]
+for (const seed of [...ONCE, ...Array.from({ length: ONLY ? 1 : RUNS }, (_, i) => FROM + i)]) {
   const r = prng(seed), pick = <X>(l: X[]): X => l[Math.floor(r() * l.length)], f = copy(F), c0 = T({ doc: f }).columns[1], [type, v] = pick(V); c0.type = type; if (r() < 0.7) c0.seen = type; T({ doc: f }).data.b = { enc: 'raw', v }
   // (every other one starts with what an ordinary workbook has)
   const has = seed % 2 ? ordinary(f, r) : [], first = T({ doc: f }).rids, ROW = first.some(([a, l]: any) => a <= 2 && 2 < a + l) ? 2 : first[0][0]; if (ONLY) console.log('  starts with', has.join(', ') || 'full tables')
@@ -52,7 +54,9 @@ for (let seed = FROM; seed < FROM + (ONLY ? 1 : RUNS); seed++) {
   const l = W.map(text), c = C(W[0]), say = (): string => `${seed}: ${type}${c0.seen ? ', guessed,' : ''} ${JSON.stringify(v)}: ${acts.join(', ')} => ${l.join(' | ')}`
   if (l.some((x) => x !== l[0]) || W.some((w) => JSON.stringify(T(w).rids) !== JSON.stringify(T(W[0]).rids))) apart.push(say())
   else if (c && ['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi' && JSON.parse(l[0].slice(l[0].indexOf('['))).some((x: any) => asWritten(x, c) !== x)) texts.push(say())
-  const lost = [...new Set(W.flatMap((w) => typed.lost(w)))]; if (lost.length) gone.push(`${say()} || ${lost.join('; ')}`)
+  // (two seconds go by for people: what stands no more, and whose writer was told and can put it back, is not lost: docs/dash-collab.md §6.9g)
+  for (const w of W) w.session.clashNow()
+  const lost = [...new Set(W.flatMap((w) => typed.lost(w)))].filter((x) => !x.startsWith('[its writer was told')); if (lost.length) gone.push(`${say()} || ${lost.join('; ')}`)
   for (const w of W) w.close()
 }
 console.warn = warn

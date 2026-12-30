@@ -8093,7 +8093,8 @@ const groupsOf = (v: unknown): Group[] | null => { if (!v || typeof v !== 'objec
 const idsAt = (a1: string): [number, number] | null => idsOf(a1) as [number, number] | null
 /** the same content, however its keys are ordered */
 /** a value as its bare words: `Al, Bo`, `al,bo` and the list of the two are one */
-const plainly = (v: unknown): string => (Array.isArray(v) ? v.join(',') : v === null || v === undefined ? '' : String(v)).toLowerCase().replace(/\s*,\s*/g, ',').trim()
+// (a link's numbers are records, and no text of digits: a link to record 3 was taken for the text "3" that had stood there, and an undo put that back over it)
+const plainly = (v: unknown): string => (Array.isArray(v) ? (v.some((x) => typeof x === 'number') ? JSON.stringify(v) : v.join(',')) : v === null || v === undefined ? '' : String(v)).toLowerCase().replace(/\s*,\s*/g, ',').trim()
 const same = (x: unknown, y: unknown): boolean => {
   if (x === y) return true
   if (typeof x !== 'object' && typeof y !== 'object' && (typeof x === 'string' || typeof y === 'string')) return false
