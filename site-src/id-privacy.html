@@ -253,6 +253,7 @@ its billing and to find faults, the internal number of the record a request
 used. That number does not show your address, but Cloudflare or we could work
 out which record belongs to an address.</p>
 
+<!--#if BACKUP=on-->
 <h2>The backup</h2>
 <p>So that nobody loses their account when something breaks, the directory
 writes a copy of every account and of the log of changes to a second place,
@@ -270,8 +271,24 @@ Its number leaves our list a day after that.</p>
 Every browser is signed out. If your account was changed after the copy was
 made, no passkey works on it until you reset it by email, so that nobody can
 use a passkey you had removed; we email you then, and tell you how.</p>
-<p>Whenever the directory was closed, for a restore or a repair, a change that
-was waiting then waits longer, at least another day, and an email tells you.</p>
+<!--#else-->
+<h2 data-planned><span class="planned">Planned</span> The backup</h2>
+<p data-planned><span class="planned">Planned</span> So that nobody loses
+their account when something breaks, the directory will write a copy of every
+account and of the log of changes to a second place, at another company and
+also in the European Union. The copies will be encrypted before they leave,
+and only a key that we keep offline will open them. Older copies will be
+deleted 30 days after a newer one replaced them, and an account you deleted
+will stay deleted.</p>
+<p><b>Until then there is no such copy.</b> If our storage were lost, every
+account would have to be set up again. The directory already keeps a list of
+the accounts there are, by an internal number and not by address, so that none
+is left out when the backup starts. A deleted account's number stays on that
+list at least until then.</p>
+<h2>When bento/id is closed</h2>
+<!--#end-->
+<p>Whenever the directory was closed for a while, a change that was waiting
+then waits longer, at least another day, and an email tells you.</p>
 
 <h2>Deleting your account</h2>
 <p>It works like any other change: you ask on the sign-in page with one of

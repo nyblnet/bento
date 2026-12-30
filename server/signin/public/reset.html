@@ -39,9 +39,12 @@
   </section>
 
   <section data-for="failed" hidden>
-    <h1>Not reset</h1>
-    <p>Nothing changed. If this link was used already or is more than a day old, ask for a new one.</p>
-    <p id="why-backup" hidden>bento/id cannot save changes safely right now, so it refused the reset. Your link still works: try again in a few minutes. The passkey you just made does nothing, and you can delete it from your password manager.</p>
+    <h1 data-why="link backup now">Not reset</h1>
+    <h1 data-why="unknown" hidden>No answer</h1>
+    <p data-why="link">Nothing changed. If this link was used already or is more than a day old, ask for a new one.</p>
+    <p data-why="backup" hidden>bento/id cannot save changes safely right now, so it refused the reset. Your link still works: try again in a few minutes. The passkey you just made does nothing, and you can delete it from your password manager.</p>
+    <p data-why="now" hidden>Nothing changed. bento/id could not do this right now, and your link is not the reason: try again in a few minutes. If your browser just made a passkey, it does nothing, and you can delete it from your password manager.</p>
+    <p data-why="unknown" hidden>bento/id did not answer, so this may have gone through or not. If an email says that a reset of your account is waiting, it is: keep the passkey you just made. If none comes in a few minutes, open your link again.</p>
     <div class="actions">
       <button id="retry" type="button">Try again</button>
       <button type="button" data-close>Close</button>
