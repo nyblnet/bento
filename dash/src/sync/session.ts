@@ -443,6 +443,7 @@ export class SyncSession {
       this.applying = false
     }
     this.broadcast({ t: 'ops', a: this.actor, ops })
+    this.want() // (a row that is back with the version may have something in it that this file had left out as deleted: the others have it)
   }
   /** rows or columns were put in on screen, or taken out; `own`: by this person */
   /** somebody else sorted a list (crdt.ts) */

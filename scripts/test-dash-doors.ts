@@ -101,6 +101,10 @@ console.log('what was put away before the workbook was shared, and lookups that 
     for (const l of acts) { for (const a of l.split(' + ')) { const [who, f] = a.split(' '), w = W[who]; if (f === 'z') z(w); else if (f === 'row') row(w); else if (f === 'col') col(w); else kind(w, f === 'plain' ? null : f) } await until(() => A.see() === B.see(), 3000); await settle(90) }
     const is = [vals(A), vals(B)], to = want === 'plain' ? `plain ${all}` : 'plain [null,null,null,null]'; ok(is.every((x) => x === to) && A.see() === B.see(), `a lookup: ${what}`, is); end(A, B) } }
 
+console.log('a version put back, with a row that was deleted, from a file opened again')
+{ const [, A, B] = await pair(), v = copy(A.doc); B.set('B1', 'theirs'); await until(() => A.cell('B1') === 'theirs', 3000); await settle(100); A.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: -1 }); await until(() => A.see() === B.see(), 3000); await settle(150); const f = copy(A.file()); end(A); const O: any = new Win(f).join(); await open(O)
+  const ops = O.session.planVersion({ ...v, collab: copy(O.doc.collab), docId: O.doc.docId }); O.session.restore(ops, { at: 1 }); ok(!!ops?.length && await until(() => O.see() === B.see() && O.cell('A1') === 'base', 8000), 'both have the same, without anything done after it', see([O, B], ['A1', 'B1'])); end(O, B) }
+
 console.log('“Text to columns” over what a colleague typed, unheard')
 { const { planTableSplit } = await import('../dash/src/tocolumns.ts') as any, got: string[] = []
   // (how the columns were made, `steps`, is kept only by whoever split: docs/dash-collab.md §6.10. Everything else is compared)

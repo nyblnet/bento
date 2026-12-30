@@ -4327,6 +4327,8 @@ export class DashSync {
   }
   /** (whoever hears of both looks after it: the person of the row may be gone. A version that was put back says itself what is in the column) */
   private passed_(sh: string, rid: number, c: string, x: Val, age: Reg): void { if (age[0] <= 0 && age[1] === '' && x.v !== null && x.v !== undefined && !this.births[colNode(sh, c)]?.[1].startsWith('000')) this.given_(sh, rid, c, x) }
+  /** the edit that a column was put in with, where it came as one: its values are in the next of that person's, and until that is here nobody knows what is in it */
+  private insertAt = new Map<string, [string, number]>()
   private gaveBack = new Map<string, { sh: string; rid: number; c: string; x: Val }>()
   /** (`rids`: rows that this person puts back, whose columns are away; else the column `col`, whose rows are) */
   private layThere(doc: DashDoc, sh: string, rids: readonly number[] | null, col: string | null): void {
@@ -4360,6 +4362,7 @@ export class DashSync {
     for (const [k, { sh, rid, c, x }] of this.gaveBack) {
       const n = rowNode(sh, rid), r = this.reg(n, vKey(c)); if (!r || cmpReg(r, x.r) !== 0) { this.gaveBack.delete(k); continue } // (written over)
       const b = this.births[colNode(sh, c)]; if (!b || !regNewer(b, r)) continue
+      const at = this.insertAt.get(colNode(sh, c)); if (at && at[0] === b[1] && (this.vv[at[0]] ?? 0) <= at[1]) continue
       const t = tableOf(doc, sh), i = t?.columns.some((y) => y.id === c) && t.data[c] ? rleIndex(t.rids, rid) : -1; if (!t || i < 0) continue
       this.gaveBack.delete(k); if ((readCell(t.data[c], i) ?? null) !== null) continue
       const e = by.get(`${sh} ${c}`) ?? { sh, c, l: [] }; e.l.push([rid, x]); by.set(`${sh} ${c}`, e)
@@ -4546,6 +4549,7 @@ export class DashSync {
       // never removes anything, and if the rebirth left its values alone it
       // would keep numbers that every replica which processed the delete has
       // lost. Same event, same effect, whatever order it arrives in.
+      this.insertAt.set(colNode(sheet.id, src.id), [op.a, op.s])
       this.resetColumnValues(doc, sheet, src.id, stamp, op.enc)
       this.supersedeOverrides(doc, sheet, Object.keys(sheet.cells ?? {}).filter((k) => k.slice(0, k.indexOf(':')) === src.id), stamp)
       dbg(node, `cins@${op.l},${op.a} ${src.id}`)

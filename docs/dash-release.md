@@ -94,6 +94,7 @@ For after 0.3.0:
   as that of a column does.
 - A text made choices and text again by somebody (not undone) loses repeated phrases. A long text read back as text should be as it was typed.
 - Before a column becomes a lookup or a rollup, the form should say that its own values are put away until that is undone, and that another kind chosen instead leaves the column empty.
+- A version put back from a file that was opened again after a row of a spreadsheet had been deleted: what somebody had typed in that row comes back with it, also where the version had an empty cell. Everybody sees the same.
 - A link made plain text goes on showing the name of a record that is deleted afterwards, the same in every copy, where the rig expects an empty cell (1 of 20,000 random lives, `SEED_ONLY=142903141224 STEPS=140`; also before 30 December).
 - Somebody types in the very moment in which another person, whose sharing was stopped, goes live again, and that person then writes over it on purpose: a notice too many (about 3 in 100 of just that case). Nothing is lost.
 - What is beneath a lookup is written cell by cell in the state: 100,000 rows of short text with one lookup make a file of 10 MB instead of 4.4, with two 13 MB. A packed form would do.
