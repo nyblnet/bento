@@ -43,7 +43,7 @@ company keeps its servers on. Bento takes the other path:
 |---|---|
 | **Morph presenting** | Elements that share an id animate between slides — position, size, color, even gradients. Duplicate a slide, rearrange, and the motion designs itself. |
 | **Live collaboration** | E2EE (AES-GCM) with keys that live in your file, never on a server. Once you share a deck, the file itself is the invitation: anyone who opens a copy saved after that joins. A file nobody shared connects to nobody ([when a file connects](docs/security.md#when-a-file-connects-to-the-relay)). Offline edits merge back precisely — our own CRDT, character-level text merging included. |
-| **A blind relay** | The optional sync relay ([`server/sync-worker/`](server/sync-worker/)) stores ciphertext and learns nothing. Read the source; it's about one file. |
+| **A blind relay** | The optional sync relay ([`server/sync-worker/`](server/sync-worker/)) stores ciphertext, never the content. Read the source; it's about one file. |
 | **Charts, built in** | Bar / line / pie / scatter drawn by our own dependency-free engine, live during presentations: tooltips, zoom, and data that morphs when a bar chart becomes a pie. |
 | **Designed for AI** | The document is plain JSON in the file, so agents edit `.bento.html` files in place and chatbots round-trip the JSON (`window.bento.loadDoc`). See [docs/agents.md](docs/agents.md). |
 | **Signed self-updates** | Releases are ECDSA-signed and offered in-app. Updating writes a *new* file — the old one stays as your rollback. No server ever touches your documents. |
