@@ -255,7 +255,7 @@ export class Typed {
       const bare = is === null && col.kind === 'link' && Array.isArray(x.v) && x.v.length > 0
       if (!bare && (shown === typed || (col.kind === 'multi' && Array.isArray(is) && shown.split(', ').join() === each(typed)) || READ.some((q) => String(readBack(typed, q)) === shown) || READ.some((q) => String(readBack(shown, q)) === typed))) continue
       // (what is shown is what somebody typed there later, over which a version was put for a while)
-      if (!x.start && this.said.some((y) => y.put?.size && !y.gone && y.sheet === x.sheet && y.col === x.col && y.rid === x.rid && newer(y.r, x.r) && this.text(w, t, col, y.v) === shown)) continue
+      if (this.said.some((y) => y.put?.size && !y.gone && y.sheet === x.sheet && y.col === x.col && y.rid === x.rid && newer(y.r, x.r) && this.text(w, t, col, y.v) === shown)) continue
       // (it was made choices and is text again: each choice is there once, docs/dash-release.md. Or records were made text and links again, and another record has the same name)
       const been = (kind: string | null): boolean => [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && (o.v ?? null) === kind && o.n === `c\u001f${x.sheet}\u001f${x.col}` && newer([o.l, o.a], x.r)), names = (q: any): string[] => [...this.called(w, x.sheet, q)].filter(Boolean)
       if (typed !== '' && each(shown) === each(typed) && been('multi')) continue
@@ -265,6 +265,8 @@ export class Typed {
         const said = x.v.map((q: any) => [...names(q).slice(0, 6), ...(this.dead(w, x, q) || this.called(w, x.sheet, q, true).has('') ? [''] : [])]).reduce((l: string[][], n: string[]) => l.flatMap((y) => n.map((z) => (z ? [...y, z] : y))), [[]] as string[][]).map((y: string[]) => y.join(', ')).filter(Boolean)
         if (said.some((y: string) => y === shown || (been('multi') && each(y) === each(shown)) || READ.some((q) => String(readBack(y, q)) === shown))) continue
       }
+      // (…and links made of that text again may be to another record of the same name, which is called something else by now: docs/dash-release.md)
+      if (x.start && Array.isArray(x.v) && x.v.length === 1 && typeof is === 'string' && [...this.all.values()].some(({ o }) => { const l = o.op === 'cell' && o.on && o.sh === x.sheet && o.col === x.col && o.rids.includes(x.rid) ? o.v[o.rids.indexOf(x.rid)] : null; return Array.isArray(l) && l.length === 1 && typeof l[0] === 'number' && names(l[0]).includes(shown) && names(l[0]).some((y) => names(x.v[0]).includes(y)) })) continue
       // (…nor is a record in a link that was text for a while, if it was deleted or had no name then: docs/dash-release.md)
       if (x.start && Array.isArray(x.v) && (is === null || Array.isArray(is)) && x.v.length > 0 && been('link') && [...this.all.values()].some(({ o }) => o.op === 'set' && o.k === 'kind' && o.v !== 'link' && o.n === `c\u001f${x.sheet}\u001f${x.col}`)
         && x.v.every((q: any) => typeof q === 'number' && ((is as any[] | null)?.includes(q) || this.dead(w, x, q) || this.called(w, x.sheet, q, true).has('') || (is as any[] | null)?.some((y) => names(y).some((z) => names(q).includes(z)))))) continue
