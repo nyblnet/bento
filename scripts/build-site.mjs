@@ -38,7 +38,7 @@
 
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, posix, relative } from 'node:path'
+import { dirname, join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APPS } from './apps.mjs'
 
@@ -87,6 +87,8 @@ export function readSuite(text = readFileSync(join(SRC, 'suite.json'), 'utf8')) 
 
 /** The pages of site-src/ wait for their day: what is published stays (release.mjs asks this for /convert and /q). */
 export const siteHeld = (suite = readSuite()) => suite.site !== 'out'
+/** What the hold is about: every file these pages consist of, and the two that release.mjs builds in the same look. */
+export const isHeldPage = (path) => /^(?:assets|apps)\//.test(path) || [...Object.values(PAGES), ...Object.values(SLIDES_PAGES), ...COPIES, 'sitemap.xml', 'llms.txt', 'convert/index.html', 'q/index.html'].includes(path)
 
 // ---- the files the pages talk about -----------------------------------------
 const versionOf = (dir) => JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')).version
@@ -252,8 +254,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // --state id=next,home=next: look at another day than the one in suite.json
   const state = args.includes('--state') ? args[args.indexOf('--state') + 1] : null, suite = { ...readSuite(), ...(state ? Object.fromEntries(state.split(',').map((x) => x.split('='))) : {}) }
   if (state && !preview) { console.error('--state is for a preview: the real tree is what suite.json says'); process.exit(1) }
-  const dir = args.find((a) => !a.startsWith('--') && a !== only && a !== state) ?? (preview ? join(root, 'working/site') : null)
+  // --site-state out: a rehearsal of the other day (release.mjs passes it on, only with --out), never for the tree that is published
+  const day = args.includes('--site-state') ? args[args.indexOf('--site-state') + 1] : null; if (day) suite.site = day
+  const dir = args.find((a) => !a.startsWith('--') && a !== only && a !== state && a !== day) ?? (preview ? join(root, 'working/site') : null)
   if (!dir) { console.error('usage: build-site.mjs --preview [dir] | build-site.mjs [--slides] [--only <page>] <dir>'); process.exit(1) }
+  if (day && resolve(dir) === join(root, 'site')) { console.error('--site-state is for a rehearsal: site/ is what suite.json says'); process.exit(1) }
   try {
     const out = join(dir), built = await buildSite({ out, preview, only, suite: readSuite(JSON.stringify(suite)), slides: preview || args.includes('--slides'), log: (m) => console.log(m) })
     for (const [f, h] of Object.entries(built)) console.log(`${String(Math.round(Buffer.byteLength(h) / 1000)).padStart(5)} KB  ${join(dir, f)}`)

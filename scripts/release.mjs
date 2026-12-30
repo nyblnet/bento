@@ -59,13 +59,17 @@ const opt = (name, fallback) => {
 // A flag nobody reads must never pass for a successful release (a mark
 // misspelt, or written --mark-unsafe=1.2.3, would silently not be signed).
 const stray = unknownArg(args, {
-  values: ['app', 'key', 'out', 'frame-origin', 'home-web-out', 'mark-unsafe', 'ref'],
+  values: ['app', 'key', 'out', 'frame-origin', 'home-web-out', 'mark-unsafe', 'ref', 'site-state'],
   flags: ['no-build', 'print-notes', 'allow-missing-published', 'home-web', 'home-web-dev', 'home-web-first', 'home-web-identity', 'home-web-live'],
 })
 if (stray) {
   console.error(`✗ ${stray}; nothing was built or signed`)
   process.exit(1)
 }
+
+// A rehearsal may look at the other state of the site (scripts/test-release-channel.mjs); a release may not.
+const siteState = args.includes('--site-state') ? args[args.indexOf('--site-state') + 1] : null
+if (siteState && !args.includes('--out')) { console.error('✗ --site-state is for a rehearsal (--out): a release takes "site" from site-src/suite.json'); process.exit(1) }
 
 // The security floor: earlier releases THIS release fixes, signed into the
 // history as unsafe marks (scripts/sign-history.mjs). Checked here, before
@@ -526,7 +530,7 @@ writeFileSync(join(site, '.nojekyll'), '')
 // Until "site" in site-src/suite.json says "out", build-site.mjs writes nothing here
 // and the seeded pages stay.
 if (existsSync(join(site, `releases/${APPS.slides.dir}/${APPS.slides.shell}`))) {
-  execFileSync('node', [join(root, 'scripts/build-site.mjs'), ...(app.ownsSiteContent ? ['--slides'] : []), site], { stdio: 'inherit' })
+  execFileSync('node', [join(root, 'scripts/build-site.mjs'), ...(app.ownsSiteContent ? ['--slides'] : []), ...(siteState ? ['--site-state', siteState] : []), site], { stdio: 'inherit' })
 } else console.log('pages: not built, this tree holds no release of slides')
 
 if (app.ownsSiteContent) {
@@ -583,7 +587,7 @@ if (app.ownsSiteContent) {
   // nothing uploaded), built into a single page with a hash-based CSP
   // (scripts/build-convert-page.mjs). No shell carries any of it.
   // (while the new pages are held, this one and /q stay as they are published: they have the new look too)
-  const held = siteHeld()
+  const held = siteState ? siteState !== 'out' : siteHeld()
   const page = (script, to) => held && existsSync(join(site, to)) ? console.log(`${to}: held, left as published`) : execFileSync('node', [join(root, script), join(site, to)], { stdio: 'inherit' })
   page('scripts/build-convert-page.mjs', 'convert/index.html')
   // /import — kept as a static, script-free redirect to /convert?from=pptx:

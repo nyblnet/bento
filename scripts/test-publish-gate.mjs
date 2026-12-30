@@ -23,7 +23,8 @@
 // (2) an excluded path is still not a deletion, or every ordinary publish
 // without a guestbook deck would be blocked.
 
-import { plannedDeletions, groupDeletions, walk, supersededPacks } from './site-inventory.mjs'
+import { plannedDeletions, groupDeletions, walk, supersededPacks, heldChanges } from './site-inventory.mjs'
+import { isHeldPage } from './build-site.mjs'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -149,6 +150,19 @@ ok(supersededPacks(PUBLISHED, PUBLISHED).length === 0,
   'a republish of the same versions excuses nothing (same version is not superseded)')
 ok(supersededPacks(PUBLISHED, ['releases/spaces/packs/bento-spaces-1.0.0-ko.pack.json']).length === 0,
   "another app's pack for the same language does not excuse this app's")
+
+// ---- while the new pages of the site are held -------------------------------
+// Every page that is out there stays, byte for byte, and no new one comes beside it.
+{
+  const OUT = ['index.html', 'help/index.html', 'convert/index.html', 'q/index.html', '404.html', 'llms.txt', 'og.png', ...PUBLISHED.filter((p) => p !== 'index.html')], app = ['spaces/index.html', 'spaces/agents.md', 'releases/spaces/Bento_Spaces.bento.html', 'releases/spaces/manifest.json']
+  const held = (staged, changed = []) => heldChanges(OUT, staged, isHeldPage, (p) => !changed.includes(p))
+  ok(held([...OUT, ...app]).length === 0, 'held: a release that adds its app and leaves the pages alone passes')
+  ok(held(OUT, ['releases/slides/Bento_Slides.bento.html', 'slides/index.html', 'gallery/orbital-dark-immersive.bento.html', 'agents.md']).length === 0, "held: a slides release may change the app's own files, its guide and the gallery")
+  for (const page of ['index.html', 'help/index.html', 'convert/index.html', 'q/index.html', 'llms.txt', 'guestbook/index.html']) ok(held(OUT, [page]).join() === `${page} would change`, `held: ${page} may not change`)
+  ok(held([...OUT, 'assets/css/site.css', 'apps/spaces/index.html', 'id/index.html']).join() === 'apps/spaces/index.html would be new,assets/css/site.css would be new,id/index.html would be new', 'held: no page of the new site may come beside the old ones')
+  ok(held(OUT.filter((p) => p !== 'help/index.html')).join() === 'help/index.html would go', 'held: no page may go')
+  ok(held([...OUT, 'id/privacy/index.html']).length === 0, 'held: a privacy notice is no page of the new site')
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
