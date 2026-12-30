@@ -1879,6 +1879,14 @@ export class SlideCanvas {
       const want = inputEvent?.shiftKey ? !locked : locked
       if (mv.keepRatio !== want) mv.keepRatio = want
     }
+    // A group has no single element's padlock: Moveable's group default keeps
+    // the ratio and Shift is the one-drag exception. Set it on every group
+    // gesture so a previous single resize's `keepRatio = false` cannot leave
+    // later group resizes free (#1440).
+    const syncGroupKeepRatio = (inputEvent: MouseEvent | undefined) => {
+      const want = !inputEvent?.shiftKey
+      if (mv.keepRatio !== want) mv.keepRatio = want
+    }
     mv.on('resizeStart', (e) => {
       syncKeepRatio(e.inputEvent as MouseEvent, e.target as HTMLElement)
       noteResizeStart(e.target as HTMLElement)
@@ -1889,8 +1897,12 @@ export class SlideCanvas {
       this.hud.show(`${hudNum(e.width)} × ${hudNum(e.height)}`, e.clientX, e.clientY)
       this.followFrames()
     })
-    mv.on('resizeGroupStart', (e) => e.events.forEach((ev) => noteResizeStart(ev.target as HTMLElement)))
+    mv.on('resizeGroupStart', (e) => {
+      syncGroupKeepRatio(e.inputEvent as MouseEvent)
+      e.events.forEach((ev) => noteResizeStart(ev.target as HTMLElement))
+    })
     mv.on('resizeGroup', (e) => {
+      syncGroupKeepRatio(e.inputEvent as MouseEvent)
       e.events.forEach((ev) => applyResize(ev.target as HTMLElement, ev.width, ev.height, ev.drag.left, ev.drag.top, e.inputEvent as MouseEvent))
       this.followFrames()
     })
@@ -2004,7 +2016,7 @@ export class SlideCanvas {
       if (this.dragCancelled) cancelDrag()
     }, true)
     mv.on('resizeEnd', (e) => { mv.keepRatio = false; end(e) })
-    mv.on('resizeGroupEnd', end)
+    mv.on('resizeGroupEnd', (e) => { mv.keepRatio = false; end(e) })
     mv.on('rotateEnd', (e) => { mv.throttleRotate = 1; end(e) })
     mv.on('rotateGroupEnd', end)
   }
