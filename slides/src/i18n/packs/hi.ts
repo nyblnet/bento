@@ -748,7 +748,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "पाथ पर पॉइंट जोड़ें; हटाने के लिए पॉइंट पर डबल-क्लिक करें",
   "Set how fast the element moves through that point": "तय करें कि एलिमेंट उस पॉइंट से कितनी तेज़ी से गुज़रे",
   "Scroll a point": "किसी पॉइंट को स्क्रॉल करें",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "हर स्लाइड की जगह एक खाली स्लाइड लगा देता है। प्रज़ेंटेशन की थीम, नाम और लाइव सेशन बने रहते हैं — ⌘Z से पहले जैसा।",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "हर स्लाइड की जगह एक खाली स्लाइड लगा देता है। ⌘Z से पहले जैसा।",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "सभी {n} स्लाइड की जगह एक खाली स्लाइड लगानी है? ⌘Z से यह पहले जैसा हो जाता है।",
   "Languages": "भाषाएं",
   "Available to add": "जोड़ने के लिए उपलब्ध",

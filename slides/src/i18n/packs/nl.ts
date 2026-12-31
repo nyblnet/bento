@@ -736,7 +736,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "Voeg een punt op het pad toe; dubbelklik op een punt om het te verwijderen",
   "Set how fast the element moves through that point": "Stel in hoe snel het element door dat punt gaat",
   "Scroll a point": "Scroll op een punt",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "Vervangt alle dia's door één lege dia. Het thema, de naam en de livesessie van de presentatie blijven behouden — ⌘Z maakt dit ongedaan.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "Vervangt alle dia's door één lege dia. ⌘Z maakt dit ongedaan.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "Alle dia's ({n}) vervangen door één lege dia? ⌘Z maakt dit ongedaan.",
   "Languages": "Talen",
   "Available to add": "Beschikbaar om toe te voegen",

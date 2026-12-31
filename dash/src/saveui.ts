@@ -345,7 +345,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
       }, { row: 'save-new' })
 
     item(into, done, ICONS.blank, t('Start empty'),
-      t('Replace every sheet with one blank sheet. Keeps the workbook’s name, theme and live session — ⌘Z undoes.'),
+      t('Replace every sheet with one blank sheet. ⌘Z brings everything back.'),
       () => host.startEmpty())
 
     item(into, done, ICONS.template, t('Save as template…'), t('A starting point: every open of it becomes a fresh workbook of its own.'),

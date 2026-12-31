@@ -737,7 +737,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "Lägg till en punkt på banan; dubbelklicka på en punkt för att ta bort den",
   "Set how fast the element moves through that point": "Ställ in hur snabbt objektet rör sig genom den punkten",
   "Scroll a point": "Rulla över en punkt",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "Ersätt alla bilder med en enda tom bild. Presentationens tema, namn och livesession behålls — ⌘Z ångrar.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "Ersätt alla bilder med en enda tom bild. ⌘Z ångrar.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "Ersätta alla bilder ({n} st) med en enda tom bild? ⌘Z ångrar det här.",
   "Languages": "Språk",
   "Available to add": "Går att lägga till",

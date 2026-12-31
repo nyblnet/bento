@@ -748,7 +748,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "لإضافة نقطة على المسار؛ والنقر المزدوج على نقطة يحذفها",
   "Set how fast the element moves through that point": "لتحديد سرعة مرور العنصر بتلك النقطة",
   "Scroll a point": "تمرير فوق نقطة",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "استبدال كل الشرائح بشريحة فارغة واحدة، مع الاحتفاظ بنسق العرض التقديمي واسمه وجلسته المباشرة — وللتراجع اضغط ⌘Z",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "استبدال كل الشرائح بشريحة فارغة واحدة. للتراجع اضغط ⌘Z",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "استبدال كل الشرائح بشريحة فارغة واحدة؟ عدد الشرائح: {n}. للتراجع اضغط ⌘Z",
   "Languages": "اللغات",
   "Available to add": "متاحة للإضافة",

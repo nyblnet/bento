@@ -757,7 +757,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "Magdagdag ng point sa path; i-double-click ang isang point para tanggalin ito",
   "Set how fast the element moves through that point": "Itakda kung gaano kabilis dumaan ang element sa point na iyon",
   "Scroll a point": "I-scroll ang isang point",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "Palitan ang bawat slide ng isang blangkong slide. Nananatili ang theme, pangalan at live session ng deck — ⌘Z para i-undo.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "Palitan ang bawat slide ng isang blangkong slide. ⌘Z para i-undo.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "Palitan ang lahat ng {n} slide ng isang blangkong slide? ⌘Z para i-undo ito.",
   "Languages": "Mga wika",
   "Available to add": "Puwedeng idagdag",

@@ -1360,7 +1360,7 @@ export class Editor {
     // the dialog explains itself; a tooltip here would say the same twice
     if (!this.store.readOnly) item(ICONS.catalog, t('New from template…'), '', () => this.openTemplates(), 'new-from-template')
     item(ICONS.blank, t('Start empty'),
-      t('Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.'),
+      t('Replace every slide with one blank slide. ⌘Z brings everything back.'),
       () => this.startEmpty(), 'start-scratch')
     if (!this.store.readOnly) {
       item(ICONS.template, t('Slides from outline…'),
@@ -1488,7 +1488,12 @@ export class Editor {
 
   /** Changed, shared or saved: it is somebody's deck now. */
   private exampleGone() { this.example = false; this.closeStart() }
-  private closeStart() { this.start?.remove(); this.start = null }
+  private closeStart() {
+    const had = this.start?.contains(document.activeElement)
+    this.start?.remove()
+    this.start = null
+    if (had) this.canvas.focusSlide() // its button had the focus: on to where the work is
+  }
 
   /** The theme gallery: restyle the whole deck, one click = one undo step. */
   private openThemes() {
@@ -2046,7 +2051,7 @@ export class Editor {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
       if (neverShared(this.store)) {
         note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
-        note(t('Nothing leaves this file until then.'))
+        note(t('Nothing leaves this file until you share it.'))
       }
     }
 

@@ -740,7 +740,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "Добавить точку на траектории; двойной щелчок по точке удаляет её",
   "Set how fast the element moves through that point": "Задать, насколько быстро объект проходит эту точку",
   "Scroll a point": "Прокрутка над точкой",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "Заменить все слайды одним пустым. Тема, название и сеанс совместной работы сохраняются — ⌘Z отменяет.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "Заменить все слайды одним пустым. ⌘Z отменяет.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "Заменить все слайды (всего: {n}) одним пустым слайдом? ⌘Z отменяет это действие.",
   "Languages": "Языки",
   "Available to add": "Доступны для добавления",

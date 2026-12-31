@@ -738,7 +738,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "Thêm một điểm trên đường đi; nhấp đúp vào một điểm để xóa nó",
   "Set how fast the element moves through that point": "Đặt tốc độ đối tượng đi qua điểm đó",
   "Scroll a point": "Cuộn chuột tại một điểm",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "Thay mọi trang chiếu bằng một trang chiếu trống. Giữ nguyên chủ đề, tên và phiên trực tiếp của bản trình bày — ⌘Z để hoàn tác.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "Thay mọi trang chiếu bằng một trang chiếu trống. ⌘Z để hoàn tác.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "Thay tất cả {n} trang chiếu bằng một trang chiếu trống? ⌘Z để hoàn tác.",
   "Languages": "Ngôn ngữ",
   "Available to add": "Có thể thêm",

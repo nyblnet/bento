@@ -740,7 +740,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "Tilføj et punkt på banen; dobbeltklik på et punkt for at fjerne det",
   "Set how fast the element moves through that point": "Bestem, hvor hurtigt elementet bevæger sig gennem det punkt",
   "Scroll a point": "Rul over et punkt",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "Erstat alle dias med ét tomt dias. Præsentationens tema, navn og livesession bevares — ⌘Z fortryder.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "Erstat alle dias med ét tomt dias. ⌘Z fortryder.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "Erstat alle dias ({n}) med ét tomt dias? ⌘Z fortryder dette.",
   "Languages": "Sprog",
   "Available to add": "Kan tilføjes",

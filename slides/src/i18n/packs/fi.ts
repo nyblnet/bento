@@ -745,7 +745,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "Lisää pisteen polulle; poista piste kaksoisnapsauttamalla sitä",
   "Set how fast the element moves through that point": "Määrittää, kuinka nopeasti objekti kulkee kyseisen pisteen läpi",
   "Scroll a point": "Vieritä pistettä",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "Korvaa kaikki diat yhdellä tyhjällä dialla. Esityksen teema, nimi ja live-istunto säilyvät — ⌘Z kumoaa.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "Korvaa kaikki diat yhdellä tyhjällä dialla. ⌘Z kumoaa.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "Korvataanko kaikki diat (yhteensä {n}) yhdellä tyhjällä dialla? ⌘Z kumoaa tämän.",
   "Languages": "Kielet",
   "Available to add": "Lisättävissä",

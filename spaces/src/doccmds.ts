@@ -71,7 +71,7 @@ export function saveRows(m: Menu, h: DocHost): void {
     desc: t('Same pages, new identity — it never syncs with this one'),
     run: () => duplicate(h) })
   row(m, { icon: ICONS.page, label: t('Start empty'), off: ro,
-    desc: t('Replace every page with one empty page. Keeps the space’s name, design and live session — ⌘Z undoes.'), run: () => h.startEmpty() })
+    desc: t('Replace every page with one empty page. ⌘Z brings everything back.'), run: () => h.startEmpty() })
   row(m, { icon: ICONS.markdown, label: t('Export as Markdown…'), desc: t('Every page, as one .md file'), run: () => h.exportMarkdown() })
   row(m, { icon: ICONS.page, label: t('Export page as a space…'), desc: t('One page and what is under it, as its own file'), run: () => h.exportSpace() })
   h.moreExports?.(m)

@@ -410,7 +410,7 @@ export class CollabUi {
       pop.append(status)
       if (st === 'off' && neverShared(this.host.store)) {
         pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })),
-          el('div', 'sp-pnote', t('Nothing leaves this file until then.')))
+          el('div', 'sp-pnote', t('Nothing leaves this file until you share it.')))
       }
 
       // A view-only copy holds no signing key, so there is nothing else here

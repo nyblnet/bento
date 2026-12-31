@@ -93,7 +93,7 @@ const status = (p) => p.evaluate(async () => {
   return s
 })
 /** the menu's claim that nothing is sent */
-const NOTHING = 'Nothing leaves this file until then.'
+const NOTHING = 'Nothing leaves this file until you share it.'
 const claims = (p) => p.evaluate((s) => {
   document.querySelector('[data-act="share"]').click()
   const w = document.querySelector('.dx-share-dd'), said = w.innerText.includes(s)

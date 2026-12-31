@@ -304,7 +304,7 @@ export class ShareUi {
       const note = (text: string): void => { pop.append(el('div', 'dx-pnote', text)) }
       if (neverShared(store)) { // the words of slides and spaces
         note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
-        note(t('Nothing leaves this file until then.'))
+        note(t('Nothing leaves this file until you share it.'))
       } else if (resetHere(store)) note(this.resetText(ownCopy(collabOf(doc)!)))
       // (its access was just reset, or offline mode turned off: it joins on its next opening)
       else if (sharingOn(store)) note(t('This workbook is shared, but this window is not connected. Its file connects when it is opened.'))

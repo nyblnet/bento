@@ -25769,8 +25769,10 @@ fails for a new edit or a new field that it does not know.
   The signs are slides'.
 - **Share is called Share, live or not.** That it is live is said by the sign and its colour, and the tooltip (its description for a screen reader).
   dash had the word “Live” there.
-- **Under “Not live”, one text:** what sending the file as it is does, and that nothing leaves it until then; only while nobody has shared it.
+- **Under “Not live”, one text:** what sending the file as it is does, and that nothing leaves it until it is shared; only while nobody has shared it.
 - **On a phone the title comes before the panel's button** (slides): it is under ⋯, so that Save, ⋯ and 80 px of the title fit at 390.
+- **After Keep it the keyboard is where the work is:** on the slide, in the page's title (not on a touch screen, where its keyboard would
+  come up), in the sheet.
 - **One name each, in all three:** “Set a password…” and “Save as new deck… / space… / workbook…”, in the menu, the dialog and the command
   search. slides had Save with password… and Duplicate as new deck…, spaces Encrypt with password… and Duplicate as new space…; the
   search still finds them by those. dash's two are in its search now, and press the menu's own rows.

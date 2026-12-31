@@ -7679,7 +7679,11 @@ export class Editor {
   /** The untouched example is open: say so, with the way to begin with nothing. */
   markExample(): void {
     this.example = true
-    this.start = startLine(() => this.startEmpty(), () => this.closeStart())
+    this.start = startLine(() => this.startEmpty(), () => {
+      this.closeStart()
+      // on to the page (a phone would put its keyboard up)
+      if (!matchMedia('(pointer: coarse)').matches) this.main.querySelector<HTMLElement>('[data-page-title]')?.focus({ preventScroll: true })
+    })
     this.root.append(this.start)
     for (const e of ['doc', 'dirty'] as const) this.store.on(e, () => this.exampleGone())
   }

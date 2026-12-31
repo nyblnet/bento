@@ -181,6 +181,19 @@ try {
       await s.close()
     })
 
+    // Each was red before: the focus was nowhere, and the description said the name is kept.
+    await row('Keep it with the keyboard, and what the menu says of Start empty', async () => {
+      const s = await open(shell), before = await content(s.p)
+      await s.p.locator('[data-start=keep]').focus(); await s.p.keyboard.press('Enter'); await s.p.waitForTimeout(300)
+      const at = await s.p.evaluate((sel) => { const e = document.activeElement; return { in: e !== document.body && !!e.closest(sel), what: `${e.tagName} ${e.className}` } }, { slides: '.ed-stage', spaces: '[data-page-title]', dash: '.dg-table' }[app])
+      ok(at.in, `Keep it: the focus is on the ${{ slides: 'slide', spaces: 'page', dash: 'sheet' }[app]} (${at.what})`)
+      ok(await content(s.p) === before, 'and the example is as it was')
+      await s.p.locator(a.menu).first().click(); await s.p.waitForTimeout(200)
+      const says = await s.p.locator(a.item).last().evaluate((e) => (e.closest('button') ?? e).title)
+      ok(/^Replace every \w+ with one \w+ \w+\. ⌘Z brings everything back\.$/.test(says), `and Start empty says what is true of every document (${says})`)
+      await s.close()
+    })
+
     // Red on the base: three apps, three names for each of these two.
     await row('one name each for a password and for a new file', async () => {
       const fresh = `Save as new ${{ slides: 'deck', spaces: 'space', dash: 'workbook' }[app]}…`, lock = 'Set a password…'
@@ -237,7 +250,7 @@ try {
       const word = await p.locator(a.share).first().evaluate((b) => b.innerText.trim())
       ok(/Share/.test(word), 'the word stays while its list is open')
       const said = await p.evaluate(() => document.querySelector('.ed-share-pop, .sp-people, .dx-share-pop').innerText)
-      ok(said.includes('Sending this file as it is connects nobody. To work together, send a copy from “Invite to edit…”.\n') && said.includes('Nothing leaves this file until then.') && !/start a session/.test(said), 'one text says what holds until it is shared')
+      ok(said.includes('Sending this file as it is connects nobody. To work together, send a copy from “Invite to edit…”.\n') && said.includes('Nothing leaves this file until you share it.') && !/start a session/.test(said), 'one text says what holds until it is shared')
       const list = () => p.locator(a.rows).evaluateAll((bs) => bs.filter((b) => b.offsetWidth).map((b) => [(b.getAttribute('aria-label') || b.querySelector('.ed-mi-name, .dx-mi-name, .sp-paction-name')?.textContent || b.innerText).split('\n')[0].trim(), b.querySelector('svg')?.innerHTML]))
       const l = await list()
       ok(JSON.stringify(l.map((r) => r[0])) === JSON.stringify(a.list), `never shared: ${l.map((r) => r[0]).join(' · ')}`)

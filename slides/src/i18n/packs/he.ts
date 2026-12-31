@@ -741,7 +741,7 @@ export const strings: Catalog = {
   "Add a point on the path; double-click a point to remove it": "מוסיפה נקודה על הנתיב; לחיצה כפולה על נקודה מסירה אותה",
   "Set how fast the element moves through that point": "קובעת באיזו מהירות האובייקט חולף בנקודה הזו",
   "Scroll a point": "גלילה מעל נקודה",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "מחליף את כל השקופיות בשקופית ריקה אחת. ערכת הנושא, השם והמפגש החי של המצגת נשמרים — ⌘Z מבטל.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "מחליף את כל השקופיות בשקופית ריקה אחת. ⌘Z מבטל.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "להחליף את כל השקופיות ({n}) בשקופית ריקה אחת? ⌘Z מבטל את הפעולה.",
   "Languages": "שפות",
   "Available to add": "זמינות להוספה",

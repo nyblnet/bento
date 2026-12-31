@@ -732,7 +732,7 @@ export const strings: Catalog = {
   "Got it": "확인",
   "What’s new →": "새로운 기능 →",
   "Read the release notes for v{v} (opens in a new tab)": "v{v} 릴리스 노트 읽기(새 탭에서 열림)",
-  "Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.": "모든 슬라이드를 빈 슬라이드 하나로 바꿉니다. 프레젠테이션의 테마, 이름, 실시간 세션은 유지됩니다 — ⌘Z로 실행 취소.",
+  "Replace every slide with one blank slide. ⌘Z brings everything back.": "모든 슬라이드를 빈 슬라이드 하나로 바꿉니다. ⌘Z로 실행 취소.",
   "Replace all {n} slides with one blank slide? ⌘Z undoes this.": "{n}개의 슬라이드를 모두 빈 슬라이드 하나로 바꿀까요? ⌘Z로 실행 취소할 수 있습니다.",
   "Languages": "언어",
   "Manage languages…": "언어 관리…",

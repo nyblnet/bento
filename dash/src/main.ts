@@ -2435,7 +2435,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // The line under the untouched example (startline.ts). Changed, shared or
   // saved, it is somebody's workbook.
   if (example) {
-    const line = startLine(startEmpty, () => line.remove())
+    const line = startLine(startEmpty, () => { line.remove(); grid.focusGrid() })
     exampleGone = () => { example = false; line.remove() }
     app.append(line)
     store.on('doc', exampleGone)
