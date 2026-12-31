@@ -25742,3 +25742,11 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 - **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
 
 Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).
+
+## 2026-12-31 · dash: a step is tried on a copy that shares nothing it can change
+
+A step of several edits is first made on a copy of the workbook (`crdt.ts` `local`). The copy had its own sheets, and shared `measures` and
+`views` with the open workbook: the trial took them out there first, and the undo had nothing to bring back. They are its own now
+(`ownLists`). These two were the only ones: every other field at the top is replaced as a whole, and of a sheet `light` copies what an
+edit changes in place. `scripts/test-dash-undo-lists.ts` tries every edit the store knows on every field at the top of a workbook, and
+fails for a new edit or a new field that it does not know.

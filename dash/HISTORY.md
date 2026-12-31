@@ -10,6 +10,8 @@ is in [CHANGELOG.md](CHANGELOG.md).
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Undo brings every measure and view back.** When one step took away several of
+  them, or one of them with other things, those before the last did not come back.
 - **The Save menu shows its words again.** In a window narrower than a very wide
   one its rows were only signs.
 - **What people do at the same moment, or while somebody is away, ends the same for everybody in more cases.** A table that
