@@ -707,8 +707,8 @@ html, body {
 /* the badges on Save are spans too, and have their own rules below */
 .dx-bar.dx-bar-compact .dx-btn-save > .dx-dirty:not([hidden]),
 .dx-bar.dx-bar-compact .dx-btn-save > .dx-wb:not([hidden]) { display: block; }
-/* never inside an open menu: those rows are text */
-.dx-bar.dx-bar-compact .dx-menu .dx-btn > span { display: inline; }
+/* never inside an open menu, Save's own (.dxs-menu) included: those rows are text */
+.dx-bar.dx-bar-compact :is(.dx-menu, .dxs-menu) .dx-btn > span { display: inline; }
 .dx-bar.dx-bar-compact .dx-menu .dx-btn > span.dx-sr-only { display: block; }
 .dx-bar.dx-bar-compact {
   gap: 6px;

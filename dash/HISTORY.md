@@ -10,6 +10,8 @@ is in [CHANGELOG.md](CHANGELOG.md).
 
 The version that came out of watching somebody use 0.2.0.
 
+- **The Save menu shows its words again.** In a window narrower than a very wide
+  one its rows were only signs.
 - **What people do at the same moment, or while somebody is away, ends the same for everybody in more cases.** A table that
   was deleted and brought back could have its columns in another order for who had been away, or lack
   something typed into it. When two people each deleted one of the last two tabs, copies could show

@@ -117,6 +117,8 @@ console.log('\nthe Save ▾ menu')
   const tall = rows.filter((r) => r.h > 34 || r.small || r.shownText.length > 1)
   ok(tall.length === 0, `every row is ONE line (≤34px, one visible run of text)${tall.length ? ` — two-line: ${tall.map((r) => `${r.name} ${Math.round(r.h)}px`).join(', ')}` : ''}`)
   ok(rows.every((r) => r.icon), 'every row has an icon')
+  // (seen, not only there: the compact bar hides its buttons' labels, and hid these rows' too)
+  ok(rows.every((r) => r.shownText[0] === r.name), `every row SHOWS its name (${rows.filter((r) => r.shownText[0] !== r.name).map((r) => r.name).join(', ') || 'all'})`)
   ok(rows.filter((r) => r.name !== 'Save').every((r) => r.tip.length > 10), 'every row\'s description is its TOOLTIP')
   for (const want of ['Version history…', 'Copy document JSON', 'Replace from JSON…', 'Start from scratch…']) {
     ok(rows.some((r) => r.name === want), `"${want}" is in Save ▾, as in slides`)
