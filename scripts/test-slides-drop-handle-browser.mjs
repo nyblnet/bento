@@ -237,9 +237,9 @@ try {
     await w.edit('My talk'); await w.auto(); await w.edit('My talk 2'); await w.save()
     ok(await kept() && await w.title('mine.bento.html') === 'My talk 2' && (await w.t()).picks.length === picks.length, 'and both go on there without asking again')
   })
-  await row('Duplicate as new deck under a host', { holdA: false, init: host }, async (w) => {
+  await row('Save as new deck under a host', { holdA: false, init: host }, async (w) => {
     await openOwn(w, 'A.bento.html', 'Deck A')
-    await w.menu('Duplicate as new deck')
+    await w.menu('Save as new deck')
     await w.edit('New deck'); await w.auto(); await w.save()
     ok(await w.title('own.bento.html') === 'Deck A', `with the dialog cancelled, neither save goes into the old file (${await w.title('own.bento.html')})`)
     // the phone apps show their dialog at the first WRITE: cancelled there, the
@@ -288,7 +288,7 @@ try {
   } }, async (w) => {
     const { p } = w
     await p.evaluate(() => document.querySelector('.ed-split-caret').click())
-    await p.evaluate(() => [...document.querySelectorAll('.ed-save-menu .ed-btn')].find((b) => b.textContent.startsWith('Save with password')).click())
+    await p.evaluate(() => [...document.querySelectorAll('.ed-save-menu .ed-btn')].find((b) => b.textContent.startsWith('Set a password')).click())
     await p.locator('.pw1').fill('pw'); await p.locator('.pw2').fill('pw'); await p.locator('.ed-pwdialog .ok').click()
     await p.waitForTimeout(1200)
     await p.evaluate(() => { let go; window.__t.gate = new Promise((r) => { go = r }); window.__t.go = go; window.__t.writes.length = 0 })
@@ -449,7 +449,7 @@ try {
     await row(`${way}, after an edit, while the first deck’s recovery copy is still being read`, { holdA: false, init: copies }, async (w) => {
       await openA(w, 'late')
       await w.edit('Deck A, just now')
-      if (way === 'drop') { await w.auto(); await w.drop('B.bento.html', 'Deck B', 'refused') } else await w.menu('Duplicate as new deck')
+      if (way === 'drop') { await w.auto(); await w.drop('B.bento.html', 'Deck B', 'refused') } else await w.menu('Save as new deck')
       await w.p.evaluate(() => window.__store.release()); await w.p.waitForTimeout(1200)
       ok(await copyOf(w, 'rig-A.bento.html') === 'Recovered work' && await offers(w) === 0, `nobody has seen it, so it stays (${await copyOf(w, 'rig-A.bento.html')})`)
     })
@@ -485,17 +485,17 @@ try {
   await row('Duplicate, and the recovery copy of the original', { holdA: false, init: copies }, async (w) => {
     await openA(w, 'down'); await w.p.waitForTimeout(2700)
     await w.p.evaluate(() => window.__store.release()); await w.p.waitForTimeout(1500)
-    await w.edit('Deck A, just now'); await w.menu('Duplicate as new deck'); await w.auto()
+    await w.edit('Deck A, just now'); await w.menu('Save as new deck'); await w.auto()
     ok(await copyOf(w, 'rig-A.bento.html') === 'Recovered work' && await offers(w) === 0, `one that could not be read stays for the original, and is not offered in the duplicate (${await copyOf(w, 'rig-A.bento.html')})`)
     await w.p.evaluate(() => { sessionStorage.store = 'up' }); await w.p.goto(ORIGIN + '/own')
     await w.p.locator('.ed-recover button', { hasText: /^Restore/ }).waitFor({ timeout: 8000 })
     ok(true, 'the original offers it when it is opened again')
     // the ordinary way, and one that is refused
-    await w.edit('Deck A, now'); await w.menu('Duplicate as new deck')
+    await w.edit('Deck A, now'); await w.menu('Save as new deck')
     ok(await copyOf(w, 'rig-A.bento.html') === 'Deck A, now', `one written at Duplicate holds the edit made just before (${await copyOf(w, 'rig-A.bento.html')})`)
     await w.p.goto(ORIGIN + '/own'); await w.p.waitForTimeout(1200)
     await w.p.evaluate(() => { window.__tooLarge = true })
-    await w.edit('Deck A, large'); await w.menu('Duplicate as new deck')
+    await w.edit('Deck A, large'); await w.menu('Save as new deck')
     const at = await notice(w); await w.auto(); const later = await notice(w)
     ok(at === '' && NO_COPY.test(later) && !IN_FILE.test(later), `refused: nothing is said about the original, and the duplicate is told to save its file (${JSON.stringify([at, later])})`)
   })
@@ -514,9 +514,9 @@ try {
     ok(await w.title('B.bento.html') === 'Deck B', `it cannot put a version of A into B's file (${await w.title('B.bento.html')})`)
   })
 
-  await row('Duplicate as new deck', {}, async (w) => {
+  await row('Save as new deck', {}, async (w) => {
     const { p } = w
-    const dup = () => w.menu('Duplicate as new deck')
+    const dup = () => w.menu('Save as new deck')
     const idA = (await w.doc('A.bento.html')).docId
     await w.edit('Deck A, just now')
     await dup() // the dialog is cancelled

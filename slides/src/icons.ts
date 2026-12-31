@@ -181,6 +181,7 @@ export const ICONS = {
   /** Help: a question in a circle */
   helpCircle: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.2-2.4 3.7"/><path d="M12 17h.01"/>'),
   /** Document properties: a page with lines */
+  blank: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
   docInfo: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>'),
   dirUp: svg('<path d="M12 19V5m-6 6 6-6 6 6"/>'),
   dirDown: svg('<path d="M12 5v14m-6-6 6 6 6-6"/>'),

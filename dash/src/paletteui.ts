@@ -30,7 +30,7 @@ export interface PaletteHost {
   /** the verbs main.ts owns, each a call to what the menu item calls */
   hooks: Record<HookId, () => void>
   /** why a hook cannot run right now — '' (or absent) when it can */
-  can?: Partial<Record<HookId, () => string>>
+  can?: Partial<Record<HookId, () => string | null>>
   /** put focus on the grid's cursor cell */
   focusGrid: () => void
 }
@@ -67,7 +67,10 @@ export function installPalette(host: PaletteHost): { open: () => void } {
     }
     if (c.write && host.readOnly()) return t('This workbook is open read-only, so its sheets cannot be changed.')
     if (c.table && host.kind() !== 'table') return t('This action needs a dataset sheet, and the sheet on screen is not one.')
-    if ('hook' in r) return host.can?.[r.hook]?.() ?? ''
+    if ('hook' in r) {
+      const can = host.can?.[r.hook]
+      return can ? can() : ''
+    }
     return ''
   }
 

@@ -985,7 +985,7 @@ if (CHROMIUM) {
     if (fr) {
       set = await (async () => {
         await fr.click('.ed-split-caret', { timeout: 10000 })
-        await fr.getByText('Save with password', { exact: false }).first().click({ timeout: 10000 })
+        await fr.getByText(/Set a password|Save with password/).first().click({ timeout: 10000 })
         await fr.fill('.ed-pwdialog .pw1', PASSWORD, { timeout: 10000 })
         await fr.fill('.ed-pwdialog .pw2', PASSWORD)
         await fr.click('.ed-pwdialog .ok')

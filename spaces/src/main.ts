@@ -111,7 +111,7 @@ if (envelope) {
     // first ⌘S makes permanent.
     const doc = starterDoc()
     doc.docId = uid('doc')
-    boot(doc, [], undefined, false, [], madeHere(doc.docId))
+    boot(doc, [], undefined, false, [], madeHere(doc.docId), true)
   } else {
     // MOUNTED, though refused — the same reason as `locked` above: without it
     // the loader reads "no app", runs the app again on every path (one refusal
@@ -248,7 +248,7 @@ function gate(title: string, body: string, actions: Array<[string, () => void]>)
   document.body.append(wrap)
 }
 
-function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version', template = false, left: Left[] = [], earlier: string[] = []): void {
+function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version', template = false, left: Left[] = [], earlier: string[] = [], example = false): void {
   setTabTitle(doc.title)
   document.getElementById('bento-splash')?.remove()
 
@@ -295,6 +295,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   // wrote down: "A space does not phone home when it is opened".
   const session = new SyncSession(store)
   editor.connectSync(session)
+  if (example) editor.markExample()
   // The recovery copy holds no keys. A space gets its own at its first share, so until
   // it is saved this tab may be the only one that has them.
   let savedRoom = store.doc.collab?.room
@@ -474,6 +475,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
       return
     }
     if (out.kind !== 'written') { editor.status(''); return }
+    editor.exampleGone()
     // A SAVE IS THE MOMENT WORTH KEEPING. The throttle below catches long
     // editing runs, but the point somebody chose to write the file is the
     // point they would most want back, so it is never throttled away. The
