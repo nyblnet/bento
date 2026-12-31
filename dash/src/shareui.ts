@@ -29,7 +29,7 @@ import { t } from './i18n.ts'
 import { ICONS, menuLabel } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession, Peer } from './sync/session.ts'
-import { sharingOn, onlineTransport, resetHere, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
+import { sharingOn, neverShared, onlineTransport, resetHere, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
 import { ownCopy } from './sync/keys.ts'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
@@ -137,12 +137,13 @@ export class ShareUi {
     const on = st === 'live' || st === 'viewer'
     b.classList.toggle('dx-share-live', on)
     b.classList.toggle('dx-share-wait', st === 'connecting')
-    // THE WORD IS THE STATE, at every width — never a dot on its own.
+    // The word is what the button does, as in slides and spaces. That it is live
+    // is said by the sign and its colour, the tooltip and the name.
     const lab = b.querySelector('.dx-share-lab')!
-    lab.textContent = st === 'live' || st === 'connecting' || st === 'viewer' ? t('Live') : t('Share')
+    lab.textContent = t('Share')
     b.querySelector('.dx-share-n')!.textContent = n > 0 ? String(n) : ''
     b.title = this.buttonTitle(st, n)
-    b.setAttribute('aria-label', `${lab.textContent} — ${b.title}`)
+    b.setAttribute('aria-label', b.title.startsWith(lab.textContent) ? b.title : `${lab.textContent} — ${b.title}`)
   }
 
   private buttonTitle(st: ShareState, n: number): string {
@@ -300,28 +301,28 @@ export class ShareUi {
       return
     }
     if (st === 'off') {
-      pop.append(el('div', 'dx-pnote', peers.length
-        ? t('These windows are on this computer. Start a session to work with someone elsewhere.')
-        // Only true of a workbook that is not shared. One that is (its access
-        // was just reset, or offline mode turned off) joins on its next opening.
-        : resetHere(this.host.store) ? this.resetText(ownCopy(collabOf(this.host.store.doc)!))
-        : sharingOn(this.host.store)
-          ? t('This workbook is shared, but this window is not connected. Its file connects when it is opened.')
-          : t('Nothing leaves this file until you start a session.')))
+      const note = (text: string): void => { pop.append(el('div', 'dx-pnote', text)) }
+      if (neverShared(store)) { // the words of slides and spaces
+        note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+        note(t('Nothing leaves this file until you share it.'))
+      } else if (resetHere(store)) note(this.resetText(ownCopy(collabOf(doc)!)))
+      // (its access was just reset, or offline mode turned off: it joins on its next opening)
+      else if (sharingOn(store)) note(t('This workbook is shared, but this window is not connected. Its file connects when it is opened.'))
     }
 
     pop.append(el('div', 'dx-share-label', t('Share a copy')))
-    pop.append(readingAct())
-    pop.append(this.action(ICONS.people, t('Invite to edit…'),
+    // the order and the signs are the suite's (slides, spaces, dash)
+    pop.append(this.action(ICONS.share, t('Invite to edit…'),
       t('Saves a copy to send. Whoever opens it edits this workbook live with you (end-to-end encrypted); you stay the owner and can remove them from the People list.'),
       () => { this.close(); void this.host.shareCopy('invite') }, 'invite'))
     pop.append(this.action(ICONS.eye, t('View-only copy…'),
       t('A live viewer: follows every edit as it happens but can never change this workbook — the relay enforces it.'),
       () => { this.close(); void this.host.shareCopy('viewonly') }, 'viewonly'))
+    pop.append(readingAct())
 
     pop.append(el('div', 'dx-menu-sep'))
     if (st === 'off') {
-      pop.append(this.action(ICONS.broadcast, t('Go live'),
+      pop.append(this.action(ICONS.live, t('Go live'),
         t('Connect to the live session without saving a new copy. Copies shared from this menu meet you there.'), () => {
           this.close()
           this.goLiveNow()
@@ -336,8 +337,8 @@ export class ShareUi {
     }
     // Quiet at the bottom, because it is the nuclear option: every copy already
     // sent stops syncing for good. Remove (above) is the scalpel.
-    if (iAmOwner) {
-      const reset = this.action(ICONS.lock, t('Reset access…'),
+    if (iAmOwner && !neverShared(store)) { // nobody has a copy to cut off before that
+      const reset = this.action(ICONS.key, t('Reset access…'),
         t('Mints brand-new keys. Every previously sent copy stops syncing for good; share fresh copies afterwards.'),
         () => {
           if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return

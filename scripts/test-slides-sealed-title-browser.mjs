@@ -67,7 +67,7 @@ async function openSpeaker(p) {
 }
 const encryptDialog = async (p) => {
   await p.locator('.ed-split-caret').click()
-  await p.locator('.ed-save-menu').getByText('Save with password…', { exact: true }).click()
+  await p.locator('.ed-save-menu').getByText('Set a password…', { exact: true }).click()
   await p.locator('dialog.ed-pwdialog .pw1').fill(PASS)
   await p.locator('dialog.ed-pwdialog .pw2').fill(PASS)
 }
