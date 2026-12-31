@@ -22,7 +22,8 @@ export interface Line { html: string; toks: ReadonlyArray<{ id: string; t: strin
 export interface LettersView {
   /** the letters of a line, once somebody typed in it */
   toks(id: string): Line['toks'] | undefined
-  text(id: string): string | undefined
+  /** `parked`: also of one the engine keeps while its page is deleted: nothing that is written there goes out */
+  text(id: string, parked?: boolean): string | undefined
   /** when the line was put in, and since when its letters count: another, and those before are void */
   born(id: string): { line: string; letters: string }
   /** the change from `before` to `after` made in `mine` (the app's own undo needs the same) */
@@ -108,7 +109,7 @@ export class OwnLetters {
   constructor(view: LettersView, actor: string, saved: unknown, other = false, now = Date.now()) {
     this.view = view; this.actor = actor
     const { names, lines } = (saved && typeof saved === 'object' ? saved : {}) as { names?: unknown; lines?: unknown }
-    if (Array.isArray(lines)) for (const id of lines.slice(-MOST)) { const html = typeof id === 'string' ? view.text(id) : undefined; if (html) this.own.set(id, { html, toks: [], born: { line: '', letters: '' }, whole: true }) }
+    if (Array.isArray(lines)) for (const id of lines.slice(-MOST)) { const html = typeof id === 'string' ? view.text(id, true) : undefined; if (html) this.own.set(id, { html, toks: [], born: { line: '', letters: '' }, whole: true }) }
     if (Array.isArray(names)) for (const x of names.slice(-NAMES)) if (Array.isArray(x) && typeof x[0] === 'string' && /^[\w-]{1,40}$/.test(x[0]) && typeof x[1] === 'number' && x[1] <= now && now - x[1] < KEEP_MS) { this.names.set(x[0], x[1]); if (other || x[2]) this.others.add(x[0]) }
     this.names.delete(actor)
   }
@@ -121,7 +122,7 @@ export class OwnLetters {
   /** For the person's own file. `wrote`: they did, in this window. */
   save(wrote: boolean, now = Date.now()): { names?: Array<[string, number, 1?]>; lines?: string[] } {
     const names = [...[...this.names].filter(([, t]) => now - t < KEEP_MS).map(([a, t]): [string, number, 1?] => (this.others.has(a) ? [a, t, 1] : [a, t])), ...(wrote ? [[this.actor, now] as [string, number]] : [])].slice(-NAMES)
-    const lines = [...this.own.keys()].filter((id) => this.view.text(id) !== undefined && this.has(this.line(id))).slice(-MOST)
+    const lines = [...this.own.keys()].filter((id) => { const html = this.view.text(id, true); return html !== undefined && this.has(this.line(id, html)) }).slice(-MOST)
     return { ...(names.length && { names }), ...(lines.length && { lines }) }
   }
   /** those names, the present one last */

@@ -25759,11 +25759,18 @@ everything after each act, that was so in 6% and 24% of 4,000 random lives with 
   only if they had seen what I wrote over. "a", then Cem's "open", then "a" again by me: whoever never heard of "open" has the first "a", and mine was gone without a word.
 - **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
   mine, and may have taken in what a third person wrote.
+- **What the engine keeps of a deleted page is in no document,** so nothing is put back there; it is looked at when the page is back. Words and letters went into it, no edit said so, and two copies stayed different
+  under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that the document has said by an edit?
+- **A mark is this person's own whatever name it was made under.** The file keeps the names of 60 windows and marks for a year.
+- **In the note of a table each stamp stands once.** Where a table has more than there is room for, its words come first, then what was cleared, the newest of each; it was all or nothing.
 - **Tried and taken out:** "whoever has a value has all that stands in it, and lacks on purpose what does not" (a row somebody never heard of came back for good), and
   "whoever had seen it once has seen it later as well" (a word lost in one of 400 lives).
+- **Tried and taken out as well:** where a copy cannot say whether somebody has a text from before or from its person, it says the value once more on what stands. At once or three seconds later: it can cross with what
+  another puts in again, and then a word goes without a notice. So, **known:** "Open", then "Done" by Ann, then "Open" again by Cem, while Bob was away and wrote more often in another cell: if somebody then types
+  "Done" once more in that cell with everybody there, Cem's copy can put "Open" back, or Cem is told for nothing. The next write stands.
 - **Known, as before:** the same few values going back and forth between people who are away (one of 150 lives); and an undo that reaches past a page that was put back in between can
   double letters in a line, or take somebody else's out (about one of 700 lives in which pages are put back all the time and everybody greets everybody after each act).
 
 Guarded by `scripts/test-ownwords.ts` (the lives in which everybody hears everything: nobody undoes what was just done, nobody is told, nothing is
-missing; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
+missing; lives with pages deleted and put back, and with more than 60 windows; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
 `scripts/test-spaces-typed-stands-browser.mjs`.

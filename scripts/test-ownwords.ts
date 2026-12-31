@@ -40,8 +40,9 @@ const base = (k: number): any => ({
 })
 
 /** `calm`: everybody hears everything after each act. Then nothing can go, nobody undoes what somebody just did, and there is
- *  nothing to tell anybody. */
-export function life(seed: number, people = 2 + (seed % 3), calm = false): { put: number; wrong: string[]; again: number; split: number; told: number; notes: number; idle: number; needless: number; back: number; words: number; story: string[]; edits: number; frames: number } {
+ *  nothing to tell anybody. `pages`: pages and blocks are deleted and put back all the time. `windows`: one person opens the file more
+ *  often than it keeps names. */
+export function life(seed: number, people = 2 + (seed % 3), calm = false, way: 'pages' | 'windows' | '' = ''): { put: number; wrong: string[]; again: number; split: number; told: number; notes: number; idle: number; needless: number; back: number; words: number; story: string[]; edits: number; frames: number } {
   let s = (seed * 7919 + 11) & 0x7fffffff, next = 0, ids = 0
   const rnd = (n: number): number => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 8) % n }
   const pick = <T>(l: T[]): T => l[rnd(l.length)], alone = ALONE || (!PARTS && !(seed & 2)), S = alone ? '' : ' ', one = words(alone, rnd), word = (of?: string, longer?: boolean): string => { next++; return one(of, longer) }, story: string[] = [], rec = new Record(), net = new Net()
@@ -100,13 +101,30 @@ export function life(seed: number, people = 2 + (seed % 3), calm = false): { put
     // the session sends after 90 ms: words typed one after the other may go together, an undo and what comes after it by hand do not
     if (k >= 34 || line?.length || rnd(4)) p.session.flush()
     soon()
+    if (k >= 34) p.check('after an act')
     rec.after(p, before, undo, what)
     story.push(`${p.name}${p.away ? ' (away)' : ''} ${what}`)
   }
   const n = 14 + rnd(26), wrongly: string[] = []
   for (let i = 0; i < n; i++) {
     const p = pick(net.people), k = rnd(100)
-    if (calm) {
+    if (way === 'windows' && i === 6) for (let k = 0; k < 64; k++) { // short ones, with a word or nothing written in each
+      const q = net.people[0], f = noted(q.file()); if (q.away) net.back(q); q.close(); q.open(f); q.me().session.hello()
+      if (k % 3) { const d = q.doc, pg = d.pages.find((x: any) => x.id === 'p1'); q.me().store.commit(() => { pg.title = `Other ${k}` }, { scope: 'doc' }); q.session.flush(); soon() }
+      net.hear(rnd)
+    }
+    if (way === 'pages' && k < 14) {
+      const st = p.me().store, before = wordsIn(p.doc), pg = p.doc.pages.find((x: any) => x.id === 'p0'), one = rnd(5), b = pg?.blocks.find((x: any) => x.id === ['tb', 'im', 'pr'][rnd(3)])
+      let what = ''
+      const later = (): void => { if (rnd(3)) { if (calm) { net.hear(rnd); soon() } else for (let i = rnd(6); i > 0; i--) net.step(rnd); p.me().store.undo(); p.session.flush(); what += ', and takes it back' } }
+      p.session.flush()
+      if (one < 2 && pg) { st.commit(() => { p.doc.pages = p.doc.pages.filter((x: any) => x.id !== 'p0') }, { scope: 'doc' }); p.session.flush(); what = 'deletes the page'; later() }
+      else if (one < 4 && b) { st.goToPage('p0'); st.commit(() => { pg.blocks = pg.blocks.filter((x: any) => x !== b) }, { scope: 'page' }); p.session.flush(); what = `deletes ${b.id}`; later() }
+      else { if (rnd(3)) st.undo(); else st.redo(); p.session.flush(); what = 'undo or redo' }
+      soon(); rec.after(p, before, !what.startsWith('deletes'), what); story.push(`${p.name}${p.away ? ' (away)' : ''} ${what}`)
+      if (calm) net.hear(rnd)
+    }
+    else if (calm) {
       if (k < 80) {
         act(p); p.session.flush(); soon()
         const did = p.body()
@@ -131,6 +149,7 @@ export function life(seed: number, people = 2 + (seed % 3), calm = false): { put
   const bodies = new Set(net.people.map((p) => p.body()))
   if (bodies.size > 1) wrong.push('the copies differ')
   if (errors.length) wrong.push(`inside: ${errors.splice(0)[0]}`)
+  for (const x of net.people) if (x.unsent.length) wrong.push(`unsent: ${x.unsent[0]}`)
   const end = rec.end(net.people), notes = net.people.reduce((n, p) => n + p.told.length, 0)
   // "you had written": only to whoever wrote it, and in the browser they wrote it in
   for (const x of net.people) for (const l of x.told) if (l.k && !l.other) { const w = find(String(l.mine)); if (w.length && !w.some((y) => rec.wrote(y, x.name) && rec.place.get(y) === l.in)) wrong.push(`${x.name} is told that they wrote ${w}`) }
@@ -253,6 +272,11 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
     ok(!told.length, `…nobody is told of anything (${told.length} lives)${some(told)}`)
     ok(!lost.length, `…nothing is missing, and the copies are the same (${lost.length})${some(lost)}`)
     ok(other.length <= 1 + LIVES / 300, `…an undo past a page that was put back takes letters out, or doubles them, seldom (${other.length})${some(other)}`)
+  }
+  for (const [way, say] of [['pages', 'pages and blocks are deleted and put back all the time'], ['windows', 'one person has opened the file 64 times and more']] as const) for (const calm of [false, true]) {
+    const wrong: string[] = [], told: number[] = [], N = Math.ceil(LIVES / (way === 'pages' ? 4 : 10))
+    for (let i = 0; i < N; i++) { const n = FROM + i, r = life(n, PEOPLE || undefined, calm, way); if (calm && r.notes) told.push(n); for (const w of r.wrong) if (!/took out|there twice/.test(w)) wrong.push(`${n}: ${w}`) }
+    ok(wrong.length <= (calm ? 0 : 1 + N / 500) && !wrong.some((w) => /differ|unsent|rest|inside/.test(w)) && !told.length, `${N} lives in which ${say}${calm ? ', and everybody hears everything after each act' : ''}: the copies are the same, no page has anything it did not send, no word goes untold${calm ? ', nothing is undone, nobody is told' : ''} (${wrong.length + told.length})${[...wrong, ...told].slice(0, 3).map((w) => `\n      ${w}`).join('')}`)
   }
   const bad: string[] = [], kinds = new Map<string, number>()
   let again = 0, split = 0, put = 0, told = 0, idle = 0, needless = 0, back = 0, words = 0, most = 0

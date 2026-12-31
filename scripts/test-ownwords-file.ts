@@ -484,6 +484,31 @@ console.log('\nshe opens her file again, and what others had seen before them is
     const word = await cross((p) => cell(p, 0, 0, 'open'), (p) => cell(p, 0, 0, 'a'), his)
     ok(alike(word.net) && (grid(word.bob)[0][0] === 'a' || word.ann.told.length > 0), `she types again what stood there before Cem wrote, and Bob had only that${name}: hers stands, or she is told (${J([grid(word.bob)[0][0], word.ann.told.map((l) => l.mine)])})`)
   }
+  for (const what of ['cell', 'row']) { // the file keeps the names of 60 windows; what was written before those is hers all the same
+    const { net, ann, bob } = two(base([['Name', 'Day'], ['', ''], ['', '']]))
+    if (what === 'cell') { cell(ann, 1, 0, 'Anna'); cell(ann, 2, 1, 'Monday') } else { step(ann, (t) => { t.push(['Anna', '']) }); cell(ann, 1, 1, 'Monday') }
+    await settle(net)
+    for (let i = 0; i < 62; i++) { again(ann); act(ann, () => { page(ann).blocks[0].html = `day ${i}` }); net.settle(first) }
+    again(ann); await settle(net)
+    step(bob, (t) => { const at = t.findIndex((r) => r[0] === 'Anna'); if (what === 'cell') t[at][0] = ''; else t.splice(at, 1) }); await settle(net)
+    ok(!J(grid(ann)).includes('Anna') && alike(net) && quiet(net), `her file opened 62 times since, and he ${what === 'cell' ? 'empties a cell' : 'deletes a row'} of hers that he had seen: it stands, and nobody is told`)
+  }
+  for (const [n, k] of [[390, 4], [450, 6]] as const) { // a table whose note is large, or larger than there is room for
+    const { net, ann, bob } = two(base(Array.from({ length: n }, () => Array.from({ length: k }, () => ''))))
+    step(bob, (t) => { t.forEach((r, i) => { for (let c = 0; c < k - 1; c++) r[c] = `v${i} ${c}` }) }); await settle(net); net.leave(ann)
+    step(ann, (t) => { for (const r of t) for (let c = 1; c < k - 1; c++) r[c] = '' }); cell(ann, 0, k - 1, 'HERS')
+    const f = ann.file(); again(ann, f); for (let i = 0; i < 9; i++) cell(bob, 5, k - 1, `Bob${i}`)
+    await meet(net)
+    const g = grid(bob), size = J(f.collab.own?.marks ?? '').length
+    ok(g.flat().includes('HERS') && alike(net) && size < 66_000 && (n > 400 || g.every((r) => !r[1])), `${n} x ${k} cells, most of them cleared by her, one word typed, closed and opened: her word is there${n > 400 ? ', and as many of the cleared ones as there was room for' : ', and what she cleared is'} (${size} characters, ${g.filter((r) => r[1]).length} rows filled again)`)
+  }
+  { // what is kept of a page that is deleted is in no document: nothing goes in there, and it is looked at when the page is back
+    const { net, ann, bob, cem } = three()
+    net.leave(ann); cell(ann, 0, 0, 'ANN'); net.leave(bob); act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') })
+    for (const w of ['1', '2', '3', 'BOB']) cell(bob, 1, 1, w)
+    await meet(net); cem.me().store.undo(); cem.session.flush(); soon(); await settle(net)
+    ok(alike(net) && net.people.every((p) => !p.unsent.length), `two write in a table while its page is deleted, and it is taken back: the copies are the same, and nothing is there that was not sent (${J(net.people.map((p) => page(p) && grid(p).flat()))})`)
+  }
   { // both wrote the same, and Bob changes his without having heard what came after
     const { net, ann, bob, cem } = three()
     net.leave(bob); net.leave(ann); cell(ann, 0, 0, 'yes'); cell(bob, 1, 1, 'x'); cell(bob, 0, 0, 'yes'); await meet(net)
