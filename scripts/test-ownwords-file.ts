@@ -196,6 +196,16 @@ console.log('\nwritten, and taken back\n')
     await meet(net)
     ok(grid(bob)[5][1] === 'WORD 5' && ann.told.length === 1 && alike(net), `760 words in one table and 380 cells taken back in another: the words are in the note (${J(f.collab.own.marks).length} characters)`)
   }
+  {
+    // more words than half the note holds, in another table: one slip taken back is still in it
+    const d = base([['Rent', '100', ''], ['Food', '50', '']]); d.pages[0].blocks.push({ id: 't2', type: 'table', rows: Array.from({ length: 450 }, (_, i) => [`r${i}`, 'x', 'x']), html: '' })
+    const { net, ann, bob } = two(d)
+    ann.me().store.goToPage('p0'); const b = ann.doc.pages[0].blocks.find((x: any) => x.id === 't2'), t = tableOf(b); t.rows.forEach((r: string[], i: number) => { r[1] = `w${i}`; r[2] = `m${i}` }); ann.store.commit(() => writeTable(b, t), { scope: 'page' }); ann.session.flush(); soon()
+    net.settle(first); cell(ann, 0, 1, '200'); net.settle(first); net.leave(bob); cell(ann, 0, 1, '100')
+    const f = ann.file(); ann.close(); ann.open(f); for (const x of ['a', 'b', 'c', 'd', 'e']) step(bob, (l) => { l.push([x, '', '']) })
+    await meet(net)
+    ok(grid(bob)[0][1] === '100' && alike(net), `a slip taken back, beside 900 words in another table: it stays so (${J(f.collab.own.marks).length} characters)`)
+  }
   for (const [a, b] of [['5', '15'], ['Ann', 'Annex'], ['Ann', 'Bea']]) for (const state of [false, true]) {
     const { net, ann, bob } = two(base([['No', 'Note', 'State'], ['8', 'y', 'done'], state && a === '5' ? ['2026-01-05', '', a] : [a, '', 'open']]))
     net.leave(bob); cell(bob, 2, 1, 'HIS'); step(ann, (t) => { t.splice(2, 1) }); step(ann, (t) => { t.push(state && a === '5' ? ['2026-01-05', '', b] : [b, '', 'open']) })
@@ -226,6 +236,31 @@ console.log('\na line typed in, deleted and put back, and typed in again\n')
     net.leave(cem); for (let i = 0; i < 6; i++) again(bob)
     net.back(bob); net.settle(first)
     ok(line(ann).html === 'Buy bread ' && told.join().trim() === 'apples', `she typed “apples”, he “and milk”, and both are gone: she is told of hers and not of his (${J(told)})`)
+  }
+  {
+    // what she typed is a sign, or a few letters in a word: Cem puts the line back with it, and then Bob, who was away, without
+    const scene = (start: string, f: (w: { net: Net; ann: Person; bob: Person; cem: Person; type: (p: Person, f: (h: string) => string) => void; again: (p: Person) => void }) => void): { html: string; told: string[] } => {
+      const d = base(); d.pages[0].blocks[0].html = start
+      const net = new Net(), [ann, bob, cem] = net.people = ['Ann', 'Bob', 'Cem'].map((x) => new Person(net, x, d)), told: string[] = [], line = (p: Person): any => p.doc.pages[0].blocks.find((b: any) => b.id === 'b1')
+      const act = (p: Person, g: () => void): void => { p.me().store.goToPage('p0'); p.store.commit(g, { scope: 'page' }); p.session.flush(); soon() }
+      const again = (p: Person): void => { act(p, () => { p.doc.pages[0].blocks = p.doc.pages[0].blocks.filter((b: any) => b.id !== 'b1') }); p.me().store.undo(); soon() }
+      net.settle(first); ann.session.onLettersLost = (l: any[]) => { for (const m of l) told.push(...wordsOf(m.letters)) }
+      net.leave(bob); f({ net, ann, bob, cem, type: (p, g) => act(p, () => { line(p).html = g(line(p).html) }), again }); net.settle(first)
+      net.leave(ann); net.leave(cem); for (let i = 0; i < 9; i++) again(bob)
+      net.back(bob); net.back(ann); net.settle(first); net.back(cem); net.settle(first)
+      return { html: line(ann).html, told }
+    }
+    for (const [was, is] of [['15', '1.5'], ['1000', '10.00'], ['5', '-5'], ['5', '5%'], ['done', 'done?'], ['a b', 'a, b'], ['12', '1 2']]) {
+      const r = scene(`Pay ${was} now `, ({ net, ann, cem, type, again }) => { type(ann, (h) => h.replace(was, is)); net.settle(first); again(cem) })
+      ok(r.html === `Pay ${is} now ` || r.told.length > 0, `“${was}” made “${is}”, and the line put back by two: “${r.html.trim()}” ${J(r.told)}`)
+    }
+    const r = scene('Buy bread ', ({ net, ann, cem, type, again }) => {
+      type(ann, (h) => `${h}apples `); net.settle(first); net.leave(cem); type(cem, (h) => `and 1 loaf ${h}`); again(cem); net.back(cem); net.settle(first)
+      type(ann, (h) => h.replace('1 loaf', '17 loaf')); net.settle(first); again(cem)
+    })
+    ok(['17', 'apples'].every((w) => r.html.includes(w) || r.told.join(' ').includes(w)), `letters she typed in a word of a line Cem had brought: there, or told (“${r.html.trim()}” ${J(r.told)})`)
+    const q = scene('We need 1 loaf ', ({ net, ann, cem, type, again }) => { net.leave(cem); type(ann, (h) => h.replace('1', '17')); type(cem, (h) => h.replace('1', '15')); again(cem); net.back(cem) })
+    ok(q.html.includes('17') || q.told.join(' ').includes('7'), `two typed in one word: there, or told (“${q.html.trim()}” ${J(q.told)})`)
   }
   // Cem puts the same line back at the same time, and Ada types in his: which of the two lines stands is by their texts, so ten of them
   const said: string[][] = []

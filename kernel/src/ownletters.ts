@@ -63,23 +63,32 @@ export function lacksMine(line: Line, me: (a: string) => boolean, text: string):
 export interface Missing { node: string; html: string; letters: Array<{ t: string; mine: boolean }> }
 
 /** Which letter of the line each of `now` still is, by its name; '' for one it did not have. */
-function kept(l: Line, now: readonly string[]): string[] {
-  const had = l.toks.filter((k) => !k.d), ids = Array<string>(now.length).fill('')
-  matchTokens(now, had.map((k) => k.t)).forEach((to, i) => { if (to >= 0) ids[i] = had[to].id })
-  return ids
+const kept = (l: Line, now: readonly string[]): string[] => named(l, matchTokens(now, l.toks.flatMap((k) => (k.d ? [] : [k.t]))))
+function named(l: Line, at: Int32Array): string[] {
+  const had = l.toks.filter((k) => !k.d)
+  return [...at].map((to) => (to >= 0 ? had[to].id : ''))
 }
 
-/** …and of a word only if it is that word in both: the "a" of "apples" is not the one of "and". */
-function wordwise(l: Line, now: readonly string[], ids: string[]): string[] {
-  const had = l.toks.filter((k) => !k.d), at = new Map(had.map((k, i) => [k.id, i]))
-  for (let i = 0, j; i < now.length; i = j) {
-    for (j = i + 1; inWord(now[i]) && inWord(now[j]); j++);
+/** …where the line is another's: a letter they have as well is not mine for that. Of a word it has to be the same word, written on
+ *  or shortened: more than half of it is there. A sign or a space has to stand at a letter it stood at. */
+function wordwise(l: Line, now: readonly string[]): string[] {
+  const had = l.toks.flatMap((k) => (k.d ? [] : [k.t])), at = matchTokens(now, had), space = (t: string | undefined): boolean => t === undefined || /^(?:\s|&nbsp;)$/.test(t)
+  const word = (l: readonly string[], i: number): [number, number] => { let a = i, z = i + 1; while (inWord(l[a - 1])) a--; while (inWord(l[z])) z++; return [a, z] }
+  for (let i = 0, end; i < now.length; i = end) {
+    end = i + 1
     if (!inWord(now[i])) continue
-    const from = at.get(ids[i]) ?? NaN
-    if (ids.slice(i, j).every((id, n) => at.get(id) === from + n) && !inWord(had[from - 1]?.t) && !inWord(had[from + j - i]?.t)) continue
-    ids.fill('', i, j)
+    end = word(now, i)[1]
+    const from = new Map<number, number>() // the words its letters come from, and how many of each
+    for (let k = i; k < end; k++) if (at[k] >= 0) { const [a] = word(had, at[k]); from.set(a, (from.get(a) ?? 0) + 1) }
+    for (let k = i; k < end; k++) if (at[k] >= 0) { const [a, z] = word(had, at[k]); if (from.get(a)! * 2 <= z - a) at[k] = -1 }
   }
-  return ids
+  const signs = now.flatMap((t, i) => {
+    if (at[i] < 0 || inWord(t) || !/^(?:\s|&nbsp;|\p{P}|\p{S})$/u.test(t)) return []
+    const before = i ? at[i - 1] >= 0 && at[i - 1] === at[i] - 1 : !at[i], after = i < now.length - 1 ? at[i + 1] === at[i] + 1 : at[i] === had.length - 1
+    return (before && after) || (before && !space(now[i - 1])) || (after && !space(now[i + 1])) ? [] : [i]
+  })
+  for (const i of signs) at[i] = -1
+  return named(l, at)
 }
 
 export class OwnLetters {
@@ -112,7 +121,7 @@ export class OwnLetters {
   /** For the person's own file. `wrote`: they did, in this window. */
   save(wrote: boolean, now = Date.now()): { names?: Array<[string, number, 1?]>; lines?: string[] } {
     const names = [...[...this.names].filter(([, t]) => now - t < KEEP_MS).map(([a, t]): [string, number, 1?] => (this.others.has(a) ? [a, t, 1] : [a, t])), ...(wrote ? [[this.actor, now] as [string, number]] : [])].slice(-NAMES)
-    const lines = [...this.own.keys()].filter((id) => this.view.text(id) !== undefined && this.says(this.line(id))).slice(-MOST)
+    const lines = [...this.own.keys()].filter((id) => this.view.text(id) !== undefined && this.has(this.line(id))).slice(-MOST)
     return { ...(names.length && { names }), ...(lines.length && { lines }) }
   }
   /** those names, the present one last */
@@ -144,18 +153,16 @@ export class OwnLetters {
     this.held.clear()
     for (const id of ids) { const l = this.owed.get(id) ?? this.line(id); if (this.has(l)) this.held.set(id, l) }
   }
-  /** …and more of mine than a space or a sign that another line has as well */
-  private says(l: Line | undefined): l is Line { return !!l?.toks.some((k) => !k.d && !/^(?:\s|&nbsp;|\p{P})$/u.test(k.t) && this.mine(k.id.split('.')[1])) }
   /** The line is another one now that says `text`: what of that was mine before is mine still. */
   private carry(id: string, l: Line, text: string): void {
     this.own.delete(id)
     if (l.whole) { if (text === l.html) this.own.set(id, { html: text, toks: [], born: l.born, whole: true }); return }
-    const now = tokenize(text), ids = wordwise(l, now, kept(l, now))
+    const now = tokenize(text), ids = wordwise(l, now)
     // letters typed since it came have their names: only of those it came with is it kept whose they were
     let at = 0
     const came = this.view.toks(id)?.flatMap((k) => { const name = k.d ? k.id : ids[at++]; return k.id[0] === 's' ? [{ id: name, t: k.t }] : [] })
     const next = { html: text, toks: came && at === now.length ? came : now.map((t, i) => ({ id: ids[i], t })), born: l.born }
-    if (this.says(next)) this.own.set(id, next)
+    if (this.has(next)) this.own.set(id, next)
   }
   /** Do the letters of this line go on from this text? They may be another's, who put the line back in the same moment. */
   private grew(id: string, html: string): boolean {

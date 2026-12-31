@@ -40,9 +40,11 @@ const REMEMBER_MS = 14 * 86_400_000
 export class Unseen {
   private away: number | null
   private backAt = 0
-  private left = new Map<string, number>()
-  /** `seen`: my clock when they were last heard */
-  private here = new Map<string, { c: number; at: number; heard: number; seen: number }>()
+  /** `first`, `heard`: when they were heard first and last; `seen`: my clock at the last */
+  private left = new Map<string, { first: number; heard: number; seen: number }>()
+  /** …`at`: since when they are here without having been silent; `c`: my clock when they were last heard before that; `knew`: they
+   *  had been here for longer than a moment by then, and so know what was written in earlier windows */
+  private here = new Map<string, { c: number; at: number; knew: boolean; first: number; heard: number; seen: number }>()
   private marks: Array<{ t: number; c: number }> = []
   readonly actor: string
   private readonly boot: number
@@ -61,12 +63,15 @@ export class Unseen {
   peers(list: Iterable<{ actor: string; at: number }>, clock: number, t: number): void {
     this.tick(clock, t)
     const now = new Map([...list].filter((p) => t - p.at < SILENT_MS).map((p) => [p.actor, p.at]))
-    for (const [id, h] of this.here) if (!now.has(id)) { this.here.delete(id); this.left.set(id, h.seen) }
+    for (const [id, h] of this.here) if (!now.has(id)) { this.here.delete(id); this.left.set(id, h) }
     for (const [id, at] of now) {
       const h = this.here.get(id)
       // (silent for longer than that, they were away, though nobody looked: this computer was asleep)
       if (h && at - h.heard < SILENT_MS) { h.heard = at; h.seen = this.clockAt(at) }
-      else this.here.set(id, { c: h?.seen ?? this.left.get(id) ?? this.boot, at: t, heard: at, seen: this.clockAt(at) })
+      else {
+        const was = h ?? this.left.get(id)
+        this.here.set(id, { c: was?.seen ?? this.boot, at: t, knew: !!was && was.heard - was.first >= FRESH_MS, first: was?.first ?? at, heard: at, seen: this.clockAt(at) })
+      }
     }
   }
   private clockAt(t: number): number {
@@ -86,8 +91,10 @@ export class Unseen {
     const recent = this.marks.find((m) => t - m.t <= RECENT_MS)?.c ?? clock
     const p = by === undefined ? undefined : this.here.get(by), silent = !!p && t - p.heard >= SILENT_MS
     if (p && !silent && t - p.at >= (this.backAt ? SETTLE_MS : FRESH_MS)) return [{ a: this.actor, c: recent }]
-    const c = Math.min(recent, (silent ? p?.seen : p?.c) ?? (by !== undefined ? this.left.get(by) : undefined) ?? this.boot, this.away ?? Infinity)
-    return [{ a: this.actor, c }, ...this.old]
+    // (one who is silent, or gone, was here until they were last heard)
+    const gone = silent ? p : p || by === undefined ? undefined : this.left.get(by), knew = gone ? gone.heard - gone.first >= FRESH_MS : p?.knew
+    const c = Math.min(recent, (gone ? gone.seen : p?.c) ?? this.boot, this.away ?? Infinity)
+    return [{ a: this.actor, c }, ...(knew ? [] : this.old)]
   }
   /** What the next window of this file has to know: who wrote here, from which clock on. */
   keep(clock: number, t: number): Since[] {

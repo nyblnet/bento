@@ -524,11 +524,12 @@ export class OwnWords {
   /** For this person's own file: stamps and hashes, no words. The newest that fit. */
   save(now = Date.now()): unknown[] {
     const kept = [...this.kept.values()].reverse().filter((w) => !w.watch.idle && now - w.at <= KEEP_MS && this.view.item(w.node)), out = new Map<Kept, unknown[]>()
-    let size = 0
-    // all the words first; what was taken back has what they leave of half the room
+    let size = 0, back = 0
+    // all the words first; what was taken back has what they leave of half the room, and a little in any case, the newest first
     for (const slips of [false, true]) for (const w of kept) {
       const one = [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save(slips)], n = J(one).length, had = out.get(w), more = n - (had ? J(had).length : 0)
-      if (size + more > (slips ? SAVE_SIZE / 2 : SAVE_SIZE) || (slips && !more)) continue
+      if (size + more > SAVE_SIZE || (slips && (!more || (size + more > SAVE_SIZE / 2 && back + more > SAVE_SIZE / 16)))) continue
+      if (slips) back += more
       size += more; out.set(w, one)
     }
     return [...out].sort(([a], [b]) => kept.indexOf(b) - kept.indexOf(a)).map(([, one]) => one)

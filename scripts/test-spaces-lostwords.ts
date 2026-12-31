@@ -79,6 +79,21 @@ ok(takeAway({}, NOW).length === 0, 'a space without keys has none')
     ok(c.every((x) => x >= 45), `a break of ${gone} seconds: what she had seen before it does not count as not seen (from ${c})`)
   }
   {
+    // both windows in the background: a beat a minute, and a look a minute; then she comes to the front and deletes a line of yesterday
+    let told = 0
+    for (let phase = 0; phase < 60; phase++) {
+      const u = new Unseen('me', 0, [{ a: 'yesterday', c: 0, t: NOW }]), at = (s: number): number => NOW + s * 1000
+      u.link(true, 0, NOW)
+      for (let m = 1; m < 10; m++) { u.peers([{ actor: 'ann', at: at(m * 60) }], 0, at(m * 60)); u.peers([{ actor: 'ann', at: at(m * 60) }], 0, at(m * 60 + phase)) }
+      u.peers([{ actor: 'ann', at: at(600 + phase) }], 0, at(600 + phase))
+      if (u.since('ann', 0, at(603 + phase)).length > 1) told++
+    }
+    ok(!told, `both in the background for ten minutes: she knows what was written yesterday (${told} of 60 times not)`)
+    const u = new Unseen('me', 0, [{ a: 'yesterday', c: 0, t: NOW }])
+    u.link(true, 0, NOW); u.peers([{ actor: 'ann', at: NOW }], 0, NOW); u.peers([], 0, NOW + 20_000); u.peers([{ actor: 'ann', at: NOW + 3.6e6 }], 0, NOW + 3.6e6)
+    ok(u.since('ann', 0, NOW + 3.6e6 + 1000).length === 2, 'here for a moment only, and back an hour later: she may not know it')
+  }
+  {
     // the same space in two windows here: the other hears me all the time, line or no line
     const { u, at, beat } = start()
     u.link(false, 60, at(60)); beat(61, 600); u.link(true, 600, at(600)); beat(601, 602)
