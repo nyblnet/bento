@@ -43,6 +43,16 @@ ok(/const locked = !!el && ratioLocked\(el\)/.test(sync), 'locked = the element\
 ok(/el\.type === 'image' \? el\.keepAspectRatio !== false : el\.keepAspectRatio === true/.test(model), 'ratioLocked: an image is locked unless false; anything else only when true')
 ok(/inputEvent\?\.shiftKey \? !locked : locked/.test(sync), 'Shift inverts the element\'s own setting — frees a locked image, holds an unlocked one')
 ok(/syncKeepRatio\(e\.inputEvent as MouseEvent, e\.target as HTMLElement\)/.test(canvas.slice(canvas.indexOf("mv.on('resizeStart'"), canvas.indexOf("mv.on('resizeGroupStart'"))), 'resizeStart and resize both pass the target so the element is looked up')
+// Group resize (#1440): a group has no single element's padlock — Moveable's
+// group default keeps the ratio, Shift is the one-drag exception, and a
+// previous single resize (which resets mv.keepRatio to false) must not leave
+// later group gestures free.
+const groupSync = canvas.slice(canvas.indexOf('const syncGroupKeepRatio ='), canvas.indexOf("mv.on('resizeGroupStart'"))
+ok(/const want = !inputEvent\?\.shiftKey/.test(groupSync), 'a group keeps its ratio by default and Shift frees it')
+ok(/if \(mv\.keepRatio !== want\) mv\.keepRatio = want/.test(groupSync), 'the group sync writes keepRatio on Moveable')
+const groupHandlers = canvas.slice(canvas.indexOf("mv.on('resizeGroupStart'"), canvas.indexOf('// Shift-click over the selection'))
+ok((groupHandlers.match(/syncGroupKeepRatio\(e\.inputEvent as MouseEvent\)/g) ?? []).length === 2, 'resizeGroupStart and resizeGroup both sync keepRatio from the live Shift state')
+ok(/mv\.on\('resizeGroupEnd', \(e\) => \{ mv\.keepRatio = false; end\(e\) \}\)/.test(canvas), 'resizeGroupEnd resets keepRatio like resizeEnd')
 // a non-image with no key is free, so want = shiftKey — exactly the old rule
 {
   const { ratioLocked } = await import('../slides/src/model.ts')
