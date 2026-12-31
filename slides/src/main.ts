@@ -108,7 +108,8 @@ if (envelope) {
   // Whether this is OUR starter or someone's document is knowable only here —
   // downstream the two are indistinguishable, and the difference is what stops
   // the return gate appearing over real work.
-  bootWith(parsed || starterDoc(), !parsed, !!parsed && isTemplate(embedded!))
+  // (a deck that cannot be read is no example: only a file without one is)
+  bootWith(parsed || starterDoc(), !parsed, !!parsed && isTemplate(embedded!), !embedded?.trim())
 }
 
 /** Encrypted file: ask for the password (looping on failure), then boot. */
@@ -154,7 +155,7 @@ async function passwordGate() {
   input.focus()
 }
 
-function bootWith(doc: BentoDoc, docIsFresh = false, fromTemplate = false) {
+function bootWith(doc: BentoDoc, docIsFresh = false, fromTemplate = false, example = false) {
   // Every derived value once, before anything renders (derive.ts): palette
   // and token literals, component copies, frame layout, connector endpoints,
   // stack fallbacks. A file saved by this app already carries them, so this
@@ -166,7 +167,7 @@ function bootWith(doc: BentoDoc, docIsFresh = false, fromTemplate = false) {
   derive(doc, deriveMemory(doc))
   if (doc.collab?.role === 'audience') audienceMode(doc)
   else if (doc.readonly) playerMode(doc)
-  else editorMode(doc, docIsFresh, fromTemplate)
+  else editorMode(doc, docIsFresh, fromTemplate, example)
 }
 
 /**
@@ -280,7 +281,7 @@ function playerMode(doc: BentoDoc) {
   start()
 }
 
-function editorMode(doc: BentoDoc, docIsFresh = false, fromTemplate = false) {
+function editorMode(doc: BentoDoc, docIsFresh = false, fromTemplate = false, example = false) {
 
 document.title = deckWindowTitle(doc.title)
 
@@ -289,7 +290,7 @@ document.title = deckWindowTitle(doc.title)
 if (doc.fonts?.length) injectFonts(doc)
 
 const store = new Store(doc)
-const editor = new Editor(document.getElementById('app')!, store, fromTemplate, docIsFresh)
+const editor = new Editor(document.getElementById('app')!, store, fromTemplate, example)
 
 // A returning visitor who saved from this origin before is told so, rather
 // than handed a silent blank starter that reads as lost work. No-ops off the

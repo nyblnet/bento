@@ -50,7 +50,7 @@ export interface Chord {
 
 /** Verbs with no bar button and no key — main.ts supplies each one. */
 export const HOOK_IDS = [
-  'settings', 'versionHistory', 'startEmpty',
+  'settings', 'versionHistory', 'startEmpty', 'saveNew', 'setPassword',
   'newDataset', 'newSpreadsheet',
   'freeze', 'unfreeze', 'sortAsc', 'sortDesc', 'filter',
   'condFmt', 'validation', 'goLive', 'nextChart', 'importList', 'dayOrder',
@@ -130,6 +130,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'share', label: 'Share', aliases: ['collaborate', 'invite', 'people', 'live'], route: { act: 'share' } },
   { id: 'go-live', label: 'Go live', aliases: ['start live session', 'collaborate', 'real time'], route: { hook: 'goLive' } },
   { id: 'version-history', label: 'Version history…', aliases: ['revisions', 'restore', 'history', 'recover'], route: { hook: 'versionHistory' } },
+  { id: 'save-new', label: 'Save as new workbook…', aliases: ['duplicate as new workbook', 'fork', 'new copy'], route: { hook: 'saveNew' }, write: true },
+  { id: 'set-password', label: 'Set a password…', aliases: ['save with password', 'encrypt with password', 'protect', 'lock'], route: { hook: 'setPassword' }, write: true },
   { id: 'start-from-scratch', label: 'Start empty', aliases: ['start from scratch', 'new workbook', 'clear all', 'blank'], route: { hook: 'startEmpty' }, write: true },
 
   // --- the app

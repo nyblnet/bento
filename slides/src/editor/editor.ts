@@ -704,7 +704,7 @@ export class Editor {
     this.closeOnOutsidePress(moreD)
     const slidesB = btn(ICONS.panelLeft, t('Slides'), () => this.togglePanel('left'), t('Slides — show or hide the slide list'))
     slidesB.classList.add('ed-phone-only')
-    const formatB = btn(ICONS.panelRight, t('Format'), () => this.togglePanel('right'), t('Show or hide the Format, Animate and Interact panel (])'))
+    const formatB = btn(ICONS.panelRight, t('Format'), () => { moreD.classList.remove('open'); this.togglePanel('right') }, t('Show or hide the Format, Animate and Interact panel (])'))
     formatB.classList.add('ed-phone-only')
     const phoneTools = div('ed-phone-tools')
     phoneTools.append(slidesB, insertD, history)
@@ -1314,7 +1314,7 @@ export class Editor {
     item(ICONS.copy, t('Save a copy…'),
       t('A backup of this deck for yourself — same deck, same live session.'),
       () => void this.save(true))
-    item(ICONS.plus, t('Duplicate as new deck…'),
+    item(ICONS.plus, t('Save as new deck…'),
       t('A separate deck for you — same content, new identity; it never syncs with this one.'),
       () => this.saveAsNewDeck())
     if (isEncryptionActive()) {
@@ -1330,7 +1330,7 @@ export class Editor {
           void this.save(false)
         })
     } else {
-      item(ICONS.lock, t('Save with password…'),
+      item(ICONS.lock, t('Set a password…'),
         t('Protect this file with a password: the document (collaboration keys included) is encrypted at rest with AES-256. The password cannot be recovered.'),
         () => void this.setFilePassword())
     }
@@ -1432,7 +1432,7 @@ export class Editor {
    * Put the save-as list at the bottom of ⋯ on a phone.
    *
    * The split button's caret is hidden there — it does not fit beside a 44px
-   * Save target — which left Save a copy, Duplicate as new deck, every password
+   * Save target — which left Save a copy, Save as new deck, every password
    * action, Version history and the whole JSON round-trip with NO route on a
    * phone at all. They are file operations, so ⋯ ("everything occasional") is
    * where they belong rather than a second nested dropdown, which on glass is
@@ -1466,7 +1466,7 @@ export class Editor {
    * the deck refuses to delete.
    *
    * CONTENT ONLY: docId, theme, size, layouts and the live session all stay.
-   * "Duplicate as new deck…" (above) is the action that changes IDENTITY, and
+   * "Save as new deck…" (above) is the action that changes IDENTITY, and
    * conflating the two here would be the surprising choice — under collab this
    * lands as an ordinary edit everyone sees, which is what "let's start over
    * on this deck" means. One commit, so ⌘Z brings the whole deck back.
@@ -1760,7 +1760,7 @@ export class Editor {
       const dlg = document.createElement('dialog')
       dlg.className = 'ed-dialog ed-pwdialog'
       dlg.innerHTML =
-        `<h2>${t('Encrypt with password…').replace(/…$/, '')}</h2>` +
+        `<h2>${t('Set a password…').replace(/…$/, '')}</h2>` +
         `<p>${t('The password cannot be recovered — if it is lost, the file is lost.')}</p>` +
         `<label>${t('Password')}<input type="password" class="pw1" autocomplete="new-password"></label>` +
         `<label>${t('Confirm password')}<input type="password" class="pw2" autocomplete="new-password"></label>` +
@@ -4652,7 +4652,9 @@ export class Editor {
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
       { id: 'new-from-template', label: 'New from template…', scope: 'always', when: writable, run: () => this.openTemplates() },
-      { id: 'start-scratch', label: 'Start empty', scope: 'always', when: writable, run: () => this.startEmpty() },
+      { id: 'save-new', label: 'Save as new deck…', aliases: ['duplicate as new deck'], scope: 'always', run: () => void this.saveAsNewDeck() },
+      { id: 'set-password', label: 'Set a password…', aliases: ['save with password', 'encrypt with password'], scope: 'always', when: () => writable() && !isEncryptionActive(), run: () => void this.setFilePassword() },
+      { id: 'start-scratch', label: 'Start empty', aliases: ['start from scratch'], scope: 'always', when: writable, run: () => this.startEmpty() },
       { id: 'slides-from-outline', label: 'Slides from outline…', scope: 'always', when: writable, run: () => this.openOutline() },
       { id: 'themes', label: 'Themes…', scope: 'always', when: writable, run: () => this.openThemes() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },
@@ -5463,6 +5465,7 @@ export class Editor {
           const out = await saveRevision(this.store, this.saveQueue,
             async (snapshot) => (await applyUpdateInPlace(release, snapshot)) ?? 'cancelled',
             () => this.session?.stampInto(this.store.doc))
+          if (out.kind === 'written') this.exampleGone()
           if (out.kind === 'written') done({ ...out.result, current: out.current })
           else if (out.kind === 'failed') fail(out.error)
           else { inPlaceB.disabled = false; inPlaceB.textContent = t('Update this file…') }

@@ -211,7 +211,11 @@ export interface SaveMenu {
    * One list, two homes; it reflects live state, so it is built per open.
    */
   fill(into: HTMLElement, close: () => void): void
+  /** Press one of the list's own rows: how the command search runs it. */
+  press(row: SaveRow): void
 }
+
+export type SaveRow = 'save-new' | 'set-password'
 
 export function installSaveMenu(host: SaveMenuHost): SaveMenu {
   const { button, store } = host
@@ -255,10 +259,11 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
    * slides' for the same commands.
    */
   const item = (into: HTMLElement, done: () => void, icon: string, label: string, why: string,
-    run: () => void | Promise<void>, opts: { readOnlyOk?: boolean } = {}): void => {
+    run: () => void | Promise<void>, opts: { readOnlyOk?: boolean; row?: SaveRow } = {}): void => {
     const b = document.createElement('button')
     b.className = 'dx-btn dxs-item'
     b.type = 'button'
+    if (opts.row) b.dataset.row = opts.row
     b.innerHTML = icon
     b.append(menuLabel(label, why, b))
     if (store.readOnly && !opts.readOnlyOk) {
@@ -337,7 +342,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         } else {
           toast(t('Saved as a new workbook'))
         }
-      })
+      }, { row: 'save-new' })
 
     item(into, done, ICONS.blank, t('Start empty'),
       t('Replace every sheet with one blank sheet. Keeps the workbook’s name, theme and live session — ⌘Z undoes.'),
@@ -375,7 +380,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         void clearRecovery(store.doc.docId)
         void clearVersions(store.doc.docId)
         toast(t('Password set. Save to write the workbook encrypted, and keep the password somewhere safe.'))
-      })
+      }, { row: 'set-password' })
     }
 
     // THE DOCUMENT AS DATA — history and the AI/JSON round trip, with the
@@ -395,7 +400,14 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
       () => openReplaceJson(host.about))
   }
 
-  return { fill: (into, done) => build(into, done) }
+  return {
+    fill: (into, done) => build(into, done),
+    press: (row) => {
+      const list = document.createElement('div')
+      build(list, () => {})
+      list.querySelector<HTMLElement>(`[data-row="${row}"]`)?.click()
+    },
+  }
 }
 
 /**

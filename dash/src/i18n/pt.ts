@@ -33,7 +33,7 @@ export const pt: Catalog = {
   "“{sheet}” was changed in a version of dash that does not know filters. Every row is shown; apply the filter again.": "“{sheet}” foi alterada em uma versão do dash que não conhece filtros. Todas as linhas estão visíveis; aplique o filtro novamente.",
   "{name} opened a copy that was changed in a version of dash that does not know filters. Every row of “{sheet}” is shown; apply the filter again.": "{name} abriu uma cópia alterada em uma versão do dash que não conhece filtros. Todas as linhas de “{sheet}” estão visíveis; aplique o filtro novamente.",
   "This is an example to play with.": "Este é um exemplo para experimentar.",
-  "Start empty": "Começar vazio",
+  "Start empty": "Começar em branco",
   "Nothing leaves this file until then.": "Até lá, nada sai deste arquivo.",
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "Enviar este arquivo como está não conecta ninguém. Para trabalhar em conjunto, envie uma cópia em “{invite}”.",
   "Keep it": "Manter",

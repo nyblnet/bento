@@ -80,6 +80,7 @@ import { askExport, importStrip, showImport, type Listed } from './excellist.ts'
 import { openPageSetup } from './pagesetupui.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
+import { isEncryptionActive } from '../../kernel/src/save.ts'
 import { installSaveMenu, adoptOpenedDoc, saveFresh, toast, writeExport } from './saveui.ts'
 import { installNameBox } from './namebox.ts'
 import { copyLanding, fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
@@ -2416,9 +2417,10 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // in or on the ⌘Z back out.
   const startEmpty = (): void => {
     if (store.readOnly) return
-    const doc = store.doc
+    // what is being typed is somebody's: entered, or (it cannot be) a reason to ask
+    const open = typing(), doc = store.doc
     // no question while it is still our own example: nobody's work is in it
-    if (!example && !window.confirm(t('Replace all {n} sheets with one blank sheet? ⌘Z undoes this.', { n: String(doc.sheets.length) }))) return
+    if ((!example || open) && !window.confirm(t('Replace all {n} sheets with one blank sheet? ⌘Z undoes this.', { n: String(doc.sheets.length) }))) return
     const cur = grid.showingId()
     const keepId = doc.sheets.some((s) => s.id === cur) ? cur : mintSheetId(doc)
     const patches: Patch[] = [{ op: 'setSheet', id: keepId, sheet: blankSpreadsheet(keepId, t('Sheet{n}', { n: '1' })) }]
@@ -2496,6 +2498,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       settings: () => openSettings(aboutHooks),
       versionHistory: () => openVersionHistory(aboutHooks),
       startEmpty: () => startEmpty(),
+      saveNew: () => saveMenu.press('save-new'),
+      setPassword: () => saveMenu.press('set-password'),
       newDataset: () => palNewSheet('table'),
       newSpreadsheet: () => palNewSheet('canvas'),
       // the panel's "Freeze to here" toggle, and the filter menu's unfreeze
@@ -2516,6 +2520,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       freeze: () => (palCol() ? '' : t('This action needs a dataset sheet, and the sheet on screen is not one.')),
       unfreeze: () => { const c = palCol(); return c && readFrozen(c.sheet).cols > 0 ? '' : t('No columns are frozen.') },
       goLive: () => share.goLiveRefusal(),
+      // (a file that has one offers Remove password… in Save ▾ instead)
+      setPassword: () => (isEncryptionActive() ? null : ''),
     },
   })
   // Insert ▸ Checkbox (checkcell.ts): pressed twice, it takes them away again.

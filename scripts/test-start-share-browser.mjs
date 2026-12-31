@@ -153,6 +153,59 @@ try {
       await s.close()
     })
 
+    // Each was red before its mend: the line stood over a deck that could not be read (slides);
+    // the panel opened beneath the menu (slides); a formula that cannot be entered went unasked (dash).
+    if (app === 'slides') await row('no example, and no panel out of sight', async () => {
+      const bad = join(dir, 'damaged.html')
+      writeFileSync(bad, readFileSync(shell, 'utf8').replace(/(<script[^>]*id="bento-doc"[^>]*>)[^<]*/, (_, tag) => tag + '{"format":"bento/slides","slides":[{'))
+      let s = await open(bad)
+      ok(await s.p.locator('.ed-startline').count() === 0, 'a deck that cannot be read is not called an example')
+      await s.close()
+      s = await open(shell, { w: 390 })
+      await s.p.locator(a.more).first().click(); await s.p.waitForTimeout(200)
+      await s.p.locator('.ed-menu button:visible', { hasText: 'Format' }).first().click(); await s.p.waitForTimeout(500)
+      ok(await s.p.locator('.ed-dropdown.ed-phone-only.open').count() === 0, 'Format in ⋯ closes the menu')
+      ok(await s.p.evaluate(() => { const r = document.querySelector('.ed-props').getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + 60); return !!e?.closest('.ed-props') }), 'and the panel is on top')
+      await s.close()
+    })
+    if (app === 'dash') await row('what is being typed is asked about', async () => {
+      const s = await open(shell)
+      s.p.answer = false
+      await s.p.evaluate(() => { window.had = JSON.stringify(window.bento.doc.sheets.length) })
+      await s.p.locator('.dx-tab', { hasText: 'Welcome' }).first().click(); await s.p.waitForTimeout(300)
+      await s.p.locator('.dg-table').first().click({ position: { x: 300, y: 300 } }); await s.p.waitForTimeout(150)
+      await s.p.keyboard.type('=A11+'); await s.p.waitForTimeout(150)
+      await s.p.locator('[data-start=empty]').click(); await s.p.waitForTimeout(400)
+      ok(s.asked.length === 1, `a formula that cannot be entered yet: it asks (${s.asked})`)
+      ok(await s.p.evaluate(() => window.had === JSON.stringify(window.bento.doc.sheets.length)), 'and No keeps the workbook')
+      await s.close()
+    })
+
+    // Red on the base: three apps, three names for each of these two.
+    await row('one name each for a password and for a new file', async () => {
+      const fresh = `Save as new ${{ slides: 'deck', spaces: 'space', dash: 'workbook' }[app]}…`, lock = 'Set a password…'
+      const shown = (p) => p.evaluate(() => [...document.querySelectorAll('[role=option], .sp-pal-row, .ed-pal-row')].filter((e) => e.getBoundingClientRect().height).map((e) => e.textContent.trim()))
+      const s = await open(shell)
+      s.p.answer = false
+      await s.p.locator(app === 'slides' ? '.ed-split-caret' : a.menu).first().click(); await s.p.waitForTimeout(200)
+      const menu = await s.p.evaluate((x) => [...document.querySelectorAll(`.${x}-menu button, .dxs-menu button, .bkm-menu button`)].filter((e) => e.getBoundingClientRect().height).map((e) => e.innerText.trim().split('\n')[0]), a.x)
+      ok(menu.includes(fresh) && menu.includes(lock), `Save ▾ has "${fresh}" and "${lock}" (${menu.join(' | ')})`)
+      await s.p.keyboard.press('Escape'); await s.p.waitForTimeout(200)
+      const kind = fresh.split(' ').pop().slice(0, -1)
+      for (const [typed, want] of [[fresh.slice(0, -1), fresh], [`duplicate as new ${kind}`, fresh], ['save with password', lock], ['encrypt with password', lock]]) {
+        await s.p.keyboard.press(a.search); await s.p.waitForTimeout(250)
+        await s.p.keyboard.type(typed); await s.p.waitForTimeout(250)
+        const first = (await shown(s.p))[0] ?? ''
+        ok(first.includes(want), `"${typed}" finds it first (${first})`)
+        if (typed.startsWith('encrypt')) {
+          await s.p.keyboard.press('Enter'); await s.p.waitForTimeout(400)
+          ok(s.asked.length === 1 || await s.p.locator('input[type=password]:visible').count() === 2, 'and Enter asks for the password')
+        } else { await s.p.keyboard.press('Escape'); await s.p.waitForTimeout(150) }
+      }
+      ok(!s.errors.length, `no page error (${s.errors})`)
+      await s.close()
+    })
+
     await row('the bar at every width, in three languages', async () => {
       for (const locale of ['en', 'de', 'ja']) for (const w of [1440, 1280, 1024, 820, 390]) {
         const { p, close } = await open(shell, { w, locale })

@@ -7714,7 +7714,7 @@ export class Editor {
       saveCopy: () => { void this.saveAs('copy') },
       exportMarkdown: () => this.exportMarkdown(),
       exportSpace: () => this.openExportSpace(),
-      // "Duplicate as new space…" writes a DIFFERENT document, so it takes
+      // "Save as new space…" writes a DIFFERENT document, so it takes
       // the extract's writer rather than the copy path: that one keeps no file
       // handle, which is what leaves you editing this space afterwards.
       writeCopy: (out) => this.onExportSpace?.(out) ?? Promise.resolve(false),

@@ -15,6 +15,9 @@ it. What a reader gets is in [CHANGELOG.md](CHANGELOG.md).
   Replace from JSON, or by somebody you work with. It kept the old one.
 - **Share and Save say so,** wherever the bar has room for the words, and the
   list under Share has the order and the signs of slides and dash.
+- **Set a password… and Save as new space…** are the names of Encrypt with
+  password… and Duplicate as new space…, as in slides and dash. The command
+  search finds them by the old names too.
 
 - **Two people can change the same line at the same moment.** When both
   formatted the same words, or one typed inside words the other had just

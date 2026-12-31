@@ -67,7 +67,7 @@ export interface DocHost {
 export function saveRows(m: Menu, h: DocHost): void {
   const ro = h.store.readOnly
   row(m, { icon: ICONS.copy, label: t('Save a copy…'), desc: t('A second file — the original is left alone'), run: () => h.saveCopy() })
-  row(m, { icon: ICONS.plus, label: t('Duplicate as new space…'),
+  row(m, { icon: ICONS.plus, label: t('Save as new space…'),
     desc: t('Same pages, new identity — it never syncs with this one'),
     run: () => duplicate(h) })
   row(m, { icon: ICONS.page, label: t('Start empty'), off: ro,
@@ -82,7 +82,7 @@ export function saveRows(m: Menu, h: DocHost): void {
     row(m, { icon: ICONS.lock, label: t('Remove password…'),
       desc: t('The next save writes plain, readable JSON'), off: ro, run: () => openRemovePassword(h) })
   } else {
-    row(m, { icon: ICONS.lock, label: t('Encrypt with password…'),
+    row(m, { icon: ICONS.lock, label: t('Set a password…'),
       desc: t('No recovery — lose the password and the space is gone'), off: ro, run: () => openPassword(h) })
   }
 
@@ -99,9 +99,9 @@ export function saveRows(m: Menu, h: DocHost): void {
 
 /** The labels, in order — what the chrome rig holds the menu to. */
 export const SAVE_ORDER = [
-  'Save a copy…', 'Duplicate as new space…', 'Start empty', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
+  'Save a copy…', 'Save as new space…', 'Start empty', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
   'Export page as HTML…', 'Export page as Word (.docx)…',
-  'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
+  'Set a password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
 ]
 
 // ---- the commands ---------------------------------------------------------
@@ -158,7 +158,7 @@ const actions = (...kids: HTMLElement[]): HTMLElement => {
  * so both local stores are cleared; main.ts writes neither from here on.
  */
 export function openPassword(h: DocHost): void {
-  narrow(h.openOverlay(t('Encrypt with password…').replace(/…$/, ''), (body, close) => {
+  narrow(h.openOverlay(t('Set a password…').replace(/…$/, ''), (body, close) => {
     body.append(el('p', 'sp-note', t('The password cannot be recovered — if it is lost, the file is lost.')))
     const field = (label: string) => {
       const l = el('label', 'sp-ab-field')

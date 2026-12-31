@@ -19,6 +19,7 @@ The version that came out of watching somebody use 0.2.0.
   one its rows were only signs.
 - **Undo brings every measure and view back.** When one step took away several of
   them, or one of them with other things, those before the last did not come back.
+- **The command search has Set a password… and Save as new workbook….**
 - **The list under Share** has the order and the signs of slides and spaces, and
   Reset access is in it only once the workbook has been shared. Where the bar has
   no room, Save and Share give up their words before anything else is moved away.

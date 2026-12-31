@@ -167,11 +167,11 @@ const doccmds = read('doccmds.ts')
 const SAVE_ORDER: string[] = JSON.parse(('[' + (/export const SAVE_ORDER = \[([\s\S]*?)\]/.exec(doccmds)?.[1] ?? '') + ']').replace(/'/g, '"').replace(/,\s*\]$/, ']'))
 // spaces' command for each of slides' (null: spaces has none)
 const EQUIV: Record<string, string | null> = {
-  'Save a copy…': 'Save a copy…', 'Duplicate as new deck…': 'Duplicate as new space…',
-  'Export slides as images…': 'Export as Markdown…', 'Encrypt with password…': 'Encrypt with password…',
+  'Save a copy…': 'Save a copy…', 'Save as new deck…': 'Save as new space…',
+  'Export slides as images…': 'Export as Markdown…', 'Set a password…': 'Set a password…',
   'Change password…': null, 'Remove password': null,
   // the revamp's Save ▾ (DECISIONS 2026-10-30): the password rows renamed
-  'Save with password…': 'Encrypt with password…', 'Save without password': null,
+  'Save without password': null,
   // …and what acts on the document moved to slides' File menu, which this
   // slice also reads; spaces has no counterpart for these
   'Print or save as PDF…': null, 'Document properties…': null, 'Compress pictures in this deck…': null, 'About bento/slides': null,
@@ -209,7 +209,7 @@ ok(slidesSave.length >= 9 && unmapped.length === 0, `every row of slides' Save m
 // exports. Spaces still has one menu, with Encrypt after its exports and
 // Import last, where slides had both before. Everything else keeps slides'
 // order. If spaces gains a File menu, take these out again.
-const PARTED = new Set(['Encrypt with password…', 'Import…'])
+const PARTED = new Set(['Set a password…', 'Import…'])
 ok([...PARTED].every((l) => SAVE_ORDER.includes(l) && Object.values(EQUIV).includes(l)), `the two commands exempt from slides' order are still real commands on both sides (${[...PARTED].join(', ')})`)
 const wantOrder = slidesSave.map((l) => EQUIV[l]).filter((x): x is string => !!x && !PARTED.has(x))
 const got = wantOrder.map((l) => SAVE_ORDER.indexOf(l))
@@ -425,7 +425,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     const first = await js<string>(FOCUSED)
     await key('ArrowDown', 0, 'ArrowDown')
     const second = await js<string>(FOCUSED)
-    ok(first.startsWith('Save a copy') && second.startsWith('Duplicate as new space'), `arrow keys walk the Save rows ("${first}" → "${second}")`)
+    ok(first.startsWith('Save a copy') && second.startsWith('Save as new space'), `arrow keys walk the Save rows ("${first}" → "${second}")`)
     // the ring on a row reached by the keyboard is slides': --accent-ink, INSIDE
     const rowRing = await js<any>(`(() => { const e = document.activeElement; const c = getComputedStyle(e); return { style: c.outlineStyle, w: c.outlineWidth, color: c.outlineColor, off: c.outlineOffset, want: getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify(ringInk)}).trim() } })()`)
     const ringW = /(\d+px)/.exec(SLIDES_RING.outline ?? '')?.[1]
@@ -452,7 +452,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     const extra = shown.filter((l: string) => !SAVE_ORDER.includes(l))
     ok(inOrder && extra.every((l: string) => /^Export /.test(l)),
       `the Save menu renders the document commands in order (${saveRows.join(' · ')})`)
-    ok(saveRows.indexOf('—') === saveRows.indexOf('Version history…') - 1 && saveRows.indexOf('—') > saveRows.indexOf('Encrypt with password…'),
+    ok(saveRows.indexOf('—') === saveRows.indexOf('Version history…') - 1 && saveRows.indexOf('—') > saveRows.indexOf('Set a password…'),
       'a rule sets the timeline and JSON rows apart from the file rows, where slides has its separator')
 
     // …measured against slides' own stylesheet
@@ -1142,10 +1142,10 @@ async function browser(chrome: string, html: string): Promise<void> {
       390: [...BEFORE_BOTH, 'Pages', 'More'],
     }
     // renamed to slides' word for the same command
-    const ALIAS: Record<string, string> = { 'Not sharing yet': 'Share', 'Set a password…': 'Encrypt with password…', 'Export as Markdown': 'Export as Markdown…',
+    const ALIAS: Record<string, string> = { 'Not sharing yet': 'Share', 'Export as Markdown': 'Export as Markdown…',
       // slides' labels, adopted 2026-09-26 (the walk keeps a name up to its first " (" or " — ")
       'About this space': 'About bento/spaces', 'Keyboard shortcuts': 'Shortcuts & tips', 'More': 'More actions',
-      'Other ways to save': 'Save as…', 'Print or save as PDF': 'Export PDF', 'Duplicate as a new space…': 'Duplicate as new space…',
+      'Other ways to save': 'Save as…', 'Print or save as PDF': 'Export PDF', 'Duplicate as a new space…': 'Save as new space…',
       // the one Insert menu became slides' insert group (2026-09-26): its
       // trigger is a container, not a command, and its rows took family names
       'Insert a block': 'Text', 'Video or audio': 'Video', 'Link to the web': 'Link card', 'Board or list': 'Board',

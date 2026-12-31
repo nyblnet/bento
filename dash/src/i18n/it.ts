@@ -20,7 +20,7 @@ export const it: Catalog = {
   "“{sheet}” was changed in a version of dash that does not know filters. Every row is shown; apply the filter again.": "“{sheet}” è stato modificato in una versione di dash che non conosce i filtri. Tutte le righe sono visibili; applica di nuovo il filtro.",
   "{name} opened a copy that was changed in a version of dash that does not know filters. Every row of “{sheet}” is shown; apply the filter again.": "{name} ha aperto una copia modificata in una versione di dash che non conosce i filtri. Tutte le righe di “{sheet}” sono visibili; applica di nuovo il filtro.",
   "This is an example to play with.": "Questo è un esempio per provare.",
-  "Start empty": "Inizia da vuoto",
+  "Start empty": "Inizia da zero",
   "Nothing leaves this file until then.": "Fino ad allora, niente esce da questo file.",
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "Inviare questo file così com’è non connette nessuno. Per lavorare insieme, invia una copia da “{invite}”.",
   "Keep it": "Tienilo",

@@ -25754,7 +25754,7 @@ fails for a new edit or a new field that it does not know.
 ## 2026-12-31 · How a new user begins, and one top bar (slides, spaces, dash)
 
 - **The untouched example says that it is one:** “This is an example to play with.”, with Start empty and Keep it (`startline.ts` in each
-  app). Known at boot: the file's own `#bento-doc` is empty, so the app made the document. Nothing is written into it. The line goes with
+  app). Known at boot: the file's own `#bento-doc` is empty, so the app made the document. A document that cannot be read is no example. Nothing is written into it. The line goes with
   the first change, with sharing and with a save, and an agent's `bento.loadDoc` is a change like any other.
 - **At the bottom, in the layout.** It covers nothing. At the top, everything would have moved up by its height at the first letter typed
   or the first cell entered, and the next click would have met another row.
@@ -25762,14 +25762,17 @@ fails for a new edit or a new field that it does not know.
   dataset). Content only: name, theme, keys and live session stay; only the example's own name gives way to “Untitled”. It asks nothing while the example is untouched; in somebody's document
   it asks, as Start from scratch did. One ⌘Z. It is where each app has its document commands: slides' File menu (Save ▾ there is for
   saving only), Save ▾ in spaces and dash.
-- **Share and Save keep their words while there is room,** under every tier of the bar. Tried last, after the tiers, so nothing gives way
+- **Share and Save keep their words while there is room,** under every tier of the bar; at 700 px and below, always the signs. Tried last, after the tiers, so nothing gives way
   for them. This replaces dash's rule that Save has its word at every width: at 390 px it cut the title to “Untitle”.
 - **The list under Share, in this order:** Invite to edit…, View-only copy…, Save a reading copy… (spaces, dash), Present-only file…,
   Audience copy…, Template… (slides), a rule, Go live or Stop sharing, Reset access…, which is there only once the file has been shared.
   The signs are slides'.
-- **Share is called Share, live or not.** That it is live is said by the sign and its colour, the tooltip and the button's name for a screen
-  reader. dash had the word “Live” there.
+- **Share is called Share, live or not.** That it is live is said by the sign and its colour, and the tooltip (its description for a screen reader).
+  dash had the word “Live” there.
 - **Under “Not live”, one text:** what sending the file as it is does, and that nothing leaves it until then; only while nobody has shared it.
 - **On a phone the title comes before the panel's button** (slides): it is under ⋯, so that Save, ⋯ and 80 px of the title fit at 390.
+- **One name each, in all three:** “Set a password…” and “Save as new deck… / space… / workbook…”, in the menu, the dialog and the command
+  search. slides had Save with password… and Duplicate as new deck…, spaces Encrypt with password… and Duplicate as new space…; the
+  search still finds them by those. dash's two are in its search now, and press the menu's own rows.
 
 Guarded by `scripts/test-start-share-browser.mjs`.

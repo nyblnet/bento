@@ -92,7 +92,7 @@ const save = (p) => written(p, () => p.keyboard.press('ControlOrMeta+s'))
 const text = (p) => p.evaluate(() => document.body.innerText)
 
 const APPS = {
-  slides: { copy: ['More ways to save', 'Save options', '▾'], on: [['Invite to edit…'], ['View-only copy…'], ['Audience copy…']], off: [['Present-only file…'], ['Template…'], ['Duplicate as new deck…', ['More ways to save', 'Save options', '▾']]] },
+  slides: { copy: ['More ways to save', 'Save options', '▾'], on: [['Invite to edit…'], ['View-only copy…'], ['Audience copy…']], off: [['Present-only file…'], ['Template…'], ['Save as new deck…', ['More ways to save', 'Save options', '▾']]] },
   spaces: { copy: ['▾', 'More ways to save', 'Save options'], on: [['Invite to edit…'], ['View-only copy…']], off: [['Save a reading copy…']] },
   type: { on: [['Invite to edit…'], ['View-only copy…']], off: [] },
 }
