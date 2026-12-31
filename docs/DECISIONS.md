@@ -25747,11 +25747,15 @@ Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scrip
 
 - **In People, the own row shows the address and the ✓ with its tags,** by the same rules and words as a peer's row, once this
   person chose to use their bento/id in this document. Before, it read "Guest (you)" while everybody else read the address.
-  Without a bento/id, after "Not here" and after it is withdrawn, the row is as it was. The order of the rows did not change.
+  Without a bento/id, after "Not here" and once sharing is stopped, the row is as it was. The order of the rows did not change.
 - **The row never asks who is signed in.** To the host a `whoami` answered null is final for that open, so a question asked only
   to paint a row could end the identity for it. The row reads the key and proof the session carries now, and asks the host about
   them as about a peer's.
-- **While the host does not sign for this person** ("Confirm it's you" is open), the row reads "not verified", as it does to the others.
+- **A ✓ only while the beats carry a proof the others accept:** one for this identity, not older than 45 seconds. Before the first,
+  "checking…". While the host does not sign ("Confirm it's you" is open, or the person chose "Stop using it"), "not verified", as it reads
+  to the others. An open panel follows by itself, also when nobody else is there.
+- **What the row cannot know:** whether anybody is connected to read it, and whether this computer's clock is so far off (90 seconds)
+  that the others refuse its proofs. Somebody whose copy has no host to ask sees no mark on anybody.
 - **The address is shown, not kept.** It is in no saved file and in no invite copy.
 
 Guarded by `scripts/test-slides-people-tiers-browser.mjs` (section 1d), `scripts/test-identity.ts` and `scripts/test-id-local-e2e.mjs`.

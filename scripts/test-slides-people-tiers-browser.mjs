@@ -44,7 +44,8 @@
 //      same answer, with "(you)"; the host is asked with our own key and proof,
 //      once, and by the new key after "Confirm it's you" in
 //      the same open; while the host does not sign for us (the others read "not
-//      verified") so does our row; whoami is never asked to paint it; a host that no longer vouches reads
+//      verified") so does our row, watched against the beats that go out, and it
+//      follows by itself in an open panel; whoami is never asked to paint it; a host that no longer vouches reads
 //      "not verified"; declined, or no proof to carry: "Guest (you)" as ever.
 //      The address is in no saved file and no copy for others.
 //   2. phone widths 390x844 and 320x568 (ed-bar-fold, Share inside ⋯): every
@@ -115,7 +116,8 @@ const AGENT_INIT = () => {
     // a key of our own (`mine`): it signs as a host's does; `__reauth`: the host wants "Confirm it's you" first
     sign: async (_purpose, payload) => {
       if (!window.__mine) return { ok: false, reason: 'unavailable' }
-      if (window.__reauth) return { ok: false, reason: 'reauth' }
+      await new Promise((d) => window.__hang ? 0 : setTimeout(d, 60)) // a host reads its store and crosses a port; `__hang`: it never answers
+      if (window.__reauth) return { ok: false, reason: window.__reauth }
       const k = await window.__key()
       return { ok: true, pub: k.pub, sig: window.__b64u(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.key, new TextEncoder().encode(payload)))) }
     },
@@ -130,7 +132,7 @@ const AGENT_INIT = () => {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 let sockets = 0
-async function open({ flag, agent, declined, mine, viewport = { width: 1440, height: 900 } }) {
+async function open({ flag, agent, declined, mine, hang, viewport = { width: 1440, height: 900 } }) {
   const ctx = await browser.newContext({ viewport, locale: 'en-US' })
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
@@ -141,6 +143,7 @@ async function open({ flag, agent, declined, mine, viewport = { width: 1440, hei
   if (flag !== undefined) await p.addInitScript((v) => { try { localStorage.setItem('bento-people-vouch', v) } catch {} }, flag)
   if (agent) await p.addInitScript(AGENT_INIT)
   if (mine) await p.addInitScript((m) => { window.__mine = true; if (m !== 'null') window.__mineAnswer = m }, mine)
+  if (hang) await p.addInitScript(() => { window.__hang = true })
   if (declined) await p.addInitScript(() => { window.__declined = true })
   await p.goto('file://' + file)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-title'))
@@ -149,7 +152,7 @@ async function open({ flag, agent, declined, mine, viewport = { width: 1440, hei
   // wire version, and a listener added after it waits for the next beat (seconds)
   await p.evaluate((docId) => {
     window.__pvch = new BroadcastChannel(`bento-sync-${docId}`)
-    window.__pvch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv }
+    window.__pvch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv; if (e.data?.t === 'p' && !window.__k?.[e.data.a]) window.__sent = { proof: !!e.data.ik, at: Date.now() } }
   }, info.docId)
 
   const panelOpen = () => p.evaluate(() => !!document.querySelector('.ed-btn-share')?.parentElement?.classList.contains('open'))
@@ -654,11 +657,32 @@ try {
     ok((await asked()) <= 3 && (await s.p.evaluate(() => window.__whoami)) === 1, `the host is asked about us once, and again when a peer brings an identity not seen before (two here); whoami only for the consent (${await asked()})`)
     // the clock moves past the session's window for a new signature, and a beat goes
     const later = async (f, want) => { await s.p.evaluate(f); await s.p.evaluate(() => { const d = Date.now; Date.now = () => d() + 40_000 }); for (let i = 0; i < 80; i++) { await s.closePanel(); await s.ensureOpen(); await s.p.waitForTimeout(150); o = await own(s); if (o?.state === want) break } return o }
-    o = await later(() => { window.__reauth = true }, 'unproven')
+    o = await later(() => { window.__reauth = 'reauth' }, 'unproven')
     ok(o?.state === 'unproven' && o.name === 'Guest (you)' && !/\u2713/.test(o.mark), `while the host does not sign for us our row reads "not verified", as with everybody else (${o?.state} ${o?.mark})`)
+    // and it goes on saying so for as long as that lasts: watched against what goes out, over more than one of the session's tries
+    const watch = (ms) => s.p.evaluate((ms) => new Promise((done) => {
+      const seen = { looks: 0, beats: 0, wrong: 0, states: {} }; let since = 0, last = 0
+      const timer = setInterval(() => {
+        const v = document.querySelector('.ed-share-me .vouch')?.dataset.vouch ?? 'none', b = window.__sent
+        seen.looks++; seen.states[v] = (seen.states[v] ?? 0) + 1
+        if (b && b.at !== last) { last = b.at; seen.beats++ }
+        // a \u2713 while the last beat carried no proof, for longer than the row takes to look again
+        since = v === 'verified' && b && !b.proof ? since || performance.now() : 0
+        if (since && performance.now() - since > 1200) { seen.wrong++; since = 0 }
+      }, 50)
+      setTimeout(() => { clearInterval(timer); done(seen) }, ms)
+    }), ms)
+    await s.ensureOpen()
+    let w = await watch(42_000)
+    ok(w.wrong === 0 && !w.states.verified && w.beats >= 7 && w.looks > 200, `never a \u2713 in 42 s in which no beat carried a proof (${JSON.stringify(w)})`)
     const before = await s.p.evaluate(async () => (await window.__key()).pub)
     o = await later(async () => { await window.__newKey(); window.__reauth = false }, 'verified')
     ok(o?.state === 'verified' && o.name === `${me} (you)` && before !== await s.p.evaluate(async () => (await window.__key()).pub), `after "Confirm it's you" it has its \u2713 again, by the new key (${o?.state} ${o?.name})`)
+    // alone in the room nobody's beat repaints the panel: the row follows by itself
+    await s.p.evaluate(() => { window.__reauth = 'declined' }); await s.ensureOpen()
+    w = await watch(38_000); o = await own(s)
+    ok(w.wrong === 0 && o?.state === 'unproven' && o.name === 'Guest (you)', `"Stop using it" in the host, the panel left open: "not verified" once no beat carries it, as for everybody (${JSON.stringify(w)})`)
+    await s.p.evaluate(() => { window.__reauth = false }); o = await later(() => {}, 'verified')
     const files = await s.p.evaluate(async () => { const b = window.bento; return [await b.serialize(), JSON.stringify(b.doc)] })
     ok(files.every((f) => typeof f === 'string' && f.length > 500 && !f.includes('me@example.com')), 'the address is nowhere in the document or in a saved file')
     // the two files that leave this copy by hand: a save, and "Invite to edit…"
@@ -685,6 +709,10 @@ try {
 
     s = await open({ agent: true, mine: 'null' }); o = await settled(s)
     ok(o?.state === 'unverified' && o.name === 'Guest (you)', `the host vouches for us no longer: "not verified", and no address (${JSON.stringify(o)})`)
+    await s.ctx.close()
+    s = await open({ agent: true, mine: answer(), hang: true }); await s.ensureOpen()
+    const seen = new Set(); for (let i = 0; i < 30; i++) { await s.p.waitForTimeout(100); await s.ensureOpen(); seen.add((await own(s))?.state) }
+    ok(!seen.has('verified') && (seen.has('checking') || seen.has('unproven')), `a host that never signs: no \u2713 before a proof went out (${[...seen]})`)
     await s.ctx.close()
     for (const [what, opts] of [['declined ("Not here")', { mine: answer(), declined: true }], ['no proof to carry', {}]]) {
       s = await open({ agent: true, ...opts }); await s.ensureOpen(); await s.p.waitForTimeout(400); o = await own(s)

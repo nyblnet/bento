@@ -29,7 +29,8 @@
 // through the session (`session.resolvePeer(actor, agent)`), which asks the
 // agent only about an identity that actor proved, in this session, it holds
 // (idproof.ts), and answers 'unproven' without asking otherwise. Never a field
-// of the peer: a peer's presence is whatever that peer sent.
+// of the peer: a peer's presence is whatever that peer sent. The one lookup beside
+// it is this person's own row (decorateSelf): the identity the session itself carries.
 //
 // IDENTITY IS NOT MEMBERSHIP. The identity key is the person's bento/id device
 // key, not the room member key. A ✓ says who the person is; it never says they
@@ -320,25 +321,46 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
 /** No actor's name begins so: our own answers are kept under it and our key. */
 const SELF = 'self '
 
-/** The identity this copy carries now: its key and proof, and whether its beats still go with a fresh signature. */
-export interface OwnIdentity { pub: string; proof: IdentityProof; lapsed: boolean }
+/**
+ * The identity this copy carries now: its key and proof, and what its beats carry with it. `proven`: a possession proof
+ * the others still accept. `lapsed`: the host did not sign for the last one. `waiting`: none was asked for yet.
+ */
+export interface OwnIdentity { pub: string; proof: IdentityProof; beats: 'proven' | 'lapsed' | 'waiting' }
+
+/** How often an open panel looks whether its own row still says what is so. */
+const SELF_LOOK_MS = 500
 
 /**
  * Decorate this person's OWN row with what the others see of them: the host is asked about the identity this copy
  * carries exactly as a peer's host is (key and proof), and the answer is painted by the same rules. Without one (no
- * agent, "Not here", withdrawn) the row stays as it was; `lapsed` (the host wants them to confirm it's them) reads
- * "not verified", as it does to everybody else. Call vouchOpen for this render first.
+ * agent, "Not here", sharing stopped) the row stays as it was; `lapsed` (the host wants them to confirm it's them, or
+ * they stopped using it here) reads "not verified", as it does to everybody else. Call vouchOpen for this render first,
+ * and this after the peers' rows: the host then knows what they brought when it answers about us.
  *
  * The row never asks whoami: to the host a whoami answered null is final for the open, so a question asked only to
  * paint a row could end the identity. The session holds the current key and proof, new ones after "Confirm it's you".
+ *
+ * Nobody else's beat repaints the panel when this person is alone, so the row looks again by itself while it is shown.
  */
-export function decorateSelf(who: HTMLElement, claimed: string, me: OwnIdentity | null, o: PaintOpts): void {
+export function decorateSelf(who: HTMLElement, claimed: string, mine: () => OwnIdentity | null, o: PaintOpts): void {
   const op = open
-  if (!op || !op.own || !me) return
-  const name = claimedName(claimed), own = { ...o, self: true }
-  if (me.lapsed) { paintVouch(who, name, { kind: 'unproven' }, own); return }
-  const key = SELF + me.pub, hit = cachedState(op, key)
-  paintVouch(who, name, hit ?? { kind: 'checking' }, own)
-  if (hit) return
-  void resolveActor(op, key, () => op.agent.resolve({ pub: me.pub, proof: me.proof })).then((s) => { if (who.isConnected) paintVouch(who, name, s, own) })
+  if (!op || !op.own) return
+  const name = claimedName(claimed), own = { ...o, self: true }, plain = who.textContent
+  let shown = ''
+  const paint = (id: string, state: VouchState) => { shown = id; paintVouch(who, name, state, own) }
+  const look = () => {
+    const me = mine()
+    if (!me) { if (shown) { shown = ''; who.classList.remove('vouched'); who.textContent = plain } return }
+    if (me.beats !== 'proven') {
+      if (shown !== me.beats) paint(me.beats, { kind: me.beats === 'lapsed' ? 'unproven' : 'checking' })
+      return
+    }
+    const key = SELF + me.pub, hit = cachedState(op, key)
+    if (hit) { if (shown !== key) paint(key, hit); return }
+    if (shown !== key) paint(key, { kind: 'checking' })
+    // what is shown stays while it is asked again; an answer counts only if it is still about what this copy carries
+    void resolveActor(op, key, () => op.agent.resolve({ pub: me.pub, proof: me.proof })).then((s) => { if (shown === key && mine()?.beats === 'proven') paint(key, s) })
+  }
+  look()
+  const timer = setInterval(() => { if (!who.isConnected || open !== op) clearInterval(timer); else look() }, SELF_LOOK_MS)
 }
