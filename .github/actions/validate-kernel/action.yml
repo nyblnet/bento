@@ -250,6 +250,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-blobs.ts
 
+    - name: Malformed data URI rig
+      # dataUriToBytes is documented to return null on input it cannot read,
+      # but atob and decodeURIComponent threw on bad base64 and a stray '%'.
+      # The session's offload pass reads every asset after every flush, so one
+      # malformed data URI in a shared file aborted it for the whole deck.
+      shell: bento-step {0}
+      run: node scripts/test-blobs-datauri.ts
+
     - name: Save-intent rig
       # A host polyfilling showSaveFilePicker sees only the options bag, and
       # must tell "overwrite the open document" from "make a second file" from
