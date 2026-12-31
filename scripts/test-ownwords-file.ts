@@ -23,6 +23,7 @@ const { pageToHtml } = await import('../spaces/src/exporthtml.ts') as any
 const { docxParts } = await import('../spaces/src/exportdocx.ts') as any
 const { recordRevision, restoredDoc } = await import('../spaces/src/history.ts') as any
 const { restoreVersion } = await import('../spaces/src/restoregate.ts') as any
+const { wordsOf } = await import('../spaces/src/lostwords.ts') as any
 const { GridWatch } = await import('../kernel/src/gridwords.ts')
 const { knewOf, mark, NamedWatch, byKey, single } = await import('../kernel/src/ownwords.ts')
 const { mintCollab, rotateKeys, stopSharing } = await import('../kernel/src/sync/online.ts') as any
@@ -150,10 +151,12 @@ console.log('\nwritten, and taken back\n')
     await meet(net)
     ok(grid(bob)[0][1] === '100' && alike(net), 'a slip taken back stays so beside 300 words of hers, after the file was closed')
   }
-  for (const last of ['', 'Open']) {
+  for (const last of ['', 'Open', 'd']) for (const closed of [false, true]) {
     const { net, ann, bob } = two(), cem = new Person(net, 'Cem', ann.file()); net.people.push(cem); net.settle(first)
-    cell(ann, 1, 1, 'Done'); cell(bob, 1, 1, 'Done'); await settle(net); cell(cem, 1, 1, last); await settle(net)
-    ok(net.people.every((p) => grid(p)[1][1] === last && !p.told.length), `two write “Done” at once, and then a third makes it “${last}”: so it is, and nobody is told`)
+    cell(ann, 1, 1, 'Done'); cell(bob, 1, 1, 'Done'); await settle(net)
+    if (closed) { for (const p of [ann, bob]) { const f = p.file(); p.close(); p.open(f) } pass(60_000); for (const p of net.people) p.me().session.hello(); await settle(net) }
+    cell(cem, 1, 1, last); await settle(net)
+    ok(net.people.every((p) => grid(p)[1][1] === last && !p.told.length), `two write “Done” at once, and then a third makes it “${last}”: so it is, and nobody is told${closed ? ', also after both closed and opened the file' : ''} (${grid(ann)[1][1]})`)
   }
   {
     const { net, ann, bob } = two(base([['Rent', '100'], ['Food', '50']]))
@@ -183,6 +186,16 @@ console.log('\nwritten, and taken back\n')
     w.local({ n: 'alpha' }, [2, 'me']); w.meet({ n: 'alpha beta' }, [4, 'b'], () => true)
     ok(w.meet({ n: 'gamma' }, [6, 'c'], () => false).clash[0]?.mine === '"alpha"', 'a note he wrote on in, and somebody puts another there who had seen neither: she is told, too')
   }
+  {
+    // many words in one table, and more taken back in another
+    const rows = (x: string): string[][] => Array.from({ length: 380 }, (_, i) => [`r${i}`, x, x]), d = base(rows('x')); d.pages[0].blocks.push({ id: 't2', type: 'table', rows: rows('y'), html: '' })
+    const { net, ann, bob } = two(d), t2 = (f: (r: string[], i: number) => void): void => { ann.me().store.goToPage('p0'); const b = ann.doc.pages[0].blocks.find((x: any) => x.id === 't2'), t = tableOf(b); t.rows.forEach(f); ann.store.commit(() => writeTable(b, t), { scope: 'page' }); ann.session.flush(); soon() }
+    net.leave(ann); step(ann, (t) => { t.forEach((r, i) => { r[1] = `WORD ${i}`; r[2] = `MORE ${i}` }) })
+    t2((r, i) => { r[1] = `slip ${i}` }); t2((r) => { r[1] = 'y' })
+    const f = ann.file(); ann.close(); ann.open(f); for (let i = 0; i < 6; i++) cell(bob, 0, 1, `BOB${i}`)
+    await meet(net)
+    ok(grid(bob)[5][1] === 'WORD 5' && ann.told.length === 1 && alike(net), `760 words in one table and 380 cells taken back in another: the words are in the note (${J(f.collab.own.marks).length} characters)`)
+  }
   for (const [a, b] of [['5', '15'], ['Ann', 'Annex'], ['Ann', 'Bea']]) for (const state of [false, true]) {
     const { net, ann, bob } = two(base([['No', 'Note', 'State'], ['8', 'y', 'done'], state && a === '5' ? ['2026-01-05', '', a] : [a, '', 'open']]))
     net.leave(bob); cell(bob, 2, 1, 'HIS'); step(ann, (t) => { t.splice(2, 1) }); step(ann, (t) => { t.push(state && a === '5' ? ['2026-01-05', '', b] : [b, '', 'open']) })
@@ -200,6 +213,20 @@ console.log('\nwritten, and taken back\n')
 
 console.log('\na line typed in, deleted and put back, and typed in again\n')
 {
+  {
+    // another's line stands in place of hers, and then it goes, too: his words are not called hers for a letter they share
+    const d = base(); d.pages[0].blocks[0].html = 'Buy bread '
+    const net = new Net(), [ann, cem, bob] = net.people = ['Ann', 'Cem', 'Bob'].map((x) => new Person(net, x, d)), told: string[] = []
+    const hook = (): void => { ann.session.onLettersLost = (l: any[]) => { for (const m of l) told.push(...wordsOf(m.letters)) } }
+    const line = (p: Person): any => p.doc.pages[0].blocks.find((b: any) => b.id === 'b1'), act = (p: Person, f: () => void): void => { p.me().store.goToPage('p0'); p.store.commit(f, { scope: 'page' }); p.session.flush(); soon() }
+    const again = (p: Person): void => { act(p, () => { p.doc.pages[0].blocks = p.doc.pages[0].blocks.filter((b: any) => b.id !== 'b1') }); p.me().store.undo(); soon() }
+    net.settle(first); hook(); net.leave(ann); net.leave(bob)
+    act(ann, () => { line(ann).html += 'apples ' }); act(cem, () => { line(cem).html += 'and milk ' }); again(cem); again(cem); act(cem, () => { line(cem).html += 'today ' })
+    net.back(ann); net.settle(first); { const f = ann.file(); ann.close(); ann.open(f); hook(); pass(60_000); ann.me().session.hello(); net.settle(first) }
+    net.leave(cem); for (let i = 0; i < 6; i++) again(bob)
+    net.back(bob); net.settle(first)
+    ok(line(ann).html === 'Buy bread ' && told.join().trim() === 'apples', `she typed “apples”, he “and milk”, and both are gone: she is told of hers and not of his (${J(told)})`)
+  }
   // Cem puts the same line back at the same time, and Ada types in his: which of the two lines stands is by their texts, so ten of them
   const said: string[][] = []
   for (let i = 0; i < 10; i++) {

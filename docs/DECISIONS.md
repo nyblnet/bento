@@ -25530,7 +25530,13 @@ Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was tol
   lives; `scripts/test-ownwords.ts` counts them).
 - **Known:** letters typed into a word that somebody had joined to another line stay where they were typed when the join is taken back, so
   the word is in two lines then, with every letter (a "9" made "179": "17" and "9"; seed 71203783 with `--parts`).
-- **Known:** undo in a line that somebody put back anew in between can mix two words (one of 15,000 random lives at dd5af9dcf: seed 6001251 of
+- **Known:** after a file is opened again, all letters of a line its person had put back may be theirs, as the note has no text. If another's version of
+  that line comes then, only what they typed since is still looked after; a word from before that goes later goes without a notice (seed 82001455).
+- **Known:** the words of two people that go in again at one place may stand there with no space between (seed 91009298 with `--parts`).
+- **Known:** a line somebody deleted themselves, and another's version of it came before they took that back: what they had typed in it stays out, and
+  no notice names it.
+- **Known:** undo in a line that somebody put back anew in between can mix two words, and so can the words of two people that go in again there at
+  once (seed 81001789: "11" and "12"). About one of 15,000 random lives (at dd5af9dcf seed 6001251 of
   `scripts/test-ownwords.ts` as it was there; seeds 1204773 and 70100592, and 10778 with `--parts`, as it is now).
 
 ## 2026-12-30 — bento.page: the new pages are held until launch day

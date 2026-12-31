@@ -131,7 +131,11 @@ export class Mine {
   /** Somebody wrote the same at the same time, and theirs stands: whoever has seen that has seen mine, too. */
   alike(r: Reg, knew: (r: Reg) => Knew): void { if (this.seen(knew) === false) this.also = r }
   private also?: Reg
-  seen(knew: (r: Reg) => Knew): Knew { const k = knew(this.r); return k === false && this.also ? knew(this.also) : k }
+  seen(knew: (r: Reg) => Knew): Knew {
+    const k = knew(this.r), a = k || !this.also ? undefined : knew(this.also)
+    // (after the file was opened again the way back to mine may not be known any more, and the one to theirs is)
+    return a || k === false && this.also ? a : k
+  }
   save(): unknown[] { return [mark(this.v), this.from, [...this.was].filter((w) => w !== this.from), [this.r[0], this.r[1]], ...(this.tried || this.other || this.also || !same(this.first, this.r) ? [this.tried, this.other ? 1 : 0, this.slip ? 1 : 0, [this.first[0], this.first[1]], ...(this.also ? [[this.also[0], this.also[1]]] : [])] : [])] }
   static load(v: string | null, s: unknown, other = false): Mine | null {
     if (!Array.isArray(s) || s[0] !== mark(v) || typeof s[1] !== 'string') return null
@@ -519,18 +523,15 @@ export class OwnWords {
 
   /** For this person's own file: stamps and hashes, no words. The newest that fit. */
   save(now = Date.now()): unknown[] {
-    const out: unknown[] = []
+    const kept = [...this.kept.values()].reverse().filter((w) => !w.watch.idle && now - w.at <= KEEP_MS && this.view.item(w.node)), out = new Map<Kept, unknown[]>()
     let size = 0
-    for (const w of [...this.kept.values()].reverse()) {
-      if (w.watch.idle || now - w.at > KEEP_MS || !this.view.item(w.node)) continue
-      const entry = (slips: boolean): unknown[] => [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save(slips)]
-      let one = entry(true), n = J(one).length
-      // words come before what was taken back: that has half the room at most
-      if (size + n > SAVE_SIZE / 2) { one = entry(false); n = J(one).length }
-      if (size + n > SAVE_SIZE) continue
-      size += n; out.push(one)
+    // all the words first; what was taken back has what they leave of half the room
+    for (const slips of [false, true]) for (const w of kept) {
+      const one = [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save(slips)], n = J(one).length, had = out.get(w), more = n - (had ? J(had).length : 0)
+      if (size + more > (slips ? SAVE_SIZE / 2 : SAVE_SIZE) || (slips && !more)) continue
+      size += more; out.set(w, one)
     }
-    return out.reverse()
+    return [...out].sort(([a], [b]) => kept.indexOf(b) - kept.indexOf(a)).map(([, one]) => one)
   }
   /** What a file says, taken only as far as it fits the document beside it. `other`: another browser wrote it. */
   load(saved: unknown, other = false, now = Date.now()): void {

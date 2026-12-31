@@ -15,7 +15,7 @@
 // they put back themselves, whose letters have no names any more.
 
 import { tokenize } from './sync/crdt.ts'
-import { holds, matchTokens, wholeAt } from './wordsin.ts'
+import { holds, inWord, matchTokens, wholeAt } from './wordsin.ts'
 
 export interface Line { html: string; toks: ReadonlyArray<{ id: string; t: string; d?: 1 | undefined }>; born: { line: string; letters: string }; /** I put it back in an earlier window: which letters of it are mine is not known any more, so all may be */ whole?: boolean }
 /** The document and its letters, as the session has them. */
@@ -69,6 +69,19 @@ function kept(l: Line, now: readonly string[]): string[] {
   return ids
 }
 
+/** …and of a word only if it is that word in both: the "a" of "apples" is not the one of "and". */
+function wordwise(l: Line, now: readonly string[], ids: string[]): string[] {
+  const had = l.toks.filter((k) => !k.d), at = new Map(had.map((k, i) => [k.id, i]))
+  for (let i = 0, j; i < now.length; i = j) {
+    for (j = i + 1; inWord(now[i]) && inWord(now[j]); j++);
+    if (!inWord(now[i])) continue
+    const from = at.get(ids[i]) ?? NaN
+    if (ids.slice(i, j).every((id, n) => at.get(id) === from + n) && !inWord(had[from - 1]?.t) && !inWord(had[from + j - i]?.t)) continue
+    ids.fill('', i, j)
+  }
+  return ids
+}
+
 export class OwnLetters {
   /** the names this person wrote under, and when: this window's, and those of the windows the file had before */
   private readonly names = new Map<string, number>()
@@ -99,7 +112,7 @@ export class OwnLetters {
   /** For the person's own file. `wrote`: they did, in this window. */
   save(wrote: boolean, now = Date.now()): { names?: Array<[string, number, 1?]>; lines?: string[] } {
     const names = [...[...this.names].filter(([, t]) => now - t < KEEP_MS).map(([a, t]): [string, number, 1?] => (this.others.has(a) ? [a, t, 1] : [a, t])), ...(wrote ? [[this.actor, now] as [string, number]] : [])].slice(-NAMES)
-    const lines = [...this.own.keys()].filter((id) => this.view.text(id) !== undefined && this.has(this.line(id))).slice(-MOST)
+    const lines = [...this.own.keys()].filter((id) => this.view.text(id) !== undefined && this.says(this.line(id))).slice(-MOST)
     return { ...(names.length && { names }), ...(lines.length && { lines }) }
   }
   /** those names, the present one last */
@@ -131,16 +144,18 @@ export class OwnLetters {
     this.held.clear()
     for (const id of ids) { const l = this.owed.get(id) ?? this.line(id); if (this.has(l)) this.held.set(id, l) }
   }
+  /** …and more of mine than a space or a sign that another line has as well */
+  private says(l: Line | undefined): l is Line { return !!l?.toks.some((k) => !k.d && !/^(?:\s|&nbsp;|\p{P})$/u.test(k.t) && this.mine(k.id.split('.')[1])) }
   /** The line is another one now that says `text`: what of that was mine before is mine still. */
   private carry(id: string, l: Line, text: string): void {
     this.own.delete(id)
     if (l.whole) { if (text === l.html) this.own.set(id, { html: text, toks: [], born: l.born, whole: true }); return }
-    const now = tokenize(text), ids = kept(l, now)
+    const now = tokenize(text), ids = wordwise(l, now, kept(l, now))
     // letters typed since it came have their names: only of those it came with is it kept whose they were
     let at = 0
     const came = this.view.toks(id)?.flatMap((k) => { const name = k.d ? k.id : ids[at++]; return k.id[0] === 's' ? [{ id: name, t: k.t }] : [] })
     const next = { html: text, toks: came && at === now.length ? came : now.map((t, i) => ({ id: ids[i], t })), born: l.born }
-    if (this.has(next)) this.own.set(id, next)
+    if (this.says(next)) this.own.set(id, next)
   }
   /** Do the letters of this line go on from this text? They may be another's, who put the line back in the same moment. */
   private grew(id: string, html: string): boolean {

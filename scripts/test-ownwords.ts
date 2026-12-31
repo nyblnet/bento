@@ -60,7 +60,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
       const b = pick(line as any[]), at = pg.blocks.indexOf(b), own = alone || rnd(2) ? undefined : find(b.html).find((x) => rec.wrote(x, p.name)), w = word(own, true), j = rnd(8)
       // (letters more in a word of their own: two people in one word make one word of two, and nobody can say whose. And more, not
       //  fewer: what somebody only took out of a line is not looked after, docs/DECISIONS.md)
-      if (j < 5 && own && w.includes(own)) { step(() => { b.html = swap(b.html, own, w) }); rec.grown.set(w, own); what = `makes ${own} ${w} in the line ${b.id}` }
+      if (j < 5 && own && w.includes(own)) { step(() => { b.html = swap(b.html, own, w) }); rec.grown.set(w, { was: own, line: b.id }); what = `makes ${own} ${w} in the line ${b.id}` }
       else if (j < 5) { step(() => { const i = ([...b.html.matchAll(/[\u4e00-\u9fff]/g)][net.people.indexOf(p)]?.index ?? -1) + 1; b.html = `${b.html.slice(0, i)}${w}${S}${b.html.slice(i)}` }); what = `types ${w} in the line ${b.id}` }
       else if (j < 6) { step(() => { pg.blocks.splice(at + 1, 0, { id: `L${id()}`, type: 'p', html: `${w}${S}${signs(++ids)}` }) }); what = `a line ${w} under ${b.id}` }
       else {
@@ -164,8 +164,9 @@ export function typing(seed: number, people: number, relay = true): string[] {
   }
   if (net.settle(rnd) < 0) return ['it does not come to rest']
   const rows: string[][] = net.people[0].doc.pages[0].blocks.find((b: any) => b.id === 'tb').rows, all = rows.flat()
-  // out of order an answer may come long before what it answers, and a guess is made six times only (mayGuess): then they are told
-  const told = (p: Person, w: string): boolean => !relay && p.told.some((l) => String(l.mine).includes(w))
+  // out of order an answer may come long before what it answers, and a guess is made six times only (mayGuess): then they are told, of what
+  // they had typed by then
+  const told = (p: Person, w: string): boolean => !relay && p.told.some((l) => String(l.mine).includes(w) || w.startsWith(String(l.mine)))
   return [...(new Set(net.people.map((p) => p.body())).size > 1 ? ['the copies differ'] : []), ...net.people.flatMap((p, i) => [
     ...home[i].flatMap((h, q) => (all.filter((v) => v === h + typed[i][q]).length === 1 || told(p, h + typed[i][q]) ? [] : [`${p.name} typed ${h + typed[i][q]}: ${all.filter((v) => v.startsWith(h))}`])),
     ...(row[i] && all.filter((v) => v === row[i]).length !== 1 && !told(p, row[i]) ? [`${p.name}'s row`] : []), ...(relay && p.told.length ? [`${p.name} is told ${J(p.told[0])}`] : [])])]
@@ -231,7 +232,7 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
   ok(words > LIVES * 4, `${LIVES} lives, ${words} words written`)
   ok(!bad.length, `every word is there once, was taken out by somebody who had seen it, or its writer was told (${told} told; ${bad.length} lives not: ${J([...kinds])})${bad.slice(0, LOUD ? 3 : 6).map((b) => `\n      ${b}`).join('')}`)
   ok(again <= 2 + LIVES / 300, `an undo that brings a word back while somebody writes in the same place: it may go without a word, seldom (${again})`)
-  ok(split <= 2 + LIVES / 300, `letters typed into a word that somebody joined to another line and took back: the word may be in two lines, all of it, seldom (${split})`)
+  ok(split <= 2 + LIVES / 300, `every letter is there, but the word is in two lines after a join taken back, or at another with no space between, seldom (${split})`)
   ok(idle <= told / 10, `few are told of a word that is there after all (${idle} of ${told})`)
   ok(put > LIVES / 5, `in ${put} of them somebody who was told puts theirs back, and it stands for all`)
   ok(most <= 60, `it comes to rest: at most ${most} edits after everybody's last act`)

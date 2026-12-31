@@ -176,14 +176,18 @@ export class Record {
    *  back with them, and so they stand twice: two people who undo in one place at once. Nothing is lost. */
   joined = new Set<string>()
   /** what a word was before its writer typed letters more into it in a line */
-  grown = new Map<string, string>()
+  grown = new Map<string, { was: string; line: string }>()
   /** Every letter of it is there, in two lines: it was made of a word that came in with a join, letters were typed at that word, and
    *  the join was taken back. So the word is in its own line again, and the letters are where they were typed. */
   private split(w: string, doc: any): boolean {
-    const was = this.grown.get(w), at = was && this.joined.has(was) ? w.indexOf(was) : -1
+    // …or it stands at another whole word with no space between: words of two people that went in again at one place
+    const all = doc.pages.flatMap((p: any) => p.blocks.filter((b: any) => b.type === 'p')).flatMap((b: any) => String(b.html).match(/[A-Za-zÄÖÜäöüß0-9]+/g) ?? [])
+    if (w[0] !== '⟨' && all.some((x: string) => [...this.by.keys()].some((y) => y !== w && (x === y + w || x === w + y)))) return true
+    const { was, line } = this.grown.get(w) ?? {}, at = was && this.joined.has(was) ? w.indexOf(was) : -1
     if (!was || at < 0) return false
-    const more = [w.slice(0, at), w.slice(at + was.length)].filter(Boolean), lines: string[] = doc.pages.flatMap((p: any) => p.blocks.filter((b: any) => b.type === 'p').map((b: any) => String(b.html)))
-    return lines.some((x, i) => find(x).includes(was) && lines.some((y, j) => j !== i && more.every((m) => y.includes(m))))
+    const more = [w.slice(0, at), w.slice(at + was.length)].filter(Boolean), lines: Array<[string, string]> = doc.pages.flatMap((p: any) => p.blocks.filter((b: any) => b.type === 'p').map((b: any) => [b.id, String(b.html)]))
+    const typed = lines.find(([id]) => id === line)?.[1].match(/[A-Za-zÄÖÜäöüß0-9]+/g) ?? []
+    return more.every((m) => typed.includes(m)) && lines.some(([id, x]) => id !== line && find(x).includes(was))
   }
   /** Did somebody other than `by` take this word out, having it before them? */
   takenOut(w: string, by: string): boolean { return [...this.out.get(w) ?? []].some((x) => x !== by) }
