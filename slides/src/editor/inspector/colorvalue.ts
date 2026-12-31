@@ -7,7 +7,7 @@ export function parseColor(v: string): { hex: string; a: number } {
   if (!v || v === 'transparent' || v === 'none') return { hex: '#000000', a: 0 }
   const m = v.match(/rgba?\(([^)]+)\)/)
   if (m) {
-    const parts = m[1].split(/[\s,/]+/).map((s) => parseFloat(s))
+    const parts = m[1].trim().split(/[\s,/]+/).map((s) => parseFloat(s))
     const [r, g, b] = parts
     const a = parts.length > 3 && Number.isFinite(parts[3]) ? parts[3] : 1
     if ([r, g, b].every((n) => Number.isFinite(n))) {
