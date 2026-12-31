@@ -2145,6 +2145,8 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
 /* compact: the words beside the icons go. */
 .sp-bar-compact .sp-primary span.sp-savelabel { display: none; }
 .sp-bar-compact .sp-btnlabel { display: none; }
+/* …but Share and Save keep their words while there is room (topbar.ts) */
+.sp-bar-words .sp-primary span.sp-savelabel, .sp-bar-words .sp-live .sp-btnlabel { display: inline; }
 .sp-bar.sp-bar-compact {
   gap: 6px;
   padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
@@ -4254,3 +4256,20 @@ button.sp-type-chip:focus-visible, .sp-props-more:focus-visible { outline: 2px s
 .sp-upcoming-card .sp-results { margin-top: 2px; }
 @media print { .sp-upcoming-card { display: none; } }
 .sp-jupcoming { margin-inline-start: auto; }
+
+/* "This is an example to play with." (startline.ts): the last row of the
+   window's own column, so it covers nothing and nothing moves when it goes */
+.sp-startline {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px;
+  padding: 4px 12px max(4px, env(safe-area-inset-bottom), var(--tray-safe-bottom, 0px));
+  border-top: 1px solid var(--line); background: var(--chrome); color: var(--ink); font-size: 13px;
+}
+.sp-startline > span { margin-inline-end: 4px; }
+.sp-startline > .sp-btn { border: 1px solid var(--line); background: var(--field); }
+/* a phone: one row, the words beside the buttons on two lines if they must */
+@media (max-width: 700px) {
+  .sp-startline { flex-wrap: nowrap; }
+  .sp-startline > span { flex: 0 1 auto; min-width: 0; text-wrap: balance; }
+  .sp-startline > .sp-btn { min-height: 44px; flex: none; }
+}
+@media print { .sp-startline { display: none; } }

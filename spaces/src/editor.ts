@@ -105,6 +105,7 @@ import { Presenter } from './present.ts'
 import { ICONS, type IconName } from './icons'
 import { barMenu, anchoredMenu, row, caption, extra, keys, type Menu } from './menus.ts'
 import { createTopbarFit, type TopbarFit } from './topbar.ts'
+import { startLine } from './startline.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
 import { leftSaid } from './sound.ts'
@@ -332,6 +333,10 @@ export class Editor {
   onSave: (() => void) | null = null
   /** false while the space has no file of its own yet (main.ts) */
   ownFile: () => boolean = () => true
+  /** the example this app makes for a file without a space, still untouched */
+  private example = false
+  /** the line under it (startline.ts); null: not up any more */
+  private start: HTMLElement | null = null
   /** why this space cannot be shared from here, if it cannot (main.ts) */
   noSharing: (() => string) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
@@ -699,7 +704,8 @@ export class Editor {
 
     // save is a split control, as in slides: the common action, and the
     // less-common ways of writing this document somewhere else
-    const saveB = iconBtn('save', t('Save (⌘S)'), () => this.onSave?.())
+    const saveB = iconBtn('save', canWriteInPlace() ? t('Save — rewrite this file in place (⌘S)')
+      : t('Save — download an updated copy (⌘S). This browser can’t rewrite the open file.'), () => this.onSave?.())
     saveB.classList.add('sp-primary')
     const saveLabel = document.createElement('span')
     saveLabel.className = 'sp-savelabel'
@@ -754,6 +760,7 @@ export class Editor {
     this.barFit?.destroy()
     this.barFit = createTopbarFit(bar, {
       tiers: ['sp-bar-compact', 'sp-bar-tight', 'sp-bar-fold'],
+      words: 'sp-bar-words',
       title: () => bar.querySelector<HTMLElement>('.sp-doctitle'),
       // Re-fitting starts by UNFOLDING, which would slam shut a menu somebody
       // is reading — and ⋯'s contents depend on the tier, so rebuilding it
@@ -826,6 +833,7 @@ export class Editor {
     // the outline floats in the same corner, top-end of the page (navui.ts)
     this.nav.mount(corner)
     this.root.append(bar, body)
+    if (this.start) this.root.append(this.start)
 
     // WHICH BLOCK THE PANEL MEANS. Capture-phase on the page, because the
     // interesting blocks are the ones with no editable host to focus — a table,
@@ -1580,6 +1588,11 @@ export class Editor {
     if (parent) page.parent = parent
     this.store.commit(() => { this.store.doc.pages.push(page) })
     this.store.goToPage(page.id)
+    this.titleReady()
+  }
+
+  /** the caret in the page's title, its placeholder name selected */
+  private titleReady(): void {
     afterPaint(() => {
       const h = this.main.querySelector<HTMLElement>('[data-page-title]')
       h?.focus()
@@ -7653,6 +7666,33 @@ export class Editor {
     })
   }
 
+  /** The untouched example is open: say so, with the way to begin with nothing. */
+  markExample(): void {
+    this.example = true
+    this.start = startLine(() => this.startEmpty(), () => this.closeStart())
+    this.root.append(this.start)
+    for (const e of ['doc', 'dirty'] as const) this.store.on(e, () => this.exampleGone())
+  }
+  /** Changed, shared or saved: it is somebody's space now. */
+  exampleGone(): void { this.example = false; this.closeStart() }
+  private closeStart(): void { this.start?.remove(); this.start = null }
+
+  /** One empty page, with the caret in its title. CONTENT ONLY, as slides' and
+   *  dash's: name, design, keys and live session stay, and one ⌘Z undoes it. */
+  startEmpty(): void {
+    const { doc, readOnly } = this.store
+    if (readOnly) return
+    // no question while it is still our own example: nobody's work is in it
+    if (!this.example && !confirm(t('Replace all {n} pages with one empty page? ⌘Z undoes this.', { n: doc.pages.length }))) return
+    const page = newPage(t('Untitled'))
+    const next: SpacesDoc = { ...doc, pages: [page] }
+    delete next.home
+    delete next.footnotes // each belongs to a page that is gone
+    this.store.replaceDoc(next, 'back')
+    this.repaint()
+    this.titleReady()
+  }
+
   /** What the Save menu's rows reach (doccmds.ts). One copy path: saveAs('copy'). */
   private docHost(): DocHost {
     return {
@@ -7668,6 +7708,7 @@ export class Editor {
       // handle, which is what leaves you editing this space afterwards.
       writeCopy: (out) => this.onExportSpace?.(out) ?? Promise.resolve(false),
       importMarkdown: () => this.openImport(),
+      startEmpty: () => this.startEmpty(),
       moreExports: (m) => {
         // THE PAGE IN VIEW as one note — the unit the importer reads back as
         // one page, so a page's own design (`design:`) round-trips with it

@@ -176,7 +176,7 @@ const EQUIV: Record<string, string | null> = {
   // slice also reads; spaces has no counterpart for these
   'Print or save as PDF…': null, 'Document properties…': null, 'Compress pictures in this deck…': null, 'About bento/slides': null,
   'Version history…': 'Version history…', 'Copy document JSON': 'Copy document JSON',
-  'Copy compact JSON (for agents)': null, 'Replace from JSON…': 'Replace from JSON…', 'Start from scratch…': null,
+  'Copy compact JSON (for agents)': null, 'Replace from JSON…': 'Replace from JSON…', 'Start empty': 'Start empty',
   // slides' way in from another format, in the slot spaces gives its own
   'Import PowerPoint…': 'Import…',
   // the converter's other direction; spaces has no PowerPoint form to export
@@ -1142,7 +1142,7 @@ async function browser(chrome: string, html: string): Promise<void> {
       390: [...BEFORE_BOTH, 'Pages', 'More'],
     }
     // renamed to slides' word for the same command
-    const ALIAS: Record<string, string> = { 'Set a password…': 'Encrypt with password…', 'Export as Markdown': 'Export as Markdown…',
+    const ALIAS: Record<string, string> = { 'Not sharing yet': 'Share', 'Set a password…': 'Encrypt with password…', 'Export as Markdown': 'Export as Markdown…',
       // slides' labels, adopted 2026-09-26 (the walk keeps a name up to its first " (" or " — ")
       'About this space': 'About bento/spaces', 'Keyboard shortcuts': 'Shortcuts & tips', 'More': 'More actions',
       'Other ways to save': 'Save as…', 'Print or save as PDF': 'Export PDF', 'Duplicate as a new space…': 'Duplicate as new space…',
@@ -1229,7 +1229,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     const MORE_ROWS = `(() => { const m = ${OPEN}; return m ? [...m.querySelectorAll('.bkm-item .bkm-text')].map(x => x.textContent.trim()) : null })()`
     // where the pill sits, how it is drawn, and whether a press lands on it
     const FABAT = `(() => { const b = ${FAB}; if (!b) return null; const r = b.getBoundingClientRect(); const main = document.querySelector('.sp-main').getBoundingClientRect(); const top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0]; const c = getComputedStyle(b);
-      return { w: Math.round(r.width), h: Math.round(r.height), end: Math.round(main.right - r.right), bottom: Math.round(innerHeight - r.bottom), onScreen: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, topmost: !!top && (top === b || b.contains(top)),
+      return { w: Math.round(r.width), h: Math.round(r.height), end: Math.round(main.right - r.right), bottom: Math.round(main.bottom - r.bottom), onScreen: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, topmost: !!top && (top === b || b.contains(top)),
         radius: c.borderTopLeftRadius, border: c.borderTopWidth + ' ' + c.borderTopStyle, shadow: c.boxShadow, weight: c.fontWeight, padY: c.paddingTop, label: b.getAttribute('aria-label'), tip: b.title, pressed: b.getAttribute('aria-pressed'), icon: !!b.querySelector('svg') } })()`
     for (const w of [1440, 390]) {
       await open(w < 700)

@@ -11,6 +11,14 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Start empty.** When Bento opens with its example, a line at the foot of the
+  window says so. Start empty there leaves one blank slide, without a question,
+  and ⌘Z brings the example back; Keep it, or your first change, takes the line
+  away. The command is in the File menu too, where it was called Start from
+  scratch, and asks first when the deck is yours.
+- **Share and Save say so.** Both buttons show their word wherever the bar has
+  room for it. On a phone the bar no longer begins with Save off the screen.
+
 - **Two people can change the same text at the same moment.** When both
   formatted the same words, or one typed inside words the other had just
   formatted, the words could be there twice or the new letters end up behind

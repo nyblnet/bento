@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// How a new user begins, and the top bar they meet: the same in slides, spaces
+// and dash.
+//
+//   npm run build:single --prefix slides   (and spaces, dash)
+//   node scripts/test-start-share-browser.mjs [slides|spaces|dash …]
+//
+// 1. The untouched example says that it is one, in a line that covers nothing,
+//    and "Start empty" gives one blank slide / page / spreadsheet without a
+//    question; one ⌘Z brings the example back. The line goes with the first
+//    change and is never in a file that somebody saved.
+// 2. Share and Save carry their words where there is room, only their signs
+//    where there is not, and no width or language pushes a button out.
+// 3. The list under Share has one order and one set of signs.
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+let checks = 0, failures = 0
+const ok = (cond, msg) => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${msg}`) }
+const APPS = {
+  slides: { x: 'ed', file: 'Bento_Slides', bar: '.ed-topbar', title: '.ed-title', share: '.ed-btn-share', save: '.ed-split > .ed-btn', more: '.ed-topbar > .ed-dropdown:last-child > .ed-btn',
+    rows: '.ed-share-pop .ed-share-btn', menu: '.ed-file > .ed-btn, .ed-file > button', item: '[data-cmd="start-scratch"]',
+    list: ['Invite to edit…', 'View-only copy…', 'Present-only file…', 'Audience copy…', 'Template…', 'Go live'] },
+  spaces: { x: 'sp', file: 'Bento_Spaces', bar: '.sp-bar', title: '.sp-doctitle', share: '.sp-live', save: '.sp-primary', more: '.sp-more',
+    rows: '.sp-people .sp-paction', menu: '.sp-savemenu', item: 'text="Start empty"',
+    list: ['Invite to edit…', 'View-only copy…', 'Save a reading copy…', 'Go live'] },
+  dash: { x: 'dx', file: 'Bento_Dash', bar: '.dx-bar', title: '.dx-title', share: '.dx-share', save: '.dx-btn-save', more: '.dx-more-trig',
+    rows: '.dx-share-pop .dx-paction', menu: '.dxs-caret', item: '.dxs-item:has-text("Start empty")',
+    list: ['Invite to edit…', 'View-only copy…', 'Save a reading copy…', 'Go live'] },
+}
+const want = process.argv.slice(2)
+const dir = mkdtempSync(join(tmpdir(), 'start-share-'))
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const signs = {}
+
+async function open(path, { w = 1280, h = 800, locale = 'en' } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, locale })
+  await ctx.route(/^https?:/, (r) => r.abort())
+  await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+  const p = await ctx.newPage(), errors = [], asked = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.answer = true
+  p.on('dialog', (d) => { asked.push(d.message()); return p.answer ? d.accept() : d.dismiss() })
+  await p.goto('file://' + path)
+  await p.waitForFunction(() => window.bento?.doc)
+  await p.waitForTimeout(500)
+  return { p, errors, asked, close: () => ctx.close() }
+}
+/** What of the document is content, keys in one order: not who it is, when, or
+ *  spaces' day log. (A dataset that comes back names its columns in a formula
+ *  as they are called, not by id: the same formula.) */
+const content = (p) => p.evaluate(() => {
+  const { modified, collab, trail, ...d } = JSON.parse(JSON.stringify(window.bento.doc))
+  const col = d.sheets?.[0].columns?.find((c) => c.formula)
+  if (col) for (const c of d.sheets[0].columns) col.formula = col.formula.replace(new RegExp(`\\b${c.id}\\b`, 'g'), c.name)
+  const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v
+  return JSON.stringify(sorted(d))
+})
+const parts = (p) => p.evaluate(() => { const d = window.bento.doc; return (d.slides ?? d.pages ?? d.sheets).map((x) => ({ kind: x.kind, title: x.title ?? x.name, n: (x.elements ?? x.blocks ?? Object.keys(x.cells ?? { some: 1 })).length })) })
+const who = (p) => p.evaluate(() => { const d = window.bento.doc; return JSON.stringify([d.docId, d.title, d.theme, d.collab?.room]) })
+
+try {
+  for (const [app, a] of Object.entries(APPS)) {
+    if (want.length && !want.includes(app)) continue
+    const shell = join(root, app, 'dist-single', `${a.file}.bento.html`), line = `.${a.x}-startline`
+    const row = async (name, fn) => {
+      console.log(`\n${app}: ${name}\n`)
+      try { await fn() } catch (e) { ok(false, `${name}: ${String(e?.message ?? e).split('\n')[0]}`) }
+    }
+
+    await row('the untouched example', async () => {
+      const { p, errors, asked, close } = await open(shell)
+      await p.waitForTimeout(3500) // whatever the app does by itself after opening is no change
+      ok(await p.locator(line).count() === 1, 'the line is there, and stays while nobody changes anything')
+      ok(await p.locator(line).evaluate((e) => e.innerText.replace(/\s+/g, ' ').trim()) === 'This is an example to play with. Start empty Keep it', 'in the words of all three')
+      ok(await p.locator(line).evaluate((e) => {
+        const r = e.getBoundingClientRect()
+        return Math.abs(r.bottom - innerHeight) < 1 && [...e.parentElement.children].every((s) => s === e || !s.getBoundingClientRect().height || s.getBoundingClientRect().bottom <= r.top + 0.5)
+      }), 'at the foot of the window, over nothing')
+      const before = await content(p), id = await who(p)
+      await p.locator(`${line} [data-start="empty"]`).click()
+      await p.waitForTimeout(400)
+      const now = await parts(p)
+      ok(asked.length === 0, `Start empty asks nothing (${asked})`)
+      ok(now.length === 1 && (app !== 'dash' || (now[0].kind === 'canvas' && now[0].n === 0)) && (app !== 'slides' || now[0].n === 0), `and leaves one blank ${{ slides: 'slide', spaces: 'page', dash: 'spreadsheet' }[app]} (${JSON.stringify(now)})`)
+      ok(await who(p) === id, 'name, theme, identity and keys are as they were')
+      ok(await p.locator(line).count() === 0, 'the line is gone')
+      if (app === 'spaces') {
+        await p.keyboard.type('My first page')
+        ok((await p.locator('[data-page-title]').innerText()).trim() === 'My first page', 'the caret is in the title')
+        await p.keyboard.press('ControlOrMeta+z')
+      }
+      if (app === 'dash') {
+        await p.keyboard.type('7'); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
+        ok((await parts(p))[0].n === 1, 'the next key types into A1')
+        await p.keyboard.press('ControlOrMeta+z')
+      }
+      await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(400)
+      ok(await content(p) === before, 'one ⌘Z brings the example back')
+      ok(errors.length === 0, `no page errors ${errors}`)
+      await close()
+    })
+
+    await row('Keep it, a first change, and a saved file', async () => {
+      let s = await open(shell)
+      const before = await content(s.p)
+      await s.p.locator(`${line} [data-start="keep"]`).click()
+      ok(await s.p.locator(line).count() === 0 && await content(s.p) === before, 'Keep it takes the line away and nothing else')
+      await s.close()
+      s = await open(shell)
+      await s.p.locator(a.title).fill('Mine'); await s.p.locator(a.title).press('Tab'); await s.p.waitForTimeout(900)
+      ok(await s.p.locator(line).count() === 0, 'the first change takes it away')
+      const html = await s.p.evaluate(() => window.bento.serialize())
+      await s.close()
+      const saved = join(dir, `${app}-saved.bento.html`), template = join(dir, `${app}-template.bento.html`)
+      writeFileSync(saved, html)
+      writeFileSync(template, html.replace(/("docId":"[^"]*")/, '$1,"template":true'))
+      ok(!html.includes(`<div class="${a.x}-startline`) && !/"example"|"starter":/.test(html.slice(html.indexOf('id="bento-doc"'), html.indexOf('id="bento-doc"') + 400)), 'nothing about it is in the file')
+      for (const [what, f] of [['a saved file', saved], ['a template', template]]) {
+        s = await open(f)
+        ok(await s.p.locator(line).count() === 0, `${what} has no such line`)
+        if (f === saved) {
+          // somebody's work: the same command, which asks first here
+          const had = await content(s.p)
+          for (const answer of [false, true]) {
+            s.p.answer = answer
+            await s.p.locator(a.menu).first().click(); await s.p.waitForTimeout(200)
+            const item = s.p.locator(a.item).last()
+            if (!answer) { const name = (await item.innerText()).trim(); ok(name.startsWith('Start empty') && !name.startsWith('Start empty…'), `its menu has "Start empty" (${name.slice(0, 40).replace(/\s+/g, ' ')})`) }
+            await item.click(); await s.p.waitForTimeout(400)
+            if (!answer) ok(s.asked.length === 1 && await content(s.p) === had, `it asks before it replaces somebody's work, and No changes nothing (${s.asked})`)
+            else ok((await parts(s.p)).length === 1, 'Yes leaves one')
+          }
+        }
+        await s.close()
+      }
+    })
+
+    await row('the bar at every width, in three languages', async () => {
+      for (const locale of ['en', 'de', 'ja']) for (const w of [1440, 1280, 1024, 820, 390]) {
+        const { p, close } = await open(shell, { w, locale })
+        const m = await p.evaluate((a) => {
+          const bar = document.querySelector(a.bar), box = (e) => e.getBoundingClientRect()
+          const seen = [...bar.querySelectorAll('button')].filter((b) => box(b).width > 0 && !b.closest('.ed-menu, .dx-menu, .bkm-list'))
+          const word = (sel) => { const b = seen.find((x) => x.matches(sel)); return b && b.innerText.replace(/[^\p{L}]/gu, '') }
+          return { share: word(a.share), save: word(a.save), title: Math.round(box(bar.querySelector(a.title)).width),
+            out: seen.filter((b) => box(b).right > innerWidth + 1 || box(b).left < -1).map((b) => b.title || b.className),
+            rows: new Set(seen.map((b) => Math.round((box(b).top + box(b).bottom) / 8))).size, height: box(bar).height,
+            line: box(document.querySelector(`.${a.x}-startline`)).height, page: document.documentElement.scrollWidth <= innerWidth }
+        }, a)
+        const words = m.save !== '' && m.save !== undefined
+        ok(!m.out.length && m.height < 60 && m.page && m.line < 60, `${locale} ${w}: every button on the screen, one row, the line too (${m.out.join(', ') || 'none out'}; ${Math.round(m.height)}, ${Math.round(m.line)} px)`)
+        ok(m.share === undefined || (m.share !== '') === words, `${locale} ${w}: Share and Save both with their word, or neither (${m.share ?? 'in ⋯'} / ${m.save || 'sign'})`)
+        if (words) ok(m.title >= 120, `${locale} ${w}: and the title keeps its room (${m.title})`)
+        if (locale === 'en' && w === 1280) ok(words, 'at 1280 both have their word')
+        if (w === 390) ok(!words, `${locale} 390: only the signs`)
+        await close()
+      }
+    })
+
+    await row('the list under Share', async () => {
+      const { p, close } = await open(shell)
+      const tip = await p.locator(a.share).first().getAttribute('title')
+      ok(tip === 'Share — invite people to edit, send view-only copies, see who’s here', `the tooltip of all three (${tip})`)
+      ok(/^Save — (rewrite this file in place|download an updated copy)/.test(await p.locator(a.save).first().getAttribute('title')), 'and Save’s')
+      await p.locator(a.share).first().click(); await p.waitForTimeout(400)
+      const word = await p.locator(a.share).first().evaluate((b) => b.innerText.trim())
+      ok(/Share/.test(word), 'the word stays while its list is open')
+      const list = () => p.locator(a.rows).evaluateAll((bs) => bs.filter((b) => b.offsetWidth).map((b) => [(b.getAttribute('aria-label') || b.querySelector('.ed-mi-name, .dx-mi-name, .sp-paction-name')?.textContent || b.innerText).split('\n')[0].trim(), b.querySelector('svg')?.innerHTML]))
+      const l = await list()
+      ok(JSON.stringify(l.map((r) => r[0])) === JSON.stringify(a.list), `never shared: ${l.map((r) => r[0]).join(' · ')}`)
+      for (const [name, sign] of l) {
+        const had = signs[name] ??= { sign, app }
+        // spaces draws its eye and its book in its own icon set everywhere
+        if (had.app !== app && name !== 'View-only copy…') ok(had.sign === sign, `${name} has the sign it has in ${had.app}`)
+      }
+      await close()
+      // shared once, then stopped: only now is there access to reset
+      const s = await open(shell)
+      await s.p.evaluate(() => { const c = window.bento.doc.collab; if (c) { c.on = false; delete c.shared } })
+      await s.p.locator(a.share).first().click(); await s.p.waitForTimeout(400)
+      const after = await s.p.locator(a.rows).evaluateAll((bs) => bs.filter((b) => b.offsetWidth).map((b) => b.innerText.split('\n')[0].trim()))
+      ok(after.at(-1) === 'Reset access…', `once shared, Reset access… is last (${after.join(' · ')})`)
+      await s.close()
+    })
+  }
+} finally { await browser.close(); rmSync(dir, { recursive: true, force: true }) }
+
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

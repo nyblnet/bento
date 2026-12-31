@@ -109,6 +109,7 @@ export interface DocCommands {
   fileHistory(): void
   copyJson(): void
   replaceJson(): void
+  startEmpty(): void
   importMarkdown(): void
 }
 
@@ -419,6 +420,7 @@ export function allCommands(): Command[] {
     { id: 'doc:file-history', section: 'Document', icon: 'history', label: (t) => t('Versions in this file…'), run: (h) => h.doc.fileHistory() },
     { id: 'doc:copy-json', section: 'Document', icon: 'code', label: (t) => t('Copy document JSON'), run: (h) => h.doc.copyJson() },
     { id: 'doc:replace-json', section: 'Document', icon: 'code', label: (t) => t('Replace from JSON…'), edits: true, space: true, run: (h) => h.doc.replaceJson() },
+    { id: 'doc:start-empty', section: 'Document', icon: 'page', label: (t) => t('Start empty'), keywords: ['start from scratch', 'new', 'blank', 'clear'], edits: true, space: true, run: (h) => h.doc.startEmpty() },
     { id: 'doc:import-md', section: 'Document', icon: 'markdown', label: (t) => t('Import…'), edits: true, space: true,
       keywords: ['markdown', 'obsidian', 'notion', 'word', 'docx', 'html'],
       run: (h) => h.doc.importMarkdown() },

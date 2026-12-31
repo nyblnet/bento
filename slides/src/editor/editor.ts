@@ -48,6 +48,7 @@ import { canSuggest } from '../suggest'
 // active password. serializeAuto is the only encryption-aware serializer.
 import { adoptFileHandle, canWriteInPlace, currentFileName, decryptEnvelope, embeddedDocBlock, fileBase, fileChangedOnDisk, hasFileHandle, hostCan, isBodySealed, isEncryptionActive, keepMineOverDisk, onFileChangedOnDisk, openedFileName, parseEnvelope, readDiskVersion, saveFile, serializeAuto, setEncryptionPassword, suggestedFileName, writeUpdatedFile, writeUpdatedFileAs, type EncEnvelope } from '../save'
 import { afterPendingWrites, createSaveQueue, saveRevision } from '../saving'
+import { startLine } from './startline'
 import type { SaveQueue } from '../../../kernel/src/savequeue.ts'
 import { noteSavedFromWeb } from './returngate'
 import { stackBars } from '../../../kernel/src/ui/stackbars'
@@ -236,6 +237,8 @@ export class Editor {
   private fileChip?: HTMLElement
   /** Name of a deck opened by DROP when no writable handle came with it. */
   private openedAs?: string
+  /** the line under the untouched example (startline.ts); null: not up any more */
+  private start: HTMLElement | null = null
   /** This deck has no file of its own yet: a new deck made from a template or a
    *  duplicate, or a dropped file that may not be written. Whatever file the
    *  window or a host offers for it is another document's, so no save may take
@@ -262,8 +265,14 @@ export class Editor {
     private root: HTMLElement,
     private store: Store,
     fromTemplate = false,
+    /** the example this app makes for a file without a deck, still untouched */
+    private example = false,
   ) {
     if (fromTemplate) this.fileless = { not: openedFileName() }
+    if (example) {
+      this.start = startLine(() => this.startEmpty(), () => this.closeStart())
+      for (const e of ['doc', 'dirty'] as const) store.on(e, () => this.exampleGone())
+    }
     this.build()
     this.wireKeyboard()
     // a slide-list change makes the sidebar selection's indices stale: drop it
@@ -443,7 +452,7 @@ export class Editor {
     if (tr) tr.onStatus = () => this.wireOnlineStatus()
     if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
-      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session')
+      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Share — invite people to edit, send view-only copies, see who’s here')
       if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       return
     }
@@ -802,6 +811,7 @@ export class Editor {
     main.append(this.sidebar, this.makeResizer('left'), centre, this.makeResizer('right'), this.props)
 
     this.root.append(bar, main)
+    if (this.start) this.root.append(this.start)
     requestAnimationFrame(() => this.holdPanelMins())
     // the whole page, not just the editor root: menus, the ⌘K palette and
     // dialogs are appended to <body>, and their titles were native tooltips
@@ -1143,6 +1153,7 @@ export class Editor {
     // Phones fold unconditionally. The 700px media query is also what turns
     // the panels into overlay drawers, and the folded bar belongs with it.
     if (window.innerWidth <= 700) {
+      bar.classList.remove('ed-bar-words')
       bar.classList.add(...tiers)
       this.applyPhoneChrome(true)
       this.barMO?.takeRecords()
@@ -1178,7 +1189,7 @@ export class Editor {
     // step down while the title is squeezed badly, not only on true overflow.
     const title = bar.querySelector<HTMLElement>('.ed-title')
     const cramped = () => overflow() || (!!title && title.getBoundingClientRect().width < 120)
-    bar.classList.remove(...tiers)
+    bar.classList.remove(...tiers, 'ed-bar-words')
     this.applyPhoneChrome(false)
     if (cramped()) bar.classList.add('ed-bar-compact')
     if (cramped()) bar.classList.add('ed-bar-tight')
@@ -1186,6 +1197,11 @@ export class Editor {
       bar.classList.add('ed-bar-fold')
       this.applyPhoneChrome(true)
     }
+    // Share and Save keep their WORDS for as long as there is room for them and
+    // the title: they are the two that a new user looks for by name. Tried last,
+    // so nothing else gives way for them.
+    bar.classList.add('ed-bar-words')
+    if (cramped()) bar.classList.remove('ed-bar-words')
     // the class flips and reparenting above queued mutation records of their
     // own; drop them, or the observer re-runs this forever
     this.barMO?.takeRecords()
@@ -1342,9 +1358,9 @@ export class Editor {
     cap(t('New'))
     // the dialog explains itself; a tooltip here would say the same twice
     if (!this.store.readOnly) item(ICONS.catalog, t('New from template…'), '', () => this.openTemplates(), 'new-from-template')
-    item(ICONS.template, t('Start from scratch…'),
+    item(ICONS.blank, t('Start empty'),
       t('Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.'),
-      () => this.startFromScratch(), 'start-scratch')
+      () => this.startEmpty(), 'start-scratch')
     if (!this.store.readOnly) {
       item(ICONS.template, t('Slides from outline…'),
         t('Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.'),
@@ -1454,9 +1470,11 @@ export class Editor {
    * lands as an ordinary edit everyone sees, which is what "let's start over
    * on this deck" means. One commit, so ⌘Z brings the whole deck back.
    */
-  private startFromScratch() {
+  private startEmpty() {
+    if (this.store.readOnly) return
     const n = this.store.doc.slides.length
-    if (!window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
+    // no question while it is still our own example: nobody's work is in it
+    if (!this.example && !window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
     const blank = dressLayouts(this.store.doc, builtinLayouts(this.store.doc.size, paletteOf(this.store.doc))).find((l) => l.id === 'layout-blank')
     if (!blank) return
     this.canvas.commitTextEdit() // a live text edit would commit ONTO the new slide
@@ -1464,6 +1482,10 @@ export class Editor {
       this.store.doc.slides = [instantiateLayout(blank)]
     }, 'slides')
   }
+
+  /** Changed, shared or saved: it is somebody's deck now. */
+  private exampleGone() { this.example = false; this.closeStart() }
+  private closeStart() { this.start?.remove(); this.start = null }
 
   /** The theme gallery: restyle the whole deck, one click = one undo step. */
   private openThemes() {
@@ -1818,7 +1840,7 @@ export class Editor {
     }, t('Share — invite people to edit, send view-only copies, see who’s here'))
     // stable hook for the status dot (grey dormant / amber connecting / green live)
     this.shareB.classList.add('ed-btn-share')
-    this.shareB.title = t('Not sharing yet — click to start a live session')
+    this.shareB.title = t('Share — invite people to edit, send view-only copies, see who’s here')
     const panel = div('ed-menu ed-share-pop')
     wrap.append(this.shareB, panel)
     document.addEventListener('pointerdown', (ev) => {
@@ -4437,6 +4459,7 @@ export class Editor {
       this.toast(t('Copy saved — you are still editing the original'))
       return true
     }
+    this.exampleGone()
     try {
       // the file name is knowable from here on — put it in the tab and the chip
       this.syncWindowTitle()
@@ -4623,7 +4646,7 @@ export class Editor {
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
       { id: 'new-from-template', label: 'New from template…', scope: 'always', when: writable, run: () => this.openTemplates() },
-      { id: 'start-scratch', label: 'Start from scratch…', scope: 'always', when: writable, run: () => this.startFromScratch() },
+      { id: 'start-scratch', label: 'Start empty', scope: 'always', when: writable, run: () => this.startEmpty() },
       { id: 'slides-from-outline', label: 'Slides from outline…', scope: 'always', when: writable, run: () => this.openOutline() },
       { id: 'themes', label: 'Themes…', scope: 'always', when: writable, run: () => this.openThemes() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },

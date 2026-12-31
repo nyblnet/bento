@@ -15,8 +15,7 @@
 // One list for both homes: the caret on a wide bar, the foot of ⋯ once the bar
 // has folded, exactly as slides' buildSaveAsItems serves both.
 //
-// What slides has and spaces does not (Copy compact JSON, Start from scratch)
-// is not invented here; what spaces has and slides does not (Markdown in and
+// What slides has and spaces does not (Copy compact JSON) is not invented here; what spaces has and slides does not (Markdown in and
 // out, a page as its own space) sits in the slot of its KIND — exports with
 // the export, Import beside Replace from JSON, the two ways a document arrives.
 
@@ -54,6 +53,8 @@ export interface DocHost {
   /** a DIFFERENT document written as its own file; keeps no handle */
   writeCopy(doc: SpacesDoc): Promise<boolean>
   importMarkdown(): void
+  /** the whole space back to one empty page (editor.ts) */
+  startEmpty(): void
   /** extra export rows a build carries (the tour's page-as-slides), in order */
   moreExports?: (m: Menu) => void
 }
@@ -69,6 +70,8 @@ export function saveRows(m: Menu, h: DocHost): void {
   row(m, { icon: ICONS.plus, label: t('Duplicate as new space…'),
     desc: t('Same pages, new identity — it never syncs with this one'),
     run: () => duplicate(h) })
+  row(m, { icon: ICONS.page, label: t('Start empty'), off: ro,
+    desc: t('Replace every page with one empty page. Keeps the space’s name, design and live session — ⌘Z undoes.'), run: () => h.startEmpty() })
   row(m, { icon: ICONS.markdown, label: t('Export as Markdown…'), desc: t('Every page, as one .md file'), run: () => h.exportMarkdown() })
   row(m, { icon: ICONS.page, label: t('Export page as a space…'), desc: t('One page and what is under it, as its own file'), run: () => h.exportSpace() })
   h.moreExports?.(m)
@@ -96,7 +99,7 @@ export function saveRows(m: Menu, h: DocHost): void {
 
 /** The labels, in order — what the chrome rig holds the menu to. */
 export const SAVE_ORDER = [
-  'Save a copy…', 'Duplicate as new space…', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
+  'Save a copy…', 'Duplicate as new space…', 'Start empty', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
   'Export page as HTML…', 'Export page as Word (.docx)…',
   'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
 ]

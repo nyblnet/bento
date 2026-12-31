@@ -29,7 +29,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH,
 const world = relayWorld()
 /** the button that says how this tab is connected; how sharing is started and stopped */
 const APPS = {
-  slides: { says: '.ed-btn-share', start: [['Not sharing yet', 'Share'], ['Go live']], stop: [['Live', 'Share'], ['Stop sharing']] },
+  slides: { says: '.ed-btn-share', start: [['Share'], ['Go live']], stop: [['Live', 'Share'], ['Stop sharing']] },
   spaces: { says: '.sp-live', start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Share'], ['Stop sharing']] },
   type: { says: '.tc-share-btn', start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Share'], ['Stop sharing']] },
   draw: { says: '.d-share-btn', start: [['Share'], ['Start sharing'], ['Done']], stop: [['Share', 'Live'], ['Stop sharing'], ['Done']] },
@@ -163,7 +163,7 @@ try {
       const flipMine = await switchIn(mine), flipYours = await switchIn(yours)
       const p = await tab(mine, shell('slides'))
       const got = p.waitForEvent('download', { timeout: 15000 })
-      await p.bringToFront(); await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.title.startsWith('Not sharing yet')).click()); await p.waitForTimeout(300)
+      await p.bringToFront(); await p.evaluate(() => document.querySelector('.ed-btn-share').click()); await p.waitForTimeout(300)
       await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Audience copy…')).click())
       const file = join(dir, 'audience.bento.html'); await (await got).saveAs(file)
       await p.keyboard.press('Escape')

@@ -50,7 +50,7 @@ export interface Chord {
 
 /** Verbs with no bar button and no key — main.ts supplies each one. */
 export const HOOK_IDS = [
-  'settings', 'versionHistory', 'startFromScratch',
+  'settings', 'versionHistory', 'startEmpty',
   'newDataset', 'newSpreadsheet',
   'freeze', 'unfreeze', 'sortAsc', 'sortDesc', 'filter',
   'condFmt', 'validation', 'goLive', 'nextChart', 'importList', 'dayOrder',
@@ -130,7 +130,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'share', label: 'Share', aliases: ['collaborate', 'invite', 'people', 'live'], route: { act: 'share' } },
   { id: 'go-live', label: 'Go live', aliases: ['start live session', 'collaborate', 'real time'], route: { hook: 'goLive' } },
   { id: 'version-history', label: 'Version history…', aliases: ['revisions', 'restore', 'history', 'recover'], route: { hook: 'versionHistory' } },
-  { id: 'start-from-scratch', label: 'Start from scratch…', aliases: ['new workbook', 'clear all', 'blank'], route: { hook: 'startFromScratch' }, write: true },
+  { id: 'start-from-scratch', label: 'Start empty', aliases: ['start from scratch', 'new workbook', 'clear all', 'blank'], route: { hook: 'startEmpty' }, write: true },
 
   // --- the app
   { id: 'about', label: 'About this workbook', aliases: ['properties', 'info', 'version'], route: { act: 'about' } },

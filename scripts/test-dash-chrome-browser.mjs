@@ -13,7 +13,7 @@
 //      settings/theme button in the bar. Save is INK-FILLED (slides' primary).
 //   2. SAVE ▾ IS ONE LINE PER ITEM — an icon, the name, the description as a
 //      tooltip — and carries Version history…, Copy document JSON, Replace from
-//      JSON… and Start from scratch…, as slides' does.
+//      JSON… and Start empty, as slides' does.
 //   3. SHARE IS A POPOVER AND NOTHING CONNECTS UNTIL "GO LIVE". Every
 //      WebSocket the page constructs is recorded: none at boot, none on opening
 //      the popover; "Go live" opens exactly one to the relay (the positive
@@ -120,7 +120,7 @@ console.log('\nthe Save ▾ menu')
   // (seen, not only there: the compact bar hides its buttons' labels, and hid these rows' too)
   ok(rows.every((r) => r.shownText[0] === r.name), `every row SHOWS its name (${rows.filter((r) => r.shownText[0] !== r.name).map((r) => r.name).join(', ') || 'all'})`)
   ok(rows.filter((r) => r.name !== 'Save').every((r) => r.tip.length > 10), 'every row\'s description is its TOOLTIP')
-  for (const want of ['Version history…', 'Copy document JSON', 'Replace from JSON…', 'Start from scratch…']) {
+  for (const want of ['Version history…', 'Copy document JSON', 'Replace from JSON…', 'Start empty']) {
     ok(rows.some((r) => r.name === want), `"${want}" is in Save ▾, as in slides`)
   }
   await ctx.close()
@@ -189,15 +189,16 @@ console.log('\nShare: a popover, and nothing connects until "Go live"')
   await ctx2.close()
 }
 
-// ============================================================ 4 · the word at every width
-console.log('\nthe live state is a word at every width')
+// ============================================================ 4 · the word where there is room
+console.log('\nthe Share button says what it is at every width')
 for (const w of [1440, 1024, 768]) {
   const { p, ctx } = await fresh({ w })
   const r = await p.evaluate(() => {
     const lab = document.querySelector('.dx-share-lab')
     const inMore = !!lab?.closest('.dx-more-menu')
     const vis = lab && lab.getBoundingClientRect().width > 8 && getComputedStyle(lab).display !== 'none'
-    return { inMore, vis, text: lab?.textContent ?? '' }
+    const b = lab?.closest('button'), title = document.querySelector('.dx-title').getBoundingClientRect().width
+    return { inMore, vis, text: lab?.textContent ?? '', said: b?.getAttribute('aria-label') ?? '', icon: (b?.querySelector('svg')?.getBoundingClientRect().width ?? 0) > 8, title }
   })
   if (r.inMore) {
     await tryIt(() => p.locator('.dx-more-trig').click())
@@ -205,7 +206,8 @@ for (const w of [1440, 1024, 768]) {
     const v = await p.evaluate(() => { const l = document.querySelector('.dx-more-menu .dx-share-lab'); return !!l && l.getBoundingClientRect().width > 8 })
     ok(v && r.text.length > 0, `${w}px: the bar is folded and Share is a LABELLED row in ⋯ ("${r.text}")`)
   } else {
-    ok(r.vis && r.text.length > 0, `${w}px: the Share button carries its word in the bar ("${r.text}")`)
+    // without room for the word (it would cut the title) the sign stands alone, and its name still says it
+    ok(r.text.length > 0 && (r.vis || (w < 1024 && r.title < 180 && r.icon && r.said.startsWith(`${r.text} — `))), `${w}px: the Share button carries its word in the bar, or its sign where there is no room (${r.vis ? `"${r.text}"` : `"${r.said}", title ${Math.round(r.title)}`})`)
   }
   await ctx.close()
 }
@@ -233,14 +235,14 @@ console.log('\nthe 🌐 menu switches the language without a reload')
   await ctx.close()
 }
 
-// ============================================================ 6 · Start from scratch
-console.log('\nStart from scratch…')
+// ============================================================ 6 · Start empty
+console.log('\nStart empty')
 {
   const { p, ctx } = await fresh({ accept: true })
   const before = await p.evaluate(() => [...document.querySelectorAll('.dx-tab')].length)
   const did = await tryIt(async () => {
     await p.locator('.dxs-caret').click()
-    await p.locator('.dxs-item', { hasText: 'Start from scratch…' }).click()
+    await p.locator('.dxs-item', { hasText: 'Start empty' }).click()
     await p.waitForTimeout(300)
     return true
   })

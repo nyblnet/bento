@@ -7,6 +7,13 @@ it. What a reader gets is in [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+- **Start empty.** When spaces opens with its example, a line at the foot of the
+  window says so. Start empty there leaves one empty page with the cursor in its
+  title, without a question, and ⌘Z brings the example back. The command is in
+  the Save menu too, and asks first when the space is yours.
+- **Share and Save say so,** wherever the bar has room for the words, and the
+  list under Share has the order and the signs of slides and dash.
+
 - **Two people can change the same line at the same moment.** When both
   formatted the same words, or one typed inside words the other had just
   formatted, the words could be there twice or the new letters end up behind

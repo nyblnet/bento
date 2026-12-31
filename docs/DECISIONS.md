@@ -25750,3 +25750,22 @@ A step of several edits is first made on a copy of the workbook (`crdt.ts` `loca
 (`ownLists`). These two were the only ones: every other field at the top is replaced as a whole, and of a sheet `light` copies what an
 edit changes in place. `scripts/test-dash-undo-lists.ts` tries every edit the store knows on every field at the top of a workbook, and
 fails for a new edit or a new field that it does not know.
+
+## 2026-12-31 · How a new user begins, and one top bar (slides, spaces, dash)
+
+- **The untouched example says that it is one:** “This is an example to play with.”, with Start empty and Keep it (`startline.ts` in each
+  app). Known at boot: the file's own `#bento-doc` is empty, so the app made the document. Nothing is written into it. The line goes with
+  the first change, with sharing and with a save, and an agent's `bento.loadDoc` is a change like any other.
+- **At the bottom, in the layout.** It covers nothing. At the top, everything would have moved up by its height at the first letter typed
+  or the first cell entered, and the next click would have met another row.
+- **Start empty is one command under one name:** one blank slide, one empty page with the caret in its title, one blank spreadsheet (no
+  dataset). Content only: name, theme, keys and live session stay. It asks nothing while the example is untouched; in somebody's document
+  it asks, as Start from scratch did. One ⌘Z. It is where each app has its document commands: slides' File menu (Save ▾ there is for
+  saving only), Save ▾ in spaces and dash.
+- **Share and Save keep their words while there is room,** under every tier of the bar. Tried last, after the tiers, so nothing gives way
+  for them. This replaces dash's rule that Save has its word at every width: at 390 px it cut the title to “Untitle”.
+- **The list under Share, in this order:** Invite to edit…, View-only copy…, Save a reading copy… (spaces, dash), Present-only file…,
+  Audience copy…, Template… (slides), a rule, Go live or Stop sharing, Reset access…, which is there only once the file has been shared.
+  The signs are slides'. dash's Share button still says “Live” while it is.
+
+Guarded by `scripts/test-start-share-browser.mjs`.

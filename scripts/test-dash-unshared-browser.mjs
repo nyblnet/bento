@@ -171,9 +171,9 @@ try {
     {
       const p = await open(SHELL)
       await p.locator('.dxs-caret').click()
-      await p.locator('.dxs-item', { hasText: 'Start from scratch…' }).click()
+      await p.locator('.dxs-item', { hasText: 'Start empty' }).click()
       await p.waitForTimeout(200)
-      await staysHome('started from scratch', p)
+      await staysHome('started empty', p)
     }
     {
       const p = await open(SHELL)
@@ -492,9 +492,8 @@ try {
     }
     {
       const p = await open(SHELL)
-      await share(p, 'reset')
-      await p.waitForTimeout(300)
-      ok(/It is not shared/.test(await toast(p)), '“Reset access…” on an unshared workbook says it is not shared')
+      await p.locator('[data-act="share"]').click()
+      ok(await p.locator('[data-share="golive"]').count() === 1 && await p.locator('[data-share="reset"]').count() === 0, '“Reset access…” is not offered on a workbook nobody shared: there is no copy to cut off')
       await p.context().close()
       const q = await open(SHELL)
       await share(q, 'golive'); await q.waitForTimeout(200)
@@ -554,10 +553,15 @@ try {
     }
     {
       const p = await open(SHELL)
+      await share(p, 'golive'); await p.waitForTimeout(300)
+      await share(p, 'stop'); await p.waitForTimeout(150)
+      const { room } = await collab(p)
       await share(p, 'reset')
-      await p.waitForFunction((r) => window.bento.doc.collab.room !== r, c.room)
+      await p.waitForFunction((r) => window.bento.doc.collab.room !== r, room)
       await p.waitForTimeout(300)
-      await staysHome('new keys (“Reset access…”) on a workbook nobody shared', p)
+      ok(/It is not shared/.test(await p.evaluate(() => document.body.innerText)), '“Reset access…” after sharing was stopped says it is not shared')
+      const f = file(await save(p)); await p.context().close()
+      await staysHome('new keys (“Reset access…”) on a workbook whose sharing was stopped', await open(f), true)
     }
   })
 } finally {
