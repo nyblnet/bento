@@ -330,7 +330,7 @@ async function ceremony(st, { approve = true, during } = {}) {
   await pop.waitForLoadState().catch(() => {})
   const ps = await until(async () => { const s = await popState(pop); return ['consent', 'refused', 'no-account'].includes(s) && s })
   let label = null
-  if (ps === 'consent') label = await pop.locator('#label').innerText()
+  if (ps === 'consent') label = await pop.locator('#label').textContent()
   if (during) await during(pop)
   else if (approve && ps === 'consent') await pop.click('#approve')
   const b = await settled(st)
@@ -575,6 +575,24 @@ const ROWS = {
     }
     await close(st)
     return out
+  },
+
+  async 'from the setup page (#id): the sign-in stands first, in its own words, and the address is clean'(dist) {
+    const st = await session(dist)
+    const look = () => st.page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return { above: y('#id-box') < y('.lede'), text: document.getElementById('id-text').textContent, hash: location.href } })
+    const plain = await look()
+    const visit = async (h) => { await st.page.goto('about:blank'); await st.page.goto(HOME + '/' + h); await settled(st); return look() }
+    const from = await visit('#id'), other = await visit('#id=alice%40example.com')
+    const c = await ceremony(st), signed = await look()
+    const back = await visit('#id')
+    await close(st)
+    return [
+      [!plain.above && /this browser is not signed in/.test(plain.text), `without it, as ever (${plain.text})`],
+      [from.above && from.text === 'One more step: sign in this browser with your bento/id.' && from.hash === HOME + '/', `with it: first on the page, and gone from the address (${from.text}, ${from.hash})`],
+      [!other.above && other.text === plain.text, `only that one word counts: anything else changes nothing (${other.text})`],
+      [c.ps === 'consent' && !signed.above && signed.text.includes(ADDRESS), `signing in from there works as ever (${signed.text})`],
+      [!back.above && back.text === signed.text && back.hash === HOME + '/', 'somebody signed in already sees no step to do'],
+    ]
   },
 
   async 'W and kx are non-extractable'(dist) {
@@ -1826,7 +1844,9 @@ Object.assign(ROWS, {
       return { inert: f.inert, covered: top !== f && !!top?.closest('#id-consent'), focus: document.activeElement?.id || document.activeElement?.className || '',
         opaque: !!cs && alpha(cs.backgroundColor) === 1 && cs.opacity === '1', bg: cs?.backgroundColor,
         file: document.getElementById('idc-file')?.textContent ?? '', sentences: [...card.querySelectorAll('h2, p:not(#idc-file)')].map((x) => x.textContent).join(' | '),
-        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '' }
+        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '',
+        seen: Object.fromEntries(['caveat', 'learns'].map((k) => [k, document.getElementById(`idc-${k}`)?.checkVisibility() === true && !document.getElementById(`idc-${k}`).closest('details')])),
+        closed: document.getElementById('idc-more')?.open === false, more: document.getElementById('idc-more')?.textContent ?? '' }
     })
     const early = await settledWithin(p, 1200)
     // a fake dialog the document paints, clicked where it drew it: it is under the library's layer
@@ -1849,8 +1869,9 @@ Object.assign(ROWS, {
       [view.opaque, `the layer is opaque: nothing of the document shows through (${view.bg})`],
       [view.file === name && !view.sentences.includes(name) && !view.sentences.includes('Trustworthy'),
         `it names the file by the library's name, on its own line and in no sentence, never the document's title ("${view.file}")`],
-      [/light tier/.test(view.caveat) && /this browser keeps your key/.test(view.caveat), 'the light tier\'s caveat is in the dialog'],
-      [view.learns.includes(ADDRESS) && /when this account was set up/.test(view.learns) && /passkeys were added or removed/.test(view.learns),
+      [/This browser keeps your key, not a device’s secure hardware/.test(view.caveat) && view.seen.caveat && view.seen.learns, 'the light tier\'s caveat is in the dialog, in view'],
+      [view.closed && /sign its own routine changes as this browser until you close it/.test(view.more) && /light tier/.test(view.more), 'what it may sign, and the tier\'s name, stand behind "More about this", closed at first'],
+      [view.learns.includes(ADDRESS) && /when your account and its passkeys were set up or changed/.test(view.learns),
         `it says what the proof shows: the address, when the account was set up, its passkey changes ("${view.learns}")`],
       [!early, 'whoami waits for the person: no answer while the dialog is up'],
       [fake === 0 && stillUp, `a click on a dialog the document painted reaches neither it nor the library's buttons (${fake}, still up ${stillUp})`],
@@ -1909,6 +1930,26 @@ Object.assign(ROWS, {
       [rearmed === 'waiting' && !afterRefocus, `after a focus change the dialog waits again and a click at once is ignored (${rearmed})`],
       [revis === 'waiting' && !afterVis, `after a visibility change too (${revis})`],
       [!!me, 'a click once it is live answers'],
+    ]
+  },
+
+  async '[W5] consent: opening "More about this" moves the buttons, so it starts the wait again'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await live(st)
+    await st.page.click('#idc-more summary')
+    const again = await until(async () => (await consentState(st)) === 'waiting', 500)
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
+    const early = await settledWithin(p, 300)
+    const shown = await st.page.evaluate(() => document.querySelector('#idc-more p').checkVisibility())
+    await answer(st, true)
+    const me = await p
+    await close(st)
+    return [
+      [again === true && !early, `a click right after it opened is ignored (waiting ${again}, answered ${early})`],
+      [shown && !!me, 'the text is shown, and once live again "Use here" answers'],
     ]
   },
 
@@ -2336,8 +2377,8 @@ Object.assign(ROWS, {
     await p
     await close(st)
     return [
-      [trail.every((x) => x === 'idc-no' || x === 'idc-yes'), `focus stays on the dialog's buttons (${trail.join(' ')})`],
-      [trail.includes('idc-no') && trail.includes('idc-yes'), 'and reaches both'],
+      [trail.every((x) => ['idc-no', 'idc-yes', 'SUMMARY'].includes(x)), `focus stays on the dialog's own controls (${trail.join(' ')})`],
+      [trail.slice(0, 6).join() === 'idc-no,idc-yes,SUMMARY,idc-no,idc-yes,SUMMARY' && trail.slice(6).join() === 'SUMMARY,idc-yes,idc-no,SUMMARY', 'and reaches each in turn, both ways'],
     ]
   },
 

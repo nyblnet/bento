@@ -1,5 +1,9 @@
 <style>
 .id{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:28px;padding:16px 0;border:solid var(--line);border-width:1px 0}
+.first{display:flex;flex-direction:column}
+.first .id{order:-1;margin:0 0 28px}
+.first h1{order:-2}
+.first #id-act{background:var(--go);color:var(--on)}
 .id p{flex:1 1 260px;min-width:0;margin:0;overflow-wrap:anywhere}
 .idc-layer{position:fixed;inset:0;z-index:2147483647;display:flex;padding:16px;overflow:auto;background:var(--night)}
 .idc-card{width:100%;max-width:500px;margin:auto;padding:clamp(20px,6vw,30px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink)}
@@ -8,6 +12,8 @@
 .idc-card p{margin:0 0 12px;overflow-wrap:anywhere}
 .idc-card .idc-file{margin-bottom:16px;padding:13px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-weight:600}
 .idc-caveat{color:var(--muted);font-size:14px}
+details.idc-caveat{margin-top:16px}
+.idc-caveat summary{width:fit-content;cursor:pointer}
 .idc-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
 .idc-row button{border-color:var(--ink)}
 [data-bento-consent=waiting] .idc-row button,:disabled{opacity:.5}

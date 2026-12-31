@@ -23,21 +23,22 @@
 
   <section data-for="consent" hidden>
     <h1>Sign in bento/home?</h1>
-    <dl>
-      <dt>Asked by</dt>
-      <dd><code id="who"></code></dd>
-      <dt>Account</dt>
-      <dd id="account"></dd>
-      <dt>Name chosen by bento/home</dt>
-      <dd>“<span id="label"></span>”</dd>
-      <dt>Key fingerprint</dt>
-      <dd><code id="fp"></code></dd>
-    </dl>
-    <p class="warn">Approve only if you just asked bento/home to sign in. This page cannot check which device holds the key bento/home sent.</p>
+    <p><strong id="who"></strong> asks to be signed in as <strong id="account"></strong>.</p>
+    <p>Approve only if you just asked bento/home to sign in.</p>
     <div class="actions">
       <button id="approve" type="button" class="primary">Sign in with passkey</button>
       <button id="cancel" type="button">Cancel</button>
     </div>
+    <details>
+      <summary>More about this</summary>
+      <p>This page cannot check which device holds the key bento/home sent. The sign-in ends after 7 days at the latest, and you can end it at any time on your account page.</p>
+      <dl>
+        <dt>Name chosen by bento/home</dt>
+        <dd>“<span id="label"></span>”</dd>
+        <dt>Key fingerprint</dt>
+        <dd><code id="fp"></code></dd>
+      </dl>
+    </details>
   </section>
 
   <section data-for="working" hidden>
@@ -70,8 +71,11 @@
 
   <section data-for="no-account" hidden>
     <h1>No bento/id account here yet</h1>
-    <p>Sign in to bento/id on this site first, then try again from bento/home.</p>
-    <button type="button" data-close>Close</button>
+    <p>This browser does not know your bento/id yet. Sign in to it here, or make one. Then close this window and press “Sign in” in bento/home again.</p>
+    <div class="actions">
+      <a class="button primary" href="/account">Sign in or make one</a>
+      <button type="button" data-close>Close</button>
+    </div>
   </section>
 
   <section data-for="refused" hidden>

@@ -20,7 +20,7 @@
 //     document can never hide the live dialog and uncover it just before a
 //     click it asked for (Q6 F1);
 //   - nothing affirmative has focus when it opens (the dialog itself has), and
-//     Tab cycles the dialog's own buttons only (nothing behind the layer);
+//     Tab cycles the dialog's own controls only (nothing behind the layer);
 //   - a keyboard activation counts only for a key pressed after the dialog went
 //     live, never a key held from typing in the document or one that dismissed
 //     its alert();
@@ -28,7 +28,9 @@
 //   - the file is named by the name this page shows for it, never the
 //     document's own title, on a line of its own (whoever sent the file chose
 //     its name: it is never read as part of the question), and the light
-//     tier's caveat is in the dialog.
+//     tier's caveat is in the dialog, in view. What need not be read to answer
+//     stands behind "More about this"; opening it moves the buttons, so it
+//     starts the wait again.
 // One dialog at a time, per open (idport.ts asks at most once per open).
 //
 // Text only (textContent): the library requires Trusted Types and allows none.
@@ -95,12 +97,15 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     // the file's name alone, set apart: never quoted into a sentence
     const file = el('p', o.name, 'idc-file')
     file.id = 'idc-file'
-    const what = el('p', 'If you allow it, this document can sign its own routine changes as this browser until you close it.')
     // what the proof it is given carries (identity.ts publicIdentity): the address and the roster chain from setup
-    const learns = el('p', `It, and anyone in its live session, will see your address (${o.address}), when this account was set up, and when its passkeys were added or removed.`)
+    const learns = el('p', `It, and everyone in its live session, will see your address (${o.address}) and when your account and its passkeys were set up or changed.`)
     learns.id = 'idc-learns'
-    const caveat = el('p', 'This is bento/id’s light tier: this browser keeps your key, without the protection of a device’s own secure hardware. Others see your ✓ marked as a passkey sign-in.', 'idc-caveat')
+    const caveat = el('p', 'This browser keeps your key, not a device’s secure hardware.', 'idc-caveat')
     caveat.id = 'idc-caveat'
+    const more = el('details', undefined, 'idc-caveat')
+    more.id = 'idc-more'
+    const moreName = el('summary', 'More about this')
+    more.append(moreName, el('p', 'The document can sign its own routine changes as this browser until you close it. Others see your ✓ marked as a passkey sign-in: that is bento/id’s light tier.'))
     const row = el('div', undefined, 'idc-row')
     const no = el('button', 'Not here')
     no.id = 'idc-no'
@@ -109,7 +114,7 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     yes.id = 'idc-yes'
     yes.type = 'button'
     row.append(no, yes)
-    card.append(title, asks, file, what, learns, caveat, row)
+    card.append(title, asks, file, learns, caveat, row, more)
     layer.append(card)
 
     let liveAt = Infinity
@@ -127,11 +132,11 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
       if (early) arm()
       keyArmed = !e.repeat && !early ? e.key : null
       if (e.key === 'Tab') {
-        // focus stays in the dialog: Tab and Shift+Tab cycle its two buttons
+        // focus stays in the dialog: Tab and Shift+Tab cycle its two buttons and "More about this"
         e.preventDefault()
-        const order = [no, yes]
-        const i = order.indexOf(document.activeElement as HTMLButtonElement)
-        order[i < 0 ? (e.shiftKey ? 1 : 0) : 1 - i].focus()   // two buttons: either way is the other one
+        const order: HTMLElement[] = [no, yes, moreName], n = order.length
+        const i = order.indexOf(document.activeElement as HTMLElement)
+        order[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n].focus()
       }
       if (e.key === 'Escape' && keyArmed === 'Escape') finish(false)
     }
@@ -157,6 +162,7 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
       } else if (downAt < liveAt) return
       finish(v)
     }
+    more.addEventListener('toggle', arm)
     no.addEventListener('click', act(false))
     yes.addEventListener('click', act(true))
     layer.addEventListener('pointerdown', onDown, true)

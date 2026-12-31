@@ -25742,3 +25742,14 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 - **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
 
 Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).
+
+## 2026-12-31 — bento/id: a shorter way from "Get your bento/id" to the check mark
+
+- **The setup leads on to bento/home.** Its last page was a dead end. The link is `https://home.bento.page/#id`: one constant word that puts
+  the sign-in first on that page and changes its sentence, nothing else. bento/home reads no other word from its address and takes this one
+  out. Nothing of the account travels in it. The sign-in window without an account leads on to the account page.
+- **The approval stays,** with its passkey: bento/home makes fresh keys inside the person's click, and that window answers one request.
+- **What has to be read to decide is in view, the rest stands behind "More about this".** On the approval: who asks, for which account, and
+  "approve only if you just asked". In the library's own question (ID3, A10): the file, what is shown to whom, and that this browser and not a
+  device's hardware keeps the key. Opening the rest moves the buttons, so it starts the dialog's quiet time again; Tab goes through it too.
+- **bento/home says where documents are:** files on the person's own disk; and where to make a first one.

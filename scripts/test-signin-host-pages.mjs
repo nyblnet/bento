@@ -310,7 +310,8 @@ try {
   ok(r.reqs === 0, `opening it sends nothing to the directory (${r.reqs} requests)`)
   ok(r.href === `${S}/setup`, `the token is out of the address bar and the history entry (${r.href})`)
   ok(r.text.includes(r.email) && r.st === null, 'the address is shown, and nothing is stored')
-  ok(r.text.includes('Documents shared with you are opened by keys kept in this browser.'), 'X3: the setup page states what a browser-only account loses')
+  await r.p.click('[data-for=ready] summary')
+  ok((await r.p.locator('[data-for=ready]').innerText()).includes('Documents shared with you are opened by keys kept in this browser.'), 'X3: the setup page states what a browser-only account loses')
   ok(r.text.includes(`You are making a passkey for ${r.email}. Only continue if that is your email address and you asked for this link just now.`), 'the address is the decision: continue only if it is yours (account fixation)')
   ok(!/recovery code:|write (this|it) down|\b[A-Z0-9]{4}(-[A-Z0-9]{4}){3,}\b/i.test(r.text), 'X7: the page shows no code')
   r = await openLink(null, undefined, '/reset')
@@ -457,6 +458,8 @@ try {
     s = await click(p, '#confirm', ['loading', 'confirm', 'working'])
     ok(s[0] === 'done' && (await stored(p)) === alice && (await p.locator('#done-account').textContent()) === alice, `confirmed: the account the directory named is stored (${s}, ${await stored(p)})`)
     let c = await calls(p)
+    const onward = p.locator('[data-for=done] a')
+    ok(await onward.count() === 1 && (await onward.getAttribute('href')) === 'https://home.bento.page/#id' && (await p.locator('[data-for=done] button').count()) === 0, `it leads on to bento/home, with one word and nothing of the account in the address (${await onward.getAttribute('href')})`)
     ok(c.create === 1 && c.get === 1, `one create and one get (${JSON.stringify(c)})`)
     ok(W.mails.some((m) => m.to === alice && /set up/i.test(m.subject || '')), 'the directory mailed its setup notice')
 

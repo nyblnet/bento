@@ -198,9 +198,11 @@ try {
   ok((await state(pop))[0] === 'consent', 'the consent screen is shown')
   const consent = await pop.locator('[data-for=consent]').innerText()
   ok(consent.includes(HOME), 'it names the opener by its real origin')
-  ok(consent.includes('Name chosen by bento/home') && consent.includes('Chrome on MacBook'), 'it shows the label as chosen by bento/home')
+  ok(consent.includes('Approve only if you just asked bento/home to sign in.') && !consent.includes('Chrome on MacBook'), 'what to decide on is in view, the rest behind "More about this"')
+  await pop.click('[data-for=consent] summary'); const more = await pop.locator('[data-for=consent]').innerText()
+  ok(more.includes('Name chosen by bento/home') && more.includes('Chrome on MacBook'), 'it shows the label as chosen by bento/home')
   ok(/Approve only if you just asked bento\/home to sign in/.test(consent), 'it says approve only if you just asked bento/home to sign in')
-  ok(consent.includes('This page cannot check which device holds the key bento/home sent.'), 'it says it cannot check which device holds the key (the claim rows are in the engines rig)')
+  ok(more.includes('This page cannot check which device holds the key bento/home sent.'), 'it says it cannot check which device holds the key (the claim rows are in the engines rig)')
   await approve(pop)
   ok((await state(pop))[0] === 'done', 'the sign-in host finished')
   const got = (await msgs()).find((m) => m.data?.t === 'enrolled')
@@ -220,6 +222,8 @@ try {
   s0 = await state(pop)
   ok(s0[0] === 'no-account' && !(await pop.locator('#approve').isVisible()) && challenged.length === 0 && dirLog.length === 0,
     `nothing is shown to approve and nothing is asked of the directory (${s0})`)
+  await pop.click('[data-for=no-account] a.primary'); await pop.waitForLoadState()
+  ok(pop.url() === 'https://signin.id.bento.page/account' && await pop.locator('#setup-email').isVisible(), `it leads on to where one is made (${pop.url()})`)
   await setAccount(ACCOUNT)
 
   // ---- SD5 / D1: an open incident pauses browser sign-ins ----------------------

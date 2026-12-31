@@ -50,7 +50,11 @@ default-ignorable, or the braille blank.
    the account, so with none saved the page asks for nothing and says so), and
    the label marked as chosen by bento/home. It says to approve
    only if you just asked bento/home to sign in, and it never claims the key is
-   this browser's: the page cannot know that.
+   this browser's: the page cannot know that. The origin, the account and that
+   sentence are in view; the label, the fingerprint and what the page cannot
+   check stand behind "More about this".
+8. With no account saved it leads on to `/account`, in the same window. It never
+   leads back by itself: bento/home asks again, with new keys.
 
 ## The host's own pages
 
@@ -59,7 +63,7 @@ press, never from a message. These pages answer no message and post none.
 
 | path | what it does |
 |---|---|
-| `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address, then sign in with it once |
+| `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address, then sign in with it once. Its last page leads on to bento/home (`/#id`: one constant word, nothing of the account) |
 | `/reset#v=1&e=<address>&t=<token>` | a mailed reset link: make a new passkey; the reset waits 72 hours at the directory |
 | `/account` | sign in on this host; ask for a setup or reset link; see the account's passkeys, add one, remove one; sign out every browser; stop a waiting reset; ask for the account's deletion |
 
@@ -117,7 +121,8 @@ The rules (`public/account-client.js`; each has a rig row):
      the directory's own refusal says so.
    - The page has words for a directory that answers `incident` to an addition.
 8. **No recovery code on the web** (X7): no page makes, shows or asks for one.
-   The setup page says what a browser-only account loses (X3).
+   The setup page says what a browser-only account loses (X3), behind "More
+   about this".
 9. **Delete this account** is a member's assertion over the kernel's `adel.`
    (`adelText`, which the directory rig checks writes exactly what the
    kernel's `buildAdel` writes) for the account this host is signed in to,

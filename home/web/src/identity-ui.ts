@@ -61,6 +61,18 @@ export const onSignInChanged = (f: () => void): (() => void) => { changeHooks.pu
 /** No sign-in to confirm: none here, or the account it belonged to was deleted. */
 const fresh = (s: Status) => s.kind === 'none' || (s.kind === 'ended' && s.why === 'deleted')
 
+/**
+ * The person comes from the sign-in host, which has just made or found their account: its link carries `#id`, a
+ * constant. It moves this line to the top of the page and changes its words, nothing else; it is read once and
+ * taken out of the address.
+ */
+let first = false
+function cameToSignIn() {
+  if (location.hash !== '#id') return
+  history.replaceState(null, '', location.pathname + location.search)
+  first = true
+}
+
 function render(s: Status) {
   for (const f of [...changeHooks]) { try { f() } catch { /* one hook never stops the line */ } }
   const box = $('id-box'), text = $('id-text'), act = $<HTMLButtonElement>('id-act'), out = $<HTMLButtonElement>('id-out')
@@ -75,7 +87,8 @@ function render(s: Status) {
     line = `Signed in as ${s.address} (passkey sign-in).`
     if (s.confirm) line += ` This sign-in ends ${day(s.capAt)}: confirm it’s you to keep it.`
   } else if (s.kind === 'ended') line = ENDED[s.why] ?? ENDED.expired
-  else line = 'bento/id: this browser is not signed in.'
+  else line = first ? 'One more step: sign in this browser with your bento/id.' : 'bento/id: this browser is not signed in.'
+  document.querySelector('main')!.classList.toggle('first', first && s.kind === 'none')
   text.textContent = note ? `${line} ${note}` : line
   act.hidden = s.kind === 'signed-in' && !s.confirm
   // a deleted account has no one to confirm: a plain Sign in (to any account), and only when the person asks
@@ -171,6 +184,7 @@ export function checkInNow(): Promise<void> {
 export function startIdentity(gate: Gate) {
   if (started || stopped) return
   started = true
+  cameToSignIn()
   wire()
   unlisten = onStoreChanged(() => void reread())
   document.addEventListener('visibilitychange', onVisible)
