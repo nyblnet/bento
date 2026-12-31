@@ -642,6 +642,7 @@ try {
     let o = await settled(s)
     ok(o?.name === `${me} (you)` && o.state === 'verified' && o.mark === '\u2713 via id.bento.page', `our own row: the address and the \u2713, as others see it (${JSON.stringify(o)})`)
     ok(/^Verified by id\.bento\.page\n/.test(o.tip) && !/call themselves/.test(o.tip) && /Owner/.test(o.where), 'its tooltip speaks of the voucher, not of what "they" call themselves; role and key stay beside it')
+    ok(await s.p.evaluate(() => { const w = document.querySelector('.ed-share-me .where'); return w.clientWidth > 0 && w.scrollWidth <= w.clientWidth + 1 }), 'role and key are read whole: the key is there to be compared')
     // a peer with the same answer, side by side
     await seat(s, [['rig-twin', 'Guest', 'plain', true]])
     await s.p.evaluate(async () => { window.__id['rig-twin'].id = await window.__peer.idKey(); window.__id['rig-twin'].signWith = window.__id['rig-twin'].id.key; window.__answers[window.__id['rig-twin'].id.pub] = window.__mineAnswer; await window.__rebeat() })
@@ -678,8 +679,8 @@ try {
 
     s = await open({ agent: true, mine: answer({ email: 'a-very-long-address-that-somebody-really-has.' + 'x'.repeat(30) + '@example.com' }), viewport: { width: 390, height: 844 } })
     o = await settled(s)
-    const fit = await s.p.evaluate(() => { const n = document.querySelector('.ed-share-me .vouch-name'), r = n.getBoundingClientRect(), m = document.querySelector('.ed-share-me .vouch').getBoundingClientRect(), pop = document.querySelector('.ed-share-pop').getBoundingClientRect(); return n.scrollWidth <= n.clientWidth + 1 && r.right <= pop.right && m.right <= pop.right && m.left >= pop.left && r.left >= pop.left })
-    ok(o?.state === 'verified' && /\(you\)$/.test(o.name) && fit, `390px, a long address: whole, with "(you)", and its mark inside the panel (${o?.name.length} characters)`)
+    const fit = await s.p.evaluate(() => { const n = document.querySelector('.ed-share-me .vouch-name'), w = document.querySelector('.ed-share-me .where'), r = n.getBoundingClientRect(), m = document.querySelector('.ed-share-me .vouch').getBoundingClientRect(), pop = document.querySelector('.ed-share-pop').getBoundingClientRect(); return n.scrollWidth <= n.clientWidth + 1 && w.scrollWidth <= w.clientWidth + 1 && r.right <= pop.right && m.right <= pop.right && m.left >= pop.left && r.left >= pop.left })
+    ok(o?.state === 'verified' && /\(you\)$/.test(o.name) && fit, `390px, a long address: up to the length every name is held to, on as many lines as it takes, with "(you)"; its mark inside the panel, and the key beneath not cut (${o?.name.length} characters)`)
     await s.ctx.close()
 
     s = await open({ agent: true, mine: 'null' }); o = await settled(s)

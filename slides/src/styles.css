@@ -2767,8 +2767,11 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
   gap: 0 6px;
   white-space: normal;
 }
-/* your own row, once you use your bento/id here: the whole address, however long, and the key beside it */
-.ed-share-peer.ed-share-me > span.who.vouched { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; flex: 1 1 65%; white-space: normal; }
+/* your own row, once you use your bento/id here: the address and the mark, then role and key on a line of their own,
+   because the key is there to be compared and must not be cut */
+.ed-share-peer.ed-share-me:has(> .who.vouched) { flex-wrap: wrap; row-gap: 2px; }
+.ed-share-peer.ed-share-me > span.who.vouched { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; flex: 1 1 100%; max-width: 100%; white-space: normal; }
+.ed-share-peer.ed-share-me > .who.vouched ~ .where { flex: 1 1 100%; max-width: 100%; margin: 0; text-align: start; }
 .ed-share-peer .vouch-name {
   min-width: 0;
   max-width: 100%;
