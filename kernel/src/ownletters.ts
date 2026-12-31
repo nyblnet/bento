@@ -136,7 +136,10 @@ export class OwnLetters {
     this.own.delete(id)
     if (l.whole) { if (text === l.html) this.own.set(id, { html: text, toks: [], born: l.born, whole: true }); return }
     const now = tokenize(text), ids = kept(l, now)
-    const next = { html: text, toks: now.map((t, i) => ({ id: ids[i], t })), born: l.born }
+    // letters typed since it came have their names: only of those it came with is it kept whose they were
+    let at = 0
+    const came = this.view.toks(id)?.flatMap((k) => { const name = k.d ? k.id : ids[at++]; return k.id[0] === 's' ? [{ id: name, t: k.t }] : [] })
+    const next = { html: text, toks: came && at === now.length ? came : now.map((t, i) => ({ id: ids[i], t })), born: l.born }
     if (this.has(next)) this.own.set(id, next)
   }
   /** Do the letters of this line go on from this text? They may be another's, who put the line back in the same moment. */

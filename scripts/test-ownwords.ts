@@ -37,7 +37,7 @@ const base = (k: number): any => ({
     { id: 'p1', title: 'Other', blocks: [{ id: 'q', type: 'p', html: '<a href="#p/p0">Page</a>' }] }],
 })
 
-export function life(seed: number, people = 2 + (seed % 3)): { put: number; wrong: string[]; again: number; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
+export function life(seed: number, people = 2 + (seed % 3)): { put: number; wrong: string[]; again: number; split: number; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
   let s = (seed * 7919 + 11) & 0x7fffffff, next = 0, ids = 0
   const rnd = (n: number): number => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 8) % n }
   const pick = <T>(l: T[]): T => l[rnd(l.length)], alone = ALONE || (!PARTS && !(seed & 2)), S = alone ? '' : ' ', one = words(alone, rnd), word = (of?: string, longer?: boolean): string => { next++; return one(of, longer) }, story: string[] = [], rec = new Record(), net = new Net()
@@ -60,7 +60,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
       const b = pick(line as any[]), at = pg.blocks.indexOf(b), own = alone || rnd(2) ? undefined : find(b.html).find((x) => rec.wrote(x, p.name)), w = word(own, true), j = rnd(8)
       // (letters more in a word of their own: two people in one word make one word of two, and nobody can say whose. And more, not
       //  fewer: what somebody only took out of a line is not looked after, docs/DECISIONS.md)
-      if (j < 5 && own && w.includes(own)) { step(() => { b.html = swap(b.html, own, w) }); what = `makes ${own} ${w} in the line ${b.id}` }
+      if (j < 5 && own && w.includes(own)) { step(() => { b.html = swap(b.html, own, w) }); rec.grown.set(w, own); what = `makes ${own} ${w} in the line ${b.id}` }
       else if (j < 5) { step(() => { const i = ([...b.html.matchAll(/[\u4e00-\u9fff]/g)][net.people.indexOf(p)]?.index ?? -1) + 1; b.html = `${b.html.slice(0, i)}${w}${S}${b.html.slice(i)}` }); what = `types ${w} in the line ${b.id}` }
       else if (j < 6) { step(() => { pg.blocks.splice(at + 1, 0, { id: `L${id()}`, type: 'p', html: `${w}${S}${signs(++ids)}` }) }); what = `a line ${w} under ${b.id}` }
       else {
@@ -133,7 +133,7 @@ export function life(seed: number, people = 2 + (seed % 3)): { put: number; wron
   }
   if (LOUD) for (const p of net.people) story.push(`   ${p.name} is told ${J(p.told.map((l) => [l.mine, l.theirs]))}`)
   story.push(J(net.people[0].doc.pages.find((x: any) => x.id === 'p0')))
-  return { wrong, again: end.again.length, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next, story, edits: net.edits - sent, frames }
+  return { wrong, again: end.again.length, split: end.split.length, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next, story, edits: net.edits - sent, frames }
 }
 
 /** People who type at the same time, letter by letter, each into cells of their own, and put a row in: every letter is there. */
@@ -220,17 +220,18 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
     ok(l.length <= 1 + LIVES / 80, `${LIVES} times few values, the same by several people: then what one writes after the other stands, and nobody is told (${l.length} not, seldom)${l.slice(0, LOUD ? 9 : 3).map((w) => `\n      ${w}`).join('')}`)
   }
   const bad: string[] = [], kinds = new Map<string, number>()
-  let again = 0, put = 0, told = 0, idle = 0, words = 0, most = 0
+  let again = 0, split = 0, put = 0, told = 0, idle = 0, words = 0, most = 0
   for (let i = 0; i < LIVES; i++) {
     let r
-    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, again: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
-    again += r.again; put += r.put; told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits)
+    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, again: 0, split: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
+    again += r.again; split += r.split; put += r.put; told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits)
     for (const w of r.wrong) { const k = w.replace(/:.*|⟨.*/, ''); kinds.set(k, (kinds.get(k) ?? 0) + 1) }
     if (r.wrong.length) bad.push(`life ${FROM + i}: ${r.wrong.join('; ')}${LOUD ? `\n      ${r.story.join('\n      ')}` : ''}`)
   }
   ok(words > LIVES * 4, `${LIVES} lives, ${words} words written`)
   ok(!bad.length, `every word is there once, was taken out by somebody who had seen it, or its writer was told (${told} told; ${bad.length} lives not: ${J([...kinds])})${bad.slice(0, LOUD ? 3 : 6).map((b) => `\n      ${b}`).join('')}`)
   ok(again <= 2 + LIVES / 300, `an undo that brings a word back while somebody writes in the same place: it may go without a word, seldom (${again})`)
+  ok(split <= 2 + LIVES / 300, `letters typed into a word that somebody joined to another line and took back: the word may be in two lines, all of it, seldom (${split})`)
   ok(idle <= told / 10, `few are told of a word that is there after all (${idle} of ${told})`)
   ok(put > LIVES / 5, `in ${put} of them somebody who was told puts theirs back, and it stands for all`)
   ok(most <= 60, `it comes to rest: at most ${most} edits after everybody's last act`)

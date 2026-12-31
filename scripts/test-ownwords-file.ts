@@ -198,6 +198,27 @@ console.log('\nwritten, and taken back\n')
   }
 }
 
+console.log('\na line typed in, deleted and put back, and typed in again\n')
+{
+  // Cem puts the same line back at the same time, and Ada types in his: which of the two lines stands is by their texts, so ten of them
+  const said: string[][] = []
+  for (let i = 0; i < 10; i++) {
+    const d = base(); d.pages[0].blocks[0].html = `line ${i} `
+    const net = new Net(), [ann, ada, cem] = net.people = ['Ann', 'Ada', 'Cem'].map((x) => new Person(net, x, d)), lost: string[] = []
+    net.settle(first)
+    ann.session.onLettersLost = (l: any[]) => { for (const m of l) lost.push(m.letters.filter((k: any) => k.mine).map((k: any) => k.t).join('')) }
+    const line = (p: Person): any => p.doc.pages[0].blocks.find((b: any) => b.id === 'b1')
+    const act = (p: Person, f: () => void): void => { p.me().store.goToPage('p0'); p.store.commit(f, { scope: 'page' }); p.session.flush(); soon() }
+    const again = (p: Person): void => { act(p, () => { p.doc.pages[0].blocks = p.doc.pages[0].blocks.filter((b: any) => b.id !== 'b1') }); p.me().store.undo(); soon() }
+    net.leave(ann); act(ann, () => { line(ann).html += 'FIRST ' }); again(ann); act(ann, () => { line(ann).html += 'SECOND ' })
+    act(cem, () => { cem.doc.pages[0].title = 'x' }); again(cem); net.settle(first)
+    net.leave(ada); act(ada, () => { line(ada).html = line(ada).html.replace('line', 'row') })
+    net.back(ann); net.settle(first); net.back(ada); net.settle(first)
+    said.push(['FIRST', 'SECOND'].filter((w) => !line(ann).html.includes(w) && !lost.some((l) => l.includes(w))), lost)
+  }
+  ok(said.every((x, i) => i % 2 || !x.length) && said.some((x, i) => i % 2 && x.length), `where the other line stands, she is told of all she had typed in hers, before and after (${J(said.filter((x, i) => i % 2 && x.length)[0])}; not: ${J(said.filter((x, i) => !(i % 2) && x.length))})`)
+}
+
 console.log('\nhad they seen it? the chain of what stands on what\n')
 {
   type R = [number, string]

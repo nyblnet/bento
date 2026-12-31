@@ -25528,8 +25528,10 @@ Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was tol
   once, or somebody is told for nothing (about one of 150 such random lives, counted by the rig).
 - **Known:** an undo that brings a word back while somebody writes in the same place may lose, and nobody is told (about one of 1,000 random
   lives; `scripts/test-ownwords.ts` counts them).
+- **Known:** letters typed into a word that somebody had joined to another line stay where they were typed when the join is taken back, so
+  the word is in two lines then, with every letter (a "9" made "179": "17" and "9"; seed 71203783 with `--parts`).
 - **Known:** undo in a line that somebody put back anew in between can mix two words (one of 15,000 random lives at dd5af9dcf: seed 6001251 of
-  `scripts/test-ownwords.ts` as it was there; seeds 1204773, and 10778 with `--parts`, as it is now).
+  `scripts/test-ownwords.ts` as it was there; seeds 1204773 and 70100592, and 10778 with `--parts`, as it is now).
 
 ## 2026-12-30 — bento.page: the new pages are held until launch day
 

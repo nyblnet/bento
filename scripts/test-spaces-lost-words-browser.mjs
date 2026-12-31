@@ -41,6 +41,8 @@ async function open(c, url) {
 const now = (p) => p.evaluate(() => JSON.parse(new DOMParser().parseFromString(window.bento.serialize(), 'text/html').querySelector('#bento-doc').textContent))
 const html = (p) => p.evaluate(() => window.bento.doc.pages.flatMap((x) => x.blocks.map((b) => (b.rows ? b.rows.flat().join(',') : b.html ?? '').replace(/&nbsp;/g, ' '))))
 const bar = (p) => p.evaluate(() => document.querySelector('.sp-lostwords')?.textContent ?? '')
+/** the notice, as soon as it is there */
+const barSoon = async (p) => { for (const t = Date.now(); Date.now() - t < 45_000 && !(await bar(p));) await wait(100); return bar(p) }
 const press = (p, t) => p.locator('.sp-lostwords button', { hasText: t }).click()
 const cut = (t) => { away.add(t); for (const s of world.log.sockets) if (s.open && s.tag === t) s.cut() }
 const body = (p) => p.evaluate(() => JSON.stringify(window.bento.doc.pages))
@@ -49,7 +51,8 @@ async function together(a, b) {
   for (const p of [a, b]) await p.evaluate(() => dispatchEvent(new Event('online')))
   const t = Date.now()
   await wait(1200)
-  while (Date.now() - t < 25_000 && await body(a) !== await body(b)) await wait(100)
+  // (a connection that was lost for long waits up to 30 s before it tries again)
+  while (Date.now() - t < 45_000 && await body(a) !== await body(b)) await wait(100)
   await wait(1200)
 }
 const write = async (p, id, w) => { await p.locator(`[data-edit="${id}"]`).click(); await p.keyboard.press('End'); await p.keyboard.type(w); await wait(750) }
@@ -277,7 +280,8 @@ try {
     await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await wait(21_000)
     const saved = file(await now(B)); await B.close({ runBeforeUnload: false }); await wait(500)
     const again = await open(cb, saved); w.B = again; await wait(1500); await together(A, again)
-    ok(/MINE/.test(await bar(again)), `the next window of the writer is told (${(await bar(again)).slice(0, 90)})`)
+    const said = await barSoon(again)
+    ok(/MINE/.test(said), `the next window of the writer is told (${said.slice(0, 90)})`)
   })
   await row('three people: a whole copy comes from one, after an edit of another', async ({ A, B, url }) => {
     const cc = await context('c'), first = await open(cc, url); await wait(1500)

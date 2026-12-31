@@ -175,6 +175,16 @@ export class Record {
   /** Words of a line somebody joined to the one above and took back. Whoever deletes and restores that one in between puts it
    *  back with them, and so they stand twice: two people who undo in one place at once. Nothing is lost. */
   joined = new Set<string>()
+  /** what a word was before its writer typed letters more into it in a line */
+  grown = new Map<string, string>()
+  /** Every letter of it is there, in two lines: it was made of a word that came in with a join, letters were typed at that word, and
+   *  the join was taken back. So the word is in its own line again, and the letters are where they were typed. */
+  private split(w: string, doc: any): boolean {
+    const was = this.grown.get(w), at = was && this.joined.has(was) ? w.indexOf(was) : -1
+    if (!was || at < 0) return false
+    const more = [w.slice(0, at), w.slice(at + was.length)].filter(Boolean), lines: string[] = doc.pages.flatMap((p: any) => p.blocks.filter((b: any) => b.type === 'p').map((b: any) => String(b.html)))
+    return lines.some((x, i) => find(x).includes(was) && lines.some((y, j) => j !== i && more.every((m) => y.includes(m))))
+  }
   /** Did somebody other than `by` take this word out, having it before them? */
   takenOut(w: string, by: string): boolean { return [...this.out.get(w) ?? []].some((x) => x !== by) }
   /** `act` of `p` is done: what appeared is theirs, what went they took out. `undo`: they may take out only their own. */
@@ -190,21 +200,21 @@ export class Record {
     }
   }
   /** `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
-  end(people: Person[]): { lost: string[]; again: string[]; twice: string[]; told: number; idle: number; with: number } {
+  end(people: Person[]): { lost: string[]; again: string[]; split: string[]; twice: string[]; told: number; idle: number; with: number } {
     const doc = wordsIn(people[0].doc), said = new Map<string, Set<string>>()
     for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => find(String(l.mine)))]))
     // whoever wrote on in it, with the word before them, is told of the whole
     const told2 = new Set([...said.values()].flatMap((x) => [...x]))
     // `again`: taken out by somebody who had it before them, put back by their undo, and gone after all (docs/DECISIONS.md, known)
-    const lost: string[] = [], again: string[] = [], twice: string[] = [], was = new Set([...this.ever].map((x) => x.slice(0, x.lastIndexOf(' '))))
+    const lost: string[] = [], again: string[] = [], split: string[] = [], twice: string[] = [], was = new Set([...this.ever].map((x) => x.slice(0, x.lastIndexOf(' '))))
     let told = 0, idle = 0, gone = 0
     const there = new Set(people[0].doc.pages.flatMap((p: any) => [p.id, ...p.blocks.map((b: any) => b.id)]))
     for (const [w, by] of this.by) {
       const n = doc.get(w) ?? 0
       if (n > 1 && !this.joined.has(w)) twice.push(w)
       if (said.get(by)!.has(w)) { told++; if (n) idle++ }
-      if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.has(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else (was.has(w) ? again : lost).push(`${w} of ${by}`) }
+      if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.has(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else (this.split(w, people[0].doc) ? split : was.has(w) ? again : lost).push(`${w} of ${by}`) }
     }
-    return { lost, again, twice, told, idle, with: gone }
+    return { lost, again, split, twice, told, idle, with: gone }
   }
 }
