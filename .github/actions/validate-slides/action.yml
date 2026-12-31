@@ -967,3 +967,9 @@ runs:
       # gate [0, 3600], JSON Schema parity, compact round-trip, and CRDT sync.
       shell: bento-step {0}
       run: node scripts/test-slides-autoadvance.ts
+    - name: What somebody wrote in a deck stands, or they are told
+      # People at random (scripts/lib/people.ts, own-deck.ts). --count: today
+      # words still go without a word, and this says how many and where. The
+      # flag goes when kernel/src/ownwords.ts looks after a deck as well.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-slides-ownwords.ts --lives 60 --count
