@@ -25778,3 +25778,32 @@ fails for a new edit or a new field that it does not know.
   search still finds them by those. dash's two are in its search now, and press the menu's own rows.
 
 Guarded by `scripts/test-start-share-browser.mjs`.
+
+## 2026-12-31 — bento/id: a shorter way from "Get your bento/id" to the check mark
+
+- **The setup leads on to bento/home.** Its last page was a dead end. The link is `https://home.bento.page/#id`: one constant word that puts
+  the sign-in first on that page and changes its sentence, nothing else. bento/home reads no other word from its address and takes this one
+  out. Nothing of the account travels in it. The sign-in window without an account leads on to the account page.
+- **The approval stays,** with its passkey: bento/home makes fresh keys inside the person's click, and that window answers one request.
+- **What has to be read to decide is in view, the rest stands behind "More about this".** On the approval: who asks, for which account, and
+  "approve only if you just asked". In the library's own question (ID3, A10): the file, what is shown to whom, that the
+  document can sign its own changes until it is closed (the one power given), and that this browser and not a device's hardware keeps the key. Opening the rest moves the buttons, so it starts the dialog's quiet time again; Tab goes through it too.
+- **The account page speaks to new people first.** The website's "Get your bento/id" leads there. A browser with no account here sees
+  "New to bento/id?" with the one filled button, "I have a bento/id" under it, and the lost passkey as a line that opens.
+- **The open step in bento/home is a card with the page's only filled button,** "Sign in"; "Choose a file" is outlined until it is done.
+- **The setup asks for the new passkey once** (maintainer, 2026-12-31). It goes from "made" to "Your bento/id is ready". This replaces, in the
+  entry of 2026-11-12 "the sign-in host's own pages", "A setup link is completed with a new passkey and then confirmed by one sign-in with that
+  passkey". Why: a third prompt that looked like a repeat, at the moment people give up. What the host remembers still comes only from the
+  directory's own answer, now to the setup itself: the first head of the link's account, with one passkey, over the challenge of that very
+  request. A setup that failed, was stopped half way or got another answer remembers nothing.
+  What is lost is the early sign that a passkey was not kept. It shows a minute later, at the approval bento/home asks for; that window then
+  says that the passkey may be on another device, and leads to the reset. The way back is the same as before: the account exists by then, so
+  no new setup link is mailed, and a reset takes 72 hours.
+- **The paragraph about keys kept in this browser is gone** (maintainer, 2026-12-31) until the app and the recovery code exist. This
+  replaces "The setup page says what a browser-only account loses" of 2026-11-12. Why: no document is opened by such a key today, and it told
+  people to install and make things that are not there. No page mentions a recovery code now.
+- **A bento/home tab that waits for its window reads the sign-in again** when the window ends without one: the person may have finished in
+  another tab.
+- **bento/home says where documents are:** files on the person's own disk; and where to make a first one.
+
+Guarded by `scripts/test-signin-host.mjs`, `-pages.mjs` and `-browser.mjs`, `scripts/test-home-web-identity.mjs` and `scripts/test-id-local-e2e.mjs`.

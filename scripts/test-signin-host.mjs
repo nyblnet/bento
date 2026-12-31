@@ -268,27 +268,30 @@ try {
           /f\.get\('v'\) !== '1'/.test(rl) && /\^\[A-Za-z0-9_-\]\{43\}\$/.test(rl)
       },
       // security-ruling-948: only an account the person proved on this host
-      'bento-id-account is written once, in signInHere(), with the directory\'s answer after the expect check': (f) => {
+      'bento-id-account is written once, in remember(), called only with the directory\'s own answer after its checks': (f) => {
         // every script the host serves: each `localStorage` token is one of two reads or the one write (so an alias,
         // `const s = localStorage`, is a fourth token), and the key's name is written only where ACCOUNT_KEY is defined
         const c = all(f) + '\n' + f.rest
         const sib = fnBody(f.client, 'signInHere') || ''
         const tokens = (c.match(/localStorage/g) || []).length
         const reads = (c.match(/localStorage\.getItem\(ACCOUNT_KEY\)/g) || []).length
-        const writes = (c.match(/localStorage\.setItem\(ACCOUNT_KEY, a\.address\)/g) || []).length
+        const writes = (c.match(/localStorage\.setItem\(ACCOUNT_KEY, address\)/g) || []).length
         const names = (c.match(/bento-id-account/g) || []).length
-        const w = sib.indexOf('localStorage.setItem(ACCOUNT_KEY, a.address)'), e = sib.indexOf("if (expect !== undefined && a.address !== expect) throw new Refused('other-account')")
+        const w = sib.indexOf('if (!remember(a.address)) throw'), e = sib.indexOf("if (expect !== undefined && a.address !== expect) throw new Refused('other-account')")
         const v = sib.indexOf("if (r.status !== 200) throw"), p = sib.indexOf('await post(ROUTES.signin,')
-        return tokens === 3 && reads === 2 && writes === 1 && names === 2 &&
+        const link = fnBody(f.client, 'completeLink') || '', put = fnBody(f.client, 'remember') || ''
+        const order = ["if (kind === 'reset' || r.status !== 200) return r\n", 'const account = setUpAccount(r.body.ros, dirNonce)\n', "if (account === null || account !== address) throw new Refused('no-answer')\n", 'kept: remember(account) }'].map((x) => link.indexOf(x))
+        return order.every((x, i) => x > (i ? order[i - 1] : 0)) && put.includes('localStorage.setItem(ACCOUNT_KEY, address)') && (c.match(/\bremember\b(?=\()/g) || []).length === 3 &&
+          tokens === 3 && reads === 2 && writes === 1 && names === 2 &&
           /export const ACCOUNT_KEY = 'bento-id-account'\n/.test(f.client) && /const ACCOUNT_KEY = 'bento-id-account'\n/.test(f.rest) && w > e && e > v && v > p && p > 0
       },
-      'signInHere is called only from the setup confirmation, the account page\'s sign-in, and the proof before a passkey change': (f) => {
+      'signInHere is called only from the account page\'s sign-in, and the proof before a passkey change': (f) => {
         const calls = all(f).match(/\bsignInHere\(/g) || []
         // each call named: the last one can only confirm the account this host already holds
-        return calls.length === 4 && /await signInHere\(\{ allow: made, expect: link\.address \}\)/.test(f.link) && /await signInHere\(\)\n/.test(f.account) &&
+        return calls.length === 3 && /await signInHere\(\)\n/.test(f.account) &&
           /const account = current\(\), next = afterProof\n\s*if \(!account \|\| !next\) return home\(\)\n\s*show\('working'\)\n\s*await signInHere\(\{ expect: account \}\)\n/.test(f.account)
       },
-      'a setup reaches the confirmation only on a 200 from the setup route': (f) => /if \(r\.status !== 200\) throw new Refused\(why\(r, SETUP_FAIL\)\)\n\s*made = r\.credId\n/.test(f.link) && (f.link.match(/made = r\.credId/g) || []).length === 1 && /let made = null\n/.test(f.link) && (f.link.match(/\bmade = /g) || []).length === 2,
+      'a setup is ready only on a 200 from the setup route, and shows the account the answer named': (f) => /if \(r\.status !== 200\) throw new Refused\(why\(r, SETUP_FAIL\)\)\n\s*\$\('done-account'\)\.textContent = r\.account\n/.test(f.link) && (f.link.match(/show\('done'\)/g) || []).length === 1,
       'the account pages answer no message and post none': (f) => !/addEventListener\(\s*['"]message|onmessage|postMessage|\bopener\b|BroadcastChannel|MessageChannel/.test(all(f)),
       'no Signal API, eval, Function or HTML sink': (f) => !/\bsignal(AllAcceptedCredentials|UnknownCredential|CurrentUserDetails)\b|PublicKeyCredential\s*\[|\beval\(|new Function|innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(all(f)),
       'create: rp id.bento.page, ES256 only, a discoverable key, user verification required, no attestation': (f) => {
@@ -305,14 +308,12 @@ try {
       'a raw challenge is a 40-byte sealed one, never 32 (a statement hash)': (f) => /const SEALED = \/\^\[A-Za-z0-9_-\]\{54\}\$\/\n/.test(f.client) && (f.client.match(/!SEALED\.test\(/g) || []).length === 5,
     }
     const XL = {
-      'X7: no page makes, shows or asks for a code (the X3 sentence alone mentions one)': (h, f) => {
-        const x3 = /install the Bento app and make a recovery code\./
-        const rest = h.replace(/<p class="note" id="x3">[^<]*<\/p>/, '')
+      'X7: no page makes, shows, asks for or mentions a code': (h, f) => {
         const inputs = [...h.matchAll(/<input\b[^>]*>/g)].map((m) => m[0])
-        return x3.test(h) && !/\bcode\b/i.test(rest.replace(/<\/?code>/g, '')) && inputs.every((i) => /type="email"/.test(i)) &&
+        return !/\bcode\b/i.test(h.replace(/<\/?code>/g, '')) && inputs.every((i) => /type="email"/.test(i)) &&
           !/<textarea|contenteditable/i.test(h) && !/recovery|\bcode\b/i.test(all(f).replace(/charCodeAt|fromCharCode/g, ''))
       },
-      'X3: the setup page states what a browser-only account loses': (h) => h.includes('Documents shared with you are opened by keys kept in this browser.') && /<body data-link="setup"[\s\S]*id="x3"/.test(h),
+      'the pages promise nothing that is not there yet: no app to install, no keys that open documents (X3, set aside 2026-12-31)': (h) => !/install the Bento app|recovery|opened by keys/i.test(h),
     }
     for (const [name, f] of Object.entries(L)) ok(f(files), `account pages: ${name}`)
     for (const [name, f] of Object.entries(XL)) ok(f(htmls, files), `account pages: ${name}`)
@@ -321,9 +322,9 @@ try {
       'the only URL read is readLink() on the link pages; account.js and account-client.js read none': mod('account', 'function home() {', "function home() {\n  if (new URLSearchParams(location.hash.slice(1)).get('a')) $('account').textContent = 'x'"),
       'readLink takes the fragment out of the address bar before it reads it': mod('link', "  history.replaceState(null, '', location.pathname)\n", ''),
       'readLink takes exactly v, e and t, once each, v=1, a 43-character token, and no query': mod('link', '  if (query) return null\n', ''),
-      'bento-id-account is written once, in signInHere(), with the directory\'s answer after the expect check': mod('link', 'const link = readLink()', "const link = readLink()\ntry { localStorage.setItem('bento-id-account', link.address) } catch {}"),
-      'signInHere is called only from the setup confirmation, the account page\'s sign-in, and the proof before a passkey change': mod('link', "      $('ripens').textContent = when(r.body.ripensAt)", "      await signInHere({ expect: link.address })\n      $('ripens').textContent = when(r.body.ripensAt)"),
-      'a setup reaches the confirmation only on a 200 from the setup route': mod('link', '      made = r.credId\n', '      made = r.credId\n      made = r.credId\n'),
+      'bento-id-account is written once, in remember(), called only with the directory\'s own answer after its checks': mod('link', 'const link = readLink()', "const link = readLink()\ntry { localStorage.setItem('bento-id-account', link.address) } catch {}"),
+      'signInHere is called only from the account page\'s sign-in, and the proof before a passkey change': mod('link', "      $('ripens').textContent = when(r.body.ripensAt)", "      await signInHere({ expect: link.address })\n      $('ripens').textContent = when(r.body.ripensAt)"),
+      'a setup is ready only on a 200 from the setup route, and shows the account the answer named': mod('link', "textContent = r.account\n", "textContent = link.address\n"),
       'the account pages answer no message and post none': mod('account', 'function start() {', "function start() {\n  addEventListener('message', (e) => { if (e.data && e.data.t === 'sign-out-everywhere') signOutAll() })"),
       'no Signal API, eval, Function or HTML sink': mod('account', "  $('account').textContent = account", "  $('account').innerHTML = account"),
       'create: rp id.bento.page, ES256 only, a discoverable key, user verification required, no attestation': mod('client', "      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],", "      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],"),
@@ -333,16 +334,19 @@ try {
     }
     for (const [name, src] of Object.entries(BADL)) ok(!L[name](src), `MUTANT ${name}: the lint fails`)
     // C1 of security-ruling-953: writes from the popup, the page that answers messages, and through an alias
-    const ONE = 'bento-id-account is written once, in signInHere(), with the directory\'s answer after the expect check'
+    const ONE = 'bento-id-account is written once, in remember(), called only with the directory\'s own answer after its checks'
     for (const [what, src] of [
       ['m2: the popup stores bento/home\'s label as the account', mod('rest', '  busy = true\n  show(\'working\')\n', "  busy = true\n  localStorage.setItem(ACCOUNT_KEY, request.label)\n  show('working')\n")],
       ['the popup stores the account under the literal key', mod('rest', '  busy = true\n  show(\'working\')\n', "  busy = true\n  try { window['local' + 'Storage'].setItem('bento-id-account', request.label) } catch {}\n  show('working')\n")],
       ['a write through an alias', mod('client', 'export function savedAccount() {', 'const store = localStorage\nexport function remember(x) { store.setItem(ACCOUNT_KEY, x) }\nexport function savedAccount() {')],
+      ['a setup remembers the link\'s address', mod('client', 'kept: remember(account) }', 'kept: remember(address) }')],
+      ['a setup remembers before the answer is checked', mod('client', "  if (kind === 'reset' || r.status !== 200) return r\n", "  remember(address)\n  if (kind === 'reset' || r.status !== 200) return r\n")],
+      ['a reset remembers the account', mod('client', "if (kind === 'reset' || r.status !== 200) return r\n", 'if (r.status !== 200) return r\n')],
       ['the directory client writes the account', mod('rest', 'export const DIRECTORY =', "try { localStorage.setItem(ACCOUNT_KEY, 'x') } catch {}\nexport const DIRECTORY =")],
     ]) ok(!L[ONE](src), `MUTANT ${what}: the lint fails`)
-    ok(!XL['X7: no page makes, shows or asks for a code (the X3 sentence alone mentions one)'](htmls.replace('<section data-for="done" hidden>', '<section data-for="done" hidden>\n    <p>Your recovery code: <code id="code"></code></p>'), files), 'MUTANT a recovery code shown after setup: the lint fails')
-    ok(!XL['X7: no page makes, shows or asks for a code (the X3 sentence alone mentions one)'](htmls.replace('<input id="reset-email" type="email"', '<input id="reset-code" type="text"'), files), 'MUTANT a typed code box: the lint fails')
-    ok(!XL['X3: the setup page states what a browser-only account loses'](htmls.replace(/<p class="note" id="x3">[^<]*<\/p>/, ''), files), 'MUTANT the X3 sentence dropped: the lint fails')
+    ok(!XL['X7: no page makes, shows, asks for or mentions a code'](htmls.replace('<section data-for="done" hidden>', '<section data-for="done" hidden>\n    <p>Your recovery code: <code id="code"></code></p>'), files), 'MUTANT a recovery code shown after setup: the lint fails')
+    ok(!XL['X7: no page makes, shows, asks for or mentions a code'](htmls.replace('<input id="reset-email" type="email"', '<input id="reset-code" type="text"'), files), 'MUTANT a typed code box: the lint fails')
+    ok(!XL['the pages promise nothing that is not there yet: no app to install, no keys that open documents (X3, set aside 2026-12-31)'](htmls.replace('<h1>Set up bento/id</h1>', '<h1>Set up bento/id</h1>\n    <p>To keep shared documents, install the Bento app.</p>'), files), 'MUTANT a promise of the app: the lint fails')
     for (const f of ['link.js', 'account.js', 'account-client.js', ...pages]) {
       const t = read(f)
       ok(![...t].some((ch) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(ch) && ch !== '\n'), `${f}: no invisible or control characters in the source`)
