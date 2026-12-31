@@ -274,6 +274,15 @@ try {
     await answer(B, 'Put mine back'); await wait(1200)
     ok((await html(A)).some((h) => /^x,y,HERS/.test(h)) && (await html(A)).join('|') === (await html(B)).join('|') && !(await clash(B)), `it comes as a row again (${(await html(A)).find((h) => h.startsWith('x,y'))})`)
   })
+  await row('a break of a few seconds, and then a line goes whose words had been seen', async ({ A, B }) => {
+    await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await wait(30_000)
+    const seen = (await html(A)).some((h) => /MINE/.test(h))
+    cut('b'); await wait(3000); away.delete('b'); await write(A, 'b1', ' x')
+    for (let i = 0; i < 100 && !(await html(B)).some((h) => /line 1 x/.test(h)); i++) await wait(100)
+    await del(A, 'b2'); for (let i = 0; i < 100 && (await html(B)).some((h) => /MINE/.test(h)); i++) await wait(100)
+    await wait(2500)
+    ok(seen && !(await html(B)).some((h) => /MINE/.test(h)) && !(await bar(B)), `it goes, and nobody is told that it was perhaps not seen (${await bar(B)})`)
+  })
   await row('written, saved and closed while the one who deleted was away', async (w) => {
     const { A, B, cb } = w
     cut('a'); await del(A, 'b2'); await wait(9000)

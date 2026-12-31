@@ -25530,6 +25530,9 @@ Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was tol
   lives; `scripts/test-ownwords.ts` counts them).
 - **Known:** letters typed into a word that somebody had joined to another line stay where they were typed when the join is taken back, so
   the word is in two lines then, with every letter (a "9" made "179": "17" and "9"; seed 71203783 with `--parts`).
+- **Somebody who was silent for longer than a beat was away,** whether this computer looked meanwhile or slept (`spaces/src/lostwords.ts`): what was
+  written since they were last heard counts as not seen by them. The connection does not decide it: another window of the same browser hears all
+  while the connection is down. Known: in the first 20 seconds after a space is opened, a break makes all written in that window count so.
 - **Known:** after a file is opened again, all letters of a line its person had put back may be theirs, as the note has no text. If another's version of
   that line comes then, only what they typed since is still looked after; a word from before that goes later goes without a notice (seed 82001455).
 - **Known:** the words of two people that go in again at one place may stand there with no space between (seed 91009298 with `--parts`).

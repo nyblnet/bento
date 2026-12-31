@@ -41,7 +41,8 @@ export class Unseen {
   private away: number | null
   private backAt = 0
   private left = new Map<string, number>()
-  private here = new Map<string, { c: number; at: number; heard: number }>()
+  /** `seen`: my clock when they were last heard */
+  private here = new Map<string, { c: number; at: number; heard: number; seen: number }>()
   private marks: Array<{ t: number; c: number }> = []
   readonly actor: string
   private readonly boot: number
@@ -60,11 +61,12 @@ export class Unseen {
   peers(list: Iterable<{ actor: string; at: number }>, clock: number, t: number): void {
     this.tick(clock, t)
     const now = new Map([...list].filter((p) => t - p.at < SILENT_MS).map((p) => [p.actor, p.at]))
-    for (const [id, h] of this.here) if (!now.has(id)) { this.here.delete(id); this.left.set(id, this.clockAt(h.heard)) }
+    for (const [id, h] of this.here) if (!now.has(id)) { this.here.delete(id); this.left.set(id, h.seen) }
     for (const [id, at] of now) {
       const h = this.here.get(id)
-      if (h) h.heard = at
-      else this.here.set(id, { c: this.left.get(id) ?? this.boot, at: t, heard: at })
+      // (silent for longer than that, they were away, though nobody looked: this computer was asleep)
+      if (h && at - h.heard < SILENT_MS) { h.heard = at; h.seen = this.clockAt(at) }
+      else this.here.set(id, { c: h?.seen ?? this.left.get(id) ?? this.boot, at: t, heard: at, seen: this.clockAt(at) })
     }
   }
   private clockAt(t: number): number {
@@ -82,9 +84,9 @@ export class Unseen {
   since(by: string | undefined, clock: number, t: number): Since[] {
     this.tick(clock, t)
     const recent = this.marks.find((m) => t - m.t <= RECENT_MS)?.c ?? clock
-    const p = by === undefined ? undefined : this.here.get(by)
-    if (p && t - p.at >= (this.backAt ? SETTLE_MS : FRESH_MS)) return [{ a: this.actor, c: recent }]
-    const c = Math.min(recent, p?.c ?? (by !== undefined ? this.left.get(by) : undefined) ?? this.boot, this.away ?? Infinity)
+    const p = by === undefined ? undefined : this.here.get(by), silent = !!p && t - p.heard >= SILENT_MS
+    if (p && !silent && t - p.at >= (this.backAt ? SETTLE_MS : FRESH_MS)) return [{ a: this.actor, c: recent }]
+    const c = Math.min(recent, (silent ? p?.seen : p?.c) ?? (by !== undefined ? this.left.get(by) : undefined) ?? this.boot, this.away ?? Infinity)
     return [{ a: this.actor, c }, ...this.old]
   }
   /** What the next window of this file has to know: who wrote here, from which clock on. */
