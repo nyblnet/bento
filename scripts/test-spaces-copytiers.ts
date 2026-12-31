@@ -526,7 +526,7 @@ console.log('\nCopy document JSON (model.ts docForExport, what doccmds copyJson 
 }
 
 // ---------------------------------------------------------------------------
-console.log('\nduplicate — "Duplicate as new space…" (share.ts duplicateAsNew)')
+console.log('\nduplicate — "Save as new space…" (share.ts duplicateAsNew)')
 {
   const src = source({ readonly: false, template: true })
   const o = duplicateAsNew(src, 'doc-fresh', '2026-10-11T00:00:00.000Z') as Obj

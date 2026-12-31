@@ -117,7 +117,7 @@ const SURFACES = [
   { name: 'Preferences', scope: '.ed-about', min: 1, open: (p) => p.locator('.ed-topbar [data-cmd="preferences"]').click() },
   { name: 'Replace from JSON', scope: '.ed-about', min: 1, open: (p) => fileMenu(p, 'replace-json') },
   { name: 'Export images', scope: '.bkd-card', min: 3, open: (p) => fileMenu(p, 'export-images') },
-  { name: 'Save with password', scope: 'dialog.ed-pwdialog', min: 2, open: (p) => saveAs(p, 'Save with password') },
+  { name: 'Set a password', scope: 'dialog.ed-pwdialog', min: 2, open: (p) => saveAs(p, 'Set a password') },
   { name: 'Share popover', scope: '.ed-share-pop', min: 1, open: (p) => p.locator('.ed-btn-share').click() },
   { name: 'comment popover', scope: '.ed-comment-pop', min: 1, open: (p) => p.locator('.ed-stage-scale .ed-comment-marker, .ed-comment-marker').first().click() },
 ]

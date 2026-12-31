@@ -51,10 +51,10 @@ console.log('the popover offers the off switch whenever there is a session to st
   ok(/stopSharing\(this\.host\.session, store\)/.test(ui), 'and "Stop sharing" really calls stopSharing')
 }
 
-console.log('\nthe state is a word')
+console.log('\nthe word is what the button does, and its name says the state')
 {
-  ok(/lab\.textContent = [^\n]*t\('Live'\) : t\('Share'\)/.test(ui),
-    'the button\'s label is "Live" while connected and "Share" otherwise')
+  ok(/lab\.textContent = t\('Share'\)/.test(ui) && /setAttribute\('aria-label', [^\n]*\$\{b\.title\}/.test(ui),
+    'the button is called "Share", live or not, and its accessible name carries the state')
   ok(!/t\('Start live session'\)/.test(main + ui),
     'the one-click "Start live session" chip is gone (it went live with no popover)')
 }
@@ -74,9 +74,10 @@ console.log('\nno width hides the Share control or its word')
     }
   }
   ok(hiding === 0, 'no display:none rule targets .dx-share, .dx-share-dd or .dx-share-lab')
-  // the compact tier hides every bar label — this word must be exempt from it
-  ok(/\.dx-bar\.dx-bar-compact \.dx-btn > \.dx-share-lab/.test(css),
-    'the compact tier, which hides button labels, explicitly keeps the Share/Live word')
+  // the compact tier hides every bar label — this word is exempt from it for as
+  // long as there is room (measured: test-start-share-browser.mjs)
+  ok(/\.dx-bar\.dx-bar-words \.dx-btn > \.dx-share-lab/.test(css),
+    'the compact tier, which hides button labels, keeps the Share/Live word while there is room')
   // GUARD IS LIVE: the selectors this sweep keys on must exist, or it passes vacuously
   ok(/\.dx-share\b/.test(css) && /dx-share-lab/.test(ui),
     'the selectors this sweep checks are the ones the UI really uses')
