@@ -296,7 +296,10 @@ mail. The code itself has no list of testers.
   login`, then `npx wrangler whoami` names the other account. *Shows:*
   `check-hosting.mjs`: all rows passed. Then the owner's own account, by a
   mailed link (verify that address in the sandboxed region first), and
-  afterwards `npx wrangler login` back to the directory's account. *Undo:* take the name off the host. **⛔ STOP before the first
+  afterwards `npx wrangler login` back to the directory's account. **Lead nobody
+  else there before C10 is `done`,** no tester and no link on a website: the
+  setup ends with "sign in this browser" at bento/home, and that is true only
+  of a build with the identity in it. *Undo:* take the name off the host. **⛔ STOP before the first
   account:** passkeys belong to `id.bento.page` for good.
 - [ ] **C8 · CLOUD · The kernel's pins**: one small change of its own, with
   nothing else in it, serialized like every kernel change. The new file
@@ -328,7 +331,8 @@ mail. The code itself has no list of testers.
   `home/web/README.md`, "The first deploy", steps 3 to 6. A published release
   cannot be called back, only followed by another. *Shows:* `where.mjs`: C9
   `done`.
-- [ ] **C10 · OWNER · bento/home**, the frame site first, then the library.
+- [ ] **C10 · OWNER · bento/home**, the frame site first, then the library, a
+  build with `--identity`: `where.mjs` looks for the sign-in on its page.
   *Shows:* `where.mjs`: C10 `done`. *Undo:* put the previous files back, or
   take the names off the host.
 - [ ] **C11 · OWNER · The first status**, the kill switch's file:

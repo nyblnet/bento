@@ -693,8 +693,8 @@ cannot be read.
   docId: a copy of a file carries its docId). Consent is for the account the
   dialog named, by its anchor: if another tab signs in as someone else, this
   open's `whoami` answers null and `sign` is declined.
-  What has to be read to answer is in view, what the document may sign and the
-  name of the tier stand behind "More about this"; opening it starts the wait
+  What has to be read to answer is in view, what the document may sign
+  included; the name of the tier stands behind "More about this"; opening it starts the wait
   again.
 - **The library says when an open has the identity.** After "Use here", a
   strip of the library's own, right under its bar, shows "Your bento/id here:

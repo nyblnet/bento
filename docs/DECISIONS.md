@@ -25750,8 +25750,8 @@ Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scrip
   out. Nothing of the account travels in it. The sign-in window without an account leads on to the account page.
 - **The approval stays,** with its passkey: bento/home makes fresh keys inside the person's click, and that window answers one request.
 - **What has to be read to decide is in view, the rest stands behind "More about this".** On the approval: who asks, for which account, and
-  "approve only if you just asked". In the library's own question (ID3, A10): the file, what is shown to whom, and that this browser and not a
-  device's hardware keeps the key. Opening the rest moves the buttons, so it starts the dialog's quiet time again; Tab goes through it too.
+  "approve only if you just asked". In the library's own question (ID3, A10): the file, what is shown to whom, that the
+  document can sign its own changes until it is closed (the one power given), and that this browser and not a device's hardware keeps the key. Opening the rest moves the buttons, so it starts the dialog's quiet time again; Tab goes through it too.
 - **The account page speaks to new people first.** The website's "Get your bento/id" leads there. A browser with no account here sees
   "New to bento/id?" with the one filled button, "I have a bento/id" under it, and the lost passkey as a line that opens.
 - **The open step in bento/home is a card with the page's only filled button,** "Sign in"; "Choose a file" is outlined until it is done.

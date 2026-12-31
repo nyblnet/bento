@@ -100,12 +100,15 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     // what the proof it is given carries (identity.ts publicIdentity): the address and the roster chain from setup
     const learns = el('p', `It, and everyone in its live session, will see your address (${o.address}) and when your account and its passkeys were set up or changed.`)
     learns.id = 'idc-learns'
+    // the one power that is given: never behind "More about this"
+    const may = el('p', 'Until you close it, it can sign its own changes as you do here.')
+    may.id = 'idc-may'
     const caveat = el('p', 'This browser keeps your key, not a device’s secure hardware.', 'idc-caveat')
     caveat.id = 'idc-caveat'
     const more = el('details', undefined, 'idc-caveat')
     more.id = 'idc-more'
     const moreName = el('summary', 'More about this')
-    more.append(moreName, el('p', 'The document can sign its own routine changes as this browser until you close it. Others see your ✓ marked as a passkey sign-in: that is bento/id’s light tier.'))
+    more.append(moreName, el('p', 'Others see your ✓ marked as a passkey sign-in: that is bento/id’s light tier.'))
     const row = el('div', undefined, 'idc-row')
     const no = el('button', 'Not here')
     no.id = 'idc-no'
@@ -114,7 +117,7 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     yes.id = 'idc-yes'
     yes.type = 'button'
     row.append(no, yes)
-    card.append(title, asks, file, learns, caveat, row, more)
+    card.append(title, asks, file, learns, may, caveat, row, more)
     layer.append(card)
 
     let liveAt = Infinity

@@ -1866,8 +1866,8 @@ Object.assign(ROWS, {
       return { inert: f.inert, covered: top !== f && !!top?.closest('#id-consent'), focus: document.activeElement?.id || document.activeElement?.className || '',
         opaque: !!cs && alpha(cs.backgroundColor) === 1 && cs.opacity === '1', bg: cs?.backgroundColor,
         file: document.getElementById('idc-file')?.textContent ?? '', sentences: [...card.querySelectorAll('h2, p:not(#idc-file)')].map((x) => x.textContent).join(' | '),
-        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '',
-        seen: Object.fromEntries(['caveat', 'learns'].map((k) => [k, document.getElementById(`idc-${k}`)?.checkVisibility() === true && !document.getElementById(`idc-${k}`).closest('details')])),
+        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '', may: document.getElementById('idc-may')?.textContent ?? '',
+        seen: Object.fromEntries(['caveat', 'learns', 'may'].map((k) => [k, document.getElementById(`idc-${k}`)?.checkVisibility() === true && !document.getElementById(`idc-${k}`).closest('details')])),
         closed: document.getElementById('idc-more')?.open === false, more: document.getElementById('idc-more')?.textContent ?? '' }
     })
     const early = await settledWithin(p, 1200)
@@ -1892,7 +1892,8 @@ Object.assign(ROWS, {
       [view.file === name && !view.sentences.includes(name) && !view.sentences.includes('Trustworthy'),
         `it names the file by the library's name, on its own line and in no sentence, never the document's title ("${view.file}")`],
       [/This browser keeps your key, not a device’s secure hardware/.test(view.caveat) && view.seen.caveat && view.seen.learns, 'the light tier\'s caveat is in the dialog, in view'],
-      [view.closed && /sign its own routine changes as this browser until you close it/.test(view.more) && /light tier/.test(view.more), 'what it may sign, and the tier\'s name, stand behind "More about this", closed at first'],
+      [view.may === 'Until you close it, it can sign its own changes as you do here.' && view.seen.may, 'the one power it is given is said in view'],
+      [view.closed && /light tier/.test(view.more) && !/sign its own/.test(view.more), 'the tier\'s name stands behind "More about this", closed at first'],
       [view.learns.includes(ADDRESS) && /when your account and its passkeys were set up or changed/.test(view.learns),
         `it says what the proof shows: the address, when the account was set up, its passkey changes ("${view.learns}")`],
       [!early, 'whoami waits for the person: no answer while the dialog is up'],
