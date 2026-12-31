@@ -18,14 +18,15 @@ import { BlockRefsUi, fillRefRows, refHint } from './blockrefsui.ts'
 import { blockHref, linkWords } from './blockrefs.ts'
 import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
+import { ClashBar } from './clashui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
 import { takeDownRemote } from './remotemedia.ts'
 import { renderPage, renderBlock, renderBlocks, renderFootnotes, toneLabel, paintCode, type RenderOpts } from './render'
 import { htmlUnits, matchTokens, writtenSince } from './remotetext.ts'
-import { TableWatch } from './tablewatch.ts'
 import { tokenize } from '../../kernel/src/sync/crdt.ts'
-import { RemotePaint, pointAt, type RemotePaintHost, type Seat } from './remotepaint.ts'
+import type { Missing } from '../../kernel/src/ownletters.ts'
+import { RemotePaint, pointAt, unitAt, type RemotePaintHost, type Seat } from './remotepaint.ts'
 import type { Arrival } from './arrival.ts'
 import { blockKey } from './sync/session.ts'
 import { notesOnPage } from './footnotes.ts'
@@ -107,7 +108,8 @@ import { createTopbarFit, type TopbarFit } from './topbar.ts'
 import { modalOpen } from './modal.ts'
 import { settleField } from './settle.ts'
 import { leftSaid } from './sound.ts'
-import { Unseen, partsOf, saidIn, sayOf, takeAway, times, type Mine } from './lostwords.ts'
+import { holds, wholeAt } from '../../kernel/src/wordsin.ts'
+import { Unseen, partsOf, saidIn, sayOf, takeAway, times, wordsOf, type Mine } from './lostwords.ts'
 import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
@@ -448,7 +450,7 @@ export class Editor {
     this.store.on('page', () => { if (!this.store.arriving) { this.paintPage(); this.paintTree() } })
     this.store.on('incoming', () => { this.mineBefore(); this.remote.before() })
     this.store.on('remote', () => this.onRemote())
-    this.store.on('doc', () => { this.noteGrids(); this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon() })
+    this.store.on('doc', () => { this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon(); this.clashes.soon() })
     // A REMOTE change moves the unsaved dot without claiming you made it —
     // 'doc' paints "Edited", 'dirty' paints only the dot. See store.setDirty.
     this.store.on('dirty', () => this.syncDirty())
@@ -1151,11 +1153,13 @@ export class Editor {
       linked: (on) => this.unseen?.link(on, session.clock(), Date.now()),
     })
     session.onPeers(() => { this.collab?.onPeersChanged(); look() })
+    session.onWordsLost = (l) => this.clashes.add(l)
+    session.onLettersLost = (lines) => { for (const l of lines) this.without.set(l.node, l) }
     const look = (): void => this.unseen?.peers(session.peers(), session.clock(), Date.now())
     setInterval(look, 2500)
     this.unseen = new Unseen(session.actor, session.clock(), takeAway(this.store.doc))
     // the words are only here: closing the window would let them go
-    addEventListener('beforeunload', (e) => { if (this.lost.length) e.preventDefault() })
+    addEventListener('beforeunload', (e) => { if (this.lost.length || this.clashes.waiting) e.preventDefault() })
     session.away = () => (sharingOn(this.store) ? this.unseen?.keep(session.clock(), Date.now()) ?? [] : [])
     this.pres().attachSession(session)
     // The relay refuses things the user can act on — too large, room full. For
@@ -1758,7 +1762,8 @@ export class Editor {
       this.redrawTimer = setTimeout(() => this.onRemote(), 120)
       return
     }
-    if (a) { this.keepCells(a); this.wordsGone(a) }
+    if (a) this.wordsGone(a)
+    this.clashes.soon()
     this.remote.after(a)
     s.arriving = true
     try { s.emit('page') } finally { s.arriving = false }
@@ -1853,6 +1858,7 @@ export class Editor {
         host.focus({ preventScroll: true })
         getSelection()?.collapse(...pointAt(host, Math.max(0, (seat.wrote?.before ?? 0) - (htmlUnits(html) - htmlUnits(text)))))
       }
+      this.stand.push({ id: back.id, for: seat.id, html: text })
       // made here, after that: deleted too, it is all what they wrote
       this.entered = { id: back.id, clock: this.entered?.clock ?? 0 }
       this.notice(t('Someone deleted this line. What you wrote in it is kept as a new line.'))
@@ -1867,6 +1873,10 @@ export class Editor {
   private unseen: Unseen | null = null
   private mine: Map<string, Mine> | null = null
   private lost: Mine[] = []
+  /** lines that are just back without letters of mine, and otherwise than they were (kernel/src/ownletters.ts) */
+  private readonly without = new Map<string, Missing>()
+  /** Lines this copy put in for one that was deleted, with the words I had written there. That one may come back, and the words with it. */
+  private stand: Array<{ id: string; for: string; html: string; words?: string[] | null }> = []
   private lostBar: HTMLElement | null = null
 
   /** Just before a change is taken in: what I wrote that its sender may not know. */
@@ -1885,14 +1895,31 @@ export class Editor {
     })
   }
 
+  /** Two wrote in one place at once, and theirs stands (clashui.ts). */
+  private readonly clashes = new ClashBar({
+    doc: () => this.store.doc,
+    place: (l) => this.session?.lostNow(l),
+    mend: (l) => {
+      if (this.store.readOnly) { this.notice(t('This file is open read-only')); return [] }
+      let done: ReturnType<import('./sync/session.ts').SyncSession['mendWords']> = []
+      this.store.commit(() => { done = this.session?.mendWords(l) ?? [] })
+      this.repaint()
+      return done
+    },
+    show: (page, block) => this.goTo(page, block),
+    notice: (x) => this.notice(x),
+  })
+
   /** What every line says, or these. */
   private texts(blocks = this.store.doc.pages.flatMap((p) => p.blocks)): string[] { return blocks.map((b) => sayOf(JSON.stringify(b))) }
 
   /** …and after it: is one of those lines gone? */
   private wordsGone(a: Arrival): void {
-    const mine = this.mine
+    const mine = this.mine, without = new Map(this.without)
     this.mine = null
-    if (!mine && !this.lost.length) return
+    this.without.clear()
+    if (this.stand.some((x) => this.store.block(x.for))) queueMicrotask(() => this.standDown())
+    if (!mine && !this.lost.length && !without.size) return
     const gone = new Set(a.gone), before: string[] = [], after: string[] = []
     for (const ch of a.pages) for (const b of ch.blocks) {
       if (b.before !== undefined) before.push(sayOf(b.before))
@@ -1902,14 +1929,45 @@ export class Editor {
     // A short word that somebody writes elsewhere is not mine come back. (A line that is back: stillLost.)
     for (const m of this.lost) partsOf(m).forEach((w, i) => { if (m.need && w.length < 12) m.need[i] = Math.max(1, m.need[i] + times(w, after) - times(w, before)) })
     if (this.lost.length) queueMicrotask(() => this.offerWords())
-    if (!mine) return
-    const lines = [...mine].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m)
+    const lines = [...mine ?? []].filter(([k, m]) => gone.has(k) || gone.has(m.page)).map(([, m]) => m)
+    for (const [k, l] of without) for (const p of this.store.doc.pages) p.blocks.forEach((b, i) => {
+      if (blockKey(p.id, b.id) === k) lines.push({ page: p.id, pageTitle: p.title, id: b.id, json: JSON.stringify({ ...b, html: l.html }), words: wordsOf(l.letters).filter((w) => !holds(w, String(b.html ?? ''))), prev: [b.id, ...p.blocks.slice(0, i).map((x) => x.id).reverse()] })
+    })
     if (!lines.length) return
     for (const m of lines) if (gone.has(m.page)) before.push(sayOf(m.json))
     const now = this.texts()
     for (const m of lines) m.need = partsOf(m).map((w) => Math.max(1, times(w, now) - times(w, after) + times(w, before)))
     // what is kept by itself is kept a moment later: the line with the caret in it, words that went along when lines were joined
     setTimeout(() => { this.lost.push(...lines); this.offerWords() }, 700)
+  }
+
+  /** A line is back, with my words in it: the one that stood for it goes, and what was written on there goes into the first. */
+  private standDown(): void {
+    const s = this.store, page = s.page, at = this.main.querySelector<HTMLElement>('[data-edit]:focus'), sel = getSelection()
+    const here = at && sel?.anchorNode && at.contains(sel.anchorNode) ? unitAt(at, sel.anchorNode, sel.anchorOffset) : 0
+    let caret: { id: string; u: number } | null = null, some = false
+    const list = this.stand.filter((x) => s.block(x.for) && s.block(x.id))
+    // (one whose words are not back yet waits: they may come a moment later)
+    this.stand = this.stand.filter((x) => s.block(x.id))
+    if (!list.length || s.readOnly) return
+    this.session?.repair(() => {
+      for (const x of list) {
+        const back = s.block(x.for)!, now = s.block(x.id)!, first = String(back.html ?? '').indexOf(x.html), from = first >= 0 && first === String(back.html ?? '').lastIndexOf(x.html) && wholeAt(x.html, String(back.html), first) ? first : -1, home = s.doc.pages.find((p) => p.blocks.includes(now))
+        // words of several places: each is in the line again, and the one that had them all has nothing more
+        const each = from < 0 && now.html === x.html && x.words?.every((w) => holds(w.trim(), String(back.html)))
+        if (each && home && !now.comments?.length) { home.blocks.splice(home.blocks.indexOf(now), 1); some = true; continue }
+        if (from < 0 || !home || !String(now.html ?? '').includes(x.html) || now.comments?.length || home.blocks.some((b) => b.parent === x.id)) continue
+        const html = String(back.html)
+        back.html = html.slice(0, from) + now.html + html.slice(from + x.html.length)
+        home.blocks.splice(home.blocks.indexOf(now), 1)
+        if (at?.dataset.edit === x.id) caret = { id: x.for, u: htmlUnits(html.slice(0, from)) + here }
+        some = true
+      }
+    })
+    if (!some) return
+    if (page) this.paintPage()
+    const c = caret as { id: string; u: number } | null, host = c && this.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(c.id)}"]`)
+    if (host && c) { host.focus({ preventScroll: true }); getSelection()?.collapse(...pointAt(host, c.u)) }
   }
 
   /** Of the lines that went, those that are still missing. */
@@ -1933,6 +1991,8 @@ export class Editor {
   }
 
   private offerWords(): void {
+    // about to go in again by themselves: then there may be nothing to ask
+    if (this.lost.some((m) => this.session?.willMend(blockKey(m.page, m.id)))) { this.wordsSoon(); return }
     const was = this.lost, bar0 = this.lostBar
     this.lost = this.stillLost()
     if (bar0?.isConnected && this.lost.length === was.length && bar0.dataset.of === this.lost.map((m) => m.id).join()) return
@@ -1943,7 +2003,10 @@ export class Editor {
     bar.dataset.of = this.lost.map((m) => m.id).join()
     const short = (w: string): string => (w.length > 80 ? w.slice(0, 80) + '…' : w)
     const said = this.lost.slice(0, 6).map((m) => '“' + short(saidIn(m) || t('Image')) + '”').join(' ')
-    bar.append(el('span', '', t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') })))
+    const what = { n: this.lost.length, words: said + (this.lost.length > 6 ? ' …' : '') }
+    bar.append(el('span', '', this.session?.fromElsewhere
+      ? t('Someone deleted {n} line(s) that had been written in here, perhaps without having seen it: {words}', what)
+      : t('Someone deleted {n} line(s) you had written in, perhaps without having seen it: {words}', what)))
     const button = (label: string, cls: string, run: () => void): void => {
       const b = el('button', cls, label) as HTMLButtonElement
       b.type = 'button'
@@ -1978,39 +2041,12 @@ export class Editor {
         const above = m.prev.map((x) => put.get(x) ?? x).find((x) => page.blocks.some((b) => b.id === x))
         page.blocks.splice(above ? page.blocks.findIndex((b) => b.id === above) + 1 : 0, 0, back)
         put.set(m.id, id)
+        if (back.html) this.stand.push({ id, for: m.id, html: String(back.html), words: m.words })
         first ||= page.id
       }
     })
     if (first && first !== s.pageId) s.goToPage(first)
     this.repaint()
-  }
-
-  /** Two people in one table: each copy looks after what it wrote (tablewatch.ts). */
-  private readonly tables = new Map<string, TableWatch>()
-  private noteGrid(b: Block): void {
-    const rows = tableOf(b).rows
-    const w = this.tables.get(b.id)
-    if (w) w.local(rows, Date.now())
-    else this.tables.set(b.id, new TableWatch(rows))
-  }
-  /** Every table of the page as this copy has just left it. */
-  private noteGrids(): void {
-    for (const b of this.store.page?.blocks ?? []) if (b.type === 'table') this.noteGrid(b)
-  }
-  private keepCells(a: Arrival): void {
-    if (!this.session || this.store.readOnly) return
-    for (const ch of a.pages.flatMap((p) => p.blocks)) {
-      const b = this.store.block(ch.id)
-      const w = this.tables.get(ch.id)
-      if (!b || !w || !ch.before || b.type !== 'table') continue
-      const was = tableOf(JSON.parse(ch.before) as Block), t = tableOf(b)
-      w.local(was.rows, Date.now())
-      const out = w.arrive(t.rows, a.by ?? '', this.session.peers().length < 2, Date.now())
-      if (!out) continue
-      writeTable(b, { ...(out[0].length === t.w ? t : was), rows: out })
-      this.store.mended = true
-      this.flushSoon()
-    }
   }
 
   /** `aside`: the pane of a split without the focus (split.ts) — the bar is not over it. */
@@ -4074,10 +4110,6 @@ export class Editor {
    * contradict it, which is the exact mistake the callout chip made once.
    */
   private wireTables(view: HTMLElement): void {
-    for (const el of view.querySelectorAll<HTMLElement>('.sp-b-table')) {
-      const b = this.store.block(el.dataset.blockId!)
-      if (b) this.noteGrid(b)
-    }
     const s = this.store
 
     for (const td of view.querySelectorAll<HTMLElement>('[data-cell]')) {
@@ -4099,7 +4131,6 @@ export class Editor {
           if (!t.rows[r]) return
           t.rows[r][c] = readInline(td)
           writeTable(b, t)
-          this.noteGrid(b)
         })
       })
       td.addEventListener('blur', () => {
@@ -7232,24 +7263,7 @@ export class Editor {
       const hit = hits[at]
       count.textContent = t('{i} of {n}', { i: at + 1, n: hits.length })
 
-      // Unfold FIRST, then navigate — one paint, and no dependence on when a
-      // repaint happens to land. Doing it the other way round meant reveal ran
-      // against whichever page the store had reached by the next frame, and
-      // the fold stayed shut.
-      const opened = this.revealBlock(hit.pageId, hit.blockId)
-      if (hit.pageId !== s.pageId) s.goToPage(hit.pageId)
-      else if (opened) this.paintPage()
-
-      afterPaint(() => {
-        const node = this.main.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(hit.blockId)}"]`)
-        node?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        // two occurrences in one block are two stops: restart the flash, or
-        // the second step looks like the stepper did nothing
-        node?.classList.remove('sp-hit')
-        void node?.offsetWidth
-        node?.classList.add('sp-hit')
-        setTimeout(() => node?.classList.remove('sp-hit'), 1400)
-      })
+      this.goTo(hit.pageId, hit.blockId)
     }
 
     const replaceAll = () => {
@@ -7289,6 +7303,30 @@ export class Editor {
     this.root.append(bar)
     q.focus()
     scan()
+  }
+
+  /** To a line, wherever it is, and say which it is. */
+  private goTo(pageId: string, blockId?: string): void {
+    const s = this.store
+    if (!blockId) { if (pageId !== s.pageId) s.goToPage(pageId); return }
+    // Unfold FIRST, then navigate — one paint, and no dependence on when a
+    // repaint happens to land. Doing it the other way round meant reveal ran
+    // against whichever page the store had reached by the next frame, and
+    // the fold stayed shut.
+    const opened = this.revealBlock(pageId, blockId)
+    if (pageId !== s.pageId) s.goToPage(pageId)
+    else if (opened) this.paintPage()
+
+    afterPaint(() => {
+      const node = this.main.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
+      node?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      // two occurrences in one block are two stops: restart the flash, or
+      // the second step looks like the stepper did nothing
+      node?.classList.remove('sp-hit')
+      void node?.offsetWidth
+      node?.classList.add('sp-hit')
+      setTimeout(() => node?.classList.remove('sp-hit'), 1400)
+    })
   }
 
   /**

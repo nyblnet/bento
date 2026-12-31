@@ -85,11 +85,13 @@ body.bkp-resizing { cursor: col-resize; user-select: none; }
 }
 .bkp-toggle::before { content: ''; width: 0; height: 0; border-block: 4px solid transparent; }
 /* the arrow points toward the edge the panel would collapse into, and flips
-   when collapsed to point back — direction is logical, so it mirrors under RTL */
-.bkp-start .bkp-toggle::before { border-inline-start: 5px solid currentColor; }
-.bkp-end .bkp-toggle::before { border-inline-end: 5px solid currentColor; }
-.bkp-start.bkp-collapsed .bkp-toggle::before { border-inline: 0; border-inline-end: 5px solid currentColor; }
-.bkp-end.bkp-collapsed .bkp-toggle::before { border-inline: 0; border-inline-start: 5px solid currentColor; }
+   when collapsed to point back — direction is logical, so it mirrors under RTL.
+   A triangle made of a border points AWAY from the side that has the colour:
+   coloured at its end, it points to the start. */
+.bkp-start .bkp-toggle::before { border-inline-end: 5px solid currentColor; }
+.bkp-end .bkp-toggle::before { border-inline-start: 5px solid currentColor; }
+.bkp-start.bkp-collapsed .bkp-toggle::before { border-inline: 0; border-inline-start: 5px solid currentColor; }
+.bkp-end.bkp-collapsed .bkp-toggle::before { border-inline: 0; border-inline-end: 5px solid currentColor; }
 
 /* ————— collapsed: the content is gone, the strip and its chevron remain —————
    The panel shrinks to the strip width; the chevron docks flush against the

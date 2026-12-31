@@ -531,6 +531,13 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-two-places.ts
 
+    - name: a value says which one it replaced, and nothing else changes
+      # The stamp of what a value replaced, in the edit and beside the value's own:
+      # right, out of the order, and carried by copies on the engine before this one,
+      # in rooms at random with both.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-replaced.ts
+
     - name: bento/type under the shared engine
       # Convergence for the flat ('body', null, 'text') binding, AND a report
       # on whether what the replicas converge on is a legal bento/type

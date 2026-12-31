@@ -13,7 +13,8 @@
 import { tableOf, writeTable, type Block, type Page, type SpacesDoc } from './model.ts'
 import { DOC_MAPS } from './docmaps.ts'
 import { SPACES_FIELDS } from './docclass.ts'
-import { rebaseGrid, rebaseText } from './remotetext.ts'
+import { mergeGrid } from '../../kernel/src/gridwords.ts'
+import { rebaseText, rebaseValue } from './remotetext.ts'
 
 type Rec = Record<string, unknown>
 
@@ -163,11 +164,11 @@ const STRUCTURE = new Set(['type', 'parent', 'toggle', 'rows'])
 /** Blocks whose `html` is their value written out, for a build that does not know them: one thing with it. */
 const WRITTEN_OUT = new Set(['prop', 'link', 'embed'])
 
-/** One value of theirs into a step's version. Two edits of one text are merged;
+/** One value of theirs into a step's version. Two edits of a line's text are merged;
  *  of anything else there can be only one, and it is theirs. */
-const take = (o: Rec, k: string, before: unknown, after: unknown, text = false): Extent => {
+const take = (o: Rec, k: string, before: unknown, after: unknown, text: false | 'line' | 'value' = false): Extent => {
   const mine = o[k]
-  if (text && typeof before === 'string' && typeof after === 'string' && typeof mine === 'string') { o[k] = rebaseText(before, after, mine); return 'all' }
+  if (text && typeof before === 'string' && typeof after === 'string' && typeof mine === 'string') { o[k] = (text === 'line' ? rebaseText : rebaseValue)(before, after, mine); return 'all' }
   const clash = !same(mine, before) && !same(mine, after)
   set(o, k, after === undefined ? after : structuredClone(after))
   return !clash ? 'all' : STRUCTURE.has(k) ? 'none' : 'part'
@@ -186,7 +187,7 @@ const sized = (k: string, before: Rec, after: Rec, mine: Rec): Extent => {
 export function replayPage(page: Page, ch: PageChange): Extent {
   let left: Extent = 'all'
   for (const [k, before, after] of ch.head) {
-    left = less(left, take(page as unknown as Rec, k, before, after, k === 'title'))
+    left = less(left, take(page as unknown as Rec, k, before, after, k === 'title' && 'value'))
   }
   for (const b of ch.blocks) {
     const at = page.blocks.findIndex((x) => x.id === b.id)
@@ -206,8 +207,8 @@ export function replayPage(page: Page, ch: PageChange): Extent {
     const table = mine.type === 'table' && !same(before.rows, after.rows)
     if (table) {
       const T = (x: Rec) => tableOf(x as unknown as Block)
-      const rows = rebaseGrid(T(before).rows, T(after).rows, T(mine).rows)
-      if (!rows && !same(mine.rows, before.rows)) left = 'none'
+      const rows = mergeGrid(T(before).rows, T(after).rows, T(mine).rows, rebaseValue, String(mine.id))
+      if (!rows) left = 'none'
       const at = T(after)
       // widths and alignments go by position: with a column of my step's more or less, theirs fit no column
       for (const k of ['cols', 'colAlign', 'header']) left = less(left, sized(k, before, after, mine))
@@ -227,7 +228,7 @@ export function replayPage(page: Page, ch: PageChange): Extent {
     for (const k of keys) {
       if (table && (k === 'rows' || k === 'html' || k === 'cols' || k === 'colAlign' || k === 'header')) continue
       if (mine.type === 'table') left = less(left, sized(k, before, after, mine))
-      left = less(left, take(mine, k, before[k], after[k], k === 'html'))
+      left = less(left, take(mine, k, before[k], after[k], k === 'html' && 'line'))
     }
   }
   if (ch.order) page.blocks = reorder(page.blocks, ch.order)
@@ -239,7 +240,7 @@ export function replayPage(page: Page, ch: PageChange): Extent {
 const notes = (doc: Rec, before: unknown, after: unknown): Extent => {
   const [was, now, mine] = [before, after, doc.footnotes].map((v) => ({ ...(v as Rec | undefined) }))
   let left: Extent = 'all'
-  for (const n of new Set([...Object.keys(was), ...Object.keys(now)])) if (!same(was[n], now[n])) left = less(left, take(mine, n, was[n], now[n], true))
+  for (const n of new Set([...Object.keys(was), ...Object.keys(now)])) if (!same(was[n], now[n])) left = less(left, take(mine, n, was[n], now[n], 'value'))
   set(doc, 'footnotes', Object.keys(mine).length ? mine : undefined)
   return left
 }

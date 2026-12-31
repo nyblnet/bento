@@ -72,6 +72,11 @@
 //  adopt(), mergeSnapshot(), fromJSON(), missingFor(), the pre-v2 reject,
 //  the 300KB text RGA, and the duplicate-id morph idiom.
 //
+//  WHAT THE SESSION ASKS FOR ON TOP (`places`, `prev`) is off here, as it is
+//  in the engine: unasked, the bytes are the shipped ones. That `prev`, what a
+//  value replaced, changes no value and no order, and passes through the
+//  baseline below, is scripts/test-sync-replaced.ts.
+//
 //  DETERMINISM. One seeded PRNG stream (mulberry32, shared with
 //  test-sync.ts via scripts/lib/sync-fixtures.ts) picks the whole schedule.
 //  Each step's mutation is generated from its own sub-seed derived from

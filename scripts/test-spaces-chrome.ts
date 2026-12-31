@@ -1439,6 +1439,31 @@ async function browser(chrome: string, html: string): Promise<void> {
     const cb2 = await calBlock()
     ok(cb2 && !('span' in cb2) && (await viewHead(CA_CAL))?.span?.text === 'Month',
       `a second click returns to the month grid and removes the key (${JSON.stringify(cb2?.span)})`)
+
+    // THE ARROW ON EACH PANEL'S BUTTON, by its picture: which way it points cannot be read from a border. Of an arrow's first
+    // and last column with ink the shorter one is its tip. Open, it points where the panel goes; shut, back into the page.
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await js(`document.activeElement?.blur()`); await sleep(400)
+    for (const dir of ['ltr', 'rtl']) {
+      await js(`document.documentElement.dir = '${dir}'`); await sleep(300)
+      for (const [name, pane] of [['pages', '.sp-side'], ['settings', '.sp-insp']]) for (let n = 0; n < 2; n++) {
+        const box = `document.querySelector('${pane}').closest('.bkp')`
+        await js(`(${box}).querySelector('.bkp-toggle').click()`); await sleep(450)
+        const at = await js<any>(`(() => { const p = ${box}, r = p.querySelector('.bkp-toggle').getBoundingClientRect(), b = p.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, left: b.x + b.width / 2 < innerWidth / 2, shut: p.classList.contains('bkp-collapsed') } })()`)
+        const from = Math.max(0, at.x - 5) // (a shut panel's button may stand partly beyond the edge)
+        const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: from, y: at.y - 8, width: Math.min(1440, at.x + 5) - from, height: 16, scale: 4 } })
+        const ink = await js<any>(`(async () => {
+          const i = new Image(); i.src = 'data:image/png;base64,${shot.result.data}'; await i.decode()
+          const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0)
+          const d = x.getImageData(0, 0, c.width, c.height).data, cols = Array(c.width).fill(0)
+          for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - d[0]) + Math.abs(d[k + 1] - d[1]) + Math.abs(d[k + 2] - d[2]) > 90) cols[(k / 4) % c.width]++
+          const on = cols.flatMap((n, i) => (n ? [i] : [])); return { first: cols[on[0]] ?? 0, last: cols[on.at(-1)] ?? 0, wide: on.length }
+        })()`)
+        const left = ink.first < ink.last
+        ok(ink.wide > 10 && ink.first !== ink.last && left === (at.left !== at.shut), `${dir}: the ${name} panel, ${at.shut ? 'shut' : 'open'}, on the ${at.left ? 'left' : 'right'}: its arrow points ${left ? 'left' : 'right'} (${ink.first} and ${ink.last} dots high at its ends)`)
+      }
+    }
+    await js(`document.documentElement.dir = ''`)
     ws.close()
   } finally {
     try { child.kill('SIGKILL') } catch { /* gone */ }

@@ -38,8 +38,10 @@ const arrival = await import('../spaces/src/arrival.ts').catch(() => null)
 const text = await import('../spaces/src/remotetext.ts').catch(() => null)
 if (!arrival || !text) { ok(false, 'spaces keeps a caret by letter, and undoes only its own steps'); process.exit(1) }
 const { capture, compare } = arrival
-const { TableWatch } = (await import('../spaces/src/tablewatch.ts').catch(() => null))!
-const { htmlUnits, letterBefore, moveUnit, rebaseGrid, rebaseText, unitAfter, unitsOf, writtenSince } = text
+const grids = await import('../kernel/src/gridwords.ts').catch(() => null)
+if (!grids) { console.log('  FAIL  a table is looked after by the names of its rows and columns (kernel/src/gridwords.ts)'); process.exit(1) }
+const { GridWatch, nameGrid, mergeGrid } = grids
+const { htmlUnits, letterBefore, moveUnit, rebaseText, rebaseValue, unitAfter, unitsOf, writtenSince } = text
 
 console.log('\nunits\n')
 ok(unitsOf('<b>') === 0 && unitsOf('<br>') === 1 && unitsOf('&amp;') === 1 && unitsOf('&#x1f600;') === 2 && unitsOf('a') === 1, 'a tag is nothing, a <br> and an entity one, an astral entity two')
@@ -127,77 +129,31 @@ console.log('\na table, which travels whole\n')
 {
   const g = (s: string): string[][] => s.split('/').map((r) => r.split(','))
   const S = (x: unknown): string => JSON.stringify(x)
-  /** what a copy that had `from`, left it as `mine`, makes of `theirs` */
-  const keep = (from: string, mine: string, theirs: string, alone = true): string => {
-    const w = new TableWatch(g(from))
-    w.local(g(mine), 100)
-    return S(w.arrive(g(theirs), 'you', alone, 200) ?? g(theirs))
+  /** what a copy that had `from`, left it as `mine`, makes of `theirs`. `knew`: its writer had seen mine */
+  const keep = (from: string, mine: string, theirs: string, knew = false): string => {
+    const a = g(from), w = new GridWatch(a, [0, ''])
+    w.local(g(mine), [1, 'me'], nameGrid(a, undefined, g(mine), []))
+    return S(w.meet(g(theirs), [2, 'you'], () => knew, nameGrid(knew ? g(mine) : a, knew ? nameGrid(a, undefined, g(mine), []) : undefined, g(theirs), [])).value ?? g(theirs))
   }
   const G = (x: string): string => S(g(x))
   ok(keep('a,b/c,d', 'a1,b/c,d', 'a,b/c,dX') === G('a1,b/c,dX'), 'their cell and mine, theirs made before mine arrived: both')
   ok(keep('a,b/c,d', 'a1,b/c,d', 'a,bY/c,dX') === G('a1,bY/c,dX'), 'two of theirs in one go, and mine')
-  ok(keep('a,b/c,d', 'a1,b/c,d', 'a,b/c,d') === G('a,b/c,d'), 'they took my letter out: it is out')
+  ok(keep('a,b/c,d', 'a1,b/c,d', 'a,b/c,d', true) === G('a,b/c,d'), 'they took my letter out: it is out')
   ok(keep('a,b/c,d', 'a1,b/c,d', 'aZ,b/c,dX') === G('aZ,b/c,dX'), 'they wrote in my cell: theirs stands')
   ok(keep('a,b/c,d', 'a1,b/c,d', 'a,b/n,n/c,d') === G('a1,b/n,n/c,d'), 'a row of theirs, and a letter of mine they had not seen')
   ok(keep('a,b/c,d', 'a,b/n,n/c,d', 'a,b/c,dX') === G('a,b/n,n/c,dX'), 'a row of mine, and a letter of theirs made without it')
   ok(keep('a,b/c,d', 'a,b/fromA,/c,d', 'a,b/fromB,/c,d') === G('a,b/fromA,/fromB,/c,d') || keep('a,b/c,d', 'a,b/fromA,/c,d', 'a,b/fromB,/c,d') === G('a,b/fromB,/fromA,/c,d'), 'a row of mine and a row of theirs: both')
-  ok(keep('apples,/pears,', 'apples,5/pears,', 'pears,/apples,5') === G('pears,/apples,5') && keep('apples,/pears,', 'apples,5/pears,', 'pears,/apples,') === G('pears,/apples,5'), 'rows in another order, seen or not: my number stays with its row')
+  ok(keep('apples,/pears,', 'apples,5/pears,', 'pears,/apples,5', true) === G('pears,/apples,5') && keep('apples,/pears,', 'apples,5/pears,', 'pears,/apples,') === G('pears,/apples,5'), 'rows in another order, seen or not: my number stays with its row')
   ok(keep('a,b/c,d', 'a,b,k/c,d,k', 'a,b/c,dX') === G('a,b,k/c,dX,k'), 'a column of mine')
 
-  // copies typing into their own cells and adding rows, edits crossing at random
-  const sim = (copies: number): { lost: number; rows: number; apart: number; edits: number } => {
-    let lost = 0, rows = 0, apart = 0, edits = 0
-    const home = [['a', 'f'], ['b', 'g'], ['c', 'h'], ['d', 'e']]
-    for (let k = 0; k < 250; k++) {
-      const start = g('T1,T2,T3,T4/a,b,c,d/e,f,g,h')
-      const C = Array.from({ length: copies }, (_, i) => ({ i, g: clone(start), w: new TableWatch(start), inbox: Array.from({ length: copies }, () => [] as Array<{ g: string[][]; l: number; a: number }>), reg: [0, 0], clock: 0, dirty: false }))
-      let now = 0
-      const typed = C.map(() => ['', '']), mark = C.map(() => '')
-      const send = (x: (typeof C)[0]): void => {
-        if (!x.dirty) return
-        x.dirty = false; x.reg = [++x.clock, x.i]; edits++
-        for (const y of C) if (y !== x) y.inbox[x.i].push({ g: clone(x.g), l: x.clock, a: x.i })
-      }
-      const take = (x: (typeof C)[0], from: number): void => {
-        const m = x.inbox[from].shift()
-        if (!m) return
-        send(x) // the engine sends what is unsent before it applies
-        x.clock = Math.max(x.clock, m.l)
-        if (m.l < x.reg[0] || (m.l === x.reg[0] && m.a < x.reg[1])) return // an older value loses
-        x.reg = [m.l, m.a]
-        x.w.local(x.g, now)
-        const out = x.w.arrive(m.g, 'c' + m.a, copies === 2, now)
-        x.g = out ?? clone(m.g)
-        if (out) { x.dirty = true; send(x) }
-      }
-      for (let s = 0; s < 30 * copies; s++) {
-        now += 40
-        const x = C[rnd(copies)], r = rnd(6)
-        if (r < 2) take(x, rnd(copies))
-        else if (r === 2) send(x)
-        else if (!mark[x.i] && rnd(12) === 0) { mark[x.i] = `R${x.i}w`; x.g.splice(1 + rnd(x.g.length), 0, [mark[x.i], '', '', '']); x.w.local(x.g, now); x.dirty = true } else for (let q = 0; q < 1 + Number(rnd(3) === 0); q++) {
-          const row = x.g.find((l) => l.some((v) => v.startsWith(home[x.i][q])))
-          if (!row) continue
-          const c = String.fromCharCode(65 + rnd(26))
-          row[row.findIndex((v) => v.startsWith(home[x.i][q]))] += c
-          typed[x.i][q] += c; x.w.local(x.g, now); x.dirty = true
-        }
-      }
-      for (let n = 0, busy = true; busy && n < 600; n++) {
-        busy = false
-        for (const x of C) { if (x.dirty) { send(x); busy = true } for (let f = 0; f < copies; f++) if (x.inbox[f].length) { take(x, f); busy = true } }
-      }
-      if (C.some((x) => S(x.g) !== S(C[0].g))) apart++
-      if (C.some((x) => home[x.i].some((h, q) => !C[0].g.some((l) => l.includes(h + typed[x.i][q]))))) lost++
-      if (C.some((x) => mark[x.i] && C[0].g.filter((l) => l[0] === mark[x.i]).length !== 1)) rows++
-    }
-    return { lost, rows, apart, edits: Math.round(edits / 250) }
-  }
-  for (const n of [2, 3, 4]) {
-    const q = sim(n)
-    ok(!q.lost && !q.rows && !q.apart && q.edits < 60, `${n} people in one table, 250 random crossings: every letter, every row once, the same everywhere, and then quiet (${JSON.stringify(q)})`)
-  }
-  ok(S(rebaseGrid(g('a1,b/c,d'), g('a1,b/n,n/c,dX'), g('a,b/c,d'))) === S(g('a,b/n,n/c,dX')), 'my cell taken back under a row and a letter of theirs')
+  // (people typing into their own cells, edits crossing at random: test-ownwords.ts)
+  for (const [before, after, mine, want] of [['5', '150', '10', '150'], ['A', 'Annual report', 'Page', 'Annual report'], ['p', 'compare p. 9', 'see p. 12', 'compare p. 9'], ['x', '', 'y', ''],
+    ['Page', 'Page two', 'Start', 'Start two'], ['ship', 'to ship', 'send', 'to send'], ['a', 'a b', 'a b', 'a b'], ['計画', '計画書', '予定', '予定書']])
+    ok(rebaseValue(before, after, mine) === want, `I take back “${mine}” → “${before}”, and they made it “${after}”: “${rebaseValue(before, after, mine)}”`)
+  const undo = (base: string, theirs: string, mine: string): string => S(mergeGrid(g(base), g(theirs), g(mine), rebaseValue))
+  ok(undo('a1,b/c,d', 'a1,b/n,n/c,dX', 'a,b/c,d') === G('a,b/n,n/c,dX'), 'my cell taken back under a row and a letter of theirs')
+  ok(undo('a,b', 'a,b/c,dX', 'a,b/c,d') === G('a,b/c,dX'), 'I take back that I deleted a row, and it was back already: it is there once')
+  ok(undo('a,b/c,d', 'a,b/c,dX', 'a,b') === 'null', 'a row I put in, and they wrote in it: I cannot take it back')
 }
 
 console.log('\nundo with somebody else in the space\n')

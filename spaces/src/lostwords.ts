@@ -23,6 +23,8 @@
 //     been on a plane while I wrote, saved and closed;
 //   · anybody, while I come back from being cut off myself: from there on.
 
+import { inWord, wholeAt } from '../../kernel/src/wordsin.ts'
+
 /** A writer, the clock from which on their words count, and when they last wrote (ms). */
 export interface Since { a: string; c: number; t?: number }
 
@@ -38,8 +40,11 @@ const REMEMBER_MS = 14 * 86_400_000
 export class Unseen {
   private away: number | null
   private backAt = 0
-  private left = new Map<string, number>()
-  private here = new Map<string, { c: number; at: number; heard: number }>()
+  /** `first`, `heard`: when they were heard first and last; `seen`: my clock at the last */
+  private left = new Map<string, { first: number; heard: number; seen: number }>()
+  /** …`at`: since when they are here without having been silent; `c`: my clock when they were last heard before that; `knew`: they
+   *  had been here for longer than a moment by then, and so know what was written in earlier windows */
+  private here = new Map<string, { c: number; at: number; knew: boolean; first: number; heard: number; seen: number }>()
   private marks: Array<{ t: number; c: number }> = []
   readonly actor: string
   private readonly boot: number
@@ -58,11 +63,15 @@ export class Unseen {
   peers(list: Iterable<{ actor: string; at: number }>, clock: number, t: number): void {
     this.tick(clock, t)
     const now = new Map([...list].filter((p) => t - p.at < SILENT_MS).map((p) => [p.actor, p.at]))
-    for (const [id, h] of this.here) if (!now.has(id)) { this.here.delete(id); this.left.set(id, this.clockAt(h.heard)) }
+    for (const [id, h] of this.here) if (!now.has(id)) { this.here.delete(id); this.left.set(id, h) }
     for (const [id, at] of now) {
       const h = this.here.get(id)
-      if (h) h.heard = at
-      else this.here.set(id, { c: this.left.get(id) ?? this.boot, at: t, heard: at })
+      // (silent for longer than that, they were away, though nobody looked: this computer was asleep)
+      if (h && at - h.heard < SILENT_MS) { h.heard = at; h.seen = this.clockAt(at) }
+      else {
+        const was = h ?? this.left.get(id)
+        this.here.set(id, { c: was?.seen ?? this.boot, at: t, knew: !!was && was.heard - was.first >= FRESH_MS, first: was?.first ?? at, heard: at, seen: this.clockAt(at) })
+      }
     }
   }
   private clockAt(t: number): number {
@@ -80,10 +89,12 @@ export class Unseen {
   since(by: string | undefined, clock: number, t: number): Since[] {
     this.tick(clock, t)
     const recent = this.marks.find((m) => t - m.t <= RECENT_MS)?.c ?? clock
-    const p = by === undefined ? undefined : this.here.get(by)
-    if (p && t - p.at >= (this.backAt ? SETTLE_MS : FRESH_MS)) return [{ a: this.actor, c: recent }]
-    const c = Math.min(recent, p?.c ?? (by !== undefined ? this.left.get(by) : undefined) ?? this.boot, this.away ?? Infinity)
-    return [{ a: this.actor, c }, ...this.old]
+    const p = by === undefined ? undefined : this.here.get(by), silent = !!p && t - p.heard >= SILENT_MS
+    if (p && !silent && t - p.at >= (this.backAt ? SETTLE_MS : FRESH_MS)) return [{ a: this.actor, c: recent }]
+    // (one who is silent, or gone, was here until they were last heard)
+    const gone = silent ? p : p || by === undefined ? undefined : this.left.get(by), knew = gone ? gone.heard - gone.first >= FRESH_MS : p?.knew
+    const c = Math.min(recent, (gone ? gone.seen : p?.c) ?? this.boot, this.away ?? Infinity)
+    return [{ a: this.actor, c }, ...(knew ? [] : this.old)]
   }
   /** What the next window of this file has to know: who wrote here, from which clock on. */
   keep(clock: number, t: number): Since[] {
@@ -133,7 +144,8 @@ export interface Mine {
   need?: number[]
 }
 
-const plain = (html: string): string => html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
+/** inline html as it reads */
+export const plain = (html: string): string => html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 
 /** All that a line says: its text or cells, a caption or a card's words, the remarks on it. */
 export function sayOf(json: string): string {
@@ -148,8 +160,6 @@ export function sayOf(json: string): string {
 export const partsOf = (m: Mine): string[] => (m.words === null ? [sayOf(m.json)] : m.words.map(plain)).filter(Boolean)
 export const saidIn = (m: Mine): string => partsOf(m).join(' … ')
 
-/** A letter of a word. Not in a script that puts no space between words: there a letter stands by itself. */
-const inWord = (c: string | undefined): boolean => !!c && /^[\p{L}\p{M}\p{N}_'’]$/u.test(c) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(c)
 const isTag = (t: string): boolean => t.length > 1 && t[0] === '<'
 
 /** The words I wrote in a line, one entry for each place: two that never stood together are never joined, and a letter put
@@ -180,10 +190,8 @@ export function wordsOf(line: ReadonlyArray<{ t: string; mine: boolean }>): stri
 export function times(words: string, texts: readonly string[]): number {
   let n = 0
   if (!words) return n
-  const all = [...words], first = inWord(all[0]), last = inWord(all[all.length - 1])
   for (const x of texts) for (let i = x.indexOf(words); i >= 0;) {
-    const end = i + words.length, next = x.codePointAt(end)
-    const whole = !(first && inWord([...x.slice(Math.max(0, i - 2), i)].pop())) && !(last && next !== undefined && inWord(String.fromCodePoint(next)))
+    const end = i + words.length, whole = wholeAt(words, x, i)
     if (whole) n++
     i = x.indexOf(words, whole ? end : i + 1)
   }

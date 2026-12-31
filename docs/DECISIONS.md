@@ -25453,6 +25453,95 @@ The start page and the page of each app are built by `scripts/build-site.mjs` fr
 Guarded by `scripts/test-site.mjs` (links, the anchors that people linked, app states, foreign requests, sizes, words) and
 `scripts/test-site-browser.mjs` (thirteen screen sizes, contrast by pixels, keyboard, reduced motion, no JavaScript, weight and speed).
 
+## 2026-12-30 — what a person wrote stands, or they are told: values that travel whole
+
+A table, a list of remarks, a title and a property travel as one value each, and of two written apart one stands. `kernel/src/ownwords.ts`
+looks after what this copy's own person wrote in the other. It replaces `spaces/src/tablewatch.ts`; spaces is its first user (`ownplaces.ts`).
+
+- **Four rules.** A copy puts back only its own person's words; into the newest value it holds, taking over the rest; only against a write
+  whose writer had not seen them; never where another person wrote something else (then `onWordsLost` says so). No clock takes part.
+- **Whether they had seen it is said by the write**: `pr`, the stamp of the newest value of somebody else's that it stands on, in the edit and
+  as the third part of the stamp in the state. It is not used for the order, which is unchanged. Copies on earlier versions keep it in whole
+  copies and files and leave it out of edits; against a write that does not say, words are put back once, and then their writer is told.
+  So with a copy on an earlier version in the room, a deletion somebody meant can be undone once; deleted again, it is final.
+- **Rows and columns have names, beside the stamp** (`nm`, the fourth part; `gridwords.ts`), not in the document. To find a row by what it
+  says gave words twice. Where nobody gave names they are found by content, and undo looks up what the lines were called when that table
+  stood here.
+- **The note is in the person's own file only** (`collab.own`): stamps and hashes, no words, 64 KB and a year at most (the size is the
+  limit that counts; the year keeps out what nobody can still be waiting with). A short word can be tried against its hash. After *Reset access* a
+  file has none; with sharing stopped it has, or what was typed before would be lost when sharing starts again. The copies for others
+  take over what they know of `collab` and so never have it. An audience gets neither `pr` nor `nm`.
+- **A node put back sends the names of its table again**, as an ordinary edit with the same value.
+- **A whole copy in which a node is deleted still brings what was written in it since it was put back elsewhere** (`mergeSnapshot`): without
+  that two copies stayed different (deleted by A, put back by B, written in by C, and C's whole copy to A). The same for a value taken out
+  while the node was deleted here. Released versions, slides 1.4.0 among them, have both faults.
+
+Guarded by `scripts/test-ownwords.ts` (people at random; its record of who wrote and who took out is no part of the app),
+`scripts/test-ownwords-file.ts`, `scripts/test-sync-replaced.ts` and `scripts/test-spaces-typed-stands.ts`.
+
+## 2026-12-30 — letters typed in a line that somebody deleted and put back
+
+A line put back by undo is a new one, with the text of whoever put it back; what others had typed in it meanwhile was gone, and nobody was
+told. `kernel/src/ownletters.ts` puts it in again, on the copy of whoever typed it.
+
+- **The same rules as for whole values** (above), read off the letters: each has the name of its writer. Where the line says what mine says
+  without my last letters, they had not been seen, and go in again. Where it says something else, it stands, and the writer is asked with
+  the notice there is for a deleted line.
+- **Letters of an earlier window of the same file wait for a turn** of 1.5 s per window that is here: several windows may have the same
+  letters, and each would put them in. They go in at once when the file is saved.
+- **The file keeps the names a person wrote under**, for a year and 60 windows, and which lines they put back themselves
+  (`collab.own.letters`). No text.
+- **In spaces, a line that stood for a deleted one goes when that one is back** with the words in it; what was written on in it goes along.
+  The words stood twice before, with both people online.
+
+Guarded by `scripts/test-ownwords.ts` (lines typed in, deleted, joined and put back at random), `scripts/test-spaces-typed-stands.ts` and
+`scripts/test-spaces-lost-words-browser.mjs`.
+
+## 2026-12-30 — spaces: two wrote in one place without having seen each other: one notice, in dash's words
+
+`spaces/src/clashui.ts` tells whoever's version does not stand what they had written and what is there now, with *Show*, *Put mine back* and
+*OK*. One notice for all such places; it stays until it is answered, and closing the window asks first. The sentences are bento/dash's.
+
+- **What stands is read when the notice is drawn,** from the same watch that put words back (`OwnWords.place`), never from the moment of the
+  clash: theirs may have changed since, and a place its person has written in again needs no notice.
+- ***Put mine back* is an ordinary edit** that has seen theirs, so it is final for them, and one undo takes it back. A row or a column that is
+  gone comes as a new one at the end; a reply whose remark is gone comes as a remark.
+- **What the notice cannot cover is in the changelog:** how long the note is kept. Which lines somebody wrote in is kept for two weeks
+  (`collab.away`, lostwords.ts), not longer: it does not know what others have seen, and would ask about every old line that is deleted.
+
+Guarded by `scripts/test-ownwords.ts` (in two lives of five somebody who was told puts theirs back) and `scripts/test-spaces-lost-words-browser.mjs`.
+- **"Are my words in there?" is asked of whole words, at the start or the end of a text** (`kernel/src/wordsin.ts`), or of letters by their
+  names. A "5" is in no "15". A notice goes only when exactly what its person wrote stands there again, or they wrote there themselves.
+- **A remark's tick is a place of its own:** who ticks a remark has not written it.
+- **"You had written" only in the browser where it was written.** The note holds a mark of the browser it was made in (`collab.own.by`: a
+  number drawn for this one document and kept there, so that two files do not show that one browser made both). Opened in
+  another, words are put back all the same, since nobody meant to take them out; the notice then says what this copy had and what it says
+  now, with the same buttons. So it is true for the same person at another computer and for somebody the file was sent to. What is
+  written there from then on is theirs. The notice about deleted lines does the same.
+- **What somebody took back stays taken back.** A slip that others have in their copy is not brought here again by what they write
+  elsewhere in the same table. Who wrote the same by themselves keeps it.
+- **What an undo brings back is not called "what you had written"** unless this person typed it in this window.
+- **Two who wrote the same word at once** have both written what stands: whoever changes it later has seen both.
+- **A deleted row is known again** by its first text, equal or with whole words more. A status or a year in common makes no row the same. Known: two rows that begin
+  with the same status and go on with "Ann" and "Annex" are still taken for one, if the second comes with its text in one step.
+- **Known:** where the same few values go back and forth between people who are away and open the file again, a later change can be undone
+  once, or somebody is told for nothing (about one of 150 such random lives, counted by the rig).
+- **Known:** an undo that brings a word back while somebody writes in the same place may lose, and nobody is told (about one of 1,000 random
+  lives; `scripts/test-ownwords.ts` counts them).
+- **Known:** letters typed into a word that somebody had joined to another line stay where they were typed when the join is taken back, so
+  the word is in two lines then, with every letter (a "9" made "179": "17" and "9"; seed 71203783 with `--parts`).
+- **Somebody who was silent for longer than a beat was away,** whether this computer looked meanwhile or slept (`spaces/src/lostwords.ts`): what was
+  written since they were last heard counts as not seen by them. The connection does not decide it: another window of the same browser hears all
+  while the connection is down. Known: in the first 20 seconds after a space is opened, a break makes all written in that window count so.
+- **Known:** after a file is opened again, all letters of a line its person had put back may be theirs, as the note has no text. If another's version of
+  that line comes then, only what they typed since is still looked after; a word from before that goes later goes without a notice (seed 82001455).
+- **Known:** the words of two people that go in again at one place may stand there with no space between (seed 91009298 with `--parts`).
+- **Known:** a line somebody deleted themselves, and another's version of it came before they took that back: what they had typed in it stays out, and
+  no notice names it.
+- **Known:** undo in a line that somebody put back anew in between can mix two words, and so can the words of two people that go in again there at
+  once (seed 81001789: "11" and "12"). About one of 15,000 random lives (at dd5af9dcf seed 6001251 of
+  `scripts/test-ownwords.ts` as it was there; seeds 1204773 and 70100592, and 10778 with `--parts`, as it is now).
+
 ## 2026-12-30 — bento.page: the new pages are held until launch day
 
 The pages of `site-src/` are in main and not on bento.page (maintainer, 2026-12-30). An app may still be released before that day.
