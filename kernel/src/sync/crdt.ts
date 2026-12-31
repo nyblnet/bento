@@ -386,7 +386,7 @@ export const elKey = (sl: string, el: string): string => sl + SEP + el
 export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
 /** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
 /** `places`: see diffText. */
-interface DiffOpts { text?: boolean; places?: boolean; prev?: boolean; names?: (node: string, k: string, before: unknown, after: unknown, back?: boolean) => string[] | undefined; lost?: Map<string, Lost>; /** a node I delete, just before its letters go */ going?: (id: string) => void }
+interface DiffOpts { text?: boolean; places?: boolean; prev?: boolean; names?: (node: string, k: string, before: unknown, after: unknown) => string[] | undefined; /** a node I put back: its values that are said once more, with what they stand on (ownwords.ts `putBack`) */ back?: (node: string, item: Record<string, unknown>) => Array<{ k: string; on?: Reg; nm?: string[] }>; lost?: Map<string, Lost>; /** a node I delete, just before its letters go */ going?: (id: string) => void }
 
 /** The most characters the relay takes in one frame (its MAX_FRAME). */
 export const RELAY_FRAME = 1_900_000
@@ -936,11 +936,12 @@ export class SyncEngine {
     return r?.[2] && r[1] === this.actor && !cmpReg(r, h) ? r[2] : h
   }
 
-  /** A node is put back: what the parts of its values are called goes with it, each such value once more as one of its own. */
-  private nameAgain(id: string, sl: string, node: Record<string, unknown>, opts: DiffOpts, push: (o: SetOp) => unknown): void {
-    if (opts.prev && opts.names) for (const k of Object.keys(node)) {
-      const nm = k === 'id' ? undefined : opts.names(id, k, node[k], node[k], true)
-      if (nm) push(this.put({ sl, el: id }, k, node[k], node[k], { ...opts, names: () => nm }))
+  /** A node is put back: what its values stand on, and what their parts are called, goes with it, each such value once more as an edit of its own. */
+  private sayAgain(id: string, sl: string, node: Record<string, unknown>, opts: DiffOpts, push: (o: SetOp) => unknown): void {
+    if (opts.prev) for (const { k, on, nm } of opts.back?.(id, node) ?? []) {
+      const o = this.put(id === sl ? { sl } : { sl, el: id }, k, node[k], node[k], { prev: true, names: () => nm })
+      if (on) { o.pr = [on[0], on[1]]; this.regs[`${id} ${k}`] = regOf(o) }
+      push(o)
     }
   }
 
@@ -1202,9 +1203,12 @@ export class SyncEngine {
       }
     }
     // what came back with its slide
-    for (const [id, sl] of aSlides) if (!bSlides.has(id) && this.tombs[id]) for (const el of C(this.S, sl)) {
-      const k = elKey(id, el.id)
-      if (this.tombs[k] && !apart.has(k)) this.nameAgain(k, id, el as unknown as Record<string, unknown>, opts, push)
+    for (const [id, sl] of aSlides) if (!bSlides.has(id) && this.tombs[id]) {
+      this.sayAgain(id, id, { ...(sl as unknown as Record<string, unknown>), [this.S.children ?? '']: undefined }, opts, push)
+      for (const el of C(this.S, sl)) {
+        const k = elKey(id, el.id)
+        if (this.tombs[k] && !apart.has(k)) this.sayAgain(k, id, el as unknown as Record<string, unknown>, opts, push)
+      }
     }
     // slide order: minimal ord ops (keep the longest already-ordered run).
     // ALL ids participate — fresh inserts got keys above, but the reorder
@@ -1236,7 +1240,7 @@ export class SyncEngine {
         this.pos[id] = { p: sl, o: ord, r: [o.l, o.a] }
         delete this.txt[id] // rebirth voids stale text generations
         delete this.stash[id]
-        if (this.tombs[id]) this.nameAgain(id, sl, el as unknown as Record<string, unknown>, opts, push)
+        if (this.tombs[id]) this.sayAgain(id, sl, el as unknown as Record<string, unknown>, opts, push)
         continue
       }
       if (prev.el !== el || JSON.stringify(prev.el) !== JSON.stringify(el)) {

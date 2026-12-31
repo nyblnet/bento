@@ -1387,7 +1387,7 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v, back) => this.own?.nameParts(n, k, was, v, back), going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v) => this.own?.nameParts(n, k, was, v), back: (n, item) => this.own?.putBack(n, item) ?? [], going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()

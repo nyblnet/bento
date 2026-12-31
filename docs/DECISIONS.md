@@ -25742,3 +25742,28 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 - **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
 
 Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).
+
+## 2026-12-31 — what others had seen of my words is still known after a file was opened again
+
+A copy looks after what its person wrote (2026-12-30, `kernel/src/ownwords.ts`) by asking of each value that takes its place: had its writer
+seen mine? After a page or a table was deleted and put back, or the file was closed and opened again, it often could not say, and took them for somebody
+who had not. So a cell emptied or a row deleted on purpose came back, or its writer was told that somebody had written over it. Where everybody hears
+everything after each act, that was so in 6% and 24% of 4,000 random lives with many files opened again and pages put back; in none now.
+
+- **Whoever puts a node back says what its values stand on:** what they had there when they deleted it (`OwnWords.putBack`, `SyncEngine.sayAgain`). It goes
+  out as an edit with the same value behind the insert, as the names of a table did already, now also for remarks, titles, captions and properties, and with
+  `pr` in it. No new form. Only if the value says what it said then; else nothing is claimed.
+- **The note in the file has two stamps more for each value** (`collab.own.marks`): what its last writer says they stand on, and my newest one behind that. A note without
+  them is read as before, and an earlier build ignores them.
+- **Somebody else has the same: that counts only where it cannot be from before** (`Mine.alike`). A word that had not stood there: yes. One that had, or something I took out:
+  only if they had seen what I wrote over. "a", then Cem's "open", then "a" again by me: whoever never heard of "open" has the first "a", and mine was gone without a word.
+- **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
+  mine, and may have taken in what a third person wrote.
+- **Tried and taken out:** "whoever has a value has all that stands in it, and lacks on purpose what does not" (a row somebody never heard of came back for good), and
+  "whoever had seen it once has seen it later as well" (a word lost in one of 400 lives).
+- **Known, as before:** the same few values going back and forth between people who are away (one of 150 lives); and an undo that reaches past a page that was put back in between can
+  double letters in a line, or take somebody else's out (about one of 700 lives in which pages are put back all the time and everybody greets everybody after each act).
+
+Guarded by `scripts/test-ownwords.ts` (the lives in which everybody hears everything: nobody undoes what was just done, nobody is told, nothing is
+missing; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
+`scripts/test-spaces-typed-stands-browser.mjs`.

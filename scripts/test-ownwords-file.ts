@@ -9,7 +9,7 @@
 // away are looked after when the file is opened again. A row for each way a document leaves: an invite, a view-only copy, a
 // new space, a template, an export, the JSON, what goes over the wire. Then its size; a large table; and the ways a file
 // comes back that no random run takes (test-ownwords.ts has the random ones).
-import { errors, Net, Person, soon, pass } from './lib/own-people.ts'
+import { earlier, errors, Net, Person, soon, pass } from './lib/own-people.ts'
 const g = globalThis as Record<string, any>
 // nothing here may reach a relay
 g.WebSocket = class { constructor() { throw new Error('no socket in this rig') } }
@@ -429,6 +429,78 @@ const door = async (name: string, f: (x: { net: Net; ann: Person; bob: Person })
 }
 let net0: Net
 const reopen = (p: Person, f: any): void => { const was = p.away; p.close(); p.open(f); p.away = was }
+
+console.log('\nshe opens her file again, and what others had seen before them is theirs to change')
+{
+  const page = (p: Person): any => p.doc.pages[0], act = (p: Person, f: () => void): void => { p.me().store.goToPage('p0'); p.store.commit(f, { scope: 'doc' }); p.session.flush(); soon() }
+  const again = (p: Person, f = p.file()): void => { reopen(p, f); pass(60_000); p.me().session.hello() }
+  const pageBack = async (net: Net, p: Person): Promise<void> => {
+    act(p, () => { const l = p.doc.pages, at = l.findIndex((x: any) => x.id === 'p0'); l.splice(at, 1) }); await settle(net)
+    p.me().store.undo(); p.session.flush(); soon(); await settle(net)
+  }
+  const three = (): { net: Net; ann: Person; bob: Person; cem: Person } => {
+    const d = base(); d.pages.push({ id: 'p1', title: 'Other', blocks: [{ id: 'q', type: 'p', html: 'q' }] })
+    const net = new Net(), [ann, bob, cem] = ['Ann', 'Bob', 'Cem'].map((n) => new Person(net, n, d)); net.people = [ann, bob, cem]; net.settle(first)
+    return { net, ann, bob, cem }
+  }
+  const quiet = (net: Net): boolean => net.people.every((p) => !p.told.length)
+  for (const [name, way] of [['', async () => {}], [', somebody having written elsewhere in the table since', async (net: Net, bob: Person) => { cell(bob, 2, 1, 'x'); await settle(net) }], [', the page having been deleted and put back', pageBack]] as Array<[string, (net: Net, bob: Person) => Promise<void>]>) {
+    const { net, ann, bob, cem } = three()
+    cell(ann, 0, 0, 'ANN'); act(ann, () => { page(ann).title = 'ANN'; page(ann).blocks[0].comments = [{ id: 'r1', author: 'Ann', at: 't', text: 'ANN' }] })
+    step(ann, (r) => { r.splice(1, 0, ['ROW', '']) }); await settle(net)
+    await way(net, bob); again(ann); await settle(net)
+    cell(bob, 0, 0, 'BOB'); await settle(net); act(cem, () => { page(cem).title = 'CEM' }); await settle(net)
+    ok(grid(ann)[0][0] === 'BOB' && page(ann).title === 'CEM' && alike(net) && quiet(net), `they change a cell and a title of hers${name}: it stands, and she is told nothing (${J([grid(ann)[0][0], page(ann).title, ann.told.map((l) => l.mine)])})`)
+    step(cem, (r) => { r.splice(1, 1) }); await settle(net); act(bob, () => { delete page(bob).blocks[0].comments }); await settle(net)
+    ok(!J(ann.doc.pages).includes('ROW') && !page(ann).blocks[0].comments && alike(net) && quiet(net), `they delete a row and a remark of hers${name}: both stay deleted`)
+  }
+  { // whoever had not seen it is still one who had not
+    const { net, ann, bob, cem } = three()
+    cell(ann, 0, 0, 'one'); await settle(net); cell(cem, 2, 1, 'x'); await settle(net); net.leave(cem)
+    cell(ann, 0, 0, 'ANN'); step(ann, (r) => { r.push(['ROW', '']) }); await settle(net); cell(bob, 1, 1, 'BOB'); await settle(net)
+    again(ann); await settle(net); cell(cem, 1, 0, 'CEM'); cell(cem, 2, 1, 'y'); await meet(net)
+    const g = grid(bob).flat()
+    ok(['ANN', 'ROW', 'BOB', 'CEM', 'y'].every((w) => g.includes(w)) && alike(net), `one who had seen an earlier word of hers and not this one wrote away: hers is there (${J(g)})`)
+  }
+  // Bob had never seen it, comes back, and somebody else puts theirs in again on top of his before they hear what Ann did
+  const cross = async (theirs: (p: Person) => void, hers: (p: Person) => void, his: (net: Net, p: Person) => Promise<void> = async () => {}): Promise<{ net: Net; ann: Person; bob: Person; cem: Person }> => {
+    const l = three(), { net, ann, bob, cem } = l, q = (net as any).q as Map<string, unknown[]>
+    const line = (a: Person, b: Person): void => { const k = `${net.people.indexOf(a)}>${net.people.indexOf(b)}`; while (q.get(k)?.length) net.step(() => [...q].filter(([, v]) => v.length).findIndex(([x]) => x === k)) }
+    net.relay = false // each line between two of them has a pace of its own
+    net.leave(bob); for (const w of ['q', 'r', 's', 't', 'u', 'BOB']) cell(bob, 2, 1, w)
+    await his(net, bob)
+    theirs(cem); net.settle(first); net.back(bob)
+    hers(ann)
+    for (const p of [cem, ann]) { line(bob, p); line(p, bob); line(bob, p) }
+    await settle(net)
+    return l
+  }
+  const back = async (_: Net, p: Person): Promise<void> => { act(p, () => { const at = p.doc.pages.findIndex((x: any) => x.id === 'p0'); p.doc.pages.splice(at, 1) }); p.me().store.undo(); p.session.flush(); soon() }
+  for (const [name, his] of [['', async () => {}], [' and put the page back', back]] as Array<[string, (net: Net, p: Person) => Promise<void>]>) {
+    const rows = await cross((p) => step(p, (r) => { r.push(['ROW', '']) }), (p) => step(p, (r) => { const at = r.findIndex((x) => x[0] === 'ROW'); if (at >= 0) r.splice(at, 1) }), his)
+    ok(alike(rows.net) && !J(grid(rows.bob)).includes('ROW') && J(grid(rows.bob)).includes('BOB'), `a row of Cem's that she deleted, while Bob, who had never seen it, wrote elsewhere${name}: it stays deleted (${J(grid(rows.bob))})`)
+    const cols = await cross((p) => step(p, (r) => r.forEach((x, i) => x.push(i ? '' : 'COL'))), (p) => step(p, (r) => { const at = r[0].indexOf('COL'); if (at >= 0) for (const x of r) x.splice(at, 1) }), his)
+    ok(alike(cols.net) && !J(grid(cols.bob)).includes('COL') && J(grid(cols.bob)).includes('BOB'), `a column, the same${name} (${J(grid(cols.bob))})`)
+    const word = await cross((p) => cell(p, 0, 0, 'open'), (p) => cell(p, 0, 0, 'a'), his)
+    ok(alike(word.net) && (grid(word.bob)[0][0] === 'a' || word.ann.told.length > 0), `she types again what stood there before Cem wrote, and Bob had only that${name}: hers stands, or she is told (${J([grid(word.bob)[0][0], word.ann.told.map((l) => l.mine)])})`)
+  }
+  { // both wrote the same, and Bob changes his without having heard what came after
+    const { net, ann, bob, cem } = three()
+    net.leave(bob); net.leave(ann); cell(ann, 0, 0, 'yes'); cell(bob, 1, 1, 'x'); cell(bob, 0, 0, 'yes'); await meet(net)
+    net.leave(bob); cell(cem, 2, 1, 'CEM'); await settle(net); again(ann); await settle(net)
+    for (const [r, c, w] of [[0, 0, 'no'], [1, 0, 'k'], [1, 0, 'kk']] as const) cell(bob, r, c, w)
+    await meet(net)
+    ok(alike(net) && grid(ann)[0][0] === 'no' && !ann.told.length, `both typed "yes", her file is opened again, he makes it a "no" away: it stands, and she is told nothing (${J([grid(ann)[0][0], ann.told.map((l) => l.mine)])})`)
+  }
+  for (const seen of [true, false]) {
+    const { net, ann, bob } = two()
+    if (!seen) net.leave(bob)
+    cell(ann, 0, 0, 'ANN'); if (seen) { await settle(net); cell(bob, 2, 1, 'x'); await settle(net) }
+    again(ann, earlier(ann.file())); await settle(net); cell(bob, seen ? 0 : 1, seen ? 0 : 1, 'BOB'); await meet(net)
+    const g = grid(ann).flat(), told = ann.told.map((l) => String(l.mine))
+    ok(alike(net) && g.includes('BOB') && (seen ? !told.length : g.includes('ANN')), `a file saved before its note said so, ${seen ? 'and he had seen hers' : 'and he had not: hers is there'} (${J([g, told])})`)
+  }
+}
 await door('closed and opened again while away', async ({ net, ann, bob }) => {
   net.leave(ann); cell(ann, 0, 0, 'ANN'); cell(bob, 1, 1, 'BOB'); reopen(ann, ann.file()); cell(ann, 2, 0, 'LATER')
 })

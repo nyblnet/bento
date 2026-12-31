@@ -126,6 +126,11 @@ export class Net {
     for (const [id, says] of nodes) if (!left.has(id)) for (const w of find(says)) p.gone.add(w)
     return true
   }
+  /** All that was sent arrives, and what follows from it. */
+  hear(pick: (n: number) => number): void {
+    for (const p of this.people) { p.me().store.endRun(); p.session.flush(); soon() }
+    do { while (this.step(pick)); pass(7000) } while (this.waiting) // (letters go in again after a turn of 1.5 s for each window)
+  }
   /** Everybody is there and hears everything. How many frames that took; -1: it does not end. */
   settle(pick: (n: number) => number, most = 6000): number {
     let n = 0
@@ -161,6 +166,11 @@ const homeOf = (doc: any, w: string): string => { for (const p of doc.pages) { f
  * The rule, told without a word of the app's: what somebody wrote is there in the end, once. Or it was taken out by somebody
  * who had it before them. Or its writer was told. Anything else is a loss.
  */
+/** A file as it was saved before its note said what others had seen of it (kernel/src/ownwords.ts). */
+export const earlier = (f: any): any => {
+  for (const m of f.collab?.own?.marks ?? []) { m.length = 5; for (const s of m[1] === 'rows' ? m[4][0] : m[4]) s.splice(m[1] === 'rows' ? 11 : 10) }
+  return f
+}
 export class Record {
   private by = new Map<string, string>()
   private out = new Map<string, Set<string>>()
@@ -203,22 +213,23 @@ export class Record {
       if (!this.out.has(w)) this.out.set(w, new Set()); this.out.get(w)!.add(p.name); this.ever.add(`${w} ${p.name}`)
     }
   }
-  /** `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
-  end(people: Person[]): { lost: string[]; again: string[]; split: string[]; twice: string[]; told: number; idle: number; with: number } {
+  /** `idle`: told of one that is there; `needless`: of one that somebody took out who had it before them. `back`: taken out so, and there. `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
+  end(people: Person[]): { lost: string[]; again: string[]; split: string[]; twice: string[]; told: number; idle: number; needless: number; back: number; with: number } {
     const doc = wordsIn(people[0].doc), said = new Map<string, Set<string>>()
     for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => find(String(l.mine)))]))
     // whoever wrote on in it, with the word before them, is told of the whole
     const told2 = new Set([...said.values()].flatMap((x) => [...x]))
     // `again`: taken out by somebody who had it before them, put back by their undo, and gone after all (docs/DECISIONS.md, known)
     const lost: string[] = [], again: string[] = [], split: string[] = [], twice: string[] = [], was = new Set([...this.ever].map((x) => x.slice(0, x.lastIndexOf(' '))))
-    let told = 0, idle = 0, gone = 0
+    let told = 0, idle = 0, needless = 0, back = 0, gone = 0
     const there = new Set(people[0].doc.pages.flatMap((p: any) => [p.id, ...p.blocks.map((b: any) => b.id)]))
     for (const [w, by] of this.by) {
       const n = doc.get(w) ?? 0
+      if (n && this.out.has(w)) back++
       if (n > 1 && !this.joined.has(w)) twice.push(w)
-      if (said.get(by)!.has(w)) { told++; if (n) idle++ }
+      if (said.get(by)!.has(w)) { told++; if (n) idle++; else if (this.takenOut(w, by)) needless++ }
       if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.has(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else (this.split(w, people[0].doc) ? split : was.has(w) ? again : lost).push(`${w} of ${by}`) }
     }
-    return { lost, again, split, twice, told, idle, with: gone }
+    return { lost, again, split, twice, told, idle, needless, back, with: gone }
   }
 }

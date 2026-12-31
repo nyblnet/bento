@@ -262,7 +262,7 @@ export class GridWatch implements Watch {
         const c = old?.cells[at.get(n.c[k]) ?? -1]
         if (c?.v === v) return c
         // (a row or a column that is back: what stood in it is not what I type now)
-        const own = Mine.next(c?.own, c?.v ?? '', v, r, c?.past ?? back.get(n.r[i])?.was.get(n.c[k]) ?? back.get(`|${n.c[k]}`)?.was.get(n.r[i]), this.typed, `${n.r[i]} ${n.c[k]}`, undo)
+        const own = Mine.next(c?.own, c?.v ?? '', v, r, c?.past ?? back.get(n.r[i])?.was.get(n.c[k]) ?? back.get(`|${n.c[k]}`)?.was.get(n.r[i]), this.typed, `${n.r[i]} ${n.c[k]}`, undo, c?.at)
         return { v, at: r, ...((c || v) && { own }), ...(c && { past: before(c) }) }
       }), ...(old ? old.own && { own: old.own } : { own: { r } }) }
     })
