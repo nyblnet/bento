@@ -11,6 +11,8 @@ it. What a reader gets is in [CHANGELOG.md](CHANGELOG.md).
   window says so. Start empty there leaves one empty page with the cursor in its
   title, without a question, and ⌘Z brings the example back. The command is in
   the Save menu too, and asks first when the space is yours.
+- **The space's name in the bar follows a change made elsewhere:** by undo, by
+  Replace from JSON, or by somebody you work with. It kept the old one.
 - **Share and Save say so,** wherever the bar has room for the words, and the
   list under Share has the order and the signs of slides and dash.
 

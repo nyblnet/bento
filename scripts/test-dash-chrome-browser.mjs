@@ -160,8 +160,9 @@ console.log('\nShare: a popover, and nothing connects until "Go live"')
   await p.waitForTimeout(400)
   const ws = await p.evaluate(() => window.__ws)
   ok(ws.length === 1 && /^wss:\/\/[^/]+\/d\/w/.test(ws[0]), `"Go live" opens exactly one socket, to the room (positive control: ${ws.length} recorded)`)
-  const lab = await p.evaluate(() => document.querySelector('.dx-share-lab')?.textContent)
-  ok(lab === 'Live', `and the button now SAYS so: "${lab}"`)
+  // (not the word, as in slides and spaces: the sign, its colour, the tooltip and the name)
+  const live = await p.evaluate(() => { const b = document.querySelector('.dx-share'); return { word: b.querySelector('.dx-share-lab').textContent, name: b.getAttribute('aria-label'), tip: b.title, dot: getComputedStyle(b, '::after').backgroundColor } })
+  ok(live.word === 'Share' && /^Share — (Live|Connecting)/.test(live.name) && /^(Live|Connecting)/.test(live.tip) && live.dot !== 'rgb(154, 164, 178)', `the button stays "Share"; its name, tooltip and dot say that it is live (${JSON.stringify(live)})`)
   // A FILE THAT ARRIVES SHARED REJOINS ITS ROOM — which is what makes an invite
   // or a view-only copy worth sending. Saved from the live page, reopened: one
   // socket at boot, with no click. (The fresh workbook above opened none.)

@@ -51,10 +51,10 @@ console.log('the popover offers the off switch whenever there is a session to st
   ok(/stopSharing\(this\.host\.session, store\)/.test(ui), 'and "Stop sharing" really calls stopSharing')
 }
 
-console.log('\nthe state is a word')
+console.log('\nthe word is what the button does, and its name says the state')
 {
-  ok(/lab\.textContent = [^\n]*t\('Live'\) : t\('Share'\)/.test(ui),
-    'the button\'s label is "Live" while connected and "Share" otherwise')
+  ok(/lab\.textContent = t\('Share'\)/.test(ui) && /setAttribute\('aria-label', [^\n]*\$\{b\.title\}/.test(ui),
+    'the button is called "Share", live or not, and its accessible name carries the state')
   ok(!/t\('Start live session'\)/.test(main + ui),
     'the one-click "Start live session" chip is gone (it went live with no popover)')
 }

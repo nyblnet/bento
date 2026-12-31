@@ -4404,7 +4404,7 @@ body.ed-morph-previewing .ed-morph-ghost { visibility: hidden !important; }
 .ed-topbar.ed-bar-fold .ed-zone-doc { min-width: max-content; }
 /* …and of that content the title is what gives way: a field's own width (some
    230px) counted in full, and on a 390px phone Save and ⋯ began off the screen */
-.ed-topbar.ed-bar-fold .ed-title { width: 46px; min-width: 46px; }
+.ed-topbar.ed-bar-fold .ed-title { width: 80px; min-width: 80px; }
 /* what the fold has emptied takes no gap either */
 .ed-topbar.ed-bar-fold :is(.ed-insert, .ed-app, .ed-avatars):empty { display: none; }
 

@@ -714,7 +714,8 @@ export class Editor {
     this.phoneChrome = {
       insertD, insertMenu, moreD, moreMenu, slidesB, formatB, insert, actions, history,
       // order matters: this is the order they appear in the ⋯ menu
-      demote: [redoB, commentB, shareD, keysB, helpD, prefsB, pdfB],
+      // (the panel's button too: with it in the bar a phone had no room for the title)
+      demote: [redoB, commentB, formatB, shareD, keysB, helpD, prefsB, pdfB],
       // filled in once the bar is fully assembled (formatB lands last)
       authored: new Map(), homeOf: new Map(),
     }
@@ -1478,8 +1479,10 @@ export class Editor {
     const blank = dressLayouts(this.store.doc, builtinLayouts(this.store.doc.size, paletteOf(this.store.doc))).find((l) => l.id === 'layout-blank')
     if (!blank) return
     this.canvas.commitTextEdit() // a live text edit would commit ONTO the new slide
+    const named = !this.example // the name of our example is nobody's
     this.store.commit(() => {
       this.store.doc.slides = [instantiateLayout(blank)]
+      if (!named) this.store.doc.title = t('Untitled')
     }, 'slides')
   }
 
@@ -2041,7 +2044,10 @@ export class Editor {
       status.classList.toggle('ok', tr!.status === 'open')
     } else {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
-      if (neverShared(this.store)) note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+      if (neverShared(this.store)) {
+        note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+        note(t('Nothing leaves this file until then.'))
+      }
     }
 
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and

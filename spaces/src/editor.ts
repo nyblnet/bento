@@ -455,6 +455,7 @@ export class Editor {
     this.store.on('page', () => { if (!this.store.arriving) { this.paintPage(); this.paintTree() } })
     this.store.on('incoming', () => { this.mineBefore(); this.remote.before() })
     this.store.on('remote', () => this.onRemote())
+    for (const e of ['doc', 'remote'] as const) this.store.on(e, () => this.syncTitle())
     this.store.on('doc', () => { this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign(); this.wordsSoon(); this.clashes.soon() })
     // A REMOTE change moves the unsaved dot without claiming you made it —
     // 'doc' paints "Edited", 'dirty' paints only the dot. See store.setDirty.
@@ -1589,6 +1590,15 @@ export class Editor {
     this.store.commit(() => { this.store.doc.pages.push(page) })
     this.store.goToPage(page.id)
     this.titleReady()
+  }
+
+  /** The space's name in the bar and the tab, when something else than its own field
+   *  changed it: undo, Start empty, Replace from JSON, a colleague. */
+  private syncTitle(): void {
+    const field = this.root.querySelector<HTMLInputElement>('.sp-doctitle'), { title } = this.store.doc
+    if (!field || field === document.activeElement || field.value === title) return
+    field.value = title
+    setTabTitle(title)
   }
 
   /** the caret in the page's title, its placeholder name selected */
@@ -7686,6 +7696,7 @@ export class Editor {
     if (!this.example && !confirm(t('Replace all {n} pages with one empty page? ⌘Z undoes this.', { n: doc.pages.length }))) return
     const page = newPage(t('Untitled'))
     const next: SpacesDoc = { ...doc, pages: [page] }
+    if (this.example) next.title = t('Untitled') // the name of our example is nobody's
     delete next.home
     delete next.footnotes // each belongs to a page that is gone
     this.store.replaceDoc(next, 'back')

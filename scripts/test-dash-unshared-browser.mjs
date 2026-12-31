@@ -82,7 +82,9 @@ async function openIn(ctx, url, more) {
 }
 const sockets = (p) => p.evaluate(() => window.__ws)
 const collab = (p) => p.evaluate(() => { const c = window.bento.doc.collab; return { room: c?.room, on: c?.on } })
-const word = (p) => p.evaluate(() => document.querySelector('.dx-share-lab')?.textContent)
+/** what the button's name says to a screen reader: 'Live', or 'Share' when it is not. (The word on it is Share either way.) */
+const WORD = `(() => { const b = document.querySelector('.dx-share'); return b.querySelector('.dx-share-lab').textContent === 'Share' && /^Share — (Live|Connecting|View-only)/.test(b.getAttribute('aria-label')) ? 'Live' : b.getAttribute('aria-label').split(' — ')[0] })()`
+const word = (p) => p.evaluate(WORD)
 const status = (p) => p.evaluate(async () => {
   const w = document.querySelector('.dx-share-dd')
   if (!w.classList.contains('open')) document.querySelector('[data-act="share"]').click()
@@ -91,7 +93,7 @@ const status = (p) => p.evaluate(async () => {
   return s
 })
 /** the menu's claim that nothing is sent */
-const NOTHING = 'Nothing leaves this file until you start a session.'
+const NOTHING = 'Nothing leaves this file until then.'
 const claims = (p) => p.evaluate((s) => {
   document.querySelector('[data-act="share"]').click()
   const w = document.querySelector('.dx-share-dd'), said = w.innerText.includes(s)
@@ -146,7 +148,7 @@ async function staysHome(name, p, stopped = false) {
   await r.context().close()
   ok(n === 0 && on.every((x) => x !== true), `${name}: no socket through two saves and two reopens (${n} opened, saved with on: ${on.join(', ')})`)
   ok(said[0] === 'Share' && said[2] === 'Share' && /Not live/.test(said[1]) && /Not live/.test(said[3]), `  and it says so, after saving and after reopening (${said.join(' | ')})`)
-  ok(nothing.every(Boolean), `  “${NOTHING}” is shown, and is true (${nothing.join(', ')})`)
+  ok(nothing.every((x) => x === !stopped), stopped ? `  it was shared once, so the words for a file nobody shared are not shown (${nothing.join(', ')})` : `  “${NOTHING}” is shown, and is true (${nothing.join(', ')})`)
 }
 /** The copy joins `room`, in one socket, with nothing clicked — and never says it sends nothing. */
 async function joins(name, html, room) {
@@ -278,7 +280,7 @@ try {
       const from = await p.evaluate(() => window.__sent.length)
       await edit(p, `private ${++said}`)
       await p.waitForTimeout(400)
-      return p.evaluate((n) => ({ sent: window.__sent.length - n, open: window.__open.length, word: document.querySelector('.dx-share-lab').textContent }), from)
+      return { ...await p.evaluate((n) => ({ sent: window.__sent.length - n, open: window.__open.length }), from), word: await word(p) }
     }
     {
       const p = await live()

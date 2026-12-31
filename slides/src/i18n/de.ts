@@ -18,6 +18,7 @@ export const de: Catalog = {
   "Replaced: {n}": "Ersetzt: {n}",
   "This is an example to play with.": "Das ist ein Beispiel zum Ausprobieren.",
   "Start empty": "Leer anfangen",
+  "Nothing leaves this file until then.": "Bis dahin verlässt nichts diese Datei.",
   "Keep it": "Behalten",
   "Check accessibility": "Barrierefreiheit überprüfen",
   "Issues: {n}": "Probleme: {n}",

@@ -409,7 +409,8 @@ export class CollabUi {
       }
       pop.append(status)
       if (st === 'off' && neverShared(this.host.store)) {
-        pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })))
+        pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })),
+          el('div', 'sp-pnote', t('Nothing leaves this file until then.')))
       }
 
       // A view-only copy holds no signing key, so there is nothing else here
@@ -421,12 +422,6 @@ export class CollabUi {
         only.append(el('div', 'sp-share-label', t('Share a copy')), readingAct())
         pop.append(only)
         return
-      }
-
-      if (st === 'off') {
-        pop.append(el('div', 'sp-pnote', peers.length
-          ? t('These windows are on this computer. Start a session to work with someone elsewhere.')
-          : t('Nothing leaves this file until you start a session.')))
       }
 
       // SHARING IS FILES. Each of these saves a copy to send; the two that make

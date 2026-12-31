@@ -18,6 +18,7 @@ export const ja: Catalog = {
   "Replaced: {n}": "置換した数: {n}",
   "This is an example to play with.": "自由に試せるサンプルです。",
   "Start empty": "空の状態から始める",
+  "Nothing leaves this file until then.": "それまでは、このファイルから外に出るものはありません。",
   "Keep it": "このまま使う",
   "Check accessibility": "アクセシビリティチェック",
   "Issues: {n}": "問題: {n}",

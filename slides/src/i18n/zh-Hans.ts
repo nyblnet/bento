@@ -18,6 +18,7 @@ export const zhHans: Catalog = {
   "Replaced: {n}": "已替换：{n}",
   "This is an example to play with.": "这是一个可以随意试用的示例。",
   "Start empty": "从空白开始",
+  "Nothing leaves this file until then.": "在此之前，没有任何内容离开这个文件。",
   "Keep it": "保留",
   "Check accessibility": "检查辅助功能",
   "Issues: {n}": "问题：{n}",

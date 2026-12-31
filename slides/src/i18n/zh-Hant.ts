@@ -18,6 +18,7 @@ export const zhHant: Catalog = {
   "Replaced: {n}": "已取代：{n}",
   "This is an example to play with.": "這是一個可以隨意試用的範例。",
   "Start empty": "從空白開始",
+  "Nothing leaves this file until then.": "在此之前，沒有任何內容離開這個檔案。",
   "Keep it": "保留",
   "Check accessibility": "檢查協助工具",
   "Issues: {n}": "問題：{n}",

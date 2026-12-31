@@ -21,6 +21,7 @@ export const pt: Catalog = {
   "Replaced: {n}": "Substituídos: {n}",
   "This is an example to play with.": "Este é um exemplo para experimentar.",
   "Start empty": "Começar vazio",
+  "Nothing leaves this file until then.": "Até lá, nada sai deste arquivo.",
   "Keep it": "Manter",
   "Check accessibility": "Verificar acessibilidade",
   "Issues: {n}": "Problemas: {n}",

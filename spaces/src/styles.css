@@ -366,12 +366,12 @@ option { background: var(--field); color: var(--ink); }
      spacer is the right group's margin-inline-start:auto. */
   /* a GHOST field, as slides' deck title: no box at rest, the shared field's
      border on hover, its fill and amber ring once focused */
-  flex: 0 1 220px; width: 220px; min-width: 48px;
+  flex: 0 1 220px; width: 220px; min-width: 48px; text-overflow: ellipsis;
   height: auto; font-size: 14px; font-weight: 400;
   background: transparent; border-color: transparent; padding: 5px 8px;
 }
 .sp-doctitle:hover { border-color: var(--line); }
-.sp-doctitle:focus { background: var(--field); border-color: var(--line); }
+.sp-doctitle:focus { background: var(--field); border-color: var(--line); text-overflow: clip; }
 .sp-status {
   font-size: 12px; color: var(--muted); white-space: nowrap;
   opacity: 0; transition: opacity .18s;

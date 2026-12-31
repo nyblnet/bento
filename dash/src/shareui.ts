@@ -137,12 +137,13 @@ export class ShareUi {
     const on = st === 'live' || st === 'viewer'
     b.classList.toggle('dx-share-live', on)
     b.classList.toggle('dx-share-wait', st === 'connecting')
-    // THE WORD IS THE STATE, at every width — never a dot on its own.
+    // The word is what the button does, as in slides and spaces. That it is live
+    // is said by the sign and its colour, the tooltip and the name.
     const lab = b.querySelector('.dx-share-lab')!
-    lab.textContent = st === 'live' || st === 'connecting' || st === 'viewer' ? t('Live') : t('Share')
+    lab.textContent = t('Share')
     b.querySelector('.dx-share-n')!.textContent = n > 0 ? String(n) : ''
     b.title = this.buttonTitle(st, n)
-    b.setAttribute('aria-label', `${lab.textContent} — ${b.title}`)
+    b.setAttribute('aria-label', b.title.startsWith(lab.textContent) ? b.title : `${lab.textContent} — ${b.title}`)
   }
 
   private buttonTitle(st: ShareState, n: number): string {
@@ -300,14 +301,13 @@ export class ShareUi {
       return
     }
     if (st === 'off') {
-      pop.append(el('div', 'dx-pnote', peers.length
-        ? t('These windows are on this computer. Start a session to work with someone elsewhere.')
-        // Only true of a workbook that is not shared. One that is (its access
-        // was just reset, or offline mode turned off) joins on its next opening.
-        : resetHere(this.host.store) ? this.resetText(ownCopy(collabOf(this.host.store.doc)!))
-        : sharingOn(this.host.store)
-          ? t('This workbook is shared, but this window is not connected. Its file connects when it is opened.')
-          : t('Nothing leaves this file until you start a session.')))
+      const note = (text: string): void => { pop.append(el('div', 'dx-pnote', text)) }
+      if (neverShared(store)) { // the words of slides and spaces
+        note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+        note(t('Nothing leaves this file until then.'))
+      } else if (resetHere(store)) note(this.resetText(ownCopy(collabOf(doc)!)))
+      // (its access was just reset, or offline mode turned off: it joins on its next opening)
+      else if (sharingOn(store)) note(t('This workbook is shared, but this window is not connected. Its file connects when it is opened.'))
     }
 
     pop.append(el('div', 'dx-share-label', t('Share a copy')))

@@ -18,6 +18,7 @@ export const fr: Catalog = {
   "Replaced: {n}": "Remplacements : {n}",
   "This is an example to play with.": "Ceci est un exemple pour essayer.",
   "Start empty": "Commencer à vide",
+  "Nothing leaves this file until then.": "D’ici là, rien ne quitte ce fichier.",
   "Keep it": "Le garder",
   "Check accessibility": "Vérifier l’accessibilité",
   "Issues: {n}": "Problèmes : {n}",
