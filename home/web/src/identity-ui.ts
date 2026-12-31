@@ -39,7 +39,7 @@ const FAILED: Record<string, string> = {
   deleted: 'This bento/id account was deleted.',
 }
 const failed = (reason: string) =>
-  FAILED[reason] ?? (['cancelled', 'closed', 'failed', 'timeout'].includes(reason)
+  FAILED[reason] ?? (UNFINISHED.includes(reason)
     ? 'Sign-in did not finish.'
     : 'bento/id’s answer could not be checked, so this browser was not signed in.')
 
@@ -73,6 +73,25 @@ function cameToSignIn() {
   first = true
 }
 
+/** To the top of the page and back: in the document too, so that a keyboard and a screen reader meet it first as well. */
+let home: Comment | null = null
+function firstPlace(box: HTMLElement, on: boolean) {
+  const main = document.querySelector('main')!
+  if (on === main.classList.contains('first')) return
+  main.classList.toggle('first', on)
+  if (!home) box.before(home = document.createComment(''))
+  if (on) main.querySelector('h1')!.after(box)
+  else home.after(box)
+}
+
+/** A sign-in that stands makes an unfinished one in another window beside the point. */
+const UNFINISHED = ['cancelled', 'closed', 'failed', 'timeout']
+let unfinished = false
+const settle = (s: Status): Status => {
+  if (unfinished && s.kind === 'signed-in' && !s.confirm) { note = ''; unfinished = false }
+  return s
+}
+
 function render(s: Status) {
   for (const f of [...changeHooks]) { try { f() } catch { /* one hook never stops the line */ } }
   const box = $('id-box'), text = $('id-text'), act = $<HTMLButtonElement>('id-act'), out = $<HTMLButtonElement>('id-out')
@@ -88,7 +107,7 @@ function render(s: Status) {
     if (s.confirm) line += ` This sign-in ends ${day(s.capAt)}: confirm it’s you to keep it.`
   } else if (s.kind === 'ended') line = ENDED[s.why] ?? ENDED.expired
   else line = first ? 'One more step: sign in this browser with your bento/id.' : 'bento/id: this browser is not signed in.'
-  document.querySelector('main')!.classList.toggle('first', first && s.kind === 'none')
+  firstPlace(box, first && s.kind !== 'signed-in')
   text.textContent = note ? `${line} ${note}` : line
   act.hidden = s.kind === 'signed-in' && !s.confirm
   // a deleted account has no one to confirm: a plain Sign in (to any account), and only when the person asks
@@ -109,11 +128,14 @@ export function confirmItsYou(): boolean {
   working = true
   note = ''
   render(s)
-  void agent.signIn(win, !fresh(s)).then((r) => {
+  void agent.signIn(win, !fresh(s)).then(async (r) => {
+    // another tab may have signed in while this one waited: what the store holds is read again
+    const now = r.ok ? agent.status() : await agent.load().catch(() => agent.status())
     working = false
     note = r.ok ? '' : failed(r.reason)
+    unfinished = !r.ok && UNFINISHED.includes(r.reason)
     $('id-box').dataset.reason = r.ok ? '' : r.reason
-    render(agent.status())
+    render(settle(now))
   })
   return true
 }
@@ -135,7 +157,7 @@ function wire() {
  */
 async function reread() {
   if (working || stopped) return
-  render(await agent.load())
+  render(settle(await agent.load()))
 }
 const onVisible = () => { if (document.visibilityState === 'visible') void reread() }
 

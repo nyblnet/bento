@@ -63,7 +63,7 @@ press, never from a message. These pages answer no message and post none.
 
 | path | what it does |
 |---|---|
-| `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address, then sign in with it once. Its last page leads on to bento/home (`/#id`: one constant word, nothing of the account) |
+| `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address; the account is ready with it. Its last page leads on to bento/home (`/#id`: one constant word, nothing of the account) |
 | `/reset#v=1&e=<address>&t=<token>` | a mailed reset link: make a new passkey; the reset waits 72 hours at the directory |
 | `/account` | ask for a setup link (first, for a browser with no account here); sign in on this host; ask for a reset link; see the account's passkeys, add one, remove one; sign out every browser; stop a waiting reset; ask for the account's deletion |
 
@@ -76,11 +76,15 @@ The rules (`public/account-client.js`; each has a rig row):
    history entry before it is read (the browser's own history still records the
    link, so an opened, unused link stays usable from there until it expires).
    Opening a link sends nothing.
-2. **`bento-id-account` is written in one place**, `signInHere()`, with the
-   address the directory answered after verifying a passkey assertion made on
-   this page. A setup is confirmed that way, with the passkey it just made,
-   and the answer must be the link's address. Never from a URL, a message, a
-   typed address or a link. A reset writes nothing: its passkey is not on the
+2. **`bento-id-account` is written in one place**, `remember()`, and only with
+   the address the directory answered: after verifying a passkey assertion made
+   on this page (`signInHere()`), or after a setup this page completed
+   (`setUpAccount()`: the answer must be the first head of the link's account,
+   with one passkey, over the challenge of this very request; any other answer
+   counts as none). Never from a URL, a message, a typed address or a link. A
+   setup that failed or was stopped half way writes nothing. It asks for the
+   new passkey once: one that was not kept shows in the sign-in window, which
+   then leads to the reset. A reset writes nothing: its passkey is not on the
    account until the reset takes effect.
 3. **Passkeys**: rp `id.bento.page`, ES256 only, discoverable, user
    verification required, attestation `none`. The user handle is
@@ -120,9 +124,9 @@ The rules (`public/account-client.js`; each has a rig row):
    - **A lost answer is never "nothing changed"**: once the request is sent, only
      the directory's own refusal says so.
    - The page has words for a directory that answers `incident` to an addition.
-8. **No recovery code on the web** (X7): no page makes, shows or asks for one.
-   The setup page says what a browser-only account loses (X3), behind "More
-   about this".
+8. **No recovery code on the web** (X7): no page makes, shows, asks for or
+   mentions one. What a browser-only account loses (X3) is said once the app and
+   the recovery code exist.
 9. **Delete this account** is a member's assertion over the kernel's `adel.`
    (`adelText`, which the directory rig checks writes exactly what the
    kernel's `buildAdel` writes) for the account this host is signed in to,

@@ -49,6 +49,7 @@
   <section data-for="signed-in" hidden>
     <h1>Signed in</h1>
     <p>This site is signed in to bento/id as <strong id="account"></strong>. Use it in your documents in <a href="https://home.bento.page/#id">bento/home</a>.</p>
+    <p class="note">If bento/home opened this window, close it and press “Sign in” there again.</p>
     <div class="actions">
       <button id="passkeys-ask" type="button">Your passkeys…</button>
       <button id="signout-ask" type="button">Sign out every browser…</button>
@@ -209,6 +210,7 @@
   <section data-for="mailed" hidden>
     <h1>Check your email</h1>
     <p>If <strong id="mailed-to"></strong> can use it, a link is on its way. Open it on the device where you want your passkey, and never paste it into a page.</p>
+    <p class="note" id="mailed-none" hidden>No email after a few minutes? If this address has a bento/id already, no setup link is sent: go back and sign in with your passkey.</p>
     <button id="mailed-back" type="button">Back</button>
   </section>
 

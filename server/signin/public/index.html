@@ -24,14 +24,14 @@
   <section data-for="consent" hidden>
     <h1>Sign in bento/home?</h1>
     <p><strong id="who"></strong> asks to be signed in as <strong id="account"></strong>.</p>
-    <p>Approve only if you just asked bento/home to sign in.</p>
+    <p><strong>Approve only if you just asked bento/home to sign in.</strong></p>
     <div class="actions">
       <button id="approve" type="button" class="primary">Sign in with passkey</button>
       <button id="cancel" type="button">Cancel</button>
     </div>
     <details>
       <summary>More about this</summary>
-      <p>This page cannot check which device holds the key bento/home sent. The sign-in ends after 7 days at the latest, and you can end it at any time on your account page.</p>
+      <p>This page cannot check which device holds the key bento/home sent. The sign-in ends after 7 days at the latest, and “Sign out every browser” on your account page ends it sooner.</p>
       <dl>
         <dt>Name chosen by bento/home</dt>
         <dd>“<span id="label"></span>”</dd>
@@ -60,6 +60,7 @@
   <section data-for="failed" hidden>
     <h1>Not signed in</h1>
     <p>The sign-in did not finish. Close this window and try again from bento/home.</p>
+    <p>Was no passkey offered for <strong id="failed-account">this account</strong>? It may be on another device, such as your phone: your browser can ask for it there. If you have none, a setup link cannot help any more: ask for a reset link on <a href="/account">your account</a>, under “Your passkeys”.</p>
     <button type="button" data-close>Close</button>
   </section>
 

@@ -112,6 +112,7 @@ const ask = (kind) => run(async () => {
   await startLink(kind, address)
   input.value = ''
   $('mailed-to').textContent = address
+  $('mailed-none').hidden = kind !== 'setup'
   show('mailed')
 })
 
@@ -294,6 +295,7 @@ const mailReset = () => run(async () => {
   if (!account) return home()
   await startLink('reset', account)
   $('mailed-to').textContent = account
+  $('mailed-none').hidden = true
   show('mailed')
 })
 

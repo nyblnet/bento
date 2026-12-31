@@ -583,17 +583,35 @@ const ROWS = {
     const plain = await look()
     const visit = async (h) => { await st.page.goto('about:blank'); await st.page.goto(HOME + '/' + h); await settled(st); return look() }
     const from = await visit('#id'), other = await visit('#id=alice%40example.com')
+    await visit('#id'); await st.page.keyboard.press('Tab')
+    const tab = await st.page.evaluate(() => document.activeElement.id), dom = await st.page.evaluate(() => document.querySelector('main h1').nextElementSibling.id)
     const c = await ceremony(st), signed = await look()
+    const last = await st.page.evaluate(() => !!(document.querySelector('.drop').compareDocumentPosition(document.getElementById('id-box')) & Node.DOCUMENT_POSITION_FOLLOWING))
     const back = await visit('#id')
     await close(st)
     return [
       [!plain.above && /this browser is not signed in/.test(plain.text), `without it, as ever (${plain.text})`],
       [from.above && from.text === 'One more step: sign in this browser with your bento/id.' && from.hash === HOME + '/', `with it: first on the page, and gone from the address (${from.text}, ${from.hash})`],
+      [tab === 'id-act' && dom === 'id-box' && last, `first for the keyboard and in the document too (${tab}, ${dom}), and back in its place when it is done`],
       [from.dark === 'Sign in' && plain.dark === 'Choose a file' && signed.dark === 'Choose a file', `one filled button at a time: "${from.dark}" while the step is open, else "${plain.dark}"`],
       [!other.above && other.text === plain.text, `only that one word counts: anything else changes nothing (${other.text})`],
       [c.ps === 'consent' && !signed.above && signed.text.includes(ADDRESS), `signing in from there works as ever (${signed.text})`],
       [!back.above && back.text === signed.text && back.hash === HOME + '/', 'somebody signed in already sees no step to do'],
     ]
+  },
+
+  async 'signed in from another tab while this one waits for its window: this tab says so'(dist) {
+    const st = await session(dist)
+    const other = await st.ctx.newPage(); await other.goto(HOME + '/'); await other.waitForFunction(() => document.getElementById('id-box')?.dataset.ready === '1')
+    const c = await ceremony(st, { during: async (pop) => {
+      const [p2] = await Promise.all([st.ctx.waitForEvent('page'), other.click('#id-act')]); await st.auth.get(p2)
+      await until(async () => (await popState(p2)) === 'consent'); await p2.click('#approve')
+      await other.waitForFunction(() => document.getElementById('id-box').dataset.state === 'signed-in')
+      await pop.close()
+    } })
+    const text = await st.page.locator('#id-text').textContent()
+    await close(st)
+    return [[c.box.state === 'signed-in' && text.includes(ADDRESS) && !/did not finish|not signed in/.test(text), `closing its window: ${text}`]]
   },
 
   async 'W and kx are non-extractable'(dist) {
@@ -687,9 +705,12 @@ const ROWS = {
     await st.setTime(cer + CEREMONY_CAP_MS + HOUR)
     const b = await reload(st)
     const refusedCap = st.dir.log.filter((x) => x.k === 'checkin').length >= 2
+    await st.page.goto('about:blank'); await st.page.goto(HOME + '/#id'); await settled(st)
+    const card = await st.page.evaluate(() => document.querySelector('main h1').nextElementSibling.id === 'id-box' && getComputedStyle(document.getElementById('id-act')).backgroundColor !== 'rgba(0, 0, 0, 0)')
     await close(st)
     return [
       [b.state === 'ended' && b.why === 'expired' && b.act === 'Confirm it’s you', `ended, offering "Confirm it's you": "${b.text}"`],
+      [card, 'and whoever comes from the setup page (#id) meets it first, as a step to do'],
       [refusedCap, 'the check-in was tried and the directory refused it past the cap'],
     ]
   },

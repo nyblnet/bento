@@ -156,16 +156,16 @@ ul.passkeys button { min-height: 44px; padding: 8px 16px; }
 
 /* how it stands, at a glance: done, waiting, not done. The heading says it in words. Where it may have gone
    through or not, or went halfway, there is no sign. */
-:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all], [data-link=setup] [data-for=confirm],
+:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all],
   [data-for=waiting], [data-for=add-waiting], [data-for=remove-waiting], [data-for=deletion-waiting], [data-for=mailed],
   [data-for=failed], [data-for=refused], [data-for=cancelled], [data-for=paused], [data-for=no-account],
   [data-for=working]) h1 { position: relative; padding-top: 62px; }
-:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all], [data-link=setup] [data-for=confirm],
+:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all],
   [data-for=waiting], [data-for=add-waiting], [data-for=remove-waiting], [data-for=deletion-waiting], [data-for=mailed],
   [data-for=failed], [data-for=refused], [data-for=cancelled], [data-for=paused], [data-for=no-account],
   [data-for=working]) h1::before { content: ""; position: absolute; left: 0; top: 0; width: 44px; height: 44px; border: 3px solid var(--soft); border-radius: 50%; }
-:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all], [data-link=setup] [data-for=confirm]) h1::before { border-color: var(--go); background: var(--go); }
-:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all], [data-link=setup] [data-for=confirm]) h1::after { content: ""; position: absolute; left: 16px; top: 9px; width: 12px; height: 21px; border: solid var(--go-ink); border-width: 0 3px 3px 0; transform: rotate(42deg); }
+:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all]) h1::before { border-color: var(--go); background: var(--go); }
+:where([data-for=done], [data-for=removed], [data-for=reset-stopped], [data-for=signed-out-all]) h1::after { content: ""; position: absolute; left: 16px; top: 9px; width: 12px; height: 21px; border: solid var(--go-ink); border-width: 0 3px 3px 0; transform: rotate(42deg); }
 :where([data-for=waiting], [data-for=add-waiting], [data-for=remove-waiting], [data-for=deletion-waiting], [data-for=mailed]) h1::after { content: ""; position: absolute; left: 21px; top: 11px; width: 10px; height: 13px; border: solid var(--soft); border-width: 0 0 3px 3px; }
 :where([data-for=failed], [data-for=refused], [data-for=cancelled], [data-for=paused], [data-for=no-account]) h1::after { content: ""; position: absolute; left: 14px; top: 20px; width: 16px; border-top: 3px solid var(--soft); }
 [data-for=working] h1::before { border-color: var(--line); border-top-color: var(--ink); border-right-width: 0; animation: turn 1.1s linear infinite; }

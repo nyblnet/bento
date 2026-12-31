@@ -226,6 +226,18 @@ try {
   ok(pop.url() === 'https://signin.id.bento.page/account' && await pop.locator('#setup-email').isVisible(), `it leads on to where one is made (${pop.url()})`)
   await setAccount(ACCOUNT)
 
+  console.log('\nP1  no passkey to approve with: the setup no longer tries one, so it shows here')
+  await reset(); pop = await openFrom(HOME)
+  await send(pop, enrolMsg(await keys()))
+  await pop.evaluate(() => { navigator.credentials.get = () => Promise.reject(new DOMException('none', 'NotAllowedError')) })
+  await approve(pop)
+  s0 = await state(pop)
+  const help = await pop.locator('[data-for=failed]').innerText()
+  ok(s0[0] === 'failed' && help.includes(`Was no passkey offered for ${ACCOUNT}?`) && /ask for a reset link on your account, under “Your passkeys”/.test(help) && (await msgs()).some((m) => m.data?.t === 'failed'), `the window stays, says what to do, and bento/home is told (${s0})`)
+  await pop.click('[data-for=failed] a'); await pop.waitForLoadState(); await pop.locator('#passkeys-ask').waitFor()
+  ok(new URL(pop.url()).pathname === '/account' && await pop.locator('#account').textContent() === ACCOUNT && /If bento\/home opened this window, close it/.test(await pop.locator('[data-for=signed-in]').innerText()), 'it leads to that account, where the reset is, with no passkey asked')
+  await pop.close()
+
   // ---- SD5 / D1: an open incident pauses browser sign-ins ----------------------
   console.log('\nD1  the directory answers 503 incident (sign-ins paused during a security incident)')
   const paused = async (path) => {

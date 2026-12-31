@@ -684,7 +684,9 @@ cannot be read.
   capability.
 - **`/#id` puts the sign-in first** (`src/identity-ui.ts`): the setup page of
   the sign-in host links there. One constant word, read once and taken out of
-  the address; it changes the place and the words of one line.
+  the address; while this browser is not signed in it
+  makes that line a card at the top, in the document as on the screen, with
+  the page's one filled button.
 - **Consent is per open, in the library's own dialog** (`src/consent.ts`). A
   document's first `whoami` in an open asks the person, once; "Not here" is
   final for that open, and nothing is remembered across opens (never by
