@@ -682,12 +682,18 @@ cannot be read.
   over the port and built-ins captured before the document runs. The library
   listens to no window message for identity: holding the port is the
   capability.
+- **`/#id` puts the sign-in first** (`src/identity-ui.ts`): the setup page of
+  the sign-in host links there. One constant word, read once and taken out of
+  the address; it changes the place and the words of one line.
 - **Consent is per open, in the library's own dialog** (`src/consent.ts`). A
   document's first `whoami` in an open asks the person, once; "Not here" is
   final for that open, and nothing is remembered across opens (never by
   docId: a copy of a file carries its docId). Consent is for the account the
   dialog named, by its anchor: if another tab signs in as someone else, this
   open's `whoami` answers null and `sign` is declined.
+  What has to be read to answer is in view, what the document may sign and the
+  name of the tier stand behind "More about this"; opening it starts the wait
+  again.
 - **The library says when an open has the identity.** After "Use here", a
   strip of the library's own, right under its bar, shows "Your bento/id here:
   <address>" for as long as that open holds the consent, with "Stop using it":
