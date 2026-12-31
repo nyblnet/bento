@@ -9,11 +9,12 @@
 // The pages' rules, each pinned by a rig row
 // (scripts/test-signin-host.mjs, scripts/test-signin-host-pages.mjs):
 //
-// - `bento-id-account` is written in ONE place, signInHere(), and only with the
-//   address the directory answered after verifying a passkey assertion made on
-//   this page. Never from a URL, a message, a typed address or a link. A setup
-//   is confirmed by such a sign-in with the passkey it just made, and the
-//   directory's answer must be the address the link was for.
+// - `bento-id-account` is written in ONE place, remember(), and only with the
+//   address the directory answered: after verifying a passkey assertion made on
+//   this page (signInHere), or after a setup this page completed with a new
+//   passkey (setUpAccount: its answer must be the first head of the account the
+//   link was for, over the challenge of this very request). Never from a URL, a
+//   message, a typed address or a link.
 // - A reset writes nothing: its new passkey is not on the account until the
 //   reset takes effect, 72 hours later.
 // - These pages answer no message and post none. Account changes start here,
@@ -119,6 +120,11 @@ export function savedAccount() {
   }
 }
 
+/** THE ONLY WRITE of ACCOUNT_KEY on this host. False when this browser keeps nothing for it. */
+function remember(address) {
+  try { localStorage.setItem(ACCOUNT_KEY, address); return true } catch { return false }
+}
+
 /**
  * The passkey's user handle: SHA-256("bento-dir/1/addr\n" + address), the name
  * of the account's storage in the directory, then 16 random bytes. A
@@ -170,7 +176,9 @@ async function newPasskey(address, nonce, exclude) {
 /**
  * A mailed link completed with a new passkey (G13): a fresh challenge for the
  * address, `create` for rp id.bento.page over it, then the link's route.
- * Answers {status, body, credId}; the page decides what a status means.
+ * Answers {status, body}; the page decides what a status means. A completed
+ * setup also has {account, kept}: the address the directory's answer names, now
+ * remembered here, and whether this browser kept it.
  */
 export async function completeLink(kind, address, token) {
   const c = await post(ROUTES.rosterChallenge, { email: address })
@@ -179,7 +187,23 @@ export async function completeLink(kind, address, token) {
   const cred = await newPasskey(address, dirNonce, [])
   const reg = { clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.getAuthenticatorData()) }
   const r = await send(kind === 'reset' ? ROUTES.reset : ROUTES.setup, { email: address, token, dirNonce, reg })
-  return { ...r, credId: new Uint8Array(cred.rawId) }
+  if (kind === 'reset' || r.status !== 200) return r
+  const account = setUpAccount(r.body.ros, dirNonce)
+  if (account === null || account !== address) throw new Refused('no-answer')
+  return { ...r, account, kept: remember(account) }
+}
+
+/**
+ * The account a setup's answer names, or null: `ros` is the first head of an account, with one passkey, over the
+ * challenge this page had for this request, so an answer to anything else names nobody.
+ */
+export function setUpAccount(ros, dirNonce) {
+  const members = membersOf(ros), p = members ? ros.split('.') : []
+  if (members?.length !== 1 || members[0].kind !== 'pk' || members[0].quarantined || p[2] !== '0' || p[3] !== '' || p[5] !== dirNonce) return null
+  try {
+    const a = new TextDecoder('utf-8', { fatal: true }).decode(unb64u(p[1]))
+    return isAddress(a) ? a : null
+  } catch { return null }
 }
 
 /**
@@ -204,13 +228,11 @@ function ownList(list) {
 
 /**
  * Proves an account on this host and remembers it. One `get` (discoverable,
- * or limited to `allow`, the credential a setup just made) over a fresh
- * directory challenge; the directory verifies the assertion against the
+ * so the person chooses it) over a fresh directory challenge; the directory verifies the assertion against the
  * account's live passkeys and answers the account's address. Only that answer
- * is written, and only when it is `expect` (when given). THE ONLY WRITE of
- * ACCOUNT_KEY on this host.
+ * is remembered, and only when it is `expect` (when given).
  */
-export async function signInHere({ allow, expect } = {}) {
+export async function signInHere({ expect } = {}) {
   const c = await post(ROUTES.signinChallenge, {})
   const nonce = c.body.nonce
   if (c.status !== 200 || typeof nonce !== 'string' || !SEALED.test(nonce)) throw new Refused('directory')
@@ -219,7 +241,7 @@ export async function signInHere({ allow, expect } = {}) {
       rpId: RP_ID,
       challenge: unb64u(nonce),
       userVerification: 'required',
-      allowCredentials: allow ? [{ type: 'public-key', id: allow }] : [],
+      allowCredentials: [],
       timeout: TIMEOUT,
     },
   })
@@ -229,7 +251,7 @@ export async function signInHere({ allow, expect } = {}) {
   const a = r.body
   if (!isAddress(a.address)) throw new Refused('directory')
   if (expect !== undefined && a.address !== expect) throw new Refused('other-account')
-  try { localStorage.setItem(ACCOUNT_KEY, a.address) } catch { throw new Refused('storage') }
+  if (!remember(a.address)) throw new Refused('storage')
   used = { address: a.address, credId: assertion.id, own: ownList(a.passkeys) }
   return a.address
 }

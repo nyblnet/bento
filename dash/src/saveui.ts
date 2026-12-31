@@ -81,8 +81,8 @@ export interface SaveMenuHost {
   ack: Acknowledge
   /** About's hooks — version history and Replace from JSON open from here */
   about: AboutHooks
-  /** "Start from scratch…" — main.ts owns the grid it must keep on its feet */
-  startFromScratch: () => void
+  /** "Start empty" — main.ts owns the grid it must keep on its feet */
+  startEmpty: () => void
 }
 
 /** A uuid, with the same fallback shape starter.ts uses for old runtimes. */
@@ -211,7 +211,11 @@ export interface SaveMenu {
    * One list, two homes; it reflects live state, so it is built per open.
    */
   fill(into: HTMLElement, close: () => void): void
+  /** Press one of the list's own rows: how the command search runs it. */
+  press(row: SaveRow): void
 }
+
+export type SaveRow = 'save-new' | 'set-password'
 
 export function installSaveMenu(host: SaveMenuHost): SaveMenu {
   const { button, store } = host
@@ -255,10 +259,11 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
    * slides' for the same commands.
    */
   const item = (into: HTMLElement, done: () => void, icon: string, label: string, why: string,
-    run: () => void | Promise<void>, opts: { readOnlyOk?: boolean } = {}): void => {
+    run: () => void | Promise<void>, opts: { readOnlyOk?: boolean; row?: SaveRow } = {}): void => {
     const b = document.createElement('button')
     b.className = 'dx-btn dxs-item'
     b.type = 'button'
+    if (opts.row) b.dataset.row = opts.row
     b.innerHTML = icon
     b.append(menuLabel(label, why, b))
     if (store.readOnly && !opts.readOnlyOk) {
@@ -337,7 +342,11 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         } else {
           toast(t('Saved as a new workbook'))
         }
-      })
+      }, { row: 'save-new' })
+
+    item(into, done, ICONS.blank, t('Start empty'),
+      t('Replace every sheet with one blank sheet. ⌘Z brings everything back.'),
+      () => host.startEmpty())
 
     item(into, done, ICONS.template, t('Save as template…'), t('A starting point: every open of it becomes a fresh workbook of its own.'),
       async () => {
@@ -371,7 +380,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         void clearRecovery(store.doc.docId)
         void clearVersions(store.doc.docId)
         toast(t('Password set. Save to write the workbook encrypted, and keep the password somewhere safe.'))
-      })
+      }, { row: 'set-password' })
     }
 
     // THE DOCUMENT AS DATA — history and the AI/JSON round trip, with the
@@ -389,12 +398,16 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
     item(into, done, ICONS.code, t('Replace from JSON…'),
       t('Paste edited document JSON to replace this workbook’s content.'),
       () => openReplaceJson(host.about))
-    item(into, done, ICONS.blank, t('Start from scratch…'),
-      t('Replace every sheet with one blank sheet. Keeps the workbook’s name, theme and live session — ⌘Z undoes.'),
-      () => host.startFromScratch())
   }
 
-  return { fill: (into, done) => build(into, done) }
+  return {
+    fill: (into, done) => build(into, done),
+    press: (row) => {
+      const list = document.createElement('div')
+      build(list, () => {})
+      list.querySelector<HTMLElement>(`[data-row="${row}"]`)?.click()
+    },
+  }
 }
 
 /**

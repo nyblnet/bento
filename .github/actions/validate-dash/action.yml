@@ -463,6 +463,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sync-undo.ts
 
+    - name: bento/dash one step that takes away measures and views, undone
+      # Every order of a step like "Start empty", by itself and with the live
+      # session, which tries a step on a copy first.
+      shell: bento-step {0}
+      run: node scripts/test-dash-undo-lists.ts
+
     - name: bento/dash edits too large for one relay frame
       # Whole windows against the real relay code in memory. A large paste or
       # import reaches everyone in parts, with the edits after it; what cannot be

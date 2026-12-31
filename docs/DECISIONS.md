@@ -25743,6 +25743,71 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 
 Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).
 
+## 2026-12-31 · dash: a step is tried on a copy that shares nothing it can change
+
+A step of several edits is first made on a copy of the workbook (`crdt.ts` `local`). The copy had its own sheets, and shared `measures` and
+`views` with the open workbook: the trial took them out there first, and the undo had nothing to bring back. They are its own now
+(`ownLists`). These two were the only ones: every other field at the top is replaced as a whole, and of a sheet `light` copies what an
+edit changes in place. `scripts/test-dash-undo-lists.ts` tries every edit the store knows on every field at the top of a workbook, and
+fails for a new edit or a new field that it does not know.
+
+## 2026-12-31 · How a new user begins, and one top bar (slides, spaces, dash)
+
+- **The untouched example says that it is one:** “This is an example to play with.”, with Start empty and Keep it (`startline.ts` in each
+  app). Known at boot: the file's own `#bento-doc` is empty, so the app made the document. A document that cannot be read is no example. Nothing is written into it. The line goes with
+  the first change, with sharing and with a save, and an agent's `bento.loadDoc` is a change like any other.
+- **At the bottom, in the layout.** It covers nothing. At the top, everything would have moved up by its height at the first letter typed
+  or the first cell entered, and the next click would have met another row.
+- **Start empty is one command under one name:** one blank slide, one empty page with the caret in its title, one blank spreadsheet (no
+  dataset). Content only: name, theme, keys and live session stay; only the example's own name gives way to “Untitled”. It asks nothing while the example is untouched; in somebody's document
+  it asks, as Start from scratch did. One ⌘Z. It is where each app has its document commands: slides' File menu (Save ▾ there is for
+  saving only), Save ▾ in spaces and dash.
+- **Share and Save keep their words while there is room,** under every tier of the bar; at 700 px and below, always the signs. Tried last, after the tiers, so nothing gives way
+  for them. This replaces dash's rule that Save has its word at every width: at 390 px it cut the title to “Untitle”.
+- **The list under Share, in this order:** Invite to edit…, View-only copy…, Save a reading copy… (spaces, dash), Present-only file…,
+  Audience copy…, Template… (slides), a rule, Go live or Stop sharing, Reset access…, which is there only once the file has been shared.
+  The signs are slides'.
+- **Share is called Share, live or not.** That it is live is said by the sign and its colour, and the tooltip (its description for a screen reader).
+  dash had the word “Live” there.
+- **Under “Not live”, one text:** what sending the file as it is does, and that nothing leaves it until it is shared; only while nobody has shared it.
+- **On a phone the title comes before the panel's button** (slides): it is under ⋯, so that Save, ⋯ and 80 px of the title fit at 390.
+- **After Keep it the keyboard is where the work is:** on the slide, in the page's title (not on a touch screen, where its keyboard would
+  come up), in the sheet.
+- **One name each, in all three:** “Set a password…” and “Save as new deck… / space… / workbook…”, in the menu, the dialog and the command
+  search. slides had Save with password… and Duplicate as new deck…, spaces Encrypt with password… and Duplicate as new space…; the
+  search still finds them by those. dash's two are in its search now, and press the menu's own rows.
+
+Guarded by `scripts/test-start-share-browser.mjs`.
+
+## 2026-12-31 — bento/id: a shorter way from "Get your bento/id" to the check mark
+
+- **The setup leads on to bento/home.** Its last page was a dead end. The link is `https://home.bento.page/#id`: one constant word that puts
+  the sign-in first on that page and changes its sentence, nothing else. bento/home reads no other word from its address and takes this one
+  out. Nothing of the account travels in it. The sign-in window without an account leads on to the account page.
+- **The approval stays,** with its passkey: bento/home makes fresh keys inside the person's click, and that window answers one request.
+- **What has to be read to decide is in view, the rest stands behind "More about this".** On the approval: who asks, for which account, and
+  "approve only if you just asked". In the library's own question (ID3, A10): the file, what is shown to whom, that the
+  document can sign its own changes until it is closed (the one power given), and that this browser and not a device's hardware keeps the key. Opening the rest moves the buttons, so it starts the dialog's quiet time again; Tab goes through it too.
+- **The account page speaks to new people first.** The website's "Get your bento/id" leads there. A browser with no account here sees
+  "New to bento/id?" with the one filled button, "I have a bento/id" under it, and the lost passkey as a line that opens.
+- **The open step in bento/home is a card with the page's only filled button,** "Sign in"; "Choose a file" is outlined until it is done.
+- **The setup asks for the new passkey once** (maintainer, 2026-12-31). It goes from "made" to "Your bento/id is ready". This replaces, in the
+  entry of 2026-11-12 "the sign-in host's own pages", "A setup link is completed with a new passkey and then confirmed by one sign-in with that
+  passkey". Why: a third prompt that looked like a repeat, at the moment people give up. What the host remembers still comes only from the
+  directory's own answer, now to the setup itself: the first head of the link's account, with one passkey, over the challenge of that very
+  request. A setup that failed, was stopped half way or got another answer remembers nothing.
+  What is lost is the early sign that a passkey was not kept. It shows a minute later, at the approval bento/home asks for; that window then
+  says that the passkey may be on another device, and leads to the reset. The way back is the same as before: the account exists by then, so
+  no new setup link is mailed, and a reset takes 72 hours.
+- **The paragraph about keys kept in this browser is gone** (maintainer, 2026-12-31) until the app and the recovery code exist. This
+  replaces "The setup page says what a browser-only account loses" of 2026-11-12. Why: no document is opened by such a key today, and it told
+  people to install and make things that are not there. No page mentions a recovery code now.
+- **A bento/home tab that waits for its window reads the sign-in again** when the window ends without one: the person may have finished in
+  another tab.
+- **bento/home says where documents are:** files on the person's own disk; and where to make a first one.
+
+Guarded by `scripts/test-signin-host.mjs`, `-pages.mjs` and `-browser.mjs`, `scripts/test-home-web-identity.mjs` and `scripts/test-id-local-e2e.mjs`.
+
 ## 2026-12-31 — slides: a person's own row says what the others see of them
 
 - **In People, the own row shows the address and the ✓ with its tags,** by the same rules and words as a peer's row, once this

@@ -9,7 +9,7 @@
 // could not be opened by anyone, its author included.
 //
 // The whole round trip runs on the BUILT shell, through the real UI: Save ▾ →
-// Encrypt with password… → save → open that file fresh → exactly one gate, no
+// Set a password… → save → open that file fresh → exactly one gate, no
 // failure card → the password unlocks it → the document is the one saved.
 //
 // Mutation (spaces/src/main.ts): drop the `locked` window.bento stub set before
@@ -40,7 +40,7 @@ try {
   await page.locator('.sp-doctitle').fill(TITLE)
   await page.locator('.sp-doctitle').press('Tab')
   await page.locator('.sp-savemenu').click()
-  await page.getByText('Encrypt with password…', { exact: true }).click()
+  await page.getByText('Set a password…', { exact: true }).click()
   const pw = page.locator('input[type=password]')
   await pw.nth(0).fill(PASS)
   await pw.nth(1).fill(PASS)

@@ -15,8 +15,7 @@
 // One list for both homes: the caret on a wide bar, the foot of ⋯ once the bar
 // has folded, exactly as slides' buildSaveAsItems serves both.
 //
-// What slides has and spaces does not (Copy compact JSON, Start from scratch)
-// is not invented here; what spaces has and slides does not (Markdown in and
+// What slides has and spaces does not (Copy compact JSON) is not invented here; what spaces has and slides does not (Markdown in and
 // out, a page as its own space) sits in the slot of its KIND — exports with
 // the export, Import beside Replace from JSON, the two ways a document arrives.
 
@@ -54,6 +53,8 @@ export interface DocHost {
   /** a DIFFERENT document written as its own file; keeps no handle */
   writeCopy(doc: SpacesDoc): Promise<boolean>
   importMarkdown(): void
+  /** the whole space back to one empty page (editor.ts) */
+  startEmpty(): void
   /** extra export rows a build carries (the tour's page-as-slides), in order */
   moreExports?: (m: Menu) => void
 }
@@ -66,9 +67,11 @@ export interface DocHost {
 export function saveRows(m: Menu, h: DocHost): void {
   const ro = h.store.readOnly
   row(m, { icon: ICONS.copy, label: t('Save a copy…'), desc: t('A second file — the original is left alone'), run: () => h.saveCopy() })
-  row(m, { icon: ICONS.plus, label: t('Duplicate as new space…'),
+  row(m, { icon: ICONS.plus, label: t('Save as new space…'),
     desc: t('Same pages, new identity — it never syncs with this one'),
     run: () => duplicate(h) })
+  row(m, { icon: ICONS.page, label: t('Start empty'), off: ro,
+    desc: t('Replace every page with one empty page. ⌘Z brings everything back.'), run: () => h.startEmpty() })
   row(m, { icon: ICONS.markdown, label: t('Export as Markdown…'), desc: t('Every page, as one .md file'), run: () => h.exportMarkdown() })
   row(m, { icon: ICONS.page, label: t('Export page as a space…'), desc: t('One page and what is under it, as its own file'), run: () => h.exportSpace() })
   h.moreExports?.(m)
@@ -79,7 +82,7 @@ export function saveRows(m: Menu, h: DocHost): void {
     row(m, { icon: ICONS.lock, label: t('Remove password…'),
       desc: t('The next save writes plain, readable JSON'), off: ro, run: () => openRemovePassword(h) })
   } else {
-    row(m, { icon: ICONS.lock, label: t('Encrypt with password…'),
+    row(m, { icon: ICONS.lock, label: t('Set a password…'),
       desc: t('No recovery — lose the password and the space is gone'), off: ro, run: () => openPassword(h) })
   }
 
@@ -96,9 +99,9 @@ export function saveRows(m: Menu, h: DocHost): void {
 
 /** The labels, in order — what the chrome rig holds the menu to. */
 export const SAVE_ORDER = [
-  'Save a copy…', 'Duplicate as new space…', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
+  'Save a copy…', 'Save as new space…', 'Start empty', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
   'Export page as HTML…', 'Export page as Word (.docx)…',
-  'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
+  'Set a password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
 ]
 
 // ---- the commands ---------------------------------------------------------
@@ -155,7 +158,7 @@ const actions = (...kids: HTMLElement[]): HTMLElement => {
  * so both local stores are cleared; main.ts writes neither from here on.
  */
 export function openPassword(h: DocHost): void {
-  narrow(h.openOverlay(t('Encrypt with password…').replace(/…$/, ''), (body, close) => {
+  narrow(h.openOverlay(t('Set a password…').replace(/…$/, ''), (body, close) => {
     body.append(el('p', 'sp-note', t('The password cannot be recovered — if it is lost, the file is lost.')))
     const field = (label: string) => {
       const l = el('label', 'sp-ab-field')

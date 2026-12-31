@@ -48,6 +48,7 @@ import { canSuggest } from '../suggest'
 // active password. serializeAuto is the only encryption-aware serializer.
 import { adoptFileHandle, canWriteInPlace, currentFileName, decryptEnvelope, embeddedDocBlock, fileBase, fileChangedOnDisk, hasFileHandle, hostCan, isBodySealed, isEncryptionActive, keepMineOverDisk, onFileChangedOnDisk, openedFileName, parseEnvelope, readDiskVersion, saveFile, serializeAuto, setEncryptionPassword, suggestedFileName, writeUpdatedFile, writeUpdatedFileAs, type EncEnvelope } from '../save'
 import { afterPendingWrites, createSaveQueue, saveRevision } from '../saving'
+import { startLine } from './startline'
 import type { SaveQueue } from '../../../kernel/src/savequeue.ts'
 import { noteSavedFromWeb } from './returngate'
 import { stackBars } from '../../../kernel/src/ui/stackbars'
@@ -237,6 +238,8 @@ export class Editor {
   private fileChip?: HTMLElement
   /** Name of a deck opened by DROP when no writable handle came with it. */
   private openedAs?: string
+  /** the line under the untouched example (startline.ts); null: not up any more */
+  private start: HTMLElement | null = null
   /** This deck has no file of its own yet: a new deck made from a template or a
    *  duplicate, or a dropped file that may not be written. Whatever file the
    *  window or a host offers for it is another document's, so no save may take
@@ -263,8 +266,14 @@ export class Editor {
     private root: HTMLElement,
     private store: Store,
     fromTemplate = false,
+    /** the example this app makes for a file without a deck, still untouched */
+    private example = false,
   ) {
     if (fromTemplate) this.fileless = { not: openedFileName() }
+    if (example) {
+      this.start = startLine(() => this.startEmpty(), () => this.closeStart())
+      for (const e of ['doc', 'dirty'] as const) store.on(e, () => this.exampleGone())
+    }
     this.build()
     this.wireKeyboard()
     // a slide-list change makes the sidebar selection's indices stale: drop it
@@ -457,7 +466,7 @@ export class Editor {
     if (tr) tr.onStatus = () => this.wireOnlineStatus()
     if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
-      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session')
+      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Share — invite people to edit, send view-only copies, see who’s here')
       if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       return
     }
@@ -709,7 +718,7 @@ export class Editor {
     this.closeOnOutsidePress(moreD)
     const slidesB = btn(ICONS.panelLeft, t('Slides'), () => this.togglePanel('left'), t('Slides — show or hide the slide list'))
     slidesB.classList.add('ed-phone-only')
-    const formatB = btn(ICONS.panelRight, t('Format'), () => this.togglePanel('right'), t('Show or hide the Format, Animate and Interact panel (])'))
+    const formatB = btn(ICONS.panelRight, t('Format'), () => { moreD.classList.remove('open'); this.togglePanel('right') }, t('Show or hide the Format, Animate and Interact panel (])'))
     formatB.classList.add('ed-phone-only')
     const phoneTools = div('ed-phone-tools')
     phoneTools.append(slidesB, insertD, history)
@@ -719,7 +728,8 @@ export class Editor {
     this.phoneChrome = {
       insertD, insertMenu, moreD, moreMenu, slidesB, formatB, insert, actions, history,
       // order matters: this is the order they appear in the ⋯ menu
-      demote: [redoB, commentB, shareD, keysB, helpD, prefsB, pdfB],
+      // (the panel's button too: with it in the bar a phone had no room for the title)
+      demote: [redoB, commentB, formatB, shareD, keysB, helpD, prefsB, pdfB],
       // filled in once the bar is fully assembled (formatB lands last)
       authored: new Map(), homeOf: new Map(),
     }
@@ -816,6 +826,7 @@ export class Editor {
     main.append(this.sidebar, this.makeResizer('left'), centre, this.makeResizer('right'), this.props)
 
     this.root.append(bar, main)
+    if (this.start) this.root.append(this.start)
     requestAnimationFrame(() => this.holdPanelMins())
     // the whole page, not just the editor root: menus, the ⌘K palette and
     // dialogs are appended to <body>, and their titles were native tooltips
@@ -1157,6 +1168,7 @@ export class Editor {
     // Phones fold unconditionally. The 700px media query is also what turns
     // the panels into overlay drawers, and the folded bar belongs with it.
     if (window.innerWidth <= 700) {
+      bar.classList.remove('ed-bar-words')
       bar.classList.add(...tiers)
       this.applyPhoneChrome(true)
       this.barMO?.takeRecords()
@@ -1192,7 +1204,7 @@ export class Editor {
     // step down while the title is squeezed badly, not only on true overflow.
     const title = bar.querySelector<HTMLElement>('.ed-title')
     const cramped = () => overflow() || (!!title && title.getBoundingClientRect().width < 120)
-    bar.classList.remove(...tiers)
+    bar.classList.remove(...tiers, 'ed-bar-words')
     this.applyPhoneChrome(false)
     if (cramped()) bar.classList.add('ed-bar-compact')
     if (cramped()) bar.classList.add('ed-bar-tight')
@@ -1200,6 +1212,11 @@ export class Editor {
       bar.classList.add('ed-bar-fold')
       this.applyPhoneChrome(true)
     }
+    // Share and Save keep their WORDS for as long as there is room for them and
+    // the title: they are the two that a new user looks for by name. Tried last,
+    // so nothing else gives way for them.
+    bar.classList.add('ed-bar-words')
+    if (cramped()) bar.classList.remove('ed-bar-words')
     // the class flips and reparenting above queued mutation records of their
     // own; drop them, or the observer re-runs this forever
     this.barMO?.takeRecords()
@@ -1311,7 +1328,7 @@ export class Editor {
     item(ICONS.copy, t('Save a copy…'),
       t('A backup of this deck for yourself — same deck, same live session.'),
       () => void this.save(true))
-    item(ICONS.plus, t('Duplicate as new deck…'),
+    item(ICONS.plus, t('Save as new deck…'),
       t('A separate deck for you — same content, new identity; it never syncs with this one.'),
       () => this.saveAsNewDeck())
     if (isEncryptionActive()) {
@@ -1327,7 +1344,7 @@ export class Editor {
           void this.save(false)
         })
     } else {
-      item(ICONS.lock, t('Save with password…'),
+      item(ICONS.lock, t('Set a password…'),
         t('Protect this file with a password: the document (collaboration keys included) is encrypted at rest with AES-256. The password cannot be recovered.'),
         () => void this.setFilePassword())
     }
@@ -1356,9 +1373,9 @@ export class Editor {
     cap(t('New'))
     // the dialog explains itself; a tooltip here would say the same twice
     if (!this.store.readOnly) item(ICONS.catalog, t('New from template…'), '', () => this.openTemplates(), 'new-from-template')
-    item(ICONS.template, t('Start from scratch…'),
-      t('Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.'),
-      () => this.startFromScratch(), 'start-scratch')
+    item(ICONS.blank, t('Start empty'),
+      t('Replace every slide with one blank slide. ⌘Z brings everything back.'),
+      () => this.startEmpty(), 'start-scratch')
     if (!this.store.readOnly) {
       item(ICONS.template, t('Slides from outline…'),
         t('Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.'),
@@ -1429,7 +1446,7 @@ export class Editor {
    * Put the save-as list at the bottom of ⋯ on a phone.
    *
    * The split button's caret is hidden there — it does not fit beside a 44px
-   * Save target — which left Save a copy, Duplicate as new deck, every password
+   * Save target — which left Save a copy, Save as new deck, every password
    * action, Version history and the whole JSON round-trip with NO route on a
    * phone at all. They are file operations, so ⋯ ("everything occasional") is
    * where they belong rather than a second nested dropdown, which on glass is
@@ -1463,20 +1480,33 @@ export class Editor {
    * the deck refuses to delete.
    *
    * CONTENT ONLY: docId, theme, size, layouts and the live session all stay.
-   * "Duplicate as new deck…" (above) is the action that changes IDENTITY, and
+   * "Save as new deck…" (above) is the action that changes IDENTITY, and
    * conflating the two here would be the surprising choice — under collab this
    * lands as an ordinary edit everyone sees, which is what "let's start over
    * on this deck" means. One commit, so ⌘Z brings the whole deck back.
    */
-  private startFromScratch() {
+  private startEmpty() {
+    if (this.store.readOnly) return
     const n = this.store.doc.slides.length
-    if (!window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
+    // no question while it is still our own example: nobody's work is in it
+    if (!this.example && !window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
     const blank = dressLayouts(this.store.doc, builtinLayouts(this.store.doc.size, paletteOf(this.store.doc))).find((l) => l.id === 'layout-blank')
     if (!blank) return
     this.canvas.commitTextEdit() // a live text edit would commit ONTO the new slide
+    const named = !this.example // the name of our example is nobody's
     this.store.commit(() => {
       this.store.doc.slides = [instantiateLayout(blank)]
+      if (!named) this.store.doc.title = t('Untitled')
     }, 'slides')
+  }
+
+  /** Changed, shared or saved: it is somebody's deck now. */
+  private exampleGone() { this.example = false; this.closeStart() }
+  private closeStart() {
+    const had = this.start?.contains(document.activeElement)
+    this.start?.remove()
+    this.start = null
+    if (had) this.canvas.focusSlide() // its button had the focus: on to where the work is
   }
 
   /** The theme gallery: restyle the whole deck, one click = one undo step. */
@@ -1749,7 +1779,7 @@ export class Editor {
       const dlg = document.createElement('dialog')
       dlg.className = 'ed-dialog ed-pwdialog'
       dlg.innerHTML =
-        `<h2>${t('Encrypt with password…').replace(/…$/, '')}</h2>` +
+        `<h2>${t('Set a password…').replace(/…$/, '')}</h2>` +
         `<p>${t('The password cannot be recovered — if it is lost, the file is lost.')}</p>` +
         `<label>${t('Password')}<input type="password" class="pw1" autocomplete="new-password"></label>` +
         `<label>${t('Confirm password')}<input type="password" class="pw2" autocomplete="new-password"></label>` +
@@ -1832,7 +1862,7 @@ export class Editor {
     }, t('Share — invite people to edit, send view-only copies, see who’s here'))
     // stable hook for the status dot (grey dormant / amber connecting / green live)
     this.shareB.classList.add('ed-btn-share')
-    this.shareB.title = t('Not sharing yet — click to start a live session')
+    this.shareB.title = t('Share — invite people to edit, send view-only copies, see who’s here')
     const panel = div('ed-menu ed-share-pop')
     wrap.append(this.shareB, panel)
     document.addEventListener('pointerdown', (ev) => {
@@ -2038,7 +2068,10 @@ export class Editor {
       status.classList.toggle('ok', tr!.status === 'open')
     } else {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
-      if (neverShared(this.store)) note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+      if (neverShared(this.store)) {
+        note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+        note(t('Nothing leaves this file until you share it.'))
+      }
     }
 
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and
@@ -4456,6 +4489,7 @@ export class Editor {
       this.toast(t('Copy saved — you are still editing the original'))
       return true
     }
+    this.exampleGone()
     try {
       // the file name is knowable from here on — put it in the tab and the chip
       this.syncWindowTitle()
@@ -4642,7 +4676,9 @@ export class Editor {
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
       { id: 'new-from-template', label: 'New from template…', scope: 'always', when: writable, run: () => this.openTemplates() },
-      { id: 'start-scratch', label: 'Start from scratch…', scope: 'always', when: writable, run: () => this.startFromScratch() },
+      { id: 'save-new', label: 'Save as new deck…', aliases: ['duplicate as new deck'], scope: 'always', run: () => void this.saveAsNewDeck() },
+      { id: 'set-password', label: 'Set a password…', aliases: ['save with password', 'encrypt with password'], scope: 'always', when: () => writable() && !isEncryptionActive(), run: () => void this.setFilePassword() },
+      { id: 'start-scratch', label: 'Start empty', aliases: ['start from scratch'], scope: 'always', when: writable, run: () => this.startEmpty() },
       { id: 'slides-from-outline', label: 'Slides from outline…', scope: 'always', when: writable, run: () => this.openOutline() },
       { id: 'themes', label: 'Themes…', scope: 'always', when: writable, run: () => this.openThemes() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },
@@ -5453,6 +5489,7 @@ export class Editor {
           const out = await saveRevision(this.store, this.saveQueue,
             async (snapshot) => (await applyUpdateInPlace(release, snapshot)) ?? 'cancelled',
             () => this.session?.stampInto(this.store.doc))
+          if (out.kind === 'written') this.exampleGone()
           if (out.kind === 'written') done({ ...out.result, current: out.current })
           else if (out.kind === 'failed') fail(out.error)
           else { inPlaceB.disabled = false; inPlaceB.textContent = t('Update this file…') }

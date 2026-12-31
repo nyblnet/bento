@@ -140,7 +140,7 @@ export class CollabUi {
     const b = document.createElement('button')
     b.type = 'button'
     b.className = 'sp-live'
-    b.innerHTML = `<span class="sp-ico">${ICONS.people}</span><span class="sp-btnlabel"></span><span class="sp-live-n"></span>`
+    b.innerHTML = `<span class="sp-ico">${ICONS.share}</span><span class="sp-btnlabel"></span><span class="sp-live-n"></span>`
     // The word, as slides' "Share" carries it: an icon of two heads is not a
     // name for "share this space". It collapses with the bar's compact tier
     // like every other label; the tooltip still says the state.
@@ -222,7 +222,7 @@ export class CollabUi {
       default:
         return n > 0
           ? t('Also open in another window on this computer — not shared online')
-          : t('Not sharing yet — click to start a live session')
+          : t('Share — invite people to edit, send view-only copies, see who’s here')
     }
   }
 
@@ -391,7 +391,7 @@ export class CollabUi {
         pop.append(el('div', 'sp-pnote', t('Offline mode is on — nothing leaves this computer.')))
         pop.append(el('div', 'sp-pnote', t('Windows on this computer still sync; turn offline mode off in About to work with someone elsewhere.')))
         const only = el('div', 'sp-pacts')
-        only.append(readingAct())
+        only.append(el('div', 'sp-share-label', t('Share a copy')), readingAct())
         pop.append(only)
         return
       }
@@ -409,7 +409,8 @@ export class CollabUi {
       }
       pop.append(status)
       if (st === 'off' && neverShared(this.host.store)) {
-        pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })))
+        pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })),
+          el('div', 'sp-pnote', t('Nothing leaves this file until you share it.')))
       }
 
       // A view-only copy holds no signing key, so there is nothing else here
@@ -418,37 +419,31 @@ export class CollabUi {
       if (!canWrite(doc)) {
         pop.append(el('div', 'sp-pnote', t('This is a view-only copy — it follows the live session but can’t change this space.')))
         const only = el('div', 'sp-pacts')
-        only.append(readingAct())
+        only.append(el('div', 'sp-share-label', t('Share a copy')), readingAct())
         pop.append(only)
         return
       }
 
-      if (st === 'off') {
-        pop.append(el('div', 'sp-pnote', peers.length
-          ? t('These windows are on this computer. Start a session to work with someone elsewhere.')
-          : t('Nothing leaves this file until you start a session.')))
-      }
-
       // SHARING IS FILES. Each of these saves a copy to send; the two that make
       // a LIVE copy turn the session on as they go, so there is no separate
-      // start-a-session step. The reading copy is first because it is the one
-      // that hands over nothing — and it is the only one that starts nothing.
+      // start-a-session step. The reading copy hands over nothing and starts
+      // nothing. The order and the signs are the suite's (slides, spaces, dash).
       pop.append(el('div', 'sp-share-label', t('Share a copy')))
       const acts = el('div', 'sp-pacts')
-      acts.append(readingAct())
-      acts.append(this.action(ICONS.people, t('Invite to edit…'),
+      acts.append(this.action(ICONS.share, t('Invite to edit…'),
         t('Saves a copy to send. Whoever opens it edits this space live with you (end-to-end encrypted); you stay the owner and can remove them from the People list.'),
         () => { close(); this.host.shareCopy('invite') }))
       acts.append(this.action(ICONS.eye, t('View-only copy…'),
         t('A live viewer: follows every edit as it happens but can never change this space — the relay enforces it.'),
         () => { close(); this.host.shareCopy('viewonly') }))
+      acts.append(readingAct())
 
       if (st === 'off') {
         // Reconnecting WITHOUT saving another copy. Without this the only way
         // back into a session you had stopped was to save a copy, which is how
         // one space becomes four files.
         acts.append(el('div', 'sp-paction-sep'))
-        acts.append(this.action(ICONS.broadcast, t('Go live'), neverShared(this.host.store)
+        acts.append(this.action(ICONS.live, t('Go live'), neverShared(this.host.store)
           ? t('Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.')
           : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
           const first = neverShared(this.host.store)
@@ -462,7 +457,7 @@ export class CollabUi {
         }))
       } else {
         acts.append(el('div', 'sp-paction-sep'))
-        acts.append(this.action(ICONS.broadcast, t('Stop sharing'), t('This copy goes offline; the others carry on'), () => {
+        acts.append(this.action(ICONS.stop, t('Stop sharing'), t('This copy goes offline; the others carry on'), () => {
           close()
           stopSharing(this.host.session, store)
           this.sync(); this.host.paintTree()
@@ -478,7 +473,7 @@ export class CollabUi {
         // the thumb lands, and a stray tap there asked a native confirm() to
         // stand between the reader and revoking every copy they had sent. A
         // rule and the danger ink make it read as what it is before the tap.
-        acts.append(this.action(ICONS.lock, t('Reset access…'),
+        acts.append(this.action(ICONS.key, t('Reset access…'),
           t('Mints brand-new keys. Every previously sent copy stops syncing for good; share fresh copies afterwards.'),
           () => {
             if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return

@@ -230,7 +230,7 @@ try {
   })
 
   await row('a duplicate and a copy', ['A', { launch: true }], async (w) => {
-    await w.pick('D'); await w.menu('Duplicate as new space')
+    await w.pick('D'); await w.menu('Save as new space')
     await w.pick('C'); await w.menu('Save a copy')
     await w.type('a', ', after'); await w.save()
     const [a, d, c] = [await w.file('A'), await w.file('D'), await w.file('C')]

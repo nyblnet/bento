@@ -575,7 +575,7 @@ await section('a password, and what this reader has folded', async () => {
   const left = () => p.evaluate(() => Object.keys(localStorage).filter((k) => /^bento-sp-(folds|folded):/.test(k) && k.endsWith(window.bento.doc.docId)))
   const had = await left()
   await p.locator('button[aria-label^="Save as"]').filter({ visible: true }).first().click()
-  await p.getByRole('menuitem', { name: /^Encrypt with password/ }).click()
+  await p.getByRole('menuitem', { name: /^Set a password/ }).click()
   const pw = p.locator('input[type=password]')
   await pw.nth(0).fill('correct horse battery'); await pw.nth(1).fill('correct horse battery')
   await pw.nth(1).press('Enter')

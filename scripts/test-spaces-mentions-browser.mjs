@@ -381,7 +381,7 @@ try {
   assert.match(await stored(), /2026-12-21 10:05/, 'control: an ordinary space remembers the reminder by its key')
   assert.match((await p2.evaluate(() => window.__sys)).join(), /alpha/, 'control: an ordinary space\'s system notification says what it is about')
   await p2.locator('.sp-savemenu').click()
-  await p2.getByText('Encrypt with password…', { exact: true }).click()
+  await p2.getByText('Set a password…', { exact: true }).click()
   const pw = p2.locator('input[type=password]')
   await pw.nth(0).fill('correct horse battery staple')
   await pw.nth(1).fill('correct horse battery staple')

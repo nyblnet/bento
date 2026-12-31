@@ -1924,7 +1924,7 @@ export class DashSync {
     // count as written, or what a colleague writes there is taken for the older of the two.
     if (patches.length > 1 && patches.some((p) => p.op === 'setColumn' && p.patch.type !== undefined)) {
       const on = new Set(patches.flatMap((p) => ('sheet' in p && typeof p.sheet === 'string' ? [p.sheet] : 'id' in p ? [p.id] : [])))
-      const trial = { ...doc, sheets: doc.sheets.map((s) => (on.has(s.id) ? light(s) : s)) }
+      const trial = { ...ownLists(doc), sheets: doc.sheets.map((s) => (on.has(s.id) ? light(s) : s)) }
       for (const p of patches) applyPatch(trial, structuredClone(p))
     }
     this.free(doc, patches)
@@ -1970,7 +1970,7 @@ export class DashSync {
     this.newNames = this.renamed.flatMap((s) => (s.back ? [] : [s.id]))
     this.asNow(patches)
     this.bindWith(doc, patches)
-    const view = this.doc = turns ? { ...doc, sheets: doc.sheets.map(light) } : doc
+    const view = this.doc = turns ? { ...ownLists(doc), sheets: doc.sheets.map(light) } : doc
     let left = patches.length
     this.asKind = new Map()
     for (const p of patches) if (p.op === 'setColumn' && 'kind' in p.patch) {
@@ -8690,6 +8690,10 @@ function writeKey(target: Record<string, unknown>, k: string, v: unknown): void 
   if (v === undefined) delete target[k]
   else target[k] = v
 }
+
+/** The workbook to try patches on. Its measures and views are its own: a trial that took one out took it out of the workbook on
+ *  screen too, before the step itself did, which then had nothing to give back to an undo. */
+const ownLists = (doc: DashDoc): DashDoc => ({ ...doc, ...(doc.measures ? { measures: { ...doc.measures } } : {}), ...(doc.views ? { views: doc.views.slice() } : {}) })
 
 /** doc-level keys support dotted per-entry registers for the map fields, so two
  *  people adding different measures (or assets) both keep theirs. */
