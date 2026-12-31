@@ -25742,3 +25742,16 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 - **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
 
 Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).
+
+## 2026-12-31 — slides: a person's own row says what the others see of them
+
+- **In People, the own row shows the address and the ✓ with its tags,** by the same rules and words as a peer's row, once this
+  person chose to use their bento/id in this document. Before, it read "Guest (you)" while everybody else read the address.
+  Without a bento/id, after "Not here" and after it is withdrawn, the row is as it was. The order of the rows did not change.
+- **The row never asks who is signed in.** To the host a `whoami` answered null is final for that open, so a question asked only
+  to paint a row could end the identity for it. The row reads the key and proof the session carries now, and asks the host about
+  them as about a peer's.
+- **While the host does not sign for this person** ("Confirm it's you" is open), the row reads "not verified", as it does to the others.
+- **The address is shown, not kept.** It is in no saved file and in no invite copy.
+
+Guarded by `scripts/test-slides-people-tiers-browser.mjs` (section 1d), `scripts/test-identity.ts` and `scripts/test-id-local-e2e.mjs`.

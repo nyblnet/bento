@@ -159,7 +159,7 @@ function cachedState(o: Open, actor: string): VouchState | undefined {
 
 /** Ask, through the session, who `actor` is. Never rejects; a rejection, a
  *  malformed answer and a timeout are all `failed`. */
-function resolveActor(o: Open, actor: string): Promise<VouchState> {
+function resolveActor(o: Open, actor: string, ask: () => Promise<unknown> = () => o.src.resolvePeer(actor, o.agent)): Promise<VouchState> {
   const hit = cachedState(o, actor)
   if (hit) return Promise.resolve(hit)
   const pending = o.inflight.get(actor)
@@ -168,7 +168,7 @@ function resolveActor(o: Open, actor: string): Promise<VouchState> {
   const p = new Promise<VouchState>((done) => {
     const timer = setTimeout(() => done({ kind: 'failed' }), RESOLVE_TIMEOUT_MS)
     let call: Promise<unknown>
-    try { call = Promise.resolve(o.src.resolvePeer(actor, o.agent)) } catch { call = Promise.reject(new Error('resolve threw')) }
+    try { call = Promise.resolve(ask()) } catch { call = Promise.reject(new Error('resolve threw')) }
     call.then((r) => done(stateFromResolve(r, Date.now())), () => done({ kind: 'failed' })).finally(() => clearTimeout(timer))
   }).then((state) => {
     // kept only for the set of identities it was given for; 'unproven' is
@@ -197,6 +197,8 @@ export interface PaintOpts {
   locale: string
   /** the row shows the ✏️ editing mark */
   editing?: boolean
+  /** this person's own row */
+  self?: boolean
   /** the row to flag for the room owner after an incident; null when the
    *  viewer is not the owner */
   ownerRow?: HTMLElement | null
@@ -228,14 +230,14 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
   const nameEl = document.createElement('span')
   nameEl.className = 'vouch-name'
   nameEl.dir = 'auto'
-  nameEl.textContent = o.editing ? `${shown} ✏️` : shown
+  nameEl.textContent = o.self ? `${shown} (${t('you')})` : o.editing ? `${shown} ✏️` : shown
   who.classList.add('vouched')
   who.replaceChildren(nameEl) // also clears any earlier mark
   switch (state.kind) {
     case 'checking': label(t('checking…')); break
     case 'verified':
       label(t('✓ via {via}', { via: state.via }))
-      tips.push(state.name === claimed ? t('Verified by {via}', { via: state.via })
+      tips.push(o.self || state.name === claimed ? t('Verified by {via}', { via: state.via })
         : t('Verified by {via} — they call themselves “{claimed}” in this session', { via: state.via, claimed }))
       // the address part of the ✓ is qualified, first: it may no longer reach them
       if (state.unconfirmedOn !== null) {
@@ -313,4 +315,30 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
   paintVouch(who, name, hit ?? { kind: 'checking' }, o)
   if (hit) return
   void resolveActor(op, actor).then((s) => { if (who.isConnected) paintVouch(who, name, s, o) })
+}
+
+/** No actor's name begins so: our own answers are kept under it and our key. */
+const SELF = 'self '
+
+/** The identity this copy carries now: its key and proof, and whether its beats still go with a fresh signature. */
+export interface OwnIdentity { pub: string; proof: IdentityProof; lapsed: boolean }
+
+/**
+ * Decorate this person's OWN row with what the others see of them: the host is asked about the identity this copy
+ * carries exactly as a peer's host is (key and proof), and the answer is painted by the same rules. Without one (no
+ * agent, "Not here", withdrawn) the row stays as it was; `lapsed` (the host wants them to confirm it's them) reads
+ * "not verified", as it does to everybody else. Call vouchOpen for this render first.
+ *
+ * The row never asks whoami: to the host a whoami answered null is final for the open, so a question asked only to
+ * paint a row could end the identity. The session holds the current key and proof, new ones after "Confirm it's you".
+ */
+export function decorateSelf(who: HTMLElement, claimed: string, me: OwnIdentity | null, o: PaintOpts): void {
+  const op = open
+  if (!op || !op.own || !me) return
+  const name = claimedName(claimed), own = { ...o, self: true }
+  if (me.lapsed) { paintVouch(who, name, { kind: 'unproven' }, own); return }
+  const key = SELF + me.pub, hit = cachedState(op, key)
+  paintVouch(who, name, hit ?? { kind: 'checking' }, own)
+  if (hit) return
+  void resolveActor(op, key, () => op.agent.resolve({ pub: me.pub, proof: me.proof })).then((s) => { if (who.isConnected) paintVouch(who, name, s, own) })
 }

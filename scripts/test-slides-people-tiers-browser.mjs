@@ -39,6 +39,14 @@
 //      first device's cached \u2713 and reads "not verified". Every mark and tag is measured
 //      visible (getBoundingClientRect inside each clipping ancestor, no
 //      ellipsis) at 1440, 1000 and 760.
+//   1d. this person's OWN row: once whoami answered an identity with a proof, it
+//      shows the address and the same mark and tags a peer's row does for the
+//      same answer, with "(you)"; the host is asked with our own key and proof,
+//      once, and by the new key after "Confirm it's you" in
+//      the same open; while the host does not sign for us (the others read "not
+//      verified") so does our row; whoami is never asked to paint it; a host that no longer vouches reads
+//      "not verified"; declined, or no proof to carry: "Guest (you)" as ever.
+//      The address is in no saved file and no copy for others.
 //   2. phone widths 390x844 and 320x568 (ed-bar-fold, Share inside ⋯): every
 //      mark and tag ("unconfirmed since", "(passkey sign-in)", "new account",
 //      "account changed on", "couldn't check", revoked) inside the viewport and
@@ -82,15 +90,35 @@ const AGENT_INIT = () => {
   window.__answers = {}
   window.__calls = []
   window.__whoami = 0
+  window.__b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  // our own key; `__mineAnswer` is what the host says of the present one, and null of any before it
+  let own = null
+  window.__newKey = async () => {
+    const old = own // before the first wait: the caller below sets 'own' to this very promise
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    if (old) delete window.__answers[(await old).pub]
+    const k = { key: kp.privateKey, pub: window.__b64u(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))) }
+    if (window.__mineAnswer) window.__answers[k.pub] = window.__mineAnswer
+    own = Promise.resolve(k)
+    return k
+  }
+  window.__key = () => (own ??= window.__newKey())
   const agent = Object.freeze({
     contract: 1,
     // consent given unless the rig declines it (no proof: nothing to carry, but
     // the host now resolves peers); declined = null, as after "Not here"
     whoami: async () => {
       window.__whoami++
-      return window.__declined ? null : { name: 'me@example.com', email: 'me@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: 'B'.repeat(87) }
+      const key = window.__mine ? (await window.__key()).pub : 'B'.repeat(87)
+      return window.__declined ? null : { name: 'me@example.com', email: 'me@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: key, ...(window.__mine ? { proof: { device: { devicePub: key, rig: true }, chain: [] } } : {}) }
     },
-    sign: async () => ({ ok: false, reason: 'unavailable' }),
+    // a key of our own (`mine`): it signs as a host's does; `__reauth`: the host wants "Confirm it's you" first
+    sign: async (_purpose, payload) => {
+      if (!window.__mine) return { ok: false, reason: 'unavailable' }
+      if (window.__reauth) return { ok: false, reason: 'reauth' }
+      const k = await window.__key()
+      return { ok: true, pub: k.pub, sig: window.__b64u(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.key, new TextEncoder().encode(payload)))) }
+    },
     resolve: async (q) => {
       window.__calls.push(q.pub)
       if (q.proof?.device?.devicePub !== q.pub) return null
@@ -102,7 +130,7 @@ const AGENT_INIT = () => {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 let sockets = 0
-async function open({ flag, agent, declined, viewport = { width: 1440, height: 900 } }) {
+async function open({ flag, agent, declined, mine, viewport = { width: 1440, height: 900 } }) {
   const ctx = await browser.newContext({ viewport, locale: 'en-US' })
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
@@ -112,6 +140,7 @@ async function open({ flag, agent, declined, viewport = { width: 1440, height: 9
   await p.addInitScript(DESC_INIT)
   if (flag !== undefined) await p.addInitScript((v) => { try { localStorage.setItem('bento-people-vouch', v) } catch {} }, flag)
   if (agent) await p.addInitScript(AGENT_INIT)
+  if (mine) await p.addInitScript((m) => { window.__mine = true; if (m !== 'null') window.__mineAnswer = m }, mine)
   if (declined) await p.addInitScript(() => { window.__declined = true })
   await p.goto('file://' + file)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-title'))
@@ -598,6 +627,69 @@ try {
     await mustSee(s, 'Leo', '.vouch', `${vp.width}px: "couldn’t check" is on screen and hit`)
     ok(s.errors.length === 0, `${vp.width}px: no page errors${s.errors.length ? ': ' + s.errors[0] : ''}`)
     await s.ctx.close()
+  }
+
+  // ---- 1d. our own row ----
+  {
+    const now = Date.now(), me = 'me@example.com'
+    const answer = (extra = {}) => ({ name: 'Label', email: me, vouchedBy: 'id.bento.page', accountPub: 'g', firstSeen: 1, changed: false, fields: 'g1', ...extra })
+    const own = (s) => s.p.evaluate(() => {
+      const r = document.querySelector('.ed-share-me'), who = r?.querySelector('.who'), v = who?.querySelector('.vouch')
+      return r && { name: who.querySelector('.vouch-name')?.textContent ?? who.textContent, state: v?.dataset.vouch ?? null, mark: v?.textContent ?? null, tip: v?.title ?? '', tags: [...who.querySelectorAll('.vouch-tag')].map((x) => x.textContent), where: r.querySelector('.where').textContent }
+    })
+    const settled = async (s) => { await s.ensureOpen(); for (let i = 0; i < 40; i++) { const o = await own(s); if (o && o.state !== 'checking' && o.state !== null) return o; await s.p.waitForTimeout(100) } return own(s) }
+    let s = await open({ agent: true, mine: answer({ rosterChangedAt: now - 2 * DAY }) })
+    let o = await settled(s)
+    ok(o?.name === `${me} (you)` && o.state === 'verified' && o.mark === '\u2713 via id.bento.page', `our own row: the address and the \u2713, as others see it (${JSON.stringify(o)})`)
+    ok(/^Verified by id\.bento\.page\n/.test(o.tip) && !/call themselves/.test(o.tip) && /Owner/.test(o.where), 'its tooltip speaks of the voucher, not of what "they" call themselves; role and key stay beside it')
+    // a peer with the same answer, side by side
+    await seat(s, [['rig-twin', 'Guest', 'plain', true]])
+    await s.p.evaluate(async () => { window.__id['rig-twin'].id = await window.__peer.idKey(); window.__id['rig-twin'].signWith = window.__id['rig-twin'].id.key; window.__answers[window.__id['rig-twin'].id.pub] = window.__mineAnswer; await window.__rebeat() })
+    let twin = null
+    for (let i = 0; i < 40 && twin?.state !== 'verified'; i++) { await s.p.waitForTimeout(150); await s.ensureOpen(); twin = (await s.rows())[0] }
+    o = await settled(s)
+    ok(twin?.state === 'verified' && twin.mark === o.mark && JSON.stringify(twin.tags.map((x) => x.text)) === JSON.stringify(o.tags) && o.tags.length === 3, `word for word what a peer with the same answer is shown as (${o.tags.join(', ')})`)
+    const asked = () => s.p.evaluate(async () => { const { pub } = await window.__key(); return window.__calls.filter((x) => x === pub).length })
+    ok((await asked()) <= 3 && (await s.p.evaluate(() => window.__whoami)) === 1, `the host is asked about us once, and again when a peer brings an identity not seen before (two here); whoami only for the consent (${await asked()})`)
+    // the clock moves past the session's window for a new signature, and a beat goes
+    const later = async (f, want) => { await s.p.evaluate(f); await s.p.evaluate(() => { const d = Date.now; Date.now = () => d() + 40_000 }); for (let i = 0; i < 80; i++) { await s.closePanel(); await s.ensureOpen(); await s.p.waitForTimeout(150); o = await own(s); if (o?.state === want) break } return o }
+    o = await later(() => { window.__reauth = true }, 'unproven')
+    ok(o?.state === 'unproven' && o.name === 'Guest (you)' && !/\u2713/.test(o.mark), `while the host does not sign for us our row reads "not verified", as with everybody else (${o?.state} ${o?.mark})`)
+    const before = await s.p.evaluate(async () => (await window.__key()).pub)
+    o = await later(async () => { await window.__newKey(); window.__reauth = false }, 'verified')
+    ok(o?.state === 'verified' && o.name === `${me} (you)` && before !== await s.p.evaluate(async () => (await window.__key()).pub), `after "Confirm it's you" it has its \u2713 again, by the new key (${o?.state} ${o?.name})`)
+    const files = await s.p.evaluate(async () => { const b = window.bento; return [await b.serialize(), JSON.stringify(b.doc)] })
+    ok(files.every((f) => typeof f === 'string' && f.length > 500 && !f.includes('me@example.com')), 'the address is nowhere in the document or in a saved file')
+    // the two files that leave this copy by hand: a save, and "Invite to edit…"
+    await s.p.evaluate(() => {
+      window.__saved = []
+      window.showSaveFilePicker = async (o) => { const parts = []; return { name: o?.suggestedName ?? 'x.html', kind: 'file', queryPermission: async () => 'granted', requestPermission: async () => 'granted', getFile: async () => new File(parts, 'x.html'), createWritable: async () => ({ write: async (d) => { parts.push(d?.data ?? d) }, truncate: async () => {}, seek: async () => {}, close: async () => { window.__saved.push(await new Blob(parts).text()) } }) } }
+    })
+    const written = async (n) => { for (let i = 0; i < 100 && (await s.p.evaluate(() => window.__saved.length)) < n; i++) await s.p.waitForTimeout(100); return s.p.evaluate(() => window.__saved) }
+    await s.p.evaluate(() => [...document.querySelectorAll('.ed-share-pop button')].find((b) => b.textContent.includes('Invite to edit'))?.click())
+    await written(1)
+    await s.closePanel(); await s.p.keyboard.press('Control+s')
+    const [invited, saved] = await written(2)
+    const bodyOf = (h) => { const m = /<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(h ?? ''); try { return JSON.parse(m[1]) } catch { return null } }
+    const di = bodyOf(invited), ds = bodyOf(saved)
+    ok(!!di?.collab?.invite && !di.collab.ownerPriv && !!ds?.collab?.ownerPriv, 'control: the first is an invite copy and the second the saved file, both readable here')
+    ok([invited, saved].every((h) => h && !h.includes('me@example.com')), 'a saved file and an invite copy, written while the row shows the address, hold it nowhere')
+    await s.ctx.close()
+
+    s = await open({ agent: true, mine: answer({ email: 'a-very-long-address-that-somebody-really-has.' + 'x'.repeat(30) + '@example.com' }), viewport: { width: 390, height: 844 } })
+    o = await settled(s)
+    const fit = await s.p.evaluate(() => { const n = document.querySelector('.ed-share-me .vouch-name'), r = n.getBoundingClientRect(), m = document.querySelector('.ed-share-me .vouch').getBoundingClientRect(), pop = document.querySelector('.ed-share-pop').getBoundingClientRect(); return n.scrollWidth <= n.clientWidth + 1 && r.right <= pop.right && m.right <= pop.right && m.left >= pop.left && r.left >= pop.left })
+    ok(o?.state === 'verified' && /\(you\)$/.test(o.name) && fit, `390px, a long address: whole, with "(you)", and its mark inside the panel (${o?.name.length} characters)`)
+    await s.ctx.close()
+
+    s = await open({ agent: true, mine: 'null' }); o = await settled(s)
+    ok(o?.state === 'unverified' && o.name === 'Guest (you)', `the host vouches for us no longer: "not verified", and no address (${JSON.stringify(o)})`)
+    await s.ctx.close()
+    for (const [what, opts] of [['declined ("Not here")', { mine: answer(), declined: true }], ['no proof to carry', {}]]) {
+      s = await open({ agent: true, ...opts }); await s.ensureOpen(); await s.p.waitForTimeout(400); o = await own(s)
+      ok(o?.name === 'Guest (you)' && o.state === null && (await s.p.evaluate(() => window.__calls.length)) === 0, `${what}: our row is as ever, and nobody is asked (${JSON.stringify(o)})`)
+      await s.ctx.close()
+    }
   }
 
   // ---- 3. kill switch 'off', agent present; and the old QA value 'on' ----

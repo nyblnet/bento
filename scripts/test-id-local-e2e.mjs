@@ -325,7 +325,13 @@ async function person(who, name, browser) {
   {
     // the library's answers to the document, in order: read by the countersign row at the end
     await ctx.addInitScript(() => {
-      if (location.origin !== 'https://home.bento.page') return
+      if (location.origin !== 'https://home.bento.page') {
+        // the frame's side: what each request asked, by its number (an answer of null does not say)
+        window.__idask = {}
+        const pm = MessagePort.prototype.postMessage
+        MessagePort.prototype.postMessage = function (m, ...r) { try { if (m && m.t === 'bento-id' && m.op) window.__idask[m.id] = m.op } catch {} return pm.call(this, m, ...r) }
+        return
+      }
       window.__idlog = []
       const pm = MessagePort.prototype.postMessage
       MessagePort.prototype.postMessage = function (m, ...r) {
@@ -443,6 +449,8 @@ async function peopleRows(frame) {
     return rows.map((r, i) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector('.who')?.title || '', kind: r.querySelector('.vouch')?.dataset.vouch || 'none', actor: rows.length === peers.length ? peers[i].actor : null }))
   })
 }
+/** What a row says of a person: the name, and the mark with its tags. */
+const vouchOf = (f, sel, email) => f.evaluate(({ sel, email }) => { const r = [...document.querySelectorAll(sel)].find((x) => x.textContent.includes(email)), w = r?.querySelector('.who'); return w && { name: w.querySelector('.vouch-name')?.textContent, said: [...w.querySelectorAll('.vouch, .vouch-tag')].map((x) => x.textContent).join(' ') } }, { sel, email })
 const rowsFor = (rows, email) => rows.filter((r) => r.text.includes(email))
 const verified = (r) => /✓/.test(r.text) && r.text.includes('id.bento.page')
 /** The open copies whose row for `email` carries the ✓. */
@@ -608,6 +616,11 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
     ok(!!seenA, `[bob] sees alice verified: ${JSON.stringify(rowsB.map((r) => r.text))}`)
     const seenB = await until(async () => { rowsA = await peopleRows(fa); return rowsFor(rowsA, PEOPLE.bob).some(verified) }, 30000)
     ok(!!seenB, `[alice] sees bob verified: ${JSON.stringify(rowsA.map((r) => r.text))}`)
+    // her own row says what bob reads of her: the real host's answer about its own certificate
+    let ownA = null
+    await until(async () => { await peopleRows(fa); ownA = await vouchOf(fa, '.ed-share-me', PEOPLE.alice); return /✓/.test(ownA?.said ?? '') }, 15000)
+    const fromB = await vouchOf(fb, '.ed-share-peers .ed-share-peer', PEOPLE.alice)
+    ok(ownA?.name === `${PEOPLE.alice} (you)` && ownA.said === fromB?.said && /✓/.test(ownA.said), `[alice] her own row says of her what bob reads: "${ownA?.name} ${ownA?.said}"`)
     note(`[bob] alice's row tooltip: ${rowsFor(rowsB, PEOPLE.alice)[0]?.title ?? '(none)'}`)
 
     section('alice, second browser (her passkey, synced)')
@@ -646,7 +659,10 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 2, `[bob] after "Confirm it's you", both of alice's browsers are verified again in the same open: ${JSON.stringify(rowsB.map((r) => r.text))}`)
       rowsA = await proved(fa, PEOPLE.bob, 1) || await peopleRows(fa)
       ok(rowsFor(rowsA, PEOPLE.bob).some(verified), `[alice] and bob is verified again in hers: ${JSON.stringify(rowsA.map((r) => r.text))}`)
-      const log = (await bob.page.evaluate(() => window.__idlog)).filter((x) => x.at >= at - 60_000 && x.who)
+      const ownAgain = await until(async () => { await peopleRows(fa); const o = await vouchOf(fa, '.ed-share-me', PEOPLE.alice); return /✓/.test(o?.said ?? '') && o }, 40000)
+      ok(!!ownAgain, `[alice] and her own row has its ✓ again, by the new key (${ownAgain?.name} ${ownAgain?.said})`)
+      const asked = await fb.evaluate(() => window.__idask)
+      const log = (await bob.page.evaluate(() => window.__idlog)).filter((x) => x.at >= at - 60_000 && x.who && asked[x.id] === 'whoami')
       ok(log.length > 0 && log.every((x) => x.who !== 'null'), `[bob] the document asked whoami again after the sleep, and was never told null (${log.map((x) => x.who).join(', ') || 'never asked'})`)
     }
 

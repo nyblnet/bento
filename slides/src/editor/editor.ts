@@ -95,7 +95,7 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
-import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
+import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, type OwnIdentity } from './vouch'
 import { SlideSorter, type SorterHost } from './sorter'
 import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
 import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'
@@ -435,6 +435,16 @@ export class Editor {
         if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       }
     })
+  }
+
+  /**
+   * The identity this copy carries now, for this person's own row: read from the session, which renews it after
+   * "Confirm it's you" and drops it when consent is withdrawn. `lapsed`: the host did not sign for the last beat.
+   * (The session has no door for this yet; reading is all that is done here.)
+   */
+  private ownIdentity(): OwnIdentity | null {
+    const s = this.session, me = s?.['idSelf']
+    return me ? { pub: me.pub, proof: me.proof, lapsed: !s!['idIk'] && s!['idRetryAt'] > Date.now() } : null
   }
 
   private wireOnlineStatus() {
@@ -1883,6 +1893,10 @@ export class Editor {
     // short, readable key fingerprint — the same rendering everywhere, so two
     // people can compare codes over a call to verify an identity out-of-band
     const fp = (pub?: string) => pub ? pub.slice(0, 4) + '·' + pub.slice(4, 8) + '·' + pub.slice(8, 12) : ''
+    // bento/id (vouch.ts): null unless the host has an agent and bento-people-vouch is not 'off'
+    const vouchAgent = vouchPeopleAgent()
+    const identityHere = this.identityOwn === this.store.doc.docId
+    if (vouchAgent && this.session) vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor), identityHere)
     // YOUR identity on this device: which key this copy signs with + its role.
     // Per-device by design — the same person on another machine is a separate
     // key (and roster entry) the owner can admit or remove independently.
@@ -1912,13 +1926,10 @@ export class Editor {
           ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fp(myPub) })
           : t('View-only copy — it holds no signing key.')
         me.append(who, where)
+        // what the others see of this person, once they chose to use their bento/id here
+        if (vouchAgent && this.session && identityHere) decorateSelf(who, myName, this.ownIdentity(), { t, locale: locale() })
         panel.appendChild(me)
       }
-    }
-    // bento/id (vouch.ts): null unless the host has an agent and bento-people-vouch is not 'off'
-    const vouchAgent = vouchPeopleAgent()
-    if (vouchAgent && this.session && peers.length) {
-      vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor), this.identityOwn === this.store.doc.docId)
     }
     if (peers.length) {
       const list = div('ed-share-peers')
