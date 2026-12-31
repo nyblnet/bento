@@ -81,8 +81,8 @@ export interface SaveMenuHost {
   ack: Acknowledge
   /** About's hooks — version history and Replace from JSON open from here */
   about: AboutHooks
-  /** "Start from scratch…" — main.ts owns the grid it must keep on its feet */
-  startFromScratch: () => void
+  /** "Start empty" — main.ts owns the grid it must keep on its feet */
+  startEmpty: () => void
 }
 
 /** A uuid, with the same fallback shape starter.ts uses for old runtimes. */
@@ -339,6 +339,10 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         }
       })
 
+    item(into, done, ICONS.blank, t('Start empty'),
+      t('Replace every sheet with one blank sheet. Keeps the workbook’s name, theme and live session — ⌘Z undoes.'),
+      () => host.startEmpty())
+
     item(into, done, ICONS.template, t('Save as template…'), t('A starting point: every open of it becomes a fresh workbook of its own.'),
       async () => {
         if (!confirmBudget(store.doc)) return
@@ -389,9 +393,6 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
     item(into, done, ICONS.code, t('Replace from JSON…'),
       t('Paste edited document JSON to replace this workbook’s content.'),
       () => openReplaceJson(host.about))
-    item(into, done, ICONS.blank, t('Start from scratch…'),
-      t('Replace every sheet with one blank sheet. Keeps the workbook’s name, theme and live session — ⌘Z undoes.'),
-      () => host.startFromScratch())
   }
 
   return { fill: (into, done) => build(into, done) }

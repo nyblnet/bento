@@ -9,7 +9,7 @@
  * deck's identity:
  *
  *   Use template   replaces the deck — slides, theme, layouts, fonts — the
- *                  same contract as Start from scratch and Replace from
+ *                  same contract as Start empty and Replace from
  *                  JSON: the template goes through the document gate
  *                  (parseDocInputReport with `live`), so docId, the live
  *                  session and the file mode stay this deck's, and

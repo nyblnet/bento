@@ -29,7 +29,7 @@ import { t } from './i18n.ts'
 import { ICONS, menuLabel } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession, Peer } from './sync/session.ts'
-import { sharingOn, onlineTransport, resetHere, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
+import { sharingOn, neverShared, onlineTransport, resetHere, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
 import { ownCopy } from './sync/keys.ts'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
@@ -311,17 +311,18 @@ export class ShareUi {
     }
 
     pop.append(el('div', 'dx-share-label', t('Share a copy')))
-    pop.append(readingAct())
-    pop.append(this.action(ICONS.people, t('Invite to edit…'),
+    // the order and the signs are the suite's (slides, spaces, dash)
+    pop.append(this.action(ICONS.share, t('Invite to edit…'),
       t('Saves a copy to send. Whoever opens it edits this workbook live with you (end-to-end encrypted); you stay the owner and can remove them from the People list.'),
       () => { this.close(); void this.host.shareCopy('invite') }, 'invite'))
     pop.append(this.action(ICONS.eye, t('View-only copy…'),
       t('A live viewer: follows every edit as it happens but can never change this workbook — the relay enforces it.'),
       () => { this.close(); void this.host.shareCopy('viewonly') }, 'viewonly'))
+    pop.append(readingAct())
 
     pop.append(el('div', 'dx-menu-sep'))
     if (st === 'off') {
-      pop.append(this.action(ICONS.broadcast, t('Go live'),
+      pop.append(this.action(ICONS.live, t('Go live'),
         t('Connect to the live session without saving a new copy. Copies shared from this menu meet you there.'), () => {
           this.close()
           this.goLiveNow()
@@ -336,8 +337,8 @@ export class ShareUi {
     }
     // Quiet at the bottom, because it is the nuclear option: every copy already
     // sent stops syncing for good. Remove (above) is the scalpel.
-    if (iAmOwner) {
-      const reset = this.action(ICONS.lock, t('Reset access…'),
+    if (iAmOwner && !neverShared(store)) { // nobody has a copy to cut off before that
+      const reset = this.action(ICONS.key, t('Reset access…'),
         t('Mints brand-new keys. Every previously sent copy stops syncing for good; share fresh copies afterwards.'),
         () => {
           if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return
