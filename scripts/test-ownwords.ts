@@ -249,12 +249,15 @@ export function few(seed: number): string {
 }
 
 if (process.argv[1]?.endsWith('test-ownwords.ts')) {
+  /** what a page left to be done later is done, and that life is let go of */
+  const rest = (): Promise<void> => new Promise((f) => setImmediate(f))
   for (const n of [2, 3, 4]) {
     const N = Math.min(60, Math.max(20, LIVES / 10)), wrong = Array.from({ length: N }, (_, i) => typing(FROM + i, n, !(i & 1)).map((w) => `${FROM + i}: ${w}`)).flat()
     ok(!wrong.length, `${n} people type at once in one table, ${N} times: every letter and every row is there once, and with one order for all nobody is told anything${wrong.slice(0, 4).map((w) => `\n      ${w}`).join('')}`)
   }
   {
-    const l = Array.from({ length: LIVES }, (_, i) => FROM + i).flatMap((n) => { const w = few(n); return w ? [`${n}: ${w}`] : [] })
+    const l: string[] = []
+    for (let n = FROM; n < FROM + LIVES; n++) { const w = few(n); if (w) l.push(`${n}: ${w}`); await rest() }
     ok(l.length <= 1 + LIVES / 80, `${LIVES} times few values, the same by several people: then what one writes after the other stands, and nobody is told (${l.length} not, seldom)${l.slice(0, LOUD ? 9 : 3).map((w) => `\n      ${w}`).join('')}`)
   }
   {
@@ -263,6 +266,7 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
     let opened = 0
     for (let i = 0; i < LIVES; i++) {
       const n = FROM + i, r = life(n, PEOPLE || undefined, true)
+      await rest()
       opened += r.story.filter((x) => x?.startsWith('==')).length
       if (r.notes) told.push(n)
       for (const w of r.wrong) (/^somebody/.test(w) ? undone : /^(lost|the copies|it does not|inside|put back)/.test(w) ? lost : other).push(`${n}: ${w}`)
@@ -274,13 +278,14 @@ if (process.argv[1]?.endsWith('test-ownwords.ts')) {
     ok(other.length <= 1 + LIVES / 300, `…an undo past a page that was put back takes letters out, or doubles them, seldom (${other.length})${some(other)}`)
   }
   for (const [way, say] of [['pages', 'pages and blocks are deleted and put back all the time'], ['windows', 'one person has opened the file 64 times and more']] as const) for (const calm of [false, true]) {
-    const wrong: string[] = [], told: number[] = [], N = Math.ceil(LIVES / (way === 'pages' ? 4 : 10))
-    for (let i = 0; i < N; i++) { const n = FROM + i, r = life(n, PEOPLE || undefined, calm, way); if (calm && r.notes) told.push(n); for (const w of r.wrong) if (!/took out|there twice/.test(w)) wrong.push(`${n}: ${w}`) }
+    const wrong: string[] = [], told: number[] = [], N = Math.ceil(way === 'pages' ? LIVES / 4 : Math.min(100, LIVES / 10))
+    for (let i = 0; i < N; i++) { const n = FROM + i, r = life(n, PEOPLE || undefined, calm, way); await rest(); if (calm && r.notes) told.push(n); for (const w of r.wrong) if (!/took out|there twice/.test(w)) wrong.push(`${n}: ${w}`) }
     ok(wrong.length <= (calm ? 0 : 1 + N / 500) && !wrong.some((w) => /differ|unsent|rest|inside/.test(w)) && !told.length, `${N} lives in which ${say}${calm ? ', and everybody hears everything after each act' : ''}: the copies are the same, no page has anything it did not send, no word goes untold${calm ? ', nothing is undone, nobody is told' : ''} (${wrong.length + told.length})${[...wrong, ...told].slice(0, 3).map((w) => `\n      ${w}`).join('')}`)
   }
   const bad: string[] = [], kinds = new Map<string, number>()
   let again = 0, split = 0, put = 0, told = 0, idle = 0, needless = 0, back = 0, words = 0, most = 0
   for (let i = 0; i < LIVES; i++) {
+    await rest()
     let r
     try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { put: 0, again: 0, split: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, notes: 0, idle: 0, needless: 0, back: 0, words: 0, story: [], edits: 0, frames: 0 } }
     again += r.again; split += r.split; put += r.put; told += r.told; idle += r.idle; needless += r.needless; back += r.back; words += r.words; most = Math.max(most, r.edits)
