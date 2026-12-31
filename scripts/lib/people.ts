@@ -49,6 +49,8 @@ export interface App {
   lines(doc: any): Array<[id: string, text: string]>
   /** what is being typed is an edit now */
   endRun(store: any): void
+  /** the same of an earlier release, for whoever has that (`Person.old`) */
+  old?: { Store: any; Session: any }
   /** a place that goes with words in it is told of by the page: another rig looks at that */
   pageTells: boolean
   /** a sign somebody types by itself is a word, too: each of these once in a life */
@@ -96,8 +98,10 @@ export function browsers(): void {
 }
 
 export class Person {
+  /** has a copy of an earlier release */
+  old = false
   store: any; session: any; name: string; net: Net; away = false; told: any[] = []; gone = new Set<string>(); send: ((f: any) => void) | null = null
-  constructor(net: Net, name: string, file: any) { this.net = net; this.name = name; this.open(file) }
+  constructor(net: Net, name: string, file: any, old = false) { this.net = net; this.name = name; this.old = old && !!app.old; this.open(file) }
   private stood = new Map<string, string[]>()
   /** what their browser keeps */
   kept = new Map<string, string>()
@@ -105,7 +109,8 @@ export class Person {
   me(): this { memory.stood = this.stood; if (g.ownStores) held = this.kept; return this }
   open(file: any): void {
     this.stood = new Map(); this.me()
-    this.store = new app.Store(C(file)); this.session = new app.Session(this.store)
+    const a = this.old ? app.old! : app
+    this.store = new a.Store(C(file)); this.session = new a.Session(this.store)
     this.session.onWordsLost = (l: any[]) => { this.told.push(...l.map((x) => ({ ...x, in: this.kept }))) }
     // a line that came back without letters of theirs: the page tells them what they had written (editor.ts)
     this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: seen(app.wordsOf(m.letters).join(' ')).filter((w) => !find(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }

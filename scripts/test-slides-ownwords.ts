@@ -9,6 +9,7 @@
 // of slides. Everybody writes, deletes, moves and takes back, is away for a while, closes the file and opens it again, here or in
 // another browser; then all are there. The record (lib/people.ts) says of every word, and of every sign typed by itself, who wrote it
 // and who took it out having seen it. A word that is gone otherwise, and whose writer was not told, is a loss.
+// OLD_SLIDES=<root of a checkout of an earlier release>: Bob has that one.
 // --count: only how many words go so, by the place they stood in; it is never red.
 import { browsers, errors, find, lots, Net, pass, Person, Record, SIGNS, soon, swap, words, wordsIn } from './lib/own-deck.ts'
 
@@ -49,7 +50,7 @@ export function life(seed: number, people = 2 + (seed % 3), calm = false): { los
   lots(seed)
   net.relay = !!(seed & 1)
   const first = base(seed)
-  net.people = Array.from({ length: people }, (_, i) => new Person(net, ['Ada', 'Bob', 'Cem', 'Dee'][i], first))
+  net.people = Array.from({ length: people }, (_, i) => new Person(net, ['Ada', 'Bob', 'Cem', 'Dee'][i], first, i === 1))
   net.settle(rnd)
   const act = (p: Person): void => {
     const st = p.me().store, d = p.doc, k = rnd(100), before = wordsIn(d), id = (c: string): string => `${c}${p.name}${++ids}`, undo = k >= 86

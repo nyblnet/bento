@@ -14,8 +14,11 @@ const words = (v: unknown, k = ''): string => (typeof v === 'string' ? (TYPED.ha
 /** a tag is no word, and neither is an entity's name */
 const plain = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/g, '&')
 
+/** another tree's slides, for one of the people: OLD_SLIDES=<root of a checkout of an earlier release> */
+const from = process.env.OLD_SLIDES, old = from ? { Store: (await import(`${from}/slides/src/store.ts`) as any).Store, Session: (await import(`${from}/slides/src/sync/session.ts`) as any).SyncSession } : undefined
+
 use({
-  Store, Session: SyncSession,
+  Store, Session: SyncSession, old,
   wordsOf: (l) => { const out: string[] = []; let now = ''; for (const k of l) { if (k.mine) now += k.t; else if (now) { out.push(now); now = '' } } if (now) out.push(now); return out },
   nodes: (doc) => new Map([...doc.slides.flatMap((s: any) => [...s.elements.map((e: any) => [e.id, plain(words(e))]), [s.id, words({ ...s, elements: 0 })]]), ['deck', String(doc.title ?? '')]] as Array<[string, string]>),
   says: (doc) => [{ title: doc.title }, ...doc.slides.flatMap(({ elements, ...head }: any) => [head, ...elements])],
