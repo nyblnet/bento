@@ -56,7 +56,7 @@ import { showChangesSince } from './cellhistoryui.ts'
 // The alternative was a third module for one banner, or a hook wired through
 // main.ts that a future edit could quietly forget to pass, which would put the
 // two restore paths straight back into disagreeing about reversibility.
-import { offerUndoRestore, restoredWorkbook } from './recovery.ts'
+import { offerUndoRestore, restoredWorkbook, versionForAll } from './recovery.ts'
 import { stampFits } from './sheetfilter.ts'
 import { withUsedWords } from './words.ts'
 import { t } from './i18n.ts'
@@ -335,6 +335,11 @@ export function openAbout(hooks: AboutHooks): void {
 // Opened from the Save ▾ menu (saveui.ts), where slides keeps the same three
 // commands. Each is its own small dialog rather than a section of About.
 
+/** Is this workbook shared? Then other content is put in as edits, for everybody (recovery.ts `versionForAll`): in its place nobody else would hear of it. */
+/** …or was it once? Those who have it get what is done here when it is live again. */
+const others = (hooks: AboutHooks): boolean => live(hooks.store.doc) || !!hooks.sync?.onceShared
+const live = (doc: DashDoc): boolean => { const c = (doc as { collab?: { on?: boolean } }).collab; return !!c && c.on !== false }
+
 /** The local timeline: restore an earlier auto-saved version. */
 export function openVersionHistory(hooks: AboutHooks): void {
   const { store } = hooks
@@ -345,6 +350,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
   versions.className = 'dx-about-vers'
   card.append(versions)
   card.append(note(t('Versions are kept in this browser only — never in the file, never online. Restoring replaces the whole workbook, and offers one undo.')))
+  if (live(store.doc)) card.append(note(t('This workbook is shared: the others get this too.')))
   const whose = store.doc.docId
   void listVersions(whose).then((list) => {
     if (!list.length) {
@@ -375,6 +381,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
         // Held BEFORE the swap: `replaceDoc` empties both undo stacks, so this
         // object is the only route back to the workbook on screen right now.
         const before = store.doc
+        if (others(hooks) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, restored, t('Restored the version from {when}.', { when: stamp }), snap.at); return }
         if (!replaceWorkbook(hooks, restored)) {
           alert(t('That version has no table sheet to show.'))
           return
@@ -438,7 +445,7 @@ export function openReplaceJson(hooks: AboutHooks): void {
   card.append(ta)
   // SAY WHAT IT KEEPS: the paste replaces the content and not the room.
   if ((store.doc as { collab?: { on?: boolean } }).collab?.on) {
-    card.append(note(t('Sharing stays with this workbook: the pasted JSON replaces the content, not the live session or its keys.')))
+    card.append(note(t('Sharing stays with this workbook: the pasted JSON replaces the content, not the live session or its keys.')), note(t('This workbook is shared: the others get this too.')))
   }
   if (store.readOnly) card.append(note(t('This workbook is open read-only.')))
   const go = d.button(t('Replace workbook'), () => {
@@ -458,7 +465,7 @@ export function openReplaceJson(hooks: AboutHooks): void {
     }
     // Undo does NOT reach across this. Store.replaceDoc empties both stacks,
     // so unlike slides there is no ⌘Z back — say so before, not after.
-    if (!confirm(t('Replace this workbook with the pasted JSON? This cannot be undone.'))) return
+    if (!others(hooks) && !confirm(t('Replace this workbook with the pasted JSON? This cannot be undone.'))) return
     // THE ROOM BELONGS TO THIS FILE, NOT TO THE PASTED TEXT. Content is
     // replaced; the collaboration credentials are this workbook's and stay.
     //
@@ -480,6 +487,8 @@ export function openReplaceJson(hooks: AboutHooks): void {
     const merged = keep === undefined
       ? res.doc
       : { ...res.doc, collab: keep } as DashDoc
+    // (everybody gets it, as edits, and one click takes it back)
+    if (others(hooks) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, { ...merged, docId: store.doc.docId }, t('Replaced the content of this workbook.'), null); return }
     if (!replaceWorkbook(hooks, merged)) {
       outNote.textContent = t('That workbook has no table sheet to show.')
       return

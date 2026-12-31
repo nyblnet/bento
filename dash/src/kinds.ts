@@ -14,9 +14,11 @@
 
 import type { Column, ColumnKind, ColumnType, DashDoc, RollupAgg, TableSheet } from './model.ts'
 import { KIND_BASE } from './model.ts'
+import { optionsIn } from './import.ts'
+export { optionsIn }
 import { readCell, type Patch, type Store } from './store.ts'
 import type { Vec } from './formula.ts'
-import { derivedVectors, labelIndex, materialize, linkRids, linkTarget, ridAt, ridsFromText, ridsIn, rowLabel, rowOf, setManyLinkPatches } from './links.ts'
+import { derivedVectors, linkCells, materialize, linkRids, linkTarget, namesOf, readsNames, ridAt, ridsIn, rowOf, setManyLinkPatches } from './links.ts'
 
 /** The kinds the header menu offers, in menu order. `attachment` waits for its
  *  asset picker, so it is read and kept, never offered. */
@@ -105,18 +107,6 @@ export function safeHref(kind: unknown, v: unknown): string | null {
 
 // ---------------------------------------------------------------- multi
 
-/** A multi-select cell as its options — tolerant of a lone string and of junk. */
-export function optionsIn(v: unknown): string[] {
-  const list = Array.isArray(v) ? v : typeof v === 'string' && v.trim() !== '' ? v.split(',') : []
-  const out: string[] = []
-  for (const x of list) {
-    if (typeof x !== 'string' && typeof x !== 'number') continue
-    const s = String(x).trim()
-    if (s && !out.includes(s)) out.push(s)
-  }
-  return out
-}
-
 /** Which of the FIXED palette's slots an option wears — its index in the
  *  column's options. Never a colour from the document. */
 export function optionSlot(col: Pick<Column, 'options'>, opt: string): number {
@@ -198,8 +188,7 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
   if (col.kind === 'link' && kind !== 'link') {
     const target = col.inverseOf ? tableOf(doc, col.inverseOf.table) : tableOf(doc, col.to)
     if (!col.inverseOf) {
-      const names = linkRids(doc, t, col).map((list) =>
-        target ? list.map((rid) => rowLabel(target, rid)).filter(Boolean).join(', ') || null : null)
+      const names = linkCells(doc, t, col).map((c) => c.text ?? (target ? namesOf(target, c.rids) || null : null))
       if (t.data[col.id] && n) out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: names })
       current = names
       for (const m of mirrorsOf(doc, t, col.id)) out.push({ op: 'removeColumn', sheet: m.sheet.id, col: m.col.id })
@@ -212,39 +201,38 @@ export function kindPatches(doc: DashDoc, t: TableSheet, col: Column, kind: Colu
     current = joined
   }
 
+  // …and both leave text. Where a colleague gave the column a type of numbers at the same moment it was made links, that type
+  // would stand over texts, and a sum would leave them out: it becomes text with them, in this step.
+  let type = col.type
+  if (current && type !== 'text' && type !== 'enum') { type = 'text'; out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type } }) }
+
   // 2. clear what a derived kind would hide (nothing to clear on an inverse)
   const nextDerived = isDerivedKind(kind)
-  if (nextDerived && t.data[col.id] && n) {
+  // (one that is one already keeps none: cleared again, that was an edit of every cell, newer than what an undo of the first gives back)
+  if (nextDerived && t.data[col.id] && n && !(isDerivedKind(col.kind) && values().every((v) => v === null))) {
     out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: Array(n).fill(null) })
     current = Array(n).fill(null)
   }
 
   // 3. the base type
-  const base: ColumnType = kind ? KIND_BASE[kind] : col.type
-  if (base !== col.type) out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type: base } })
+  const base: ColumnType = kind ? KIND_BASE[kind] : type
+  if (base !== type) out.push({ op: 'setColumn', sheet: t.id, col: col.id, patch: { type: base } })
 
   // 4. convert values into the new shape
   const now = current ?? values()
   if (kind === 'link' && col.kind !== 'link') {
     const target = tableOf(doc, opts.to)
     if (target) {
-      const byName = new Map<string, number>()
-      for (const rid of allRids(target)) {
-        const name = rowLabel(target, rid).trim().toLowerCase()
-        if (name && !byName.has(name)) byName.set(name, rid)
-      }
-      const linked = now.map((v) => {
-        if (v == null || v === '') return null
-        const found = String(v).split(',').map((p) => byName.get(p.trim().toLowerCase())).filter((x): x is number => x !== undefined)
-        return found.length ? ridsIn(found) : null
-      })
+      // (what is no record's name, or more than one's, stays the text it is: links.ts `readsNames`)
+      const read = readsNames(target)
+      const linked = now.map((v) => (v == null || v === '' ? null : read(String(v)) ?? String(v)))
       if (t.data[col.id] && n) out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: linked })
     }
   }
   let options: string[] | undefined
   if (kind === 'multi') {
     options = Array.isArray(col.options) ? col.options.filter((o) => typeof o === 'string') : []
-    const split = now.map((v) => { const o = optionsIn(v); for (const x of o) if (!options!.includes(x)) options!.push(x); return o.length ? o : null })
+    const split = now.map((v) => { const o = optionsIn(typeof v === 'number' || typeof v === 'boolean' ? String(v) : v); for (const x of o) if (!options!.includes(x)) options!.push(x); return o.length ? o : null })
     if (t.data[col.id] && n && col.kind !== 'multi') out.push({ op: 'setCells', sheet: t.id, col: col.id, rids, v: split })
   }
 
@@ -312,7 +300,7 @@ export function ratingClick(current: number, i: number): number | null {
  * A list that changes a column's kind (kindPatches) is that change's own
  * conversion and passes untouched. `onDropped` hears about refused writes.
  */
-export function gateKindWrites(doc: DashDoc, patches: Patch[], onDropped?: (n: number) => void): Patch[] {
+export function gateKindWrites(doc: DashDoc, patches: Patch[], onDropped?: (n: number) => void, told?: { text?: (n: number) => void; out?: (n: number) => void; held?: (n: number) => void }): Patch[] {
   const rekinded = new Set<string>()
   for (const p of patches) {
     if (p.op === 'setColumn' && 'kind' in (p.patch as object)) rekinded.add(`${p.sheet}\u001f${p.col}`)
@@ -332,14 +320,22 @@ export function gateKindWrites(doc: DashDoc, patches: Patch[], onDropped?: (n: n
     if (k === 'link') {
       const target = linkTarget(doc, t, col)
       if (!target) { dropped += p.rids.length; continue }
-      let index: Map<string, number> | undefined
+      let read: ((text: string) => number[] | null) | undefined, texts = 0
       const exists = (r: number): boolean => rowOf(target, r) >= 0
       const nexts = p.v.map((v) => {
         if (v == null || v === '') return []
-        if (typeof v === 'string') return ridsFromText(target, v, index ??= labelIndex(target))
+        if (typeof v === 'string') {
+          const l = v.trim() ? (read ??= readsNames(target))(v) : []
+          if (l) return l
+          texts++
+          return col.inverseOf ? null : v
+        }
         return ridsIn(v).filter(exists)
       })
-      out.push(...setManyLinkPatches(doc, t, col, p.rids, nexts))
+      // (the other side of a link holds nothing of its own: a text has no place there, and the cell is left as it is)
+      const on = nexts.flatMap((v, i) => (v === null ? [] : [i]))
+      if (on.length) out.push(...setManyLinkPatches(doc, t, col, on.map((i) => p.rids[i]), on.map((i) => nexts[i]), told?.held))
+      if (texts) (col.inverseOf ? told?.out : told?.text)?.(texts)
       continue
     }
     let v: unknown[] = p.v

@@ -338,8 +338,8 @@ async function buildXlsx(opts: {
   const bytes = await buildXlsx({ shared: ['N', 'n/a'], sheets: [{ name: 'N', xml: sheetXml(rows.join('')) }] })
   const r = await importXlsx(bytes, {})
   ok(r.sheets[0].columns[0].type === 'number', 'a column that is 95% numbers is a number column')
-  ok(r.sheets[0].columns[0].failed === 1 && r.findings.some((f) => f.code === 'coerce-failed'),
-    'and the one value that would not coerce is COUNTED and reported, never hidden')
+  ok(readCell(r.sheets[0].data.n, 19) === 'n/a' && r.findings.some((f) => f.code === 'coerce-failed'),
+    'and the one value that would not coerce is there as the text it is, and reported')
 }
 
 // --- findings do not become a wall

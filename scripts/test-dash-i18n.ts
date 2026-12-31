@@ -171,6 +171,7 @@ function checkPackedSet(): { ok: boolean; msg: string } {
  */
 const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' | 'items' | 'tuple1' | 'labels' }> = [
   { arg: 'TYPE_LABEL[tp]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  { arg: 'TYPE_LABEL[x.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   { arg: 'AGG_LABEL[v.fn] ?? String(v.fn)', file: 'pivot.ts', name: 'AGG_LABEL', pick: 'values' },
   // The Total picker and the totals menu name each aggregate in words (Sum,
   // Average…); the footer cell labels its number with the short form.
@@ -182,11 +183,9 @@ const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' 
   { arg: 'VIZ_TITLE[scene.kind]', file: 'viz3d.ts', name: 'VIZ_TITLE', pick: 'values' },
   { arg: 'VIZ_KIND_LABEL[viz.kind]', file: 'viz3d.ts', name: 'VIZ_KIND_LABEL', pick: 'values' },
   // Import findings name the type a value could not be read as.
-  { arg: 'TYPE_LABEL[inf.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   // …and a table that keeps its texts, the type they were not read as.
   { arg: 'TYPE_LABEL[nextType]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   { arg: 'TYPE_LABEL[was]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
-  { arg: 'TYPE_LABEL[plan.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   // Why an imported workbook's defined name was refused.
   { arg: 'NAME_REFUSED[problem]', file: 'xlsx.ts', name: 'NAME_REFUSED', pick: 'values' },
   { arg: 'SECTION_TITLE[section]', file: 'help.ts', name: 'SECTION_TITLE', pick: 'values' },

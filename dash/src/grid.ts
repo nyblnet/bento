@@ -60,7 +60,7 @@ import {
   cellKey, isFormula, spillExtent, translateCellFormula,
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
-import { classifyFormat, coerceInput, datasetEntered, enteredForm, isTextFormat, DATE_PATTERN } from './cellprops.ts'
+import { classifyFormat, coerceInput, datasetEntered, enteredForm, isTextFormat, tooLong, DATE_PATTERN } from './cellprops.ts'
 export { datasetEntered } from './cellprops.ts'
 import { slashDay, typedDay, type DayOrder } from './typeddays.ts'
 import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
@@ -406,14 +406,15 @@ const isNumericType = (ty: string): boolean => ty === 'number' || ty === 'money'
 
 /**
  * Why a stored value does not belong in its numeric column, or null.
- * A string that is not blank and not a number is the case: it will be skipped
- * by every aggregate and turn any formula that reads it into #VALUE!, and
- * until this was marked, nothing on screen said so.
+ * A string that is not blank is the case: it will be skipped by every
+ * aggregate, and one that is no number turns any formula that reads it into
+ * #VALUE!. Until this was marked, nothing on screen said so. (`2` as text too:
+ * it looks like a number, and the sum below it is without it.)
  */
 export function mistypedWhy(c: Column, v: unknown): string | null {
   if (!isNumericType(c.type) || c.formula) return null
-  if (typeof v !== 'string' || v.trim() === '') return null
-  if (Number.isFinite(Number(v))) return null
+  if (typeof v !== 'string' || v.trim() === '' || c.kind === 'link' || c.kind === 'multi') return null
+  if (Number.isFinite(Number(v)) && !tooLong(v)) return t('Text here, so a sum leaves it out. Type it again to make it a number.')
   return t('Not a number — left out of totals, and a formula that reads it gives #VALUE!')
 }
 
@@ -2012,9 +2013,9 @@ export class Grid {
    * How many stored values in a numeric column are not numbers — a cache,
    * cleared on every `doc` event, because the header is repainted on every
    * scroll and a full-column scan per scroll is the wrong cost model.
-   * `Column.failed` is the import-time count of values that were BLANKED and
-   * whose originals live in the import step; this is the live count of values
-   * that are still there and still not numbers. The badge shows their sum.
+   * `Column.failed` is the count that an import took: of texts among days or yes and
+   * no, and in a file from before 0.3.0 of what came in blank; this is the live count
+   * of values that are there and are not numbers. The badge shows their sum.
    */
   private mistyped = new Map<string, number>()
   private mistypedCount(c: Column): number {
@@ -6871,6 +6872,7 @@ export function coerceForColumn(text: string, type: ColumnType): unknown {
   const s = text.trim()
   if (s === '') return null
   if (type === 'number' || type === 'money' || type === 'percent') {
+    if (tooLong(s)) return s
     // import.ts's reader, as the spreadsheet kind uses: `£1,234.50`, `(5)`,
     // and `12,5 %` to a German reader all mean what they say, and text that is
     // not a whole number (`12abc`) is kept rather than read as its digits.

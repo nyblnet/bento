@@ -118,8 +118,10 @@ const saveMenu = async (p, name) => {
 // (a window behind another draws no frames in Chrome, and a click waits for them)
 const share = async (p, act) => { await p.bringToFront(); await p.locator('[data-act="share"]').click(); await p.locator(`[data-share="${act}"]`).click() }
 
+/** A workbook whose sharing was stopped has the state in its file, so that what is done meanwhile can reach the others later, and no edits (docs/dash-collab.md §6.5c). One that nobody shared has nothing. */
+const STATE = 'its file carries the state and no edits', stateOnly = (f) => docIn(f).collab.on === false && docIn(f).collab.sync?.v === 8 && docIn(f).collab.sync.log === undefined
 /** Made → edited → saved → reopened → edited → saved → reopened. */
-async function staysHome(name, p) {
+async function staysHome(name, p, stopped = false) {
   let n = (await sockets(p)).length
   await edit(p, 'one')
   const first = await save(p)
@@ -140,7 +142,7 @@ async function staysHome(name, p) {
   said.push(await word(r), await status(r))
   nothing.push(await claims(r))
   const on = [docIn(first).collab?.on, docIn(second).collab?.on]
-  ok([first, second].every((f) => docIn(f).collab?.sync === undefined), `${name}: its file carries no sync state`)
+  ok([first, second].every((f) => (stopped ? stateOnly(f) : docIn(f).collab?.sync === undefined)), `${name}: ${stopped ? STATE : 'its file carries no sync state'}`)
   await r.context().close()
   ok(n === 0 && on.every((x) => x !== true), `${name}: no socket through two saves and two reopens (${n} opened, saved with on: ${on.join(', ')})`)
   ok(said[0] === 'Share' && said[2] === 'Share' && /Not live/.test(said[1]) && /Not live/.test(said[3]), `  and it says so, after saving and after reopening (${said.join(' | ')})`)
@@ -228,14 +230,14 @@ try {
       await joins('  and the copy joins it on opening', copy, room)
       ok(await p.evaluate(() => !document.querySelector('.dx-dirty').hidden), '  this file is marked unsaved: it has to learn it is shared')
       const stamped = docIn(copy).collab.sync
-      ok(act === 'invite' ? stamped?.v === 6 && stamped.log === undefined : stamped === undefined, act === 'invite' ? '  the copy carries the sync state, so it can be edited away and come back' : '  the copy carries no sync state')
+      ok(act === 'invite' ? stamped?.v === 8 && stamped.log === undefined : stamped === undefined, act === 'invite' ? '  the copy carries the sync state, so it can be edited away and come back' : '  the copy carries no sync state')
       {
         await edit(p, 'kept'); await p.waitForTimeout(200)
         const own = docIn(await save(p)), api = docIn(await p.evaluate(() => window.bento.serialize()))
-        ok(own.collab.sync?.v === 6 && JSON.stringify(own.collab.sync) === JSON.stringify(api.collab.sync), '  this file carries it once saved, the same however it is written')
+        ok(own.collab.sync?.v === 8 && JSON.stringify(own.collab.sync) === JSON.stringify(api.collab.sync), '  this file carries it once saved, the same however it is written')
         ok(!(await p.evaluate(() => 'sync' in window.bento.doc.collab)), '  and the open workbook does not')
         ok(docIn(await saveMenu(p, 'Save as template…')).collab === undefined, '  a template made from it carries nothing')
-        ok(docIn(await saveMenu(p, 'Save a copy…')).collab.sync?.v === 6, '  “Save a copy…” writes what a save does')
+        ok(docIn(await saveMenu(p, 'Save a copy…')).collab.sync?.v === 8, '  “Save a copy…” writes what a save does')
       }
       await joins('  and once saved it joins too', await save(p), room)
       await p.context().close()
@@ -568,9 +570,9 @@ async function staysHomeAfterStop(p) {
   await edit(p, 'after stopping')
   await p.waitForTimeout(200)
   ok((await sockets(p)).length === before && (await word(p)) === 'Share', 'after “Stop sharing”, saving and editing open nothing new')
-  ok(docIn(saved).collab.sync === undefined, 'and the file carries no sync state')
+  ok(stateOnly(saved), `and ${STATE}`)
   await p.context().close()
-  await staysHome('  the stopped file', await open(file(saved)))
+  await staysHome('  the stopped file', await open(file(saved)), true)
 }
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ') || 'none'})`)
 console.log(`\n${checks - failures}/${checks} checks passed`)

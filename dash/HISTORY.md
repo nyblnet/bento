@@ -10,6 +10,17 @@ is in [CHANGELOG.md](CHANGELOG.md).
 
 The version that came out of watching somebody use 0.2.0.
 
+- **What people do at the same moment, or while somebody is away, ends the same for everybody in more cases.** A table that
+  was deleted and brought back could have its columns in another order for who had been away, or lack
+  something typed into it. When two people each deleted one of the last two tabs, copies could show
+  different ones. A row put in beside one that had been deleted and brought back could stand elsewhere for the others.
+  Numbers, checkboxes and percents could stand as text in a column whose type somebody had changed and changed back, and were in no sum.
+  Columns of ✓ and ✗ made checkboxes had them all unchecked. A link that somebody edited while a colleague made its column plain
+  could stand there as row numbers, and text written the other way round was not to be seen. When a column becomes one of
+  dates, it says how many times of day were left out. Names pasted into a link column that are no record's, or two
+  records', are kept and shown, and it says in how many cells; they were dropped, or the first one was taken.
+  An undo after a cut and paste could write the old place into a formula. Versions before
+  this one are in no room with it; their files open.
 - **Find looks in spreadsheets too.** Ctrl+F finds in cells, in the answers of formulas and
   in the tables on the sheet, on this sheet or on all of them, as it shows or in the
   formulas. It goes on from where the cursor is; F3 and Ctrl+G go to the next one. What a

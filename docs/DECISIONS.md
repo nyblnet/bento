@@ -25465,3 +25465,191 @@ The pages of `site-src/` are in main and not on bento.page (maintainer, 2026-12-
 - **A release of slides before that day** therefore leaves the help, the converter and `/llms.txt` as they are published now.
 
 Guarded by rows in `scripts/test-site.mjs`, `scripts/test-publish-gate.mjs` and `scripts/test-release-channel.mjs` (each app, held and out).
+
+## 2026-12-28 — dash: sync version 7, and what a window takes along when it rebuilds itself
+
+- **A window that takes over the room's state keeps, of a sheet that is deleted there, all it knew of it.** What is deleted is in no state
+  that leaves a window, so the window has it from itself alone. It forgot where a dataset's columns stand, which rows and columns in it
+  are deleted, which values are still to be asked for, edits that wait for a column, and the notes of a cut and paste. A table with its
+  columns moved, deleted by one person while another was away, and brought back with an undo, then could have its columns in
+  another order for that other person, and an edit that had come before its column was lost.
+  **The rule: `KINDS` names every kind of state,** and `withoutSheets` and `succeed` go by it. A new kind does not compile until it is named
+  there; one that is not kept by node needs its lines in both.
+- **An edit that waits for a row or column of a spreadsheet** goes from files and the room's state with its sheet, like the rest of it. Edits of
+  several sheets may wait for one row: each goes or stays by itself. So do
+  the notes of how old a dataset's values are: they name its columns.
+- **The last sheets, each deleted by somebody else:** the one deleted last stays, as before, and a window that has only another one asks for
+  it, and for every other one that was deleted later than its own. It used to show its own for good.
+- **A row that is put in overrides older values only in the columns that it names,** also when a state is merged. The merge noted the stamp
+  of such a value and stopped asking for it, without writing it.
+- **A row's key has the row's number in it,** when it is put in by itself. Two that one person put in at one spot, the first deleted in
+  between, had the same key, and a row put in between them later stood elsewhere for everybody else. Many rows at once take a gap
+  that no row has used.
+- **The age of a value in a dataset** is the newest of its own edits and of every insert of its row that named its column. A row that is
+  put back is inserted again, and an insert that does not name a column takes nothing from it, neither the value nor its age. The age
+  is the same for every copy, whether it heard of the edits or of a state, in whatever order and however often; a value that is not
+  there has none, and is asked for by the age that is known, which whoever has it knows too.
+  Kept is the newest insert of a row, and a register for each column that only another one named (`bornAgain`, `bornApart`), so a row
+  that was put in once costs nothing. The lack of this rule was mended in three places before it was written down.
+- **The note of an age and the value go together.** At equal age a value beats a missing one, and what stands in place of a missing value is
+  not kept as that value. The rigs look at it in every copy after every step (`scripts/lib/dash-ages.ts`).
+- **A value is what it was in the column it was written into.** When somebody made a column text and took that back while another
+  window wrote its values down again, they stood as text in a column of numbers, a whole column of them, and every sum was
+  without them. The same went for every type with a stored form of its own: `'true'` among checkboxes, `'0.12'` among percents, `'9.99'`
+  among prices; and the other way round for a number in a column that is text by now. (A date is kept as its text.) So every
+  value is read by the type that its column has when it arrives (`readVal`). One that a column of its own type would itself read as something else, as
+  `001` that somebody typed among numbers, says of what type its column was (`in`) and stays as it is in one of that type. (By the
+  insert of the column it does not work: one that is deleted and brought back is another insert and the same type.)
+  **A value travels as one record** (`Val`, `dash/src/sync/value.ts`): what was typed, the edit that wrote it, and the note of its column's
+  type or of its records' names. Parked, in an edit that is early, in an answer, undone, from a file, merged: five places read values
+  each by a rule of its own, and three of them had left the note behind. Sync has one place that reads (`readsAs`), one that
+  writes into the document (`putVals`, `valShown`), and a record is made only where its note is known;
+  `scripts/test-dash-one-value.ts` reads the source for that.
+  **The type of a column and what stands in it agree after every act.** In a column of numbers there are numbers, or texts that no number
+  can be read from; a text like `2` only where somebody wrote it so or a file had it, and then it is marked, as a sum leaves it out.
+  No choice in a menu, no undo and no edit of anybody else makes one (`test-dash-alone.ts`, after every act; `test-dash-conversions.ts`).
+  So links or choices taken off a column that a colleague made money meanwhile leave a column of text, and the message says so.
+  An undo writes the values first and the type after them: a type counts from its own turn in the step, not from its start.
+  **That all copies agree is not enough.** A column of links made one of choices was emptied, on every copy, by its author too: the note
+  was made from the kind before the step and the values were those after it. The rigs with several people ask for agreement; so
+  `scripts/test-dash-alone.ts` does the same acts with sync and without, and what a store without sync shows is the measure.
+  **One function reads,** `readValue` in `import.ts`: the change of a column's type and sync both go through it, and what a type keeps
+  comes back from its own text as it was. Sync has one value and not the column to go by (`readBack`), so what could be two things
+  (1/2/2024, `1,234`) stays the text it is, as does what cannot be read.
+  **What was typed is kept beside what it was read as** (`asTyped`), until the cell is written again: `1,200.5`, in a column that was one of
+  numbers for a moment, came back as `1200.5` where that had been heard, and as typed elsewhere. An undo of an edit from before
+  somebody else's change of type writes the value as the column holds it now.
+  A column of text may still hold real numbers, and a text typed into a column of numbers stays one, until the type is changed.
+  **A type or a storage that comes from elsewhere has the whole column read again** (`readAgain`), once everything is in: when two people change the
+  type of one column at once, and one of them changes no value by it, the type was of the one and the values of the other. **A
+  dictionary holds nothing but text:** a column that is given a list or a number leaves it, in the store, for everybody alike.
+- **Kinds of columns** change by another way than types (`kindPatches`), and two of them have a stored form of their own. Lists of choices are read
+  everywhere, whatever the column is by now. **A link holds row numbers,** which say nothing once the column is no link: written while a
+  colleague made the column plain, they stood there as `3, 2`. So an edit of a link's cell carries what the records are called, as its author
+  saw them (`names`), and that is what stands in a column that is no link; the numbers count as long as it is one, whatever the records are
+  called by then. The names go by the number of the record, and not as a list beside the values: an edit that was cut down to some of its rows had
+  a list of another length, and was refused by everybody, with the whole state it was in. **A record that was ever deleted has no name,** for
+  everybody and for good (its mark in `tombs` never goes), as a link shows nothing in its place: so it does not matter who heard what first, and
+  no file has to say it. What the change of the column itself wrote as text is text, and stays. **Text in a link column** is looked up each time it is shown (`linkCells`): is
+  one of the names no record's, or two records', it is shown as the text it is and links to nothing. Before, the cell looked empty. A
+  paste into a link and a text column made a link go by the same function (`readsNames`): they dropped such names, and took the first of
+  two. How many cells keep their text is said. The other side of a link holds nothing itself: there such a cell is left as it was, and a
+  link from there to a cell with such a text is not made; both are said.
+- **One bad edit does not cost a state.** In the edits that wait, the ones not delivered, parked values and what was typed, what is not valid is left out by
+  itself, counted (`bento.leftOut`) and said in the console (`readState`). What says how the document hangs together is taken whole or not at all, as
+  before. And no window sends what its own check would refuse: the random lives look at every edit, state and file as it leaves.
+- **An undo says the type that the column has at the end of the step** with the values it writes first (`ends`). `31/12/2024`, typed into a column of dates,
+  stays as it is written; after such an undo it was `2024-12-31` for the others and not for whoever undid it. (Numbers cannot get there by typing.)
+- **An undo that throws** before it has written anything is said, with the reason, and stays on the list (`Store.invert`).
+- **A column made one of dates** says how many times of day it left out, and so does an import.
+- **A deleted tab keeps its place** in a window that takes over a state which has never heard of it.
+- **An edit that waits for a column** is made when a state brings the column, as one that waits for a row was.
+- **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of
+  versions 3 to 6 are read. One that a version 6 build saved in such a condition keeps the order that it has.
+- **The random lives have links, lists and every type of column** from seed 10,000,000 on; the ones before it are the lives they were.
+- **The random lives end with everything deleted shown again,** and compare once more; they compare where columns stand; and of the two
+  stamps that a copy may know of a value it has not got they take the newer (the copies agreed; the comparison took the older).
+  A sheet that nobody may have whole is compared by what it shows. `--shrink` cuts a life that ends apart down to the steps it needs.
+- Spaces and slides have no such step (tried with a page and a slide): the kernel merges a state into what is there, and its states
+  keep the positions of what is deleted.
+
+Guarded by `scripts/test-dash-sync-apart.ts` and `scripts/test-dash-value-age.ts`, which counts every short sequence of what two people
+can do to one row.
+
+## 2026-12-29 — dash: the type of a value is said once, by the step that writes it
+
+- **Said at the first writing, and never made up again.** The first edits of an undo of a type are of the type that it takes back, so they
+  say none. What is sent again for a colleague goes out as it was first written (a typed `1,200.5` went out as `1200.5`).
+- **A correction is not taken over in a row that was put in again since,** also when a state brings its column.
+- **Three rules after every act in the rigs:** no stamp without its value, for corrections too; no edit that says a type nobody typed
+  against; nothing sent again that is not as it was written. The count runs with both orders of the names and of the clocks.
+- Still sync version 7: no dash with it has been published.
+
+## 2026-12-29 — dash: a number that a change of type made a text is the number again
+
+- **Decided where it is read, and no more by the order of the edits.** Six times in three days another order of two people's changes and undos of a type
+  left `"2"` among numbers, in no sum. A change of type writes one spelling (`wordOf`), and that spelling is the value wherever the column is one of numbers
+  or checkboxes (`asWritten`, `dash/src/sync/value.ts`).
+- **The same for everybody and from the beginning:** on opening, in what the store writes, by an edit, by a state. A sum does not change because somebody joins.
+- **In a step it is an edit of its own** (`withNumbers`, `dash/src/store.ts`), by how the column is at the end of the step: undone with it and heard by everybody. For half a day each
+  patch did it unseen, and two copies differed after an undo and a redo, twice in different ways.
+- **Price:** a `"2"` that a file has as a text among numbers is the number 2. What is meant as text stands in a column of text, or has another spelling (`007`).
+- **Not done:** sending every change of a guessed type with all its values (1.4 MB for 100,000 rows instead of 0.2 KB, and no better).
+- The mends of the order before stay (`turnsLater`): a typed `1,200.5` is known only by its note.
+
+Guarded by `scripts/test-dash-number-texts.ts` and `scripts/test-dash-short-steps.ts` (6,000 random short sequences on one column, 60,000 a minute by hand); the count and the random lives (from seed 180,000,000) have types that dash guessed.
+
+## 2026-12-29 — dash: no way in empties a cell that holds something
+
+- **What is no number in a column of numbers comes in as the text it is** (`coerceKept`, `dash/src/import.ts`), and is marked at its cell: from an .xlsx, a .csv,
+  a range made a dataset, a split and a paste. It came in blank, with a count in the list after the import. The same among days and among yes and no.
+- **Digits that begin with a nought (`02134`, `007`) are a code and no number** (`guessColumn`). In a .csv and in a split, one of them makes its column one of text,
+  and the list after the import says so: Excel reads 2134, and the nought is gone for good. In a range and in an .xlsx each cell says itself what it is.
+  Typed or pasted into a column that is one of numbers already, `007` is 7, as before.
+- **So are digits that a number cannot hold,** imported, typed or pasted, in a dataset and in a cell (`123456789012345678` came in as `123456789012345680`; in a formula they are a number), and **a plus with seven digits or more** (`+41446333830` lost its plus).
+- **Two digits are a year as in Excel:** 00 to 29 of this century, 30 to 99 of the last; typed, pasted and imported by one function (`fullYear`). 31/12/99 came in as 2099.
+- **A pasted day that can be two stays the text it is,** and it is said; it was taken as day and month (31/12/2024 became `2024-31-12`, no day at all).
+- **An error value (`#N/A`) comes in as its text.** It still has no say in the type of the column.
+- **As before:** pasting the *values* of cells whose formula fails gives blanks, and says how many; the cells it was copied from are still there.
+
+Guarded by `scripts/test-dash-nothing-blank.ts`.
+
+## 2026-12-29 — dash: what was typed last stands
+
+- **A change that only says how something is read writes nothing.** A type, links, choices go out as that word. They went out as every value of the column, newer than what a colleague
+  typed there meanwhile, and that was gone: 642 of 1,600 random lives with all types lost something typed, 2 do now (docs/dash-release.md).
+- **Three rules that any app here can use.** (1) A value that is derived from another gets a stamp JUST AFTER that one: it needs a stamp that sorts after one and before every other, here
+  the lamport of the first and, as actor, `first!when.who` (`!` sorts before every letter and digit that an actor's name has). (2) An undo is as old as what it puts back, and says which value it takes back. Every copy
+  then reads what stands without that, whoever is still there. (3) What I typed and an older state has covered, I write again: only mine, only into what is there by now, only over what had not heard
+  of it, never over what another person typed. It comes to rest after as many rounds as there are people.
+- **Not "only once per value".** A value may be covered twice.
+- **Two ways stand side by side in 0.3.0.** The new one (stamps that say how old a value is, `back`, `mine`) carries what is typed in datasets, types, kinds and rows. The old one (`returned`,
+  `gave`, `handBack`: whoever put something back writes again what came late) still carries columns and datasets that are put back, corrections, looks and notes. Taking out the old one is the
+  first thing after 0.3.0: what is put back would have to stop counting as new, in about thirty places. Where the two spoke of one value they once answered each other without end; the age of a value in a row that was put back is its own now.
+- **A delete stands against a type given meanwhile.** Whoever gave it is told.
+- **A notice lasts until it is seen,** and is given however long ago the value was typed, if the one who deleted had not heard of it.
+- **Two write in one place unheard of each other:** the rule for which value stands asks no clock and stays; the one whose value does not stand is told, once for all cells, and can put it back. An edit says whose value it took
+  the place of (`saw`), so that nobody is told of what was done on purpose. An answer to a question for a value says how old the value is, so that one that was taken back is no answer.
+- **An undo is remembered as one thing,** never cell by cell with a limit of cells: copies that forget others first stay different.
+- **Tried and taken out:** a stamp just after the old one for the values of a row that is put back. Where a column is put back at the same moment it is newer than all of them, and the cells were blank.
+- **The limit for a sync state in a file is 16 MB** (it was 2 MB), and what many rows have in common is said once there (`rows`, docs/dash-collab.md §6.6). A copy whose file goes without its state cannot take part
+  as before, so that must stay rare; the edits that nobody else has go into the file in any case.
+- Sync version 8: no dash has been published.
+
+Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives.
+
+## 2026-12-30 — dash: an earlier version is put back for everybody
+
+- **In a shared workbook, "Version history…" and "Replace from JSON…" are edits** (`versionForAll`, `dash/src/recovery.ts`), and so is taking them back. They replaced the content of one window, and nobody
+  else heard of it: two people went on in two workbooks. A workbook that is not shared is replaced as before.
+- **What whoever does it had heard of is taken back; what they had not heard of stands, or its writer is told.** The dialog says before the click that the others get it, and each of them is told once who did it (`ver` on the first edit, additive, decides nothing).
+- **Where edits cannot say a version, nothing is changed,** and it is offered as a separate workbook.
+
+Guarded by `scripts/test-dash-doors.ts`, `scripts/test-dash-restore-browser.mjs` and the random lives from seed 300,000,000 on.
+
+## 2026-12-30 — dash: a file whose sharing was stopped keeps its state
+
+- **As in the other apps** (2026-12-25), and without the list of unsent edits: no text of a cell that was typed and removed again is in the file (ids and names that a live shared file has too, are). Live again, the state is sent, and all that stands arrives.
+  With the state go two notes for the others, how far this person had heard and which version they put back meanwhile (`had`, `ver`): without edits nobody could be told. They decide nothing.
+  Before, what was typed while it was stopped reached nobody once the file had been closed and opened, and nobody was told.
+- An undo of "Start from scratch" is refused, as any undo of a sheet that was replaced, also when what somebody else has in the new one was written before it and heard of since.
+
+Guarded by `scripts/test-dash-doors.ts` and `scripts/test-dash-sync-apart.ts`.
+
+## 2026-12-30 — dash: a third rule for the rigs, and every rig at its release size before a candidate
+
+- **What nobody changed stands,** beside "copies agree" and "what was typed last stands". A column that had stood there from the start was emptied for everybody by two undos; all copies agreed, and nobody had typed anything in it.
+- **Every rig runs once at its release size before anything is called a candidate.** That fault was in 7 of 15,000 runs; the quick check does 400.
+
+Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the lives, and by `scripts/test-dash-alone.ts`.
+
+## 2026-12-30 — dash: a lookup and a rollup write nothing into the cells
+
+- **What was in the column stays beneath, unseen,** as under any kind that cannot show a value. They wrote "empty" into every cell, and an undo between two people had to give all of it back; each mend of that left another way to empty the column.
+- **Another kind chosen for a lookup, without undo, leaves an empty column,** as in a workbook that is not shared.
+- **So the values are still in the file of a column that is a lookup now.** "Save as new workbook…" makes one without.
+- **The first share starts from what the workbook shows,** and without the edits before it. What was deleted, emptied or made something else before is this window's own. Its undo may bring it back, and then what it shows goes out.
+- **A lookup whose maker took it back, or was refused that,** gives its values back when another kind is chosen: they are never out of reach.
+- **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
+
+Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).

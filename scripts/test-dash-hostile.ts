@@ -260,5 +260,19 @@ console.log('\nWhat a page could not draw')
   ok(ms1 < SLOW && b.store.doc.names.nm_7.ref === 'S!A6:B1048576', '3,000 names of whole columns, and a row put in and taken back', [Math.round(ms1), b.store.doc.names.nm_7])
 }
 
+console.log('\nA state with one bad edit in it')
+{
+  const { readState, leftOut } = await import('../dash/src/sync/origin.ts') as Any, book2 = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1 } } }] }), said: string[] = [], warn = console.warn; console.warn = (...x: Any[]) => { said.push(x.join(' ')) }
+  const a = new Copy('ann', book2()); a.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { H7: { v: 'good' } } }); const s = a.ses.snapshot(), was = (leftOut?.count ?? 0)
+  const one = { a: 'eve', s: 1, l: 5, op: 'cell', sh: 't', col: 'b', rids: [1], v: [1] }
+  const st = { ...copy(s.state), pending: { ...copy(s.state.pending ?? {}), 'r\u001ft\u001f901': [{ ...one, v: [1, 2] }, one, { ...one, names: { b: ['x'] } }], 'r\u001ft\u001f902': [null] }, asTyped: { 'r\u001ft\u001f1': { 'v\u001fb': { v: 1, r: 'no' }, 'v\u001fc': { v: '5', r: [1, 'eve'] } } }, stash: { ...copy(s.state.stash ?? {}), 'r\u001ft\u001f3': { 'v\u001fb': 7 } }, log: [{ op: 'cell' }] }
+  const read = readState(copy(st))
+  ok(read && JSON.stringify(read.pending['r\u001ft\u001f901']) === JSON.stringify([one]) && !read.pending['r\u001ft\u001f902'] && Object.keys(read.asTyped['r\u001ft\u001f1']).length === 1 && !read.log.length, 'what is not valid is left out, the rest is taken', read)
+  ok((leftOut?.count ?? 0) - was === 6 && said.length === 1, 'it is counted, and said once in the console', [(leftOut?.count ?? 0) - was, said])
+  const b = new Copy('bob', book2()); b.ses.applySnapshot(copy(s.doc), copy(st)); ok(b.store.doc.sheets.find((x: Any) => x.id === 's').cells.H7?.v === 'good', 'and the colleague’s other work arrives')
+  ok(readState({ ...copy(s.state), regs: { x: { y: 'no' } } }) === null && readState({ ...copy(s.state), births: JSON.parse('{"__proto__":[1,"x"]}') }) === null, 'stamps that are none, and names that no key may have, are still refused whole')
+  console.warn = warn; a.shut?.(); b.shut?.()
+}
+
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

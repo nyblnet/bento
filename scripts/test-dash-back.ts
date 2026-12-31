@@ -133,11 +133,18 @@ start('…or is changed')
 {
   const told = (p: Any): Any[] => { const l: Any[] = []; p.sync.onTaken = (s: Any) => l.push([s.axis, ...s.said]); return l }, S = (l: Any): string => JSON.stringify(l), conv = (p: Any): void => p.c(convertToRange(p.store.doc, 't').patches)
   const text = (p: Any): void => p.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }), put = (p: Any, v: Any, rid = 2): void => p.c({ op: 'setCells', sheet: 't', col: 'm', rids: [rid], v: [v] }), set = (p: Any, col: string, patch: Any): void => p.c({ op: 'setColumn', sheet: 't', col, patch })
-  for (const first of [0, 1]) { const ps = people(), [a, b] = first ? [ps[1], ps[0]] : ps, l = told(b), m = told(a); text(a); put(b, 300); swap(a, b); ok(S(l) === '[["type","300"]]' && !m.length && S(vals(a, 'm')) === S(vals(b, 'm')), 'a value typed in a column that a colleague makes text: he is told', [l, m, vals(b, 'm')]) }
+  for (const first of [0, 1]) { const ps = people(), [a, b] = first ? [ps[1], ps[0]] : ps, l = told(b), m = told(a); text(a); put(b, 300); swap(a, b); ok(!l.length && !m.length && vals(b, 'm')[1] === '300' && S(vals(a, 'm')) === S(vals(b, 'm')), 'a value typed in a column that a colleague makes text: it stays, for both, so nobody is told anything', [l, m, vals(b, 'm')]) }
   { const [a, b] = people(), l = told(b); put(b, 300); swap(a, b); text(a); swap(a, b); ok(!l.length && String(vals(b, 'm')[1]) === '300', '…typed before, and in it: nothing is said', [l, vals(b, 'm')]) }
   { const [a, b] = people(), l = told(b); a.c({ op: 'addColumn', sheet: 't', column: { id: 'c', name: 'Calc', type: 'number', formula: 'M*2' }, at: 2 }); swap(a, b); conv(a); set(b, 'c', { formula: 'M*3' }); set(b, 'k', { name: 'Word' }); swap(a, b); ok(S(l) === '[["range","M*3","Word"]]', 'a formula and a name given to columns of a dataset that a colleague makes a spreadsheet: he is told', l) }
   { const [a, b] = people(), l = told(b); set(b, 'k', { name: 'Word' }); swap(a, b); conv(a); swap(a, b); ok(!l.length, '…given before: nothing is said', l) }
   { const [a, b] = people(), l = told(b); a.c(deleteColumn(a.sh('t'), 'z')); set(b, 'z', { name: 'Word' }); swap(a, b); ok(S(l) === '[["col","Word"]]', 'a name given to a column that a colleague deletes: he is told', l) }
+  // (a type is a word about a column, and no reason to bring it back)
+  for (const typed of [false, true]) { const [a, b] = people(), l = told(b), T = (p: Any): string => S([p.sh('t').columns.find((c: Any) => c.id === 'm')?.type, vals(p, 'm')?.slice(0, 3)]); a.c(deleteColumn(a.sh('t'), 'm')); text(b); if (typed) put(b, 'two'); swap(a, b); const gone = [a, b].every((p) => !p.sh('t').columns.some((c: Any) => c.id === 'm')); undo(a); swap(a, b)
+    ok(gone && S(l) === (typed ? '[["col","two"]]' : '[["col","M"]]') && T(a) === S(['text', ['1', typed ? 'two' : '2', '3']]) && T(b) === T(a), `a type given to a column that a colleague deletes${typed ? ', and a value typed in it' : ''}: it is deleted, he is told, and undoing the delete brings it back with that type${typed ? ' and the value' : ''}`, [gone, l, T(a), T(b)]) }
+  // (it is told until it has been, not for two minutes)
+  { const real = Date.now; try { for (const [what, act, axis] of [['the row', (p: Any) => p.c({ op: 'deleteRows', sheet: 't', rids: [2] }), 'row'], ['the column', (p: Any) => p.c(deleteColumn(p.sh('t'), 'm')), 'col'], ['the dataset', (p: Any) => p.c({ op: 'setSheet', id: 't' }), 'sheet']] as Any) for (const heard of [false, true]) {
+    Date.now = real; const [a, b] = people(), l = told(b); put(b, 300); if (heard) swap(a, b); Date.now = () => real() + 3_600_000; act(a); swap(a, b)
+    ok(S(l) === (heard ? '[]' : `[["${axis}","300"]]`), `a value typed an hour ago, and ${what} deleted by a colleague who ${heard ? 'had heard of it: nothing is said' : 'had not heard of it: he is told'}`, l) } } finally { Date.now = real } }
 }
 start('An undo made before the colleague’s edit is heard, or after it')
 {

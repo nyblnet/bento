@@ -23,7 +23,7 @@ import { t } from './i18n.ts'
 import type { Column, ColumnKind, DashDoc, RollupAgg, TableSheet } from './model.ts'
 import { applyPatch, readCell, type Patch, type Store } from './store.ts'
 import type { Vec } from './formula.ts'
-import { linkRids, linkTarget, ridAt, rowOf, rowLabel, setLinkPatches } from './links.ts'
+import { linkCells, linkRids, linkTarget, ridAt, rowOf, rowLabel, setLinkPatches } from './links.ts'
 import {
   OFFERED_KINDS, ROLLUP_AGGS, derivedFor, gateKindWrites, isDerivedKind, kindPatches, optionSlot, optionsIn,
   parseDuration, formatDuration, ratingClick, ratingValue, safeHref, type Derived, type KindSettings,
@@ -172,7 +172,14 @@ export function chooseKind(store: Store, sheetId: string, colId: string, k: Colu
   const sheet = sheetById(doc, sheetId)
   const col = sheet?.columns.find((c) => c.id === colId)
   if (!sheet || !col) return
-  const go = (opts: KindSettings = {}): boolean => commitChecked(store, kindPatches(store.doc, sheet, col, k, opts), report)
+  const go = (opts: KindSettings = {}): boolean => {
+    const was = col.type, done = commitChecked(store, kindPatches(store.doc, sheet, col, k, opts), report)
+    const is = done && k === 'link' ? sheetById(store.doc, sheetId) : undefined, now = is?.columns.find((c) => c.id === colId)
+    const n = is && now ? linkCells(store.doc, is, now).filter((c) => c.text !== undefined).length : 0
+    if (n) report(standText(n))
+    if (done && !k && was !== 'text' && was !== 'enum' && sheetById(store.doc, sheetId)?.columns.find((c) => c.id === colId)?.type === 'text') report(t('“{column}” is a text column now. If its values are numbers, choose their type in the same menu.', { column: col.name }))
+    return done
+  }
   if (k === 'link') {
     const others = tables(doc).filter((s) => s.id !== sheet.id)
     const pop = floating(x, y, 'dk-setup')
@@ -270,7 +277,7 @@ export function openLinkPicker(store: Store, sheetId: string, colId: string, rid
     if (!c || store.readOnly) return
     const have = current()
     const next = have.includes(trid) ? have.filter((x) => x !== trid) : [...have, trid]
-    try { store.commit(setLinkPatches(store.doc, c.sheet, c.col, rid, next)) } catch { /* a vanished row: nothing to write */ }
+    try { store.commit(setLinkPatches(store.doc, c.sheet, c.col, rid, next, (n) => store.say(heldText(n)))) } catch { /* a vanished row: nothing to write */ }
     render()
   }
   const matches = (): number[] => {
@@ -407,8 +414,11 @@ const DECORATED = new Set(['link', 'multi', 'rating', 'url', 'email', 'phone'])
  */
 export function gateKinds(store: Store): void {
   store.beforePatch((patches) => gateKindWrites(store.doc, patches, () =>
-    store.say(t('A lookup or rollup is computed from the linked records, so it cannot be typed over.'))))
+    store.say(t('A lookup or rollup is computed from the linked records, so it cannot be typed over.')),
+  { text: (n) => store.say(standText(n)), out: (n) => store.say(t('Cells left as they were, because the text names no record, or more than one: {n}.', { n })), held: (n) => store.say(heldText(n)) }))
 }
+const standText = (n: number): string => t('Cells that keep their text, because it names no record, or more than one: {n}.', { n })
+const heldText = (n: number): string => t('Links not made, because the cell in the other table already holds a text that is no record: {n}.', { n })
 
 export function decorateKinds(root: HTMLElement, store: Store, s: TableSheet): void {
   const cols = s.columns.filter((c) => typeof c.kind === 'string' && DECORATED.has(c.kind))
@@ -433,6 +443,8 @@ export function decorateKinds(root: HTMLElement, store: Store, s: TableSheet): v
           chip.dataset.rid = String(trid)
           box.append(chip)
         }
+        // (text that is no record's name, or more than one's)
+        if (!links![row]?.length) { const text = derivedFor(store, s)?.vectors.get(c.id)?.[row]; if (typeof text === 'string') box.append(el('span', 'dk-text', text)) }
         if (!store.readOnly && target) {
           const add = el('span', 'dk-plus', '+')
           add.setAttribute('role', 'button')

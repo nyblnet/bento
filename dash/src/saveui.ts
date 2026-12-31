@@ -181,6 +181,9 @@ export function forkTemplate(doc: DashDoc): void {
   if (doc.template) {
     delete doc.template
     doc.docId = newDocId()
+    // (one made by hand may have a room: every workbook made from it would be in that one. The rest is as in `duplicateWorkbook`)
+    delete doc.collab
+    for (const s of doc.sheets) if (s.kind === 'canvas') delete s.lines
   }
 }
 
