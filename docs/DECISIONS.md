@@ -25752,4 +25752,7 @@ Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scrip
 - **What has to be read to decide is in view, the rest stands behind "More about this".** On the approval: who asks, for which account, and
   "approve only if you just asked". In the library's own question (ID3, A10): the file, what is shown to whom, and that this browser and not a
   device's hardware keeps the key. Opening the rest moves the buttons, so it starts the dialog's quiet time again; Tab goes through it too.
+- **The account page speaks to new people first.** The website's "Get your bento/id" leads there. A browser with no account here sees
+  "New to bento/id?" with the one filled button, "I have a bento/id" under it, and the lost passkey as a line that opens.
+- **The open step in bento/home is a card with the page's only filled button,** "Sign in"; "Choose a file" is outlined until it is done.
 - **bento/home says where documents are:** files on the person's own disk; and where to make a first one.

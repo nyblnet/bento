@@ -579,7 +579,7 @@ const ROWS = {
 
   async 'from the setup page (#id): the sign-in stands first, in its own words, and the address is clean'(dist) {
     const st = await session(dist)
-    const look = () => st.page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return { above: y('#id-box') < y('.lede'), text: document.getElementById('id-text').textContent, hash: location.href } })
+    const look = () => st.page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return { above: y('#id-box') < y('.lede'), text: document.getElementById('id-text').textContent, hash: location.href, dark: [...document.querySelectorAll('main button, main .drop strong')].filter((b) => b.checkVisibility() && getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)').map((b) => b.textContent).join() } })
     const plain = await look()
     const visit = async (h) => { await st.page.goto('about:blank'); await st.page.goto(HOME + '/' + h); await settled(st); return look() }
     const from = await visit('#id'), other = await visit('#id=alice%40example.com')
@@ -589,6 +589,7 @@ const ROWS = {
     return [
       [!plain.above && /this browser is not signed in/.test(plain.text), `without it, as ever (${plain.text})`],
       [from.above && from.text === 'One more step: sign in this browser with your bento/id.' && from.hash === HOME + '/', `with it: first on the page, and gone from the address (${from.text}, ${from.hash})`],
+      [from.dark === 'Sign in' && plain.dark === 'Choose a file' && signed.dark === 'Choose a file', `one filled button at a time: "${from.dark}" while the step is open, else "${plain.dark}"`],
       [!other.above && other.text === plain.text, `only that one word counts: anything else changes nothing (${other.text})`],
       [c.ps === 'consent' && !signed.above && signed.text.includes(ADDRESS), `signing in from there works as ever (${signed.text})`],
       [!back.above && back.text === signed.text && back.hash === HOME + '/', 'somebody signed in already sees no step to do'],

@@ -65,7 +65,7 @@ press, never from a message. These pages answer no message and post none.
 |---|---|
 | `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address, then sign in with it once. Its last page leads on to bento/home (`/#id`: one constant word, nothing of the account) |
 | `/reset#v=1&e=<address>&t=<token>` | a mailed reset link: make a new passkey; the reset waits 72 hours at the directory |
-| `/account` | sign in on this host; ask for a setup or reset link; see the account's passkeys, add one, remove one; sign out every browser; stop a waiting reset; ask for the account's deletion |
+| `/account` | ask for a setup link (first, for a browser with no account here); sign in on this host; ask for a reset link; see the account's passkeys, add one, remove one; sign out every browser; stop a waiting reset; ask for the account's deletion |
 
 The rules (`public/account-client.js`; each has a rig row):
 

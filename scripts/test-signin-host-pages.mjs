@@ -418,6 +418,10 @@ try {
   }
   let a = await acct(null, null)
   ok(a.s[0] === 'signed-out' && (await a.p.locator('#signout-ask').isVisible()) === false, `with no account here: sign-in, setup and reset; no sign-out (${a.s})`)
+  const first = async () => a.p.evaluate(() => { const v = [...document.querySelectorAll('[data-for=signed-out] :is(h1, h2, summary, button)')].filter((e) => e.checkVisibility()); return v.map((e) => `${e.tagName === 'BUTTON' ? (e.classList.contains('primary') ? '[[' : '[') : ''}${e.textContent.trim()}`).join(' | ') })
+  const closed = await first()
+  await a.p.click('#lost > summary')
+  ok(closed === 'New to bento/id? | [[Email me a setup link | I have a bento/id | [Sign in with passkey | Lost every passkey?' && await first() === `${closed} | [Email me a reset link` && await a.p.locator('#reset-email').isVisible(), `new people first, the lost passkey a line that opens (${closed})`)
   a = await acct(null, 'alice@example.com', '#account=mallory%40example.com&t=signout')
   ok(a.s[0] === 'signed-in' && a.shown === 'alice@example.com', `the stored account is shown, and the URL changes nothing (${a.s}, ${a.shown})`)
   a = await acct(null, '<b>x</b>@example.com')

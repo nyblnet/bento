@@ -1,10 +1,12 @@
 <style>
 .id{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:28px;padding:16px 0;border:solid var(--line);border-width:1px 0}
 .first{display:flex;flex-direction:column}
-.first .id{order:-1;margin:0 0 28px}
-.first h1{order:-2}
-.first #id-act{background:var(--go);color:var(--on)}
 .id p{flex:1 1 260px;min-width:0;margin:0;overflow-wrap:anywhere}
+.first .id{order:-1;gap:22px;margin:0 0 32px;padding:28px 30px 30px;border-width:1px;border-radius:18px;background:var(--card)}
+.first h1{order:-2}
+.first .id p{flex-basis:100%;font-size:22px;font-weight:650;line-height:1.3}
+.first #id-act{min-height:48px;padding:10px 28px;border-color:transparent;background:var(--go);color:var(--on)}
+.first .drop strong{border-color:var(--edge);background:none;color:inherit}
 .idc-layer{position:fixed;inset:0;z-index:2147483647;display:flex;padding:16px;overflow:auto;background:var(--night)}
 .idc-card{width:100%;max-width:500px;margin:auto;padding:clamp(20px,6vw,30px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink)}
 .idc-card:focus{outline:0}

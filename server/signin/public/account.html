@@ -18,29 +18,31 @@
 
   <div data-for="signed-out" hidden>
     <section>
-      <h1>Sign in to bento/id</h1>
-      <p>Sign in on this site with your bento/id passkey.</p>
-      <div class="actions">
-        <button id="signin" type="button" class="primary">Sign in with passkey</button>
-      </div>
-    </section>
-    <section>
-      <h2>New to bento/id?</h2>
+      <h1>New to bento/id?</h1>
       <label for="setup-email">Your email address</label>
       <input id="setup-email" type="email" autocomplete="email" spellcheck="false">
       <p class="note">We email you a link. Open it on the device where you want your passkey.</p>
       <div class="actions">
-        <button id="setup-start" type="button">Email me a setup link</button>
+        <button id="setup-start" type="button" class="primary">Email me a setup link</button>
       </div>
     </section>
     <section>
-      <h2>Lost every passkey?</h2>
-      <label for="reset-email">Your account’s email address</label>
-      <input id="reset-email" type="email" autocomplete="email" spellcheck="false">
-      <p class="note">We email you a link to make a new passkey. The reset takes effect 72 hours later.</p>
+      <h2>I have a bento/id</h2>
+      <p>Sign in on this site with your bento/id passkey.</p>
       <div class="actions">
-        <button id="reset-start" type="button">Email me a reset link</button>
+        <button id="signin" type="button">Sign in with passkey</button>
       </div>
+    </section>
+    <section>
+      <details id="lost">
+        <summary>Lost every passkey?</summary>
+        <label for="reset-email">Your account’s email address</label>
+        <input id="reset-email" type="email" autocomplete="email" spellcheck="false">
+        <p class="note">We email you a link to make a new passkey. The reset takes effect 72 hours later.</p>
+        <div class="actions">
+          <button id="reset-start" type="button">Email me a reset link</button>
+        </div>
+      </details>
     </section>
   </div>
 

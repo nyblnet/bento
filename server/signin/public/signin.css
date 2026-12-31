@@ -88,6 +88,8 @@ div > section + section + section { margin-top: 30px; border-top: 1px solid var(
 details { margin-top: 22px; color: var(--soft); font-size: 15px; line-height: 1.5; }
 summary { width: fit-content; padding: 6px 0; border-radius: 6px; font-weight: 600; cursor: pointer; }
 details p { margin: 8px 0 0; }
+section > details:first-child { margin-top: 0; }
+details label { color: var(--ink); }
 
 /* what comes with a request */
 dl { display: grid; grid-template-columns: minmax(0, 7.4em) minmax(0, 1fr); margin: 20px 0; border-bottom: 1px solid var(--line); }
