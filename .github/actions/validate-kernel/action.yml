@@ -444,6 +444,11 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-show-reconnect.ts
 
+    - name: the browser says the network is back
+      # The connection is tried at once, not after the pause.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-net-back.ts
+
     - name: CRDT property-removal rig
       # Removing a property travels as a `set` op with `v` ABSENT, and the
       # receiving replica threw on it: JSON.stringify(undefined) is undefined,

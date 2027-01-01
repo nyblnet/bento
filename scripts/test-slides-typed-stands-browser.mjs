@@ -8,8 +8,7 @@
 // As test-spaces-typed-stands-browser.mjs: both are cut off, Ann types a word, Bob does something to the same place without
 // having seen it, the clocks move on, they meet. Read: is the word there, once, and was Ann shown it.
 //
-// SILENT names the cases in which the word is gone and Ann is told nothing, as of 29 December 2026. Any other loss is red, and so
-// is a case of SILENT that is never silent any more: take it out.
+// Where it is gone and she is shown it, she takes the button that puts it back: then it is there for both.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -60,6 +59,12 @@ const remark = (w) => async (p) => { p.say = w; await p.keyboard.press('c'); awa
 const title = (w) => async (p) => { await p.locator('.ed-title').first().click(); await p.keyboard.press('End'); await p.keyboard.type(w); await p.keyboard.press('Enter'); await wait(300); await p.evaluate(() => document.activeElement?.blur()) }
 const remove = (id) => async (p) => { await p.mouse.click(...await at(p, `.ed-scroll [data-el-id="${id}"]`)); await wait(250); await p.keyboard.press('Backspace'); await wait(400) }
 const undo = async (p) => { await p.keyboard.press('ControlOrMeta+z'); await wait(400) }
+/** the name of a series, in the panel beside the slide */
+const series = (w) => async (p) => {
+  await p.mouse.click(...await at(p, '.ed-scroll [data-el-id="ch"]')); await wait(400)
+  const f = p.locator('.ed-series-name').first(); await f.scrollIntoViewIfNeeded(); await f.click(); await p.keyboard.press('End'); await p.keyboard.type(w); await p.keyboard.press('Tab'); await wait(300); await off(p)
+}
+const slideGone = async (p) => { await p.locator('.ed-thumb').first().hover(); await wait(300); await p.locator('.ed-thumb').first().locator('.ed-thumb-tools button').last().click(); await wait(500) }
 const then = (...f) => async (p) => { for (const x of f) await x(p) }
 
 const W = 'ANNA'
@@ -74,8 +79,9 @@ const CASES = [
   ['a remark; Bob remarks on the same slide, too', remark(W), remark('bob')],
   ['a word in the notes; Bob types there and takes it back', notes(W), then(notes('bob'), undo)],
   ['the title of the deck; Bob types in it, too', title(W), title('bob')],
+  ['a series of a chart; Bob names it, too', series(W), series('bob')],
+  ['a word in a text; Bob deletes the slide', text('t', W), slideGone],
 ]
-const SILENT = (name) => !/^a word in the notes; Bob types in a text$|^a word in a text; Bob types in it, too$/.test(name)
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 const maker = await person('maker', 'Zoe', put(null))
@@ -84,9 +90,11 @@ const box = (id, y, html) => ({ id, type: 'text', x: 100, y, w: 900, h: 70, rota
 const { mintCollab } = await (async () => { const { register } = await import('node:module'); register('./lib/ts-resolve-hooks.mjs', import.meta.url); return import('../kernel/src/sync/online.ts') })()
 async function play([name, ann, bob], busier, first) {
   const c = { ...await mintCollab(), on: true, shared: true }, tag = `${++n}`
-  const doc = { ...base, docId: `stands-${process.pid}-${tag}`, title: 'Deck ', collab: c, slides: [{ ...base.slides[0], id: 's1', background: '#ffffff', notes: 'notes ', elements: [box('t', 60, 'second line '), box('z', 160, 'elsewhere '),
+  const doc = { ...base, docId: `stands-${process.pid}-${tag}`, title: 'Deck ', collab: c, slides: [{  ...base.slides[0], id: 's1', background: '#ffffff', notes: 'notes ', elements: [box('t', 60, 'second line '), box('z', 160, 'elsewhere '),
     { id: 'tb', type: 'table', x: 100, y: 300, w: 900, h: 300, rotation: 0, opacity: 1, columns: [{ w: 1 }, { w: 1 }, { w: 1 }], rows: [['x', 'y', 'z'], ['1', '2', '3'], ['4', '5', '6']].map((r) => ({ cells: r.map((html) => ({ html })) })), header: true, style: {} }] }] }
-  delete doc.slides[0].comments
+  doc.slides[0].elements.push({ id: 'ch', type: 'chart', x: 1010, y: 40, w: 250, h: 230, rotation: 0, opacity: 1, option: { xAxis: { type: 'category', data: ['a', 'b'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', name: 'one', data: [1, 2] }] } })
+  doc.slides.push({ ...base.slides[0], id: 's2', background: '#ffffff', notes: '', elements: [box('u', 60, 'the second slide ')] })
+  for (const x of doc.slides) delete x.comments
   const url = put(doc), A = await person(`a${tag}`, 'Ann', url), B = await person(`b${tag}`, 'Bob', url)
   try {
     await wait(1500)
@@ -102,8 +110,16 @@ async function play([name, ann, bob], busier, first) {
     const t = Date.now()
     while (Date.now() - t < 20_000 && (await body(A) !== await body(B) || !(await body(A)).includes('more to say'))) await wait(100)
     await wait(1800)
-    const a = await body(A), k = a.split(W).length - 1, told = async (p) => (await p.evaluate(() => window.__told))
-    return { name, busier, first, out: `${a === await body(B) ? '' : 'NOT THE SAME; '}${k === 1 ? 'there' : k ? `there ${k} times` : 'GONE'}`, ann: await told(A) }
+    const a = await body(A), k = a.split(W).length - 1, told = async (p) => (await p.evaluate(() => window.__told)), ann0 = await told(A), same = a === await body(B)
+    let back = ''
+    if (!k && ann0.some((x) => x.includes(W))) {
+      await A.locator('.ed-words .ed-btn-primary').last().click(); await wait(400)
+      const t = Date.now(); while (Date.now() - t < 8000 && !(await body(B)).includes(W)) await wait(100)
+      await wait(900)
+      const [x, y] = [await body(A), await body(B)]
+      back = x === y && x.split(W).length === 2 && !await A.locator('.ed-words').count() ? 'and back' : `and NOT BACK (${x === y}, ${x.split(W).length - 1}, ${await A.locator('.ed-words').allTextContents()})`
+    }
+    return { name, busier, first, out: `${same ? '' : 'NOT THE SAME; '}${k === 1 ? 'there' : k ? `there ${k} times` : 'GONE'}`, ann: ann0, back }
   } finally { await A.context().close(); await B.context().close() }
 }
 const jobs = CASES.filter((c) => c[0].includes(ONLY)).flatMap((c) => [['Ann', 'Ann'], ['Bob', 'Ann'], ['Bob', 'Bob']].map(([b, f]) => [c, b, f])), done = []
@@ -111,10 +127,8 @@ await Promise.all(Array.from({ length: 4 }, async () => { while (jobs.length) { 
 for (const c of CASES) {
   const l = done.filter((x) => x.name === c[0]), quiet = (d) => d.out === 'GONE' && !d.ann.some((x) => x.includes(W))
   if (!l.length) continue
-  const say = l.map((d) => `more by ${d.busier}, ${d.first} back first: ${d.out}${d.out === 'GONE' ? (quiet(d) ? ', nobody told' : ', Ann is shown it') : ''}`).join('; '), odd = l.some((d) => d.out !== 'there' && d.out !== 'GONE')
-  if (odd) ok(false, `${c[0]}: ${say}`)
-  else if (SILENT(c[0])) ok(l.some(quiet), `${c[0]}: ${say}${l.some(quiet) ? ' (known)' : '. Never silent any more: take it out of SILENT'}`)
-  else ok(!l.some(quiet), `${c[0]}: ${say}`)
+  const say = l.map((d) => `more by ${d.busier}, ${d.first} back first: ${d.out}${d.out === 'GONE' ? (quiet(d) ? ', nobody told' : `, Ann is shown it ${d.back}`) : ''}`).join('; '), odd = l.some((d) => d.out !== 'there' && d.out !== 'GONE')
+  ok(!odd && !l.some(quiet) && !l.some((d) => /NOT BACK/.test(d.back)), `${c[0]}: ${say}`)
 }
 await browser.close(); rmSync(dir, { recursive: true, force: true })
 console.log(`\n${checks - failures}/${checks} checks passed`)

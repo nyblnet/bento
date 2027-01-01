@@ -473,6 +473,7 @@ export class OnlineTransport implements Transport {
     },
     private auth?: AuthSpec,
   ) {
+    globalThis.addEventListener?.('online', this.onNet)
     this.docId = docId
     this.writeReadyP = new Promise<void>((r) => { this.resolveWriteReady = r })
     // Known before init's async work: an audience socket is a chain whose
@@ -648,11 +649,14 @@ export class OnlineTransport implements Transport {
     if (offline) { this.hangUp?.(); this.setStatus('closed') }
     else if (!this.ws && this.url) { this.backoff = 800; this.connect() }
   })
+  /** The browser says the network is back: no need to sit out the pause before the next try, which may be 30 s. */
+  private readonly onNet = (): void => { if (!this.closed && !this.ws && this.url) { this.backoff = 800; this.connect() } }
+  private unhear(): void { this.unSwitch(); globalThis.removeEventListener?.('online', this.onNet) }
 
   private connect() {
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.closed) return
-    if (wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
+    if (wasReset(this.url)) { this.closed = true; this.unhear(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
     // not "connecting": nothing is, until the switch is off again
     if (offlineEnabled()) { if (this.status !== 'closed') this.setStatus('closed'); this.retry(); return }
     this.setStatus('connecting')
@@ -665,7 +669,7 @@ export class OnlineTransport implements Transport {
       // flap 'connecting' forever. Treat it as TERMINAL, exactly as drop()
       // treats close codes 4001/1008: stop, schedule no reconnect. (The offline
       // switch is different — it can flip back off, so it stays retryable.)
-      if (e instanceof SandboxedError) { this.closed = true; this.unSwitch(); this.setStatus('closed'); return }
+      if (e instanceof SandboxedError) { this.closed = true; this.unhear(); this.setStatus('closed'); return }
       this.retry()
       return
     }
@@ -724,7 +728,7 @@ export class OnlineTransport implements Transport {
       this.lostAt ||= this.heard
       try { this.hooks.onLost?.(this.heard) } catch (err) { console.error('[bento-sync]', err) } // still reconnects
       if (code && code >= 4001 && code <= 4003 || code === 1008) this.hooks.onShowClosed?.(code!)
-      if (code === 4001 || code === 1008) { this.closed = true; this.unSwitch(); this.settleShowWaits(false); return }
+      if (code === 4001 || code === 1008) { this.closed = true; this.unhear(); this.settleShowWaits(false); return }
       this.retry()
     }
     ws.onclose = drop
@@ -1505,7 +1509,7 @@ export class OnlineTransport implements Transport {
 
   close() {
     this.closed = true
-    this.unSwitch()
+    this.unhear()
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = null }
     if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null }

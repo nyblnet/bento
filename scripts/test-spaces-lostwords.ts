@@ -43,6 +43,18 @@ ok(takeAway({}, NOW).length === 0, 'a space without keys has none')
   u.link(true, 5, NOW); u.peers([{ actor: 'ann', at: NOW }], 5, NOW)
   const at = (s: number): number => NOW + s * 1000
   for (let s = 3; s <= 60; s += 3) u.peers([{ actor: 'ann', at: at(s) }], 5 + s, at(s))
+  {
+    // a sign of life comes every five seconds, a word at any moment between two
+    const missed: string[] = [], needless: string[] = []
+    for (let phase = 0; phase < 5; phase += 0.5) for (const age of [1, 4, 5.5, 7, 9.9, 10.6, 12, 14]) {
+      const v = new Unseen('me', 0), end = 60 + phase, wrote = end - age
+      v.link(true, 0, NOW)
+      for (let s = 0, told = false; s <= end; s += 5) { if (!told && s > wrote) { v.tick(5, at(wrote)); told = true } v.peers([{ actor: 'ann', at: at(s) }], s > wrote ? 6 : 5, at(s)); if (!told && s + 5 > end) v.tick(5, at(wrote)) }
+      const c = v.since('ann', 6, at(end))[0].c
+      if (age < 10 && c >= 6) missed.push(`${age} s`); if (age > 10 && c < 6) needless.push(`${age} s`)
+    }
+    ok(!missed.length && !needless.length, `a word of the last ten seconds counts as not seen, an older one does not, whenever it was written (missed: ${missed.length}, needless: ${needless.length})`)
+  }
   ok(S(u.since('ann', 65, at(60))) === S([{ a: 'me', c: 56 }]), 'here all along: only the last seconds count')
   ok(u.since('bob', 65, at(60)).length === 2 && u.since('bob', 65, at(60))[0].c === 5 && u.since(undefined, 65, at(60))[0].c === 5, 'somebody unknown, or a whole copy: all this window wrote, and the one before')
   for (let s = 63; s <= 120; s += 3) u.peers([], 5 + s, at(s))

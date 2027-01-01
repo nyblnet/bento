@@ -26,6 +26,7 @@ const grid = (b: Rec): string[][] => tableOf(b as unknown as Block).rows
 export function placesOf(doc: () => SpacesDoc): WordsHost {
   return {
     keys: new Set(['rows', ...Object.values(PLACES).flatMap((p) => Object.keys(p))]),
+    said: new Set(['html', 'rows', 'value', 'caption', 'alt', 'title', 'desc', 'url', 'comments', 'src']),
     watch(k, item, node) {
       if (k === 'rows') return item.type === 'table' ? (rows, r, names) => new GridWatch(grid({ rows }), r, names, { most: [TABLE_MAX_ROWS, TABLE_MAX_COLS], id: String(item.id), read: (v) => grid({ rows: v }) }) : undefined
       const parts = PLACES[node === DOC_NODE ? 'doc' : node.includes(SEP) ? 'block' : 'page'][k]

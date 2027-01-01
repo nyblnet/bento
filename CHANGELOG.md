@@ -11,6 +11,23 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **What you type stands, or you are told.** Two people who worked in one deck
+  while one of them was offline could overwrite each other in tables, speaker
+  notes, charts, remarks and titles, and nobody noticed. Now the words of both
+  go into a table and a list of remarks. Where two wrote in the very same place,
+  one version stands for everybody; whoever wrote the other one sees both, and
+  *Put mine back* brings theirs back.
+- **Somebody deleted a slide or a text box you had just written in?** You are
+  shown your words, and *Put my words back* brings it back.
+  Both need this version on your side. A colleague with an older version is not
+  told anything, as before.
+- **A text that is still open loses nothing any more.** While you typed in a text
+  box, a cell, the speaker notes or a name, whatever others wrote there
+  meanwhile was overwritten when you left it; in a table your word could even
+  land in another row. Now only what you typed goes in, in its own row. If the
+  place was deleted meanwhile, you are shown your words and can put them back.
+- **Back online, a shared deck connects at once** instead of up to 30 seconds
+  later.
 - **Start empty.** When Bento opens with its example, a line at the foot of the
   window says so. Start empty there leaves one blank slide, without a question,
   and ⌘Z brings the example back; Keep it, or your first change, takes the line
