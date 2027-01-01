@@ -9,7 +9,7 @@
 // away are looked after when the file is opened again. A row for each way a document leaves: an invite, a view-only copy, a
 // new space, a template, an export, the JSON, what goes over the wire. Then its size; a large table; and the ways a file
 // comes back that no random run takes (test-ownwords.ts has the random ones).
-import { errors, Net, Person, soon, pass } from './lib/own-people.ts'
+import { earlier, errors, Net, Person, soon, pass } from './lib/own-people.ts'
 const g = globalThis as Record<string, any>
 // nothing here may reach a relay
 g.WebSocket = class { constructor() { throw new Error('no socket in this rig') } }
@@ -378,7 +378,7 @@ console.log('\nits size\n')
   ann.session.flush()
   for (let i = 0; i < 300; i++) { ann.me().store.commit(() => { ann.doc.pages[0].blocks.find((b: any) => b.id === `im${i}`).caption = `caption ${i}` }, { scope: 'page' }); ann.session.flush() }
   const own = ann.file().collab.own?.marks ?? []
-  ok(J(own).length <= 66_000 && own.length >= 300, `2,000 cells and 300 captions of hers: ${J(own).length} characters of note, ${own.length} values in it`)
+  ok(J(own).length <= 258_000 && own.length >= 300, `2,000 cells and 300 captions of hers: ${J(own).length} characters of note, ${own.length} values in it`)
 }
 
 {
@@ -429,6 +429,145 @@ const door = async (name: string, f: (x: { net: Net; ann: Person; bob: Person })
 }
 let net0: Net
 const reopen = (p: Person, f: any): void => { const was = p.away; p.close(); p.open(f); p.away = was }
+
+console.log('\nshe opens her file again, and what others had seen before them is theirs to change')
+{
+  const page = (p: Person): any => p.doc.pages[0], act = (p: Person, f: () => void): void => { p.me().store.goToPage('p0'); p.store.commit(f, { scope: 'doc' }); p.session.flush(); soon() }
+  const again = (p: Person, f = p.file()): void => { reopen(p, f); pass(60_000); p.me().session.hello() }
+  const pageBack = async (net: Net, p: Person): Promise<void> => {
+    act(p, () => { const l = p.doc.pages, at = l.findIndex((x: any) => x.id === 'p0'); l.splice(at, 1) }); await settle(net)
+    p.me().store.undo(); p.session.flush(); soon(); await settle(net)
+  }
+  const three = (): { net: Net; ann: Person; bob: Person; cem: Person } => {
+    const d = base(); d.pages.push({ id: 'p1', title: 'Other', blocks: [{ id: 'q', type: 'p', html: 'q' }] })
+    const net = new Net(), [ann, bob, cem] = ['Ann', 'Bob', 'Cem'].map((n) => new Person(net, n, d)); net.people = [ann, bob, cem]; net.settle(first)
+    return { net, ann, bob, cem }
+  }
+  const quiet = (net: Net): boolean => net.people.every((p) => !p.told.length)
+  for (const [name, way] of [['', async () => {}], [', somebody having written elsewhere in the table since', async (net: Net, bob: Person) => { cell(bob, 2, 1, 'x'); await settle(net) }], [', the page having been deleted and put back', pageBack]] as Array<[string, (net: Net, bob: Person) => Promise<void>]>) {
+    const { net, ann, bob, cem } = three()
+    cell(ann, 0, 0, 'ANN'); act(ann, () => { page(ann).title = 'ANN'; page(ann).blocks[0].comments = [{ id: 'r1', author: 'Ann', at: 't', text: 'ANN' }] })
+    step(ann, (r) => { r.splice(1, 0, ['ROW', '']) }); await settle(net)
+    await way(net, bob); again(ann); await settle(net)
+    cell(bob, 0, 0, 'BOB'); await settle(net); act(cem, () => { page(cem).title = 'CEM' }); await settle(net)
+    ok(grid(ann)[0][0] === 'BOB' && page(ann).title === 'CEM' && alike(net) && quiet(net), `they change a cell and a title of hers${name}: it stands, and she is told nothing (${J([grid(ann)[0][0], page(ann).title, ann.told.map((l) => l.mine)])})`)
+    step(cem, (r) => { r.splice(1, 1) }); await settle(net); act(bob, () => { delete page(bob).blocks[0].comments }); await settle(net)
+    ok(!J(ann.doc.pages).includes('ROW') && !page(ann).blocks[0].comments && alike(net) && quiet(net), `they delete a row and a remark of hers${name}: both stay deleted`)
+  }
+  { // whoever had not seen it is still one who had not
+    const { net, ann, bob, cem } = three()
+    cell(ann, 0, 0, 'one'); await settle(net); cell(cem, 2, 1, 'x'); await settle(net); net.leave(cem)
+    cell(ann, 0, 0, 'ANN'); step(ann, (r) => { r.push(['ROW', '']) }); await settle(net); cell(bob, 1, 1, 'BOB'); await settle(net)
+    again(ann); await settle(net); cell(cem, 1, 0, 'CEM'); cell(cem, 2, 1, 'y'); await meet(net)
+    const g = grid(bob).flat()
+    ok(['ANN', 'ROW', 'BOB', 'CEM', 'y'].every((w) => g.includes(w)) && alike(net), `one who had seen an earlier word of hers and not this one wrote away: hers is there (${J(g)})`)
+  }
+  // Bob had never seen it, comes back, and somebody else puts theirs in again on top of his before they hear what Ann did
+  const cross = async (theirs: (p: Person) => void, hers: (p: Person) => void, his: (net: Net, p: Person) => Promise<void> = async () => {}): Promise<{ net: Net; ann: Person; bob: Person; cem: Person }> => {
+    const l = three(), { net, ann, bob, cem } = l, q = (net as any).q as Map<string, unknown[]>
+    const line = (a: Person, b: Person): void => { const k = `${net.people.indexOf(a)}>${net.people.indexOf(b)}`; while (q.get(k)?.length) net.step(() => [...q].filter(([, v]) => v.length).findIndex(([x]) => x === k)) }
+    net.relay = false // each line between two of them has a pace of its own
+    net.leave(bob); for (const w of ['q', 'r', 's', 't', 'u', 'BOB']) cell(bob, 2, 1, w)
+    await his(net, bob)
+    theirs(cem); net.settle(first); net.back(bob)
+    hers(ann)
+    for (const p of [cem, ann]) { line(bob, p); line(p, bob); line(bob, p) }
+    await settle(net)
+    return l
+  }
+  const back = async (_: Net, p: Person): Promise<void> => { act(p, () => { const at = p.doc.pages.findIndex((x: any) => x.id === 'p0'); p.doc.pages.splice(at, 1) }); p.me().store.undo(); p.session.flush(); soon() }
+  for (const [name, his] of [['', async () => {}], [' and put the page back', back]] as Array<[string, (net: Net, p: Person) => Promise<void>]>) {
+    const rows = await cross((p) => step(p, (r) => { r.push(['ROW', '']) }), (p) => step(p, (r) => { const at = r.findIndex((x) => x[0] === 'ROW'); if (at >= 0) r.splice(at, 1) }), his)
+    ok(alike(rows.net) && !J(grid(rows.bob)).includes('ROW') && J(grid(rows.bob)).includes('BOB'), `a row of Cem's that she deleted, while Bob, who had never seen it, wrote elsewhere${name}: it stays deleted (${J(grid(rows.bob))})`)
+    const cols = await cross((p) => step(p, (r) => r.forEach((x, i) => x.push(i ? '' : 'COL'))), (p) => step(p, (r) => { const at = r[0].indexOf('COL'); if (at >= 0) for (const x of r) x.splice(at, 1) }), his)
+    ok(alike(cols.net) && !J(grid(cols.bob)).includes('COL') && J(grid(cols.bob)).includes('BOB'), `a column, the same${name} (${J(grid(cols.bob))})`)
+    const word = await cross((p) => cell(p, 0, 0, 'open'), (p) => cell(p, 0, 0, 'a'), his)
+    ok(alike(word.net) && (grid(word.bob)[0][0] === 'a' || word.ann.told.length > 0), `she types again what stood there before Cem wrote, and Bob had only that${name}: hers stands, or she is told (${J([grid(word.bob)[0][0], word.ann.told.map((l) => l.mine)])})`)
+  }
+  for (const what of ['cell', 'row']) { // the file keeps the names of 60 windows; what was written before those is hers all the same
+    const { net, ann, bob } = two(base([['Name', 'Day'], ['', ''], ['', '']]))
+    if (what === 'cell') { cell(ann, 1, 0, 'Anna'); cell(ann, 2, 1, 'Monday') } else { step(ann, (t) => { t.push(['Anna', '']) }); cell(ann, 1, 1, 'Monday') }
+    await settle(net)
+    for (let i = 0; i < 62; i++) { again(ann); act(ann, () => { page(ann).blocks[0].html = `day ${i}` }); net.settle(first) }
+    again(ann); await settle(net)
+    step(bob, (t) => { const at = t.findIndex((r) => r[0] === 'Anna'); if (what === 'cell') t[at][0] = ''; else t.splice(at, 1) }); await settle(net)
+    ok(!J(grid(ann)).includes('Anna') && alike(net) && quiet(net), `her file opened 62 times since, and he ${what === 'cell' ? 'empties a cell' : 'deletes a row'} of hers that he had seen: it stands, and nobody is told`)
+  }
+  for (const [n, k] of [[390, 4], [900, 9]] as const) { // a table whose note is large
+    const { net, ann, bob } = two(base(Array.from({ length: n }, () => Array.from({ length: k }, () => ''))))
+    step(bob, (t) => { t.forEach((r, i) => { for (let c = 0; c < k - 1; c++) r[c] = `v${i} ${c}` }) }); await settle(net); net.leave(ann)
+    step(ann, (t) => { for (const r of t) for (let c = 1; c < k - 1; c++) r[c] = '' }); cell(ann, 0, k - 1, 'HERS')
+    const f = ann.file(); again(ann, f); for (let i = 0; i < 9; i++) cell(bob, 5, k - 1, `Bob${i}`)
+    await meet(net)
+    const g = grid(bob), size = J(f.collab.own?.marks ?? '').length
+    ok(g.flat().includes('HERS') && alike(net) && size < 258_000 && g.every((r) => !r[1]), `${n} x ${k} cells, most of them cleared by her, one word typed, closed and opened: her word is there, and what she cleared is (${size} characters, ${g.filter((r) => r[1]).length} rows filled again)`)
+  }
+  { // in less room: whatever it is, what is newest is there, its stamps counted
+    const { ann } = two(base(Array.from({ length: 60 }, () => ['', '', ''])))
+    for (let i = 0; i < 60; i++) cell(ann, i, i % 3, `w${i}`)
+    const w = [...ann.session.own.kept.values()].find((x: any) => x.k === 'rows' || x.watch.rows) as any, all = J(w.watch.save()).length, bad: string[] = []
+    for (let most = 400; most < all + 100; most += 37) { const n = w.watch.save(true, most), size = J(n).length; if (size > most || !n[0].length || (size < most - 200 && size < all)) bad.push(`${most}: ${size}`) }
+    ok(all > 2500 && !bad.length, `cells typed one by one, each with a stamp of its own (${all} characters), in less and less room: as many as fit (${bad.slice(0, 4).join(', ')})`)
+  }
+  for (const way of ['the page', 'the line']) { // what she took out herself stays out, whatever came in between that changed nothing
+    const { net, ann, bob, cem } = three(), line = (p: Person): any => page(p).blocks.find((b: any) => b.id === 'L'), all = (): void => { while (net.step(first)); }
+    net.leave(cem); act(bob, () => { page(bob).blocks.splice(1, 0, { id: 'L', type: 'p', html: 'Buy bread and milk' }) }); net.settle(first)
+    act(ann, () => { line(ann).html = 'Buy bread and apples and milk' }); net.settle(first)
+    net.back(cem); all(); pass(100); all()
+    act(ann, () => { line(ann).html = 'Buy bread and milk' })
+    act(ann, () => { if (way === 'the page') ann.doc.pages = ann.doc.pages.filter((x: any) => x.id !== 'p0'); else page(ann).blocks = page(ann).blocks.filter((b: any) => b.id !== 'L') }); ann.me().store.undo(); ann.session.flush(); soon()
+    act(ann, () => { ann.doc.pages.push({ id: 'pn', title: 'new', blocks: [] }) }); await settle(net)
+    ok(alike(net) && line(bob).html === 'Buy bread and milk', `words she took out of a line, then ${way} deleted and put back: they stay out (${line(bob).html})`)
+  }
+  for (const what of ['cell', 'caption']) for (const shut of [false, true]) { // somebody writes over her word, and the page is deleted before they meet
+    const { net, ann, bob, cem } = three(), put = (p: Person, v: string): void => { if (what === 'cell') act(p, () => { const t = page(p).blocks.find((b: any) => b.id === 't2'); t.rows = [t.rows[0], [v, '']] }); else act(p, () => { page(p).blocks.find((b: any) => b.id === 'i2').caption = v }) }
+    net.leave(cem); act(ann, () => { page(ann).blocks.push({ id: 't2', type: 'table', rows: [['x', 'y'], ['', '']], html: '' }, { id: 'i2', type: 'image', src: '', caption: '' }) }); net.settle(first)
+    net.leave(ann); net.leave(bob); put(ann, 'ANN'); for (const w of ['1', '2', '3', 'BOB']) put(bob, w)
+    act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') }); net.back(ann); net.back(cem); net.settle(first); net.back(bob); net.settle(first)
+    const told = ann.told.map((l) => l.mine), notices = [...ann.told], open = notices.filter((l) => l.k && ann.session.lostNow(l)).length; if (shut) { again(ann); net.settle(first) }
+    cem.me().store.undo(); cem.session.flush(); soon(); net.settle(first)
+    const has = J(page(ann)).includes('ANN')
+    if (!shut) { // (and "put mine back" is for a place that is there)
+      const l = notices.filter((x) => x.k && ann.session.lostNow(x)); act(ann, () => { ann.session.mendWords(l) }); await settle(net)
+      ok(!open && l.length === 1 && net.people.every((p) => J(page(p)).includes('ANN')), `a ${what} of hers: what she is told of can be put back when the page is there again, not before (${J([open, l.length])})`)
+    }
+    ok(alike(net) && (has || told.includes('ANN') || ann.told.some((l) => l.mine === 'ANN')), `a ${what} of hers written over while the page is deleted${shut ? ', her file closed before it is back' : ''}: it is there, or she is told (${J([has, told])})`)
+  }
+  for (const saved of [false, true]) { // letters of an earlier window go in when it is their turn, or when the file is saved: by an edit as well, where the page is deleted
+    const { net, ann, bob, cem } = three(), line = (p: Person): any => page(p)?.blocks.find((b: any) => b.id === 'L')
+    net.leave(cem); act(bob, () => { page(bob).blocks.push({ id: 'L', type: 'p', html: 'line' }) }); net.settle(first); net.leave(ann); net.leave(bob)
+    act(ann, () => { line(ann).html = 'line HERS' }); again(ann)
+    for (let i = 0; i < 6; i++) { act(bob, () => { page(bob).blocks = page(bob).blocks.filter((b: any) => b.id !== 'L') }); bob.me().store.undo(); bob.session.flush(); soon() }
+    act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') })
+    net.back(ann); net.back(cem); net.settle(first); net.back(bob); while (net.step(first)); if (saved) ann.file(); net.settle(first)
+    const gone = net.people.every((p) => !p.doc.pages.some((x: any) => x.id === 'p0'))
+    cem.me().store.undo(); cem.session.flush(); soon(); net.settle(first)
+    ok(gone && alike(net) && net.people.every((p) => !p.unsent.length && line(p)?.html === 'line HERS'), `letters of an earlier window, ${saved ? 'the file saved' : 'their turn come'} while the page is deleted: all have them (${J(net.people.map((p) => [line(p)?.html, p.unsent[0]]))})`)
+  }
+  { // what a page that is deleted lacks of hers goes in there by an edit, so all have it when the page is back
+    const { net, ann, bob, cem } = three()
+    net.leave(ann); cell(ann, 0, 0, 'ANN'); net.leave(bob); act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') })
+    for (const w of ['1', '2', '3', 'BOB']) cell(bob, 1, 1, w)
+    await meet(net); cem.me().store.undo(); cem.session.flush(); soon(); await settle(net)
+    ok(alike(net) && net.people.every((p) => !p.unsent.length), `two write in a table while its page is deleted, and it is taken back: the copies are the same, and nothing is there that was not sent (${J(net.people.map((p) => page(p) && grid(p).flat()))})`)
+  }
+  { // both wrote the same, and Bob changes his without having heard what came after
+    const { net, ann, bob, cem } = three()
+    net.leave(bob); net.leave(ann); cell(ann, 0, 0, 'yes'); cell(bob, 1, 1, 'x'); cell(bob, 0, 0, 'yes'); await meet(net)
+    net.leave(bob); cell(cem, 2, 1, 'CEM'); await settle(net); again(ann); await settle(net)
+    for (const [r, c, w] of [[0, 0, 'no'], [1, 0, 'k'], [1, 0, 'kk']] as const) cell(bob, r, c, w)
+    await meet(net)
+    ok(alike(net) && grid(ann)[0][0] === 'no' && !ann.told.length, `both typed "yes", her file is opened again, he makes it a "no" away: it stands, and she is told nothing (${J([grid(ann)[0][0], ann.told.map((l) => l.mine)])})`)
+  }
+  for (const seen of [true, false]) {
+    const { net, ann, bob } = two()
+    if (!seen) net.leave(bob)
+    cell(ann, 0, 0, 'ANN'); if (seen) { await settle(net); cell(bob, 2, 1, 'x'); await settle(net) }
+    again(ann, earlier(ann.file())); await settle(net); cell(bob, seen ? 0 : 1, seen ? 0 : 1, 'BOB'); await meet(net)
+    const g = grid(ann).flat(), told = ann.told.map((l) => String(l.mine))
+    ok(alike(net) && g.includes('BOB') && (seen ? !told.length : g.includes('ANN')), `a file saved before its note said so, ${seen ? 'and he had seen hers' : 'and he had not: hers is there'} (${J([g, told])})`)
+  }
+}
 await door('closed and opened again while away', async ({ net, ann, bob }) => {
   net.leave(ann); cell(ann, 0, 0, 'ANN'); cell(bob, 1, 1, 'BOB'); reopen(ann, ann.file()); cell(ann, 2, 0, 'LATER')
 })

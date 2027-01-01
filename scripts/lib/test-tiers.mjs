@@ -260,7 +260,7 @@ export const ENTRIES = [
   { args: /test-format-orders-browser\.mjs --few/, tier: 'fast', why: 'about 4 s in an empty page, no app is built: two people format one line at once, and what a change of the differ or of spaces\' marks costs shows only here' },
   { args: /test-format-orders-browser\.mjs\s*$/, tier: 'full', why: 'drives a browser (about 20 s): every pair of 42 small edits, also where a change arrives in parts. A part of it is in the quick check (--few, 4 s)' },
   { args: /test-spaces-typed-stands\.ts\s*$/, tier: 'full', why: 'about 20 s: 85 cases, each in eight orders over the real relay code. One order of each is in the quick check (--few, 3 s)' },
-  { args: /test-ownwords\.ts --lives 4000/, tier: 'full', why: 'about 2 min: 4,000 lives of two to four people at random. 120 of them are in the quick check (5 s)' },
+  { args: /test-ownwords\.ts --lives 4000/, tier: 'full', why: 'about 9 min: 4,000 lives of two to four people at random, and as many in which everybody hears everything at once. 120 of each are in the quick check (25 s)' },
   { rig: 'test-spaces-typed-stands-browser.mjs', tier: 'full', why: 'drives a browser (about 140 s): 11 cases by hand in three orders, two people apart in each. The same cases without the screen are in test-spaces-typed-stands.ts --few (fast)' },
   { rig: 'test-slides-typed-stands-browser.mjs', tier: 'full', why: 'drives a browser (about 140 s): 10 cases by hand in three orders, two people apart in each' },
   { rig: 'test-type-typed-stands-browser.mjs', tier: 'full', why: 'the same for type: 11 cases (about 140 s)' },

@@ -9,6 +9,9 @@
 // Bob does something to the same place without having seen it; the clocks move on; they meet. Real mouse and keys. Read: is
 // the word there, for both, once; and every sentence either of them was shown from the moment they met.
 //
+// Then the other way round: Ann closes her file and opens it again, and Bob, who had seen all of it before, changes a cell of hers
+// and deletes a row; once after he deleted the whole table and took it back. That stands, and nobody is told anything.
+//
 // SILENT names the cases in which the word is gone and Ann is told nothing, as of 30 December 2026. In every other case it is
 // there or she is shown it. One of SILENT that is never silent any more is red as well: take it out.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -88,11 +91,37 @@ const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  '
 const base = { format: 'bento/spaces', version: 1, title: 'Two', home: 'pg', theme: {}, pages: [
   { id: 'pg', title: 'Page', blocks: [{ id: 'pr', type: 'prop', key: 'project', value: 'plan', html: 'Project: plan' }, ...[0, 1, 2, 3, 4].map((i) => ({ id: `b${i}`, type: 'p', html: `line ${i} ` })), { id: 'tb', type: 'table', rows: [['x', 'y', 'z'], ['1', '2', '3'], ['4', '5', '6']], html: 'x y' }] },
   { id: 'q', title: 'Other', blocks: [{ id: 'q1', type: 'p', html: 'other' }] }] }
-async function play([name, ann, bob], busier, first) {
+/** a file of the document as it is when it goes live */
+async function live() {
   const c0 = await context('first', 'Zoe'), f = await open(c0, file({ ...base, docId: `stands-${process.pid}-${++n}` }))
   await f.evaluate(() => { [...document.querySelectorAll('button')].find((b) => /^(Share|Not sharing yet)/.test(b.textContent.trim() || b.getAttribute('aria-label') || b.title))?.click() }); await wait(300)
   await f.evaluate(() => { [...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.trim().startsWith('Go live'))?.click() }); await wait(600)
   const url = file(await now(f)); await c0.close()
+  return url
+}
+async function again(name, between) {
+  const url = await live(), ca = await context(`a${n}`, 'Ann'), cb = await context(`b${n}`, 'Bob'), B = await open(cb, url)
+  let A = await open(ca, url)
+  const alike = async () => { const t = Date.now(); while (Date.now() - t < 15_000 && await body(A) !== await body(B)) await wait(100); await wait(900) }
+  const rows = async (p) => JSON.parse(await body(p))[0].blocks.find((b) => b.id === 'tb').rows
+  try {
+    await wait(1500)
+    const h = (await rows(A)).length, w = (await rows(A))[0].length
+    await cell(4, W)(A); await cell(h * w - 1, 'HERS')(A); await rest(A); await alike()
+    await between(B); await alike()
+    const kept = await rows(A), next = file(await now(A)); await A.close()
+    A = await open(ca, next); await wait(2500); await alike()
+    for (const p of [A, B]) await p.evaluate(() => { window.__told = [] })
+    const was = await rows(A)
+    await B.locator('[data-cell="tb"]').nth(4).click(); await B.keyboard.press('ControlOrMeta+a'); await B.keyboard.type('bob'); await wait(700); await alike()
+    await B.locator('[data-cell="tb"]').nth(h * w - 1).click(); await wait(200); await B.locator('[title="Remove this row"], [aria-label="Remove this row"]').first().click(); await wait(700); await alike(); await wait(1200)
+    const a = await rows(A), same = await body(A) === await body(B), told = (await Promise.all([A, B].map((p) => p.evaluate(() => window.__told)))).flat().filter((x) => /wrote|HERS|ANNA/.test(x))
+    const seen = JSON.stringify(kept).includes(W) && JSON.stringify(was) === JSON.stringify(kept) && JSON.stringify(kept).includes('HERS')
+    ok(seen && same && a.flat().includes('bob') && !/ANNA|HERS/.test(JSON.stringify(a)) && a.length === h - 1 && !told.length, `${name}: what Bob does stands, and nobody is told (${JSON.stringify([was, a, told, same])})`)
+  } catch (e) { ok(false, `${name}: ${String(e).split('\n')[0]}`) } finally { await ca.close(); await cb.close() }
+}
+async function play([name, ann, bob], busier, first) {
+  const url = await live()
   const ta = `a${n}`, tb = `b${n}`, [ca, cb] = [await context(ta, 'Ann'), await context(tb, 'Bob')], A = await open(ca, url), B = await open(cb, url)
   try {
     await wait(1500); cut(ta); cut(tb); await wait(300)
@@ -122,6 +151,14 @@ for (const c of CASES) {
   if (odd) ok(false, `${c[0]}: ${say}`)
   else if (SILENT(c[0])) ok(l.some(quiet), `${c[0]}: ${say}${l.some(quiet) ? ' (known)' : '. Never silent any more: take it out of SILENT'}`)
   else ok(!l.some(quiet), `${c[0]}: ${say}`)
+}
+if ('opened again'.includes(ONLY)) {
+  await again('her file opened again', async () => {})
+  await again('her file opened again, after Bob deleted the table and took it back', async (p) => {
+    await p.locator('[data-cell="tb"]').nth(0).click(); await p.keyboard.press('Escape'); await wait(150); await p.keyboard.press('Backspace'); await wait(900)
+    if (await p.locator('[data-cell="tb"]').count()) throw new Error('Bob did not delete the table')
+    await p.keyboard.press('ControlOrMeta+z'); await wait(900)
+  })
 }
 await browser.close(); rmSync(dir, { recursive: true, force: true })
 console.log(`\n${checks - failures}/${checks} checks passed`)

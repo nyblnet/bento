@@ -16,11 +16,13 @@ let clock = Date.now(), timers: Array<{ at: number; f: () => void; id: number; w
 Date.now = () => clock
 g.setTimeout = (f: () => void, ms = 0) => { timers.push({ at: clock + ms, f, id: ++ids, who: memory.stood }); return ids }
 g.clearTimeout = (id: number) => { timers = timers.filter((t) => t.id !== id) }
+/** how the page whose time it is looks after what it does then */
+const turns = new WeakMap<object, (f: () => void) => void>()
 export function pass(ms: number): void {
   for (const end = clock + ms; ;) {
     const t = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0]
     if (!t) { clock = end; return }
-    timers = timers.filter((x) => x !== t); clock = Math.max(clock, t.at); memory.stood = t.who; t.f(); soon()
+    timers = timers.filter((x) => x !== t); clock = Math.max(clock, t.at); memory.stood = t.who; const turn = turns.get(t.who); if (turn) turn(t.f); else t.f(); soon()
   }
 }
 g.window ??= { setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: () => 0, clearInterval() {}, addEventListener() {} }
@@ -87,7 +89,26 @@ export class Person {
     // a line that came back without letters of theirs: the page tells them what they had written (editor.ts)
     this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: seen(wordsOf(m.letters).join(' ')).filter((w) => !find(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
     this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
+    this.honest()
   }
+  /** What this page has is what it has sent or been sent: nothing is in the document that no edit says, and what it writes
+   *  itself in what the engine keeps of a deleted page it has said as well. */
+  private honest(): void {
+    const s = this.session, kept = (): Map<string, string> => new Map(Object.entries(s.state.limbo).map(([k, v]) => [k, JSON.stringify(v)])), cast = s.broadcast.bind(s)
+    let said = ''
+    s.broadcast = (m: any) => { if (m.t === 'ops') said += JSON.stringify(m.ops); return cast(m) }
+    // every way in which the page writes there itself: when something came, when what waits has its turn, when the file is saved
+    const during = <T>(way: string, f: () => T): T => {
+      const was = kept(), from = said.length, out = f()
+      for (const [k, v] of kept()) if (was.has(k) && was.get(k) !== v && !said.slice(from).includes(JSON.stringify(k).slice(1, -1))) this.unsent.push(`${way} wrote in what is kept of a deleted page, and no edit says so`)
+      return out
+    }
+    for (const [k, way] of [['putBack', 'its own mending'], ['stampInto', 'the saving of the file']]) { const f = s[k]?.bind(s); if (f) s[k] = (...a: unknown[]) => during(way, () => f(...a)) }
+    turns.set(this.stood, (f) => during('what waited for its turn', f))
+  }
+  unsent: string[] = []
+  /** (asked where nothing typed is still waiting to be sent) */
+  check(when: string): void { const says = (j: string): string => { const { collab: _c, modified: _m, ...rest } = JSON.parse(j); return JSON.stringify(rest) }; if (says(this.session.shadow) !== says(JSON.stringify(this.store.doc))) this.unsent.push(`the document has something no edit says, ${when}`) }
   nodes(): Map<string, string> { return new Map(this.doc.pages.flatMap((p: any) => [[p.id, JSON.stringify({ ...p, blocks: 0 })], ...p.blocks.map((b: any) => [b.id, JSON.stringify(b)])])) }
   /** as saved now */
   file(): any { this.me(); this.store.endRun(); const d = this.store.doc; this.session.stampInto(d); return C(d) }
@@ -120,11 +141,16 @@ export class Net {
     if (!l.length) return false
     const [k, v] = l[pick(l.length)], p = this.people[Number(k.split('>')[1])], f = v.shift()
     const nodes = p.nodes()
-    p.me().send?.(f); soon(); pass(5)
+    p.me().send?.(f); soon(); if (f.t === 'ops' || f.t === 'snap') p.check(`after ${f.t}`); pass(5)
     // a line or a page that goes is told of by the page itself, with the words in it (test-spaces-lost-words-browser.mjs)
     const left = p.nodes()
     for (const [id, says] of nodes) if (!left.has(id)) for (const w of find(says)) p.gone.add(w)
     return true
+  }
+  /** All that was sent arrives, and what follows from it. */
+  hear(pick: (n: number) => number): void {
+    for (const p of this.people) { p.me().store.endRun(); p.session.flush(); soon() }
+    do { while (this.step(pick)); pass(7000) } while (this.waiting) // (letters go in again after a turn of 1.5 s for each window)
   }
   /** Everybody is there and hears everything. How many frames that took; -1: it does not end. */
   settle(pick: (n: number) => number, most = 6000): number {
@@ -161,6 +187,20 @@ const homeOf = (doc: any, w: string): string => { for (const p of doc.pages) { f
  * The rule, told without a word of the app's: what somebody wrote is there in the end, once. Or it was taken out by somebody
  * who had it before them. Or its writer was told. Anything else is a loss.
  */
+/** A file as it was saved before its note said what others had seen of it (kernel/src/ownwords.ts). */
+export const earlier = (f: any): any => {
+  for (const m of f.collab?.own?.marks ?? []) {
+    m.length = 5
+    if (m[1] === 'rows') {
+      const [cells, rows, cols, out, all = []] = m[4], long = (l: any[], ...at: number[]): void => { for (const i of at) if (typeof l[i] === 'number') l[i] = all[l[i] - 1] ?? 0 }
+      for (const c of cells) { long(c, 5, 9, 10); c.splice(11); if (c.length > 6) { while (c.length < 9) c.push(0); if (!c[9]) c[9] = c[5]; if (!c[10]) c.length = 10 } }
+      for (const l of [...rows, ...cols]) long(l, 1)
+      for (const l of out) long(l, 2)
+      m[4].length = 4
+    } else for (const s of m[4]) { s.splice(10); if (s.length > 5) { while (s.length < 8) s.push(0); if (!s[8]) s[8] = s[4]; if (!s[9]) s.length = 9 } }
+  }
+  return f
+}
 export class Record {
   private by = new Map<string, string>()
   private out = new Map<string, Set<string>>()
@@ -203,22 +243,23 @@ export class Record {
       if (!this.out.has(w)) this.out.set(w, new Set()); this.out.get(w)!.add(p.name); this.ever.add(`${w} ${p.name}`)
     }
   }
-  /** `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
-  end(people: Person[]): { lost: string[]; again: string[]; split: string[]; twice: string[]; told: number; idle: number; with: number } {
+  /** `idle`: told of one that is there; `needless`: of one that somebody took out who had it before them. `back`: taken out so, and there. `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
+  end(people: Person[]): { lost: string[]; again: string[]; split: string[]; twice: string[]; told: number; idle: number; needless: number; back: number; with: number } {
     const doc = wordsIn(people[0].doc), said = new Map<string, Set<string>>()
     for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => find(String(l.mine)))]))
     // whoever wrote on in it, with the word before them, is told of the whole
     const told2 = new Set([...said.values()].flatMap((x) => [...x]))
     // `again`: taken out by somebody who had it before them, put back by their undo, and gone after all (docs/DECISIONS.md, known)
     const lost: string[] = [], again: string[] = [], split: string[] = [], twice: string[] = [], was = new Set([...this.ever].map((x) => x.slice(0, x.lastIndexOf(' '))))
-    let told = 0, idle = 0, gone = 0
+    let told = 0, idle = 0, needless = 0, back = 0, gone = 0
     const there = new Set(people[0].doc.pages.flatMap((p: any) => [p.id, ...p.blocks.map((b: any) => b.id)]))
     for (const [w, by] of this.by) {
       const n = doc.get(w) ?? 0
+      if (n && this.out.has(w)) back++
       if (n > 1 && !this.joined.has(w)) twice.push(w)
-      if (said.get(by)!.has(w)) { told++; if (n) idle++ }
+      if (said.get(by)!.has(w)) { told++; if (n) idle++; else if (this.takenOut(w, by)) needless++ }
       if (!n && !this.out.has(w) && !told2.has(w) && !people.some((p) => p.gone.has(w))) { const h = this.home.get(w)!; if (h && !there.has(h)) gone++; else (this.split(w, people[0].doc) ? split : was.has(w) ? again : lost).push(`${w} of ${by}`) }
     }
-    return { lost, again, split, twice, told, idle, with: gone }
+    return { lost, again, split, twice, told, idle, needless, back, with: gone }
   }
 }

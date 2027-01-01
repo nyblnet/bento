@@ -25824,3 +25824,42 @@ Guarded by `scripts/test-signin-host.mjs`, `-pages.mjs` and `-browser.mjs`, `scr
 - **The address is shown, not kept.** It is in no saved file and in no invite copy.
 
 Guarded by `scripts/test-slides-people-tiers-browser.mjs` (section 1d), `scripts/test-identity.ts` and `scripts/test-id-local-e2e.mjs`.
+
+## 2026-12-31 — what others had seen of my words is still known after a file was opened again
+
+A copy looks after what its person wrote (2026-12-30, `kernel/src/ownwords.ts`) by asking of each value that takes its place: had its writer
+seen mine? After a page or a table was deleted and put back, or the file was closed and opened again, it often could not say, and took them for somebody
+who had not. So a cell emptied or a row deleted on purpose came back, or its writer was told that somebody had written over it. Where everybody hears
+everything after each act, that was so in 6% and 24% of 4,000 random lives with many files opened again and pages put back; in none now.
+
+- **Whoever puts a node back says what its values stand on:** what they had there when they deleted it (`OwnWords.putBack`, `SyncEngine.sayAgain`). It goes
+  out as an edit with the same value behind the insert, as the names of a table did already, now also for remarks, titles, captions and properties, and with
+  `pr` in it. No new form. Only if the value says what it said then; else nothing is claimed.
+- **The note in the file has two stamps more for each value** (`collab.own.marks`): what its last writer says they stand on, and my newest one behind that. A note without
+  them is read as before; an earlier build ignores them, but not the new form of a table's note, whose marks it loses. No such build is out. From the first release on the form is fixed.
+- **Somebody else has the same: that counts only where it cannot be from before** (`Mine.alike`). A word that had not stood there: yes. One that had, or something I took out:
+  only if they had seen what I wrote over. "a", then Cem's "open", then "a" again by me: whoever never heard of "open" has the first "a", and mine was gone without a word.
+- **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
+  mine, and may have taken in what a third person wrote.
+- **What the engine keeps of a deleted page is in no document, so what is put back there is said by an edit** (`DiffOpts.parked`), as anywhere else. All that goes in again goes through one place
+  (`SyncSession.putIn`): at once, when letters of an earlier window have their turn, and when the file is saved. Words and letters went into it, no edit said so, and two copies stayed different
+  under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that is there said by an edit? "Put mine back" waits until the page is there again.
+- **A mark is this person's own whatever name it was made under.** The file keeps the names of 60 windows and marks for a year.
+- **In the note of a table each stamp stands once.** Where a table has more than there is room for, its words come first, then what was cleared, the newest of each; it was all or nothing.
+- **The note may be 256,000 characters, not 64,000.** It is in one's own file only, and only as large as what one wrote: 1,170 cells typed one by one are 64,000. Full (4,680 cells, a
+  document of 1.25 MB) it is 192,000 more than before (46,000 packed), about 10 ms more at a save and 20 ms at opening. What was taken back has no more room than before (32,000).
+- **Tried and taken out:** nothing put back while the page is deleted, all looked at again when it is there. Words somebody had taken out themselves came back, and who closed the file before the page was there was not told.
+- **Tried and taken out:** "whoever has a value has all that stands in it, and lacks on purpose what does not" (a row somebody never heard of came back for good), and
+  "whoever had seen it once has seen it later as well" (a word lost in one of 400 lives).
+- **Tried and taken out as well:** where a copy cannot say whether somebody has a text from before or from its person, it says the value once more on what stands. At once or three seconds later: it can cross with what
+  another puts in again, and then a word goes without a notice. So, **known:** "Open", then "Done" by Ann, then "Open" again by Cem, while Bob was away and wrote more often in another cell: if somebody then types
+  "Done" once more in that cell with everybody there, Cem's copy can put "Open" back, or Cem is told for nothing. The next write stands. Of 2,400 lives in which the same
+  few values go back and forth, 10 end with something undone or told for nothing; 7 on 1539bd132.
+- **Known, as before:** a page everybody knew is deleted while two wrote in the same place, and who wrote the word that lost closes the file before the page is put back: the engine keeps nothing
+  of such a page and the note no mark for it, so nobody tells them. With the file open they are told.
+- **Known, as before:** the same few values going back and forth between people who are away (one of 150 lives); and an undo that reaches past a page that was put back in between can
+  double letters in a line, or take somebody else's out (about one of 700 lives in which pages are put back all the time and everybody greets everybody after each act).
+
+Guarded by `scripts/test-ownwords.ts` (the lives in which everybody hears everything: nobody undoes what was just done, nobody is told, nothing is
+missing; lives with pages deleted and put back, and with more than 60 windows; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
+`scripts/test-spaces-typed-stands-browser.mjs`.
