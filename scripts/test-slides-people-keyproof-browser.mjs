@@ -145,6 +145,34 @@ try {
   }
   await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(300)
 
+  // "Your name" while somebody beats: real keys, at both widths (on the deck ⌘A and Backspace would empty the slide)
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await closePanel(); await p.setViewportSize({ width, height }); await p.waitForTimeout(400)
+    await p.evaluate(() => { localStorage.removeItem('bento-author') })
+    await p.evaluate(() => { for (let a = document.querySelector('.ed-btn-share').closest('.ed-dropdown').parentElement; a; a = a.parentElement) if (a.classList?.contains('ed-dropdown') && !a.classList.contains('open')) a.firstElementChild.click() })
+    await ensureOpen(); await p.waitForTimeout(200)
+    const beat = async (n) => { await p.evaluate((n) => window.__peer.beat('rig-proven', n, window.__k.pub, window.__k.key), n); await p.waitForTimeout(250) }
+    const field = () => p.evaluate(() => { const i = document.querySelector('.ed-share-name input'); return { value: i.value, focus: document.activeElement === i, caret: [i.selectionStart, i.selectionEnd].join() } })
+    const deck = () => p.evaluate(() => JSON.stringify(window.bento.doc.slides)), was = await deck()
+    await p.click('.ed-share-name input'); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('Ama'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft')
+    await beat('Proven B'); await p.keyboard.type('l'); let f = await field()
+    ok(f.value === 'Alma' && f.focus && f.caret === '2,2', `${width} wide: a name being typed goes on where the caret was, whoever beats (${JSON.stringify(f)})`)
+    ok((await rows()).some((x) => x.name === 'Proven B'), 'and the list beneath is painted meanwhile')
+    for (const k of ['Backspace', 'Delete', 'ControlOrMeta+a', 'Backspace', 't', 'r']) { await beat(`Proven ${k.length}`); await p.keyboard.press(k) }
+    f = await field(); const same = await deck() === was; ok(f.value === 'tr' && same, `no key reaches the deck, Backspace and letters included (${JSON.stringify(f)}, deck ${same ? 'as it was' : 'changed'})`)
+    // a word an input method is at work on
+    const ime = await ctx.newCDPSession(p); await p.keyboard.press('ControlOrMeta+a')
+    await p.evaluate(() => { window.__ends = 0; document.querySelector('.ed-share-name input').addEventListener('compositionend', () => window.__ends++) })
+    await ime.send('Input.imeSetComposition', { text: '\u306B', selectionStart: 1, selectionEnd: 1 }); await beat('Proven C')
+    const ends = await p.evaluate(() => window.__ends)
+    await ime.send('Input.imeSetComposition', { text: '\u306B\u307B', selectionStart: 2, selectionEnd: 2 }); await beat('Proven D')
+    await ime.send('Input.insertText', { text: '\u65E5\u672C' }); f = await field()
+    ok(f.value === '\u65E5\u672C' && f.focus && ends === 0, `a word an input method is at work on is finished as it was begun (${JSON.stringify(f)}, ended early ${ends})`)
+    await p.keyboard.press('Tab'); ok(await p.evaluate(() => localStorage.getItem('bento-author')) === '\u65E5\u672C', 'and the name is kept once the field is left')
+    await beat('Proven'); await closePanel()
+  }
+  await p.evaluate(() => localStorage.removeItem('bento-author')); await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(300)
+
   // a typed name that ends in a tick of its own, in every place that says who somebody is
   await closePanel()
   await p.evaluate(() => {

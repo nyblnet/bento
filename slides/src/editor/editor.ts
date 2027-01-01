@@ -1879,7 +1879,10 @@ export class Editor {
 
   private renderSharePanel() {
     const panel = this.shareWrap.querySelector<HTMLElement>('.ed-share-pop')!
-    panel.innerHTML = ''
+    // "Your name", the panel's one field, stays in the page while it is typed in: taken out, its caret and an input
+    // method's word are lost, and the next keys reach the deck
+    const typing = [...panel.children].find((e) => e.matches('.ed-share-name') && e.contains(document.activeElement))
+    for (const e of [...panel.children]) if (e !== typing) e.remove()
     const note = (txt: string, cls = 'ed-share-note') => {
       const e = div(cls)
       e.textContent = txt
@@ -1912,7 +1915,8 @@ export class Editor {
       this.session?.hello() // push the new name to peers right away
     })
     nameRow.append(nameLabel, nameInput)
-    panel.appendChild(nameRow)
+    if (typing) typing.querySelector('input')!.placeholder = nameInput.placeholder
+    else panel.appendChild(nameRow)
 
     // People: colored dot, key-bound name, role, slide; click follows. The
     // OWNER (v2) also gets a Remove button per member — a signed revocation of
