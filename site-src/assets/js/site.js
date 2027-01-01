@@ -80,7 +80,7 @@
     const a = APPS[k], [shell, doc] = await Promise.all([fetch(a.file), fetch(a.doc)]); if (!shell.ok || !doc.ok) throw new Error('not there')
     const rd = shell.body.getReader(), parts = []; let n = 0
     for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; tell?.(n / a.bytes) }
-    const html = await new Blob(parts).text(), json = (await doc.text()).trim().replace(/</g, '\\u003c')
+    const html = await new Blob(parts).text(), json = (await doc.text()).trim().slice(0, -1).replace(/</g, '\\u003c') + `,"docId":"${crypto.randomUUID()}"}` // a file that is made here gets its number here (docs/PLATFORM.md)
     return made[k] = URL.createObjectURL(new Blob([html.replace(/<script type="application\/bento\+json" id="bento-doc">[\s\S]*?<\/script>/, () => `<script type="application/bento+json" id="bento-doc">\n${json}\n</scr` + 'ipt>')], { type: 'text/html' }))
   }
   const LOCAL = location.protocol === 'file:' || root.hasAttribute('data-try')

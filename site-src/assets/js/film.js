@@ -32,7 +32,7 @@
     for (const n of [0, 1, 2]) if ($('g' + n)) show($('g' + n), 1 - lin(p, .004, .03))
     show($('lead'), 1 - lin(p, .008, .046)); show($('get'), lin(p, .03, .07)); $('lead').style.transform = `translateY(${(-at(p, 0, .11) * 80).toFixed(1)}px)`
     // at the end it is morning: the window closes to a file and takes its place beside the other two
-    const end = at(p, .895, .97), th = Math.min(116, (vh * .5 - 108) / 3), sc = (M ? th * 390 / 560 : Math.min(372, vw * .252, (vh * .5 - 184) * 1.8)) / W, gap = W * sc + (M ? 10 : Math.min(34, vw * .022)), yc = M ? 76 + 2 * (th + 12) : vh * .5 - H * sc - 100, s = mix(mix(s0, s1, a), sc, end)
+    const end = at(p, .895, .97), th = Math.min(116, (vh * .5 - 108) / 3), sc = (M ? th * 390 / 560 : Math.min(372, Math.max(vw * .252, Math.min(vw * .29, 236)), (vh * .5 - 184) * 1.8)) / W, gap = W * sc + (M ? 10 : Math.min(34, vw * .022)), yc = M ? 76 + 2 * (th + 12) : vh * .5 - H * sc - 100, s = mix(mix(s0, s1, a), sc, end)
     const y = mix(mix(y0, y1, a), yc, end), ex = (M ? 20 + W * sc / 2 - vw / 2 : gap) * end
     T($('w'), ex, y, s); $('w').style.borderRadius = $('fr').style.borderRadius = `${mix(M ? 26 : 16, M ? 44 : 48, end).toFixed(1)}px`
     $('w').style.setProperty('--sh', (1 - lin(p, .925, .972)).toFixed(3))
