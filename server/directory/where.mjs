@@ -74,6 +74,8 @@ export async function whereRows({ root = ROOT, frame = null, log = false, keep =
       try { same = JSON.stringify(JSON.parse(r.body).keys) === JSON.stringify(JSON.parse(vars.DIR_PUBKEYS)) } catch { /* not the same */ }
       add(step, same, 'the directory shows the public keys in wrangler.toml', 'they differ: another version is deployed, or this checkout is not the deployed one')
     } else if (r.status === 200) add(step, !!r.headers.get('content-security-policy'), `${name} sends its headers`, 'no Content-Security-Policy')
+    // a setup ends at "sign in this browser" there (RUNBOOK.md, C7)
+    if (origin === HOME_ORIGIN && r.status === 200) add(step, r.body.includes('id="id-box"'), 'bento/home has the sign-in on its page', 'it is a build without --identity: lead nobody to the sign-in host yet')
   }
 
   // the backup: from the directory itself, and from the owner's own check of the bucket

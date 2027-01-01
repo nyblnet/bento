@@ -19,11 +19,14 @@
   <section data-for="ready" hidden>
     <h1>Set up bento/id</h1>
     <p>You are making a passkey for <strong data-address></strong>. Only continue if that is your email address and you asked for this link just now.</p>
-    <p>Your browser or password manager keeps the passkey, and it is how you sign in to bento/id.</p>
-    <p class="note" id="x3">Documents shared with you are opened by keys kept in this browser. If this browser forgets them, you lose access to those documents, and Safari forgets a site’s data after 7 days without a visit. To keep shared documents through a lost device or a forgetful browser, install the Bento app and make a recovery code.</p>
+    <p>Your browser or password manager keeps it, and it is how you sign in. There is no password.</p>
     <div class="actions">
       <button id="make" type="button" class="primary">Make a passkey</button>
     </div>
+    <details>
+      <summary>More about this</summary>
+      <p>If you ever lose every passkey, you can ask for a reset by email. It takes effect 72 hours later.</p>
+    </details>
   </section>
 
   <section data-for="working" hidden>
@@ -32,25 +35,12 @@
     <p>Saving afterwards can take a few seconds. Keep this page open.</p>
   </section>
 
-  <section data-for="confirm" hidden>
-    <h1>Your account is set up</h1>
-    <p>Sign in once with the passkey you just made, so this site knows it is yours.</p>
-    <div class="actions">
-      <button id="confirm" data-confirm type="button" class="primary">Sign in with the new passkey</button>
-    </div>
-  </section>
-
   <section data-for="done" hidden>
-    <h1>You’re signed in</h1>
-    <p>This site is signed in to bento/id as <strong id="done-account"></strong>. You can now sign in to bento/home in this browser.</p>
-    <button type="button" data-close>Close</button>
-  </section>
-
-  <section data-for="unconfirmed" hidden>
-    <h1>Set up, not signed in</h1>
-    <p>Your account is set up, but signing in with the new passkey did not finish.</p>
+    <h1>Your bento/id is ready</h1>
+    <p>It is <strong id="done-account"></strong>. You use it in documents that you open in bento/home. One step is left: sign in this browser there with this account.</p>
+    <p class="warn" id="not-kept" hidden>This browser keeps nothing for this site, so signing in there will not work yet. Allow this site to store data, then sign in on <a href="/account">your account</a>.</p>
     <div class="actions">
-      <button type="button" data-confirm class="primary">Try again</button>
+      <a class="button primary" id="go-home" href="https://home.bento.page/#id">Continue to bento/home</a>
     </div>
   </section>
 
