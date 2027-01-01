@@ -421,6 +421,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-short-steps.ts
 
+    - name: dash connects at once when the browser says the network is back
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-dash-net-back.ts
+
     - name: dash, two write in one place unheard of each other, and who is told
       shell: bento-step {0}
       run: node scripts/test-dash-clash.ts

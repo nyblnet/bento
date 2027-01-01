@@ -372,6 +372,7 @@ export class OnlineTransport implements Transport {
     this.onFrame = onFrame
     this.hooks = hooks
     this.auth = auth
+    globalThis.addEventListener?.('online', this.onNet)
     this.writeReadyP = new Promise<void>((r) => { this.resolveWriteReady = r })
     void this.init(room)
   }
@@ -465,11 +466,15 @@ export class OnlineTransport implements Transport {
     if (offline) { this.hangUp?.(); this.setStatus('closed') }
     else if (!this.ws && this.url) { this.backoff = 800; this.connect() }
   })
+  /** The browser says the network is back: no need to sit out the pause before the next try, which may be 30 s. Only
+   *  such a pause is cut short: before the first try the other windows may still be asked whether access was reset. */
+  private readonly onNet = (): void => { if (this.retryTimer) { this.backoff = 800; this.connect() } }
+  private unhear(): void { this.unSwitch(); globalThis.removeEventListener?.('online', this.onNet) }
 
   private connect() {
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.closed) return
-    if (wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
+    if (wasReset(this.url)) { this.closed = true; this.unhear(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
     // (nothing is connecting, and nothing tries, until the switch is off again)
     if (offlineEnabled()) { this.setStatus('closed'); return }
     this.setStatus('connecting')
@@ -973,7 +978,7 @@ export class OnlineTransport implements Transport {
 
   close() {
     this.closed = true
-    this.unSwitch()
+    this.unhear()
     this.hangUp = null
     if (this.soonTimer) { clearTimeout(this.soonTimer); this.soonTimer = null }
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
