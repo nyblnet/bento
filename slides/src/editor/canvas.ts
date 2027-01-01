@@ -7,6 +7,7 @@
 import Moveable from 'moveable'
 import Selecto from 'selecto'
 import type { Store } from '../store'
+import { shownName } from '../../../kernel/src/ui/vouchstate.ts'
 import { t } from '../i18n'
 import { defaultShape, internAsset, ratioLocked, readableInk, uid, type BentoDoc, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
@@ -1494,7 +1495,8 @@ export class SlideCanvas {
           const tag = document.createElement('div')
           tag.className = 'ed-remote-tag'
           tag.style.background = cssColor(peer.color, '#888')
-          tag.textContent = peer.editing === id ? `✏️ ${peer.name}` : peer.name
+          const name = shownName(peer.name, t('Guest'))
+          tag.textContent = peer.editing === id ? `✏️ ${name}` : name
           tag.style.transform = `scale(${inv})`
           tag.style.transformOrigin = 'bottom left'
           tag.style.bottom = '100%'

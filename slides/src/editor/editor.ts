@@ -97,6 +97,7 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
+import { shownName } from '../../../kernel/src/ui/vouchstate.ts'
 import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from '../../../kernel/src/ui/vouch.ts'
 import { SlideSorter, type SorterHost } from './sorter'
 import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
@@ -350,7 +351,7 @@ export class Editor {
       if (this.presenting) this.afterShow = say; else { say(); this.oldKeysSaid = { say, toast: standing() } }
     })
     const toasts = new PresenceToasts({
-      toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
+      toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name: shownName(name, t('Guest')) }) : t('{name} left', { name: shownName(name, t('Guest')) })),
     }, session.peers())
     session.onPeers(() => {
       this.renderAvatars()
@@ -464,12 +465,13 @@ export class Editor {
       const chip = document.createElement('button')
       chip.className = 'ed-avatar'
       chip.style.background = cssColor(peer.color, '#888') // a peer's colour: gated
-      chip.textContent = (peer.name || '?').trim().charAt(0).toUpperCase() || '?'
+      const shown = shownName(peer.name, t('Guest'))
+      chip.textContent = [...shown][0]?.toUpperCase() ?? '?'
       const idx = this.store.doc.slides.findIndex((s) => s.id === peer.slide)
       chip.title =
         idx >= 0
-          ? t('{name} — on slide {n} (click to follow)', { name: peer.name, n: idx + 1 })
-          : peer.name
+          ? t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
+          : shown
       chip.addEventListener('click', () => {
         const i = this.store.doc.slides.findIndex((s) => s.id === peer.slide)
         if (i >= 0) this.store.goTo(i)
@@ -1938,7 +1940,8 @@ export class Editor {
         dot.style.background = cssColor(peer.color, '#888')
         const who = document.createElement('span')
         who.className = 'who'
-        who.textContent = peer.editing ? `${peer.name} ✏️` : peer.name
+        const shown = shownName(peer.name, t('Guest'))
+        who.textContent = peer.editing ? `${shown} ✏️` : shown
         // a peer's key reads as verified only where the session has proven it
         // for this actor (v2 rooms); a legacy room has no per-key identity, so
         // it shows no key at all
@@ -1954,7 +1957,7 @@ export class Editor {
         const roleShown = role && vouchAgent && this.session && !keyOk ? t('{role} (unconfirmed)', { role }) : role
         where.textContent = [roleShown, idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
         row.append(dot, who, where)
-        row.title = t('{name} — on slide {n} (click to follow)', { name: peer.name, n: idx + 1 })
+        row.title = t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
         row.addEventListener('click', () => {
           if (idx >= 0) this.store.goTo(idx)
         })
@@ -1988,7 +1991,7 @@ export class Editor {
         // Once the row is whole, so an incident flag painted from the cache
         // lands beside ✕ and not ahead of the dot.
         if (vouchAgent && this.session) {
-          decoratePeer(who, peer.name, peer.actor,
+          decoratePeer(who, shown, peer.actor,
             { t, locale: locale(), unnamed: () => !!peer.unnamed, editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
         }
         list.appendChild(row)

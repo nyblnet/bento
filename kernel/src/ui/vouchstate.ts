@@ -122,6 +122,15 @@ export function claimedName(s: unknown): string {
   return typeof s === 'string' ? cleanText(s.replace(TICKS, ''), NAME_MAX) : ''
 }
 
+/**
+ * A peer's name wherever it is shown without a mark beside it: joined, left, at a
+ * cursor, on an avatar. Cleaned as in the People row, so that no typed name draws
+ * a tick there either; `none` for one with nothing left of it.
+ */
+export function shownName(s: unknown, none: string): string {
+  return claimedName(s) || none
+}
+
 /** the latest instant a Date can hold; a larger number would render "Invalid Date" */
 const MAX_TIME = 8.64e15
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= MAX_TIME

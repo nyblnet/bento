@@ -10,6 +10,8 @@
 //              remove control;
 //   unproven - a peer naming that same key without a proof: "Claimed key", no
 //              remove control, a hint pointing at "Reset access…";
+//   a typed name with a tick of its own: shown without it at the selection, on
+//              the avatar, in the list and in "joined";
 //   a legacy room (no v:2) shows no key wording and no per-key remove at all.
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -106,6 +108,25 @@ try {
   ok(unp?.who.startsWith('Claimed key') && !/verified/i.test(unp.who), 'the unproven row reads "Claimed key", never "verified"')
   ok(unp && !unp.kick, 'the unproven row offers no remove control')
   ok(/Reset access/.test(unp?.hint || ''), 'the unproven row points at "Reset access…"')
+
+  // a typed name that ends in a tick of its own, in every place that says who somebody is
+  await closePanel()
+  await p.evaluate(() => {
+    window.__toasts = []; new MutationObserver(() => { for (const x of document.querySelectorAll('.ed-toast')) if (!window.__toasts.includes(x.textContent)) window.__toasts.push(x.textContent) }).observe(document.body, { childList: true })
+    const s = window.bento.doc.slides[0], ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`), el = s.elements[0].id
+    window.__raw = (f) => ch.postMessage({ pv: window.__pv, a: 'rig-a-tick', ...f })
+    window.__tick = () => window.__raw({ t: 'p', p: { name: '\u2713 Cy \u2713', color: '#8FA3BF', slide: s.id, sel: [el], editing: el, role: 'editor' } })
+    window.__tick()
+  })
+  await p.waitForTimeout(900)
+  const said = await p.evaluate(() => ({ tags: [...document.querySelectorAll('.ed-remote-tag')].map((x) => x.textContent), chips: [...document.querySelectorAll('.ed-avatar')].map((x) => `${x.textContent}:${x.title}`) }))
+  ok(said.tags.includes('\u270F\uFE0F Cy') && said.chips.some((x) => /^C:Cy( |$)/.test(x)) && !/\u2713/.test(JSON.stringify(said)), `a typed name draws no tick at the selection, nor on the avatar and its tooltip (${JSON.stringify(said)})`)
+  await ensureOpen(); r = await rows()
+  ok(r.some((x) => x.name === 'Cy \u270F\uFE0F'), `nor in the People list (${r.map((x) => x.name)})`)
+  await closePanel()
+  // ("left" is said by the same line, after a long grace: see test-slides-presence-toasts.ts)
+  const toasts = await p.evaluate(() => window.__toasts)
+  ok(toasts.includes('Cy joined') && !/\u2713/.test(toasts.join()), `nor where it says who joined (${toasts.join(' | ')})`)
 
   // legacy room: no v:2 -> no key wording, no per-key remove
   await closePanel()

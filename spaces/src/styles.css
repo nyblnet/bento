@@ -2183,7 +2183,8 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
 .sp-bar-fold { position: relative; }
 .sp-bar-fold .sp-status {
   position: absolute; z-index: 2; pointer-events: none;
-  inset-inline: 46px 96px; bottom: 2px; text-align: center;
+  /* as wide as its words, and clear of Save and ⋯ */
+  inset-inline: 46px 112px; width: fit-content; max-width: calc(100% - 158px); margin-inline: auto; bottom: 2px; text-align: center;
   overflow: hidden; text-overflow: ellipsis; background: var(--bg);
 }
 
@@ -3011,6 +3012,8 @@ button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offse
 /* slides' popover sits at its 250px floor (it is sized against its button);
    a fixed popover would instead grow to the cap as soon as a note wraps */
 .sp-pop.sp-people:not(.sp-sheet) { width: 250px; }
+/* rows that carry a mark and its tags need a little more, so that a tag stays whole */
+.sp-pop.sp-people.sp-people-wide:not(.sp-sheet) { width: 340px; max-width: 340px; }
 .sp-share-name { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .sp-share-name .sp-input { flex: 1; min-width: 0; }
 /* a stacked field (the link card's) */
@@ -3060,18 +3063,23 @@ button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offse
 .sp-pme .sp-pname { font-weight: 600; }
 .sp-pme .sp-ppage { font-size: 11px; font-variant-numeric: tabular-nums; }
 
-/* Remove, on a peer row. Deliberately faint until the row is hovered — a
-   revocation is one click and it is not undoable, so it must not read as
-   part of the row's own affordance (clicking a person FOLLOWS them). */
-.sp-pkick {
-  margin-inline-start: 6px; padding: 0 4px; border-radius: 5px;
-  color: var(--muted); font-size: 12px; line-height: 1.6; opacity: 0;
+/* A person's row: the person, who one goes to, and beside it what can be done with their device: remove it (✕), or what
+   the "?" and the "!" have to say. Controls of their own, there without a mouse, and reached by Tab. */
+.sp-prow { display: flex; align-items: flex-start; gap: 2px; }
+.sp-prow > .sp-pitem { flex: 1 1 auto; min-width: 0; }
+.sp-prow > :is(.sp-pkick, .sp-pclaimed, .vouch-flag) {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 26px; padding: 0 4px;
+  border: 0; border-radius: 5px; background: none; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer;
 }
-.sp-pitem:hover .sp-pkick { opacity: 1; }
-.sp-pclaimed { margin-inline-start: 6px; padding: 0 4px; color: var(--muted); font-size: 12px; line-height: 1.6; cursor: help; }
+.sp-prow > * { outline-offset: -2px; } /* (the list clips what stands out) */
+.sp-prow > .sp-pkick { color: var(--c-red); }
+.sp-prow > :is(.sp-pclaimed, .vouch-flag):hover { background: var(--pop-hover); }
+.sp-psays { padding: 0 6px 6px 32px; }
+.sp-sheet .sp-prow > :is(.sp-pkick, .sp-pclaimed, .vouch-flag) { min-width: var(--tap); min-height: var(--tap); }
+@media (pointer: coarse) { .sp-prow > :is(.sp-pkick, .sp-pclaimed, .vouch-flag) { min-width: var(--tap); min-height: var(--tap); } }
 /* who vouches for a person (kernel ui/vouch.ts, only where the host has an agent): the row then has two lines, the
    address with its mark and tags over the whole width, and role, page or key beneath */
-.sp-pitem:has(> .vouched) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: baseline; column-gap: 8px; row-gap: 1px; }
+.sp-pitem:has(> .vouched) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 8px; row-gap: 1px; }
 .sp-pitem:has(> .vouched) > * { grid-row: 1; }
 .sp-pitem:has(> .vouched) > .sp-dot { align-self: start; }
 .sp-pitem > .sp-pname.vouched { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; white-space: normal; }
@@ -3079,8 +3087,8 @@ button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offse
 .sp-pitem .vouch-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
 .sp-pitem :is(.vouch, .vouch-tag) { flex: none; max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: 11.5px; font-weight: 400; }
 .sp-pitem .vouch[data-vouch='verified'] { color: var(--c-green); font-weight: 600; }
-.sp-pitem :is(.vouch[data-vouch='changed'], .vouch[data-vouch='revoked'], .vouch-tag[data-tag='unconfirmed'], .vouch-flag) { color: var(--c-orange); }
-.sp-pitem .vouch-flag { flex: none; margin-inline-start: 6px; font-weight: 700; cursor: help; }
+.sp-pitem :is(.vouch[data-vouch='changed'], .vouch[data-vouch='revoked'], .vouch-tag[data-tag='unconfirmed']) { color: var(--c-orange); }
+.sp-prow > .vouch-flag { color: var(--c-orange); font-weight: 700; }
 /* your own row: the whole address, and the key uncut, as it is there to be compared */
 .sp-pme > .sp-pname.vouched, .sp-pme > .vouched ~ .sp-ppage { grid-column: 1 / -1; }
 .sp-pme .vouch-name { white-space: normal; overflow-wrap: anywhere; }
