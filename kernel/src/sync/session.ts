@@ -1623,10 +1623,21 @@ export class SyncSession {
   onWordsLost: ((lost: LostWords[]) => void) | null = null
 
   /**
+   * Whatever goes in again goes in here, and out as an edit at once. What the engine keeps of a deleted page is in no document: what
+   * is put in there is said against what it was. Did any of it go in?
+   */
+  private putIn(put: ReadonlyArray<() => unknown>): boolean {
+    const was = Object.entries(this.state.limbo).map(([id, el]): [string, string] => [id, JSON.stringify(el)])
+    let some = false
+    try { for (const p of put) if (p() !== false) some = true } finally { this.parked = was; this.flush() }
+    return some
+  }
+  private parked: Array<[node: string, was: string]> = []
+
+  /**
    * What came lacks something this person wrote, and nobody meant it to (ownwords.ts): it goes in again, as an edit of this
    * copy's own, before anybody is told that the document changed. So the page is drawn once, and undo knows of nothing.
    */
-  private parked: Array<[node: string, was: string]> = []
   private putBack(): void {
     if (!this.own || this.store.readOnly) return
     try {
@@ -1635,14 +1646,11 @@ export class SyncSession {
       if (lines?.lost.length) this.onLettersLost?.(lines.lost)
       // another window of this person's may put the same letters back: one after the other, and none twice
       const turn = [this.actor, ...this.peersMap.keys()].sort().indexOf(this.actor) + 1
-      for (const p of lines?.later ?? []) setTimeout(() => { this.flush(); if (!this.store.readOnly && p()) { this.flush(); this.store.setDirty(true); for (const ev of this.host.changeEvents) this.quietly(() => this.store.emit(ev)) } }, turn * 1500)
+      for (const p of lines?.later ?? []) setTimeout(() => { this.flush(); if (!this.store.readOnly && this.putIn([p])) { this.store.setDirty(true); for (const ev of this.host.changeEvents) this.quietly(() => this.store.emit(ev)) } }, turn * 1500)
       if (put.length) {
         this.shadow = JSON.stringify(this.store.doc)
-        // what is kept of a deleted page is in no document: what goes in again there is said from here
-        this.parked = Object.entries(this.state.limbo).map(([id, el]) => [id, JSON.stringify(el)])
-        for (const p of put) p()
         this.applying = false
-        try { this.flush() } finally { this.applying = true }
+        try { this.putIn(put) } finally { this.applying = true }
       }
       if (lost.length) queueMicrotask(() => this.onWordsLost?.(lost))
     } catch (err) { console.error('[bento-sync] putting words back failed', err) }
@@ -2548,7 +2556,7 @@ export class SyncSession {
     if (doc.collab.on === false && !doc.collab.sync && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
     const waits = doc === this.store.doc && !this.store.readOnly ? this.ownLetters?.hurry() ?? [] : []
-    if (waits.length) { for (const p of waits) p(); this.flush() }
+    if (waits.length) this.putIn(waits)
     doc.collab.sync = copy(this.state.toJSON())
     // for this person's own file only: copies for others take over what they know of `collab`, and this is not in it
     const marks = this.own?.save() ?? [], letters = this.ownLetters?.save(this.wroteHere) ?? {}, some = Object.keys(letters).length > 0

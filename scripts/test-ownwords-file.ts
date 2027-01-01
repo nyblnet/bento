@@ -533,6 +533,17 @@ console.log('\nshe opens her file again, and what others had seen before them is
     }
     ok(alike(net) && (has || told.includes('ANN') || ann.told.some((l) => l.mine === 'ANN')), `a ${what} of hers written over while the page is deleted${shut ? ', her file closed before it is back' : ''}: it is there, or she is told (${J([has, told])})`)
   }
+  for (const saved of [false, true]) { // letters of an earlier window go in when it is their turn, or when the file is saved: by an edit as well, where the page is deleted
+    const { net, ann, bob, cem } = three(), line = (p: Person): any => page(p)?.blocks.find((b: any) => b.id === 'L')
+    net.leave(cem); act(bob, () => { page(bob).blocks.push({ id: 'L', type: 'p', html: 'line' }) }); net.settle(first); net.leave(ann); net.leave(bob)
+    act(ann, () => { line(ann).html = 'line HERS' }); again(ann)
+    for (let i = 0; i < 6; i++) { act(bob, () => { page(bob).blocks = page(bob).blocks.filter((b: any) => b.id !== 'L') }); bob.me().store.undo(); bob.session.flush(); soon() }
+    act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') })
+    net.back(ann); net.back(cem); net.settle(first); net.back(bob); while (net.step(first)); if (saved) ann.file(); net.settle(first)
+    const gone = net.people.every((p) => !p.doc.pages.some((x: any) => x.id === 'p0'))
+    cem.me().store.undo(); cem.session.flush(); soon(); net.settle(first)
+    ok(gone && alike(net) && net.people.every((p) => !p.unsent.length && line(p)?.html === 'line HERS'), `letters of an earlier window, ${saved ? 'the file saved' : 'their turn come'} while the page is deleted: all have them (${J(net.people.map((p) => [line(p)?.html, p.unsent[0]]))})`)
+  }
   { // what a page that is deleted lacks of hers goes in there by an edit, so all have it when the page is back
     const { net, ann, bob, cem } = three()
     net.leave(ann); cell(ann, 0, 0, 'ANN'); net.leave(bob); act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') })
