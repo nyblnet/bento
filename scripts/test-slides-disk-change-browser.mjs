@@ -100,7 +100,15 @@ try {
       if (!f) window.__flashes.push('')
     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'], characterData: true })
     window.__rig = {
-      async disk() { const f = await (await fh()).getFile(); return { text: await f.text(), at: f.lastModified } },
+      // while a save replaces the file it is not there for a moment (NotFoundError): then, and only then, read again, for a second
+      async disk() {
+        for (const end = performance.now() + 1000; ;) {
+          try { const f = await (await fh()).getFile(); return { text: await f.text(), at: f.lastModified } } catch (e) {
+            if (e?.name !== 'NotFoundError' || performance.now() > end) throw e
+            await new Promise((r) => setTimeout(r, 25))
+          }
+        }
+      },
       async outside(text) { const w = await (await fh()).createWritable(); await w.write(text); await w.close() },
       title(text) {
         const m = text.match(/<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/)
