@@ -405,6 +405,10 @@ jobs:
         # "Key-verified identity", and can be removed by it, only once the
         # session has seen them prove it. An open panel stays still under the hand.
         run: node scripts/test-dash-people-browser.mjs
+      - name: The network is back (dash)
+        # The built file loses its network and is connected again as soon as the
+        # browser says that it is back, not at the end of the pause before the next try.
+        run: node scripts/test-dash-net-back-browser.mjs
       - name: A removed device, over the real relay (dash)
         # A removal counts once the relay says so, one lost on the way can be made
         # again, and after "Reset access" the device's new copy proves its key anew.
