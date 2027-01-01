@@ -1394,7 +1394,7 @@ export class SyncSession {
 
   flush() {
     if (this.applying) return
-    const was = this.shadow, before = JSON.parse(was) as SyncDoc
+    const was = this.shadow, before = JSON.parse(was) as SyncDoc, clock = this.clock()
     let ops: Op[]
     try {
       ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, parked: this.parked.splice(0), lost: this.lost, names: (n, k, was, v) => this.own?.nameParts(n, k, was, v), back: (n, item) => this.own?.putBack(n, item) ?? [], going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
@@ -1403,7 +1403,7 @@ export class SyncSession {
       this.projectToAudience()
       return
     }
-    if (ops.length) this.wroteHere = true
+    if (ops.length) { this.wroteHere = true; this.unseen?.tick(clock, Date.now()); this.onWrites?.(clock) }
     if (ops.length) try { this.own?.wrote(ops, DOC_NODE, (n) => this.state.nodeAt(before as never, n), this.undoing) } catch (err) { console.error('[bento-sync] looking after words failed', err) }
     // the edit itself goes out whatever happens here
     if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
@@ -1649,6 +1649,8 @@ export class SyncSession {
     for (const [k, l] of this.own?.since((r) => list.some((s) => s.a === r[1] && r[0] > s.c)) ?? []) if (k !== DOC_NODE && out.get(k) !== null) out.set(k, [...out.get(k) ?? [], ...l])
     return out
   }
+  /** This person's edits got their numbers; the clock until then. For an app that has an `Unseen` of its own. */
+  onWrites: ((clock: number) => void) | null = null
   private gone: GoneWords | undefined
   private unseen: Unseen | undefined
   /** Places somebody deleted with words of this person's in them, perhaps without having seen those. */

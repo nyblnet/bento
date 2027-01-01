@@ -1167,6 +1167,7 @@ export class Editor {
     const look = (): void => this.unseen?.peers(session.peers(), session.clock(), Date.now())
     setInterval(look, 2500)
     this.unseen = new Unseen(session.actor, session.clock(), takeAway(this.store.doc))
+    session.onWrites = (clock) => this.unseen?.tick(clock, Date.now())
     // the words are only here: closing the window would let them go
     addEventListener('beforeunload', (e) => { if (this.lost.length || this.clashes.waiting) e.preventDefault() })
     session.away = () => (sharingOn(this.store) ? this.unseen?.keep(session.clock(), Date.now()) ?? [] : [])

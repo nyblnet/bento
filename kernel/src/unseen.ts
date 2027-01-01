@@ -70,7 +70,9 @@ export class Unseen {
     for (const m of this.marks) if (m.t <= t) c = m.c
     return c
   }
-  private tick(clock: number, t: number): void {
+  /** The clock is this now. Also to be said just before this person's words get their number, with the clock until then: what is ten seconds
+   *  old goes by these, and a sign of life comes only every five. */
+  tick(clock: number, t: number): void {
     const last = this.marks[this.marks.length - 1]
     if (!last || t - last.t > 500) this.marks.push({ t, c: clock })
     while (this.marks.length > 1 && t - this.marks[0].t > KEEP_MS) this.marks.shift()

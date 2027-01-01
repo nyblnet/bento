@@ -25920,6 +25920,10 @@ that somebody had deleted it was dropped. Nobody was told. That is with everybod
 - **The notice, mended with it:** it is empty only once the words are back; a box whose slide is gone by then comes onto the slide on the screen; slides come before their states
   and frames before what is in them; words that stand where they stood are not missing, however many boxes said the same; it goes from the page while a show is on. A chart that was
   only coloured is nobody's words (after the file was opened again that is not known any more, and it is told), its title and the names of its axes are. The name of a section is looked after.
+- **"The ten seconds before" are ten** (`unseen.ts` `tick`, for spaces as well): the clock was looked at with each sign of life, every five seconds, and a word written between two of them
+  counted as seen after five to ten. It is looked at with every edit of one's own now. Six in a hundred more are told of something that had been read.
+- **Known:** somebody has had the word, a table written apart takes it away from them for a moment, and in that moment, before it is put back, they delete the table: the writer is not told (seed
+  74201399). They had read it.
 - **Known:** the name of a group and who has a slide are not looked after: two who write one apart, and the later stands. A frame that held nothing of theirs does not come back with their box.
 - **Known:** a text box that somebody made code (three backticks) while another wrote in it from elsewhere: the word stays in the text the box no longer shows. With the box open, they are told.
 - **Known:** somebody wrote, closed the file and opened it again, and then the line broke off twice within seconds, more than eight seconds apart, before the deletion of that place had come: two

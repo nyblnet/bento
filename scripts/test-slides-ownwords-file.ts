@@ -208,6 +208,23 @@ for (const what of ['colour', 'name'] as const) {
   const { ann, g } = await apart((p) => act(p, () => { slide(p, 's2').section = 'ANNA' }), dropSlide('s2'))
   ok(/ANNA/.test(J(g[0]?.words)) && isGone(ann.doc, g[0]), 'the name of a section is words')
 }
+// everybody is there; her word is on its way to him for a while (a slow line, a large edit before it), and he deletes the place
+const LONG = 'text '.repeat(30)
+for (const [name, hers, his, size] of [
+  ['a short cell', (p: Person) => cell(p, 1, 1, 'ANNA'), drop('tb'), 'd'], ['a long cell', (p: Person) => cell(p, 1, 1, `${LONG}ANNA`), drop('tb'), LONG],
+  ['a long text box', (p: Person) => act(p, () => { on(p, 'b2').html = `${LONG}ANNA` }), drop('b2'), LONG], ['long notes', (p: Person) => act(p, () => { slide(p, 's2').notes = `${LONG}ANNA` }), dropSlide('s2'), LONG],
+] as Array<[string, (p: Person) => void, (p: Person) => void, string]>) {
+  const silent: string[] = []
+  for (const late of [2, 5, 7]) for (const phase of [0, 1, 2, 3, 4]) {
+    const d = deck(); d.slides[0].elements[1].html = size; d.slides[1].notes = size; d.slides[0].elements[2].rows[1].cells[1].html = size
+    const { net, l: [ann, bob] } = people(two, { ...d, collab: { room: 'wss://none.test/d/r', key: 'k', on: true, v: 2 } }), post = net.post.bind(net), held: Array<[Person, any]> = []
+    net.live(30_000 + phase * 1000)
+    net.post = (from, f) => { if (from === ann && (f as any).t === 'ops') held.push([from, f]); else post(from, f) }
+    hers(ann); net.live(late * 1000); his(bob); net.live(2000); net.post = post; for (const [p, f] of held) post(p, f); net.settle(first)
+    if (!ann.told.some((x) => x.gone && x.words.join().includes('ANNA'))) silent.push(`${late} s, moment ${phase}`)
+  }
+  ok(!silent.length, `${name}, her word not come to him for up to seven seconds, and then he deletes it: she is told, at whatever moment (not: ${silent.join('; ') || 'none'})`)
+}
 ok(!errors.length, `nothing went wrong inside${errors.length ? `: ${errors[0]}` : ''}`)
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
