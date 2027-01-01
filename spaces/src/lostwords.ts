@@ -16,7 +16,7 @@
 //
 // Which words those may be: kernel/src/unseen.ts.
 
-import { wholeAt } from '../../kernel/src/wordsin.ts'
+export { times } from '../../kernel/src/wordsin.ts'
 import { plain } from '../../kernel/src/unseen.ts'
 export * from '../../kernel/src/unseen.ts'
 
@@ -47,14 +47,3 @@ export function sayOf(json: string): string {
 export const partsOf = (m: Mine): string[] => (m.words === null ? [sayOf(m.json)] : m.words.map(plain)).filter(Boolean)
 export const saidIn = (m: Mine): string => partsOf(m).join(' … ')
 
-/** How often `words` stands in these texts, as whole words: an "ok" is in no "book". */
-export function times(words: string, texts: readonly string[]): number {
-  let n = 0
-  if (!words) return n
-  for (const x of texts) for (let i = x.indexOf(words); i >= 0;) {
-    const end = i + words.length, whole = wholeAt(words, x, i)
-    if (whole) n++
-    i = x.indexOf(words, whole ? end : i + 1)
-  }
-  return n
-}

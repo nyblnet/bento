@@ -170,7 +170,7 @@ jobs:
         run: node scripts/test-format-orders-browser.mjs
       - name: What somebody typed in a deck stands, or they are told (slides, Chromium)
         # Two people apart, by hand in the built shell: one types a word, the other does
-        # something to the same place. The cases silent today are named in the rig.
+        # something to the same place. Where it is gone she puts it back.
         run: node scripts/test-slides-typed-stands-browser.mjs
       - name: What somebody typed in a text stands, or they are told (type, Chromium)
         run: node scripts/test-type-typed-stands-browser.mjs

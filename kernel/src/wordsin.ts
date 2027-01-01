@@ -21,6 +21,18 @@ export function holds(words: string, text: string): boolean {
   return false
 }
 
+/** How often `words` stands in these texts, as whole words: an "ok" is in no "book". */
+export function times(words: string, texts: readonly string[]): number {
+  let n = 0
+  if (!words) return n
+  for (const x of texts) for (let i = x.indexOf(words); i >= 0;) {
+    const end = i + words.length, whole = wholeAt(words, x, i)
+    if (whole) n++
+    i = x.indexOf(words, whole ? end : i + 1)
+  }
+  return n
+}
+
 /** Somebody had `text` before them and wrote on, before it or behind it: where it stands in `longer`. Else -1: they wrote something else. */
 export function wroteOn(text: string, longer: string): number {
   if (!text) return -1

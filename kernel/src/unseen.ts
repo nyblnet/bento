@@ -21,6 +21,8 @@ export const SETTLE_MS = 20_000
 const FRESH_MS = 8000
 const RECENT_MS = 10_000
 const SILENT_MS = 8000
+/** What they send now they sent before my last words had reached them. */
+const TRIP_MS = 2000
 const KEEP_MS = 100_000
 const REMEMBER_MS = 14 * 86_400_000
 
@@ -54,10 +56,12 @@ export class Unseen {
     for (const [id, at] of now) {
       const h = this.here.get(id)
       // (silent for longer than that, they were away, though nobody looked: this computer was asleep)
-      if (h && at - h.heard < SILENT_MS) { h.heard = at; h.seen = this.clockAt(at) }
+      if (h && at - h.heard < SILENT_MS) { h.heard = at; if (at - h.at >= FRESH_MS) h.seen = this.clockAt(at - TRIP_MS) }
       else {
         const was = h ?? this.left.get(id)
-        this.here.set(id, { c: was?.seen ?? this.boot, at: t, knew: !!was && was.heard - was.first >= FRESH_MS, first: was?.first ?? at, heard: at, seen: this.clockAt(at) })
+        // (who is here for a moment only has seen no more than before: what they missed is on its way)
+        const c = was?.seen ?? this.boot
+        this.here.set(id, { c, at: t, knew: !!was && was.heard - was.first >= FRESH_MS, first: was?.first ?? at, heard: at, seen: c })
       }
     }
   }

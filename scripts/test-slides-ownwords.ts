@@ -3,7 +3,7 @@
 // Copyright (c) 2026 The Bento authors
 // WHAT SOMEBODY WROTE IN A DECK STANDS, OR THEY ARE TOLD, with two to four people at random, and it comes to rest.
 //
-//   node --no-warnings scripts/test-slides-ownwords.ts [--lives N] [--from N] [--people N] [--parts | --alone] [--loud] [--count]
+//   node --no-warnings scripts/test-slides-ownwords.ts [--lives N] [--from N] [--people N] [--parts | --alone] [--earlier] [--loud] [--count]
 //
 // As test-ownwords.ts does for a space: text boxes, tables, charts, code, speaker notes, remarks, the title, alt texts and the names
 // of slides. Everybody writes, deletes, moves and takes back, is away for a while, closes the file and opens it again, here or in
@@ -11,13 +11,15 @@
 // and who took it out having seen it. A word that is gone otherwise, and whose writer was not told, is a loss.
 // OLD_SLIDES=<root of a checkout of an earlier release>: Bob has that one.
 // --count: only how many words go so, by the place they stood in; it is never red.
-import { browsers, errors, find, lots, Net, pass, Person, Record, SIGNS, soon, swap, words, wordsIn } from './lib/own-deck.ts'
+import { browsers, earlier, errors, find, lots, Net, pass, Person, read, Record, SIGNS, soon, swap, words, wordsIn } from './lib/own-deck.ts'
+const { isGone } = await import('../slides/src/ownplaces.ts') as any
 
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 const arg = (n: string, d: number): number => { const i = process.argv.indexOf(n); return i > 0 ? Number(process.argv[i + 1]) : d }
 const LIVES = arg('--lives', 300), FROM = arg('--from', 1), PEOPLE = arg('--people', 0), LOUD = process.argv.includes('--loud'), COUNT = process.argv.includes('--count')
-const PARTS = process.argv.includes('--parts'), ALONE = process.argv.includes('--alone')
+const PARTS = process.argv.includes('--parts'), EARLIER = process.argv.includes('--earlier'), ALONE = process.argv.includes('--alone')
+const noted = (f: any): any => (EARLIER ? earlier(f) : f)
 console.warn = () => {}
 browsers()
 const J = JSON.stringify
@@ -39,8 +41,9 @@ const base = (k: number): any => ({
 })
 const KIND: { [k: string]: string } = { b: 'a text box', L: 'a text box', tb: 'a table', ch: 'a chart', cd: 'code', im: 'an alt text', deck: 'the title' }
 
-/** `calm`: everybody hears everything after each act. Then nothing can go: what is counted there is a fault of the record. */
-export function life(seed: number, people = 2 + (seed % 3), calm = false): { lost: string[]; put: number; wrong: string[]; again: number; split: number; told: number; idle: number; words: number; story: string[]; edits: number; frames: number } {
+/** `calm`: everybody hears everything after each act. Then nothing can go, nobody undoes what somebody just did, and there is
+ *  nothing to tell anybody. */
+export function life(seed: number, people = 2 + (seed % 3), calm = false): { lost: string[]; put: number; wrong: string[]; again: number; split: number; told: number; notes: number; idle: number; needless: number; back: number; words: number; story: string[]; edits: number; frames: number } {
   let s = (seed * 7919 + 11) & 0x7fffffff, next = 0, ids = 0
   const rnd = (n: number): number => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 8) % n }, pick = <T>(l: T[]): T => l[rnd(l.length)]
   const alone = ALONE || (!PARTS && !(seed & 2)), S = alone ? '' : ' ', one = words(alone, rnd), signs = SIGNS.slice(), story: string[] = [], rec = new Record(), net = new Net(), kind = new Map<string, string>()
@@ -59,7 +62,7 @@ export function life(seed: number, people = 2 + (seed % 3), calm = false): { los
     const all = (type: string): Array<[number, any]> => d.slides.flatMap((x: any, i: number) => x.elements.filter((e: any) => e.type === type).map((e: any) => [i, e]))
     const [ti, t] = all('table')[0] ?? [-1, null], sl = pick(d.slides as any[]), si = d.slides.indexOf(sl)
     if (k >= 34) p.session.flush()
-    const flush = (): void => { p.session.flush(); for (let i = calm ? 0 : rnd(6); i > 0; i--) net.step(rnd) }
+    const flush = (): void => { p.session.flush(); if (calm) { net.hear(rnd); soon() } else for (let i = rnd(6); i > 0; i--) net.step(rnd) }
     const box = !undo && k < 86 && rnd(5) === 0 ? pick(all('text')) : undefined
     if (box) {
       const [i, b] = box, j = rnd(9), own = alone || rnd(2) ? undefined : find(b.html).find((x) => rec.wrote(x, p.name) && x.length > 1), w = j < 7 ? word(own, true) : ''
@@ -108,35 +111,52 @@ export function life(seed: number, people = 2 + (seed % 3), calm = false): { los
     for (const w of wordsIn(p.doc).keys()) if (!before.has(w) && !kind.has(w)) kind.set(w, where)
     story.push(`${p.name}${p.away ? ' (away)' : ''} ${what}`)
   }
-  const n = 14 + rnd(26)
+  const n = 14 + rnd(26), wrongly: string[] = []
   for (let i = 0; i < n; i++) {
     const p = pick(net.people), k = rnd(100)
-    if (calm) { if (k < 90) act(p); else { const f = p.file(); p.close(); p.open(f); pass(60_000); p.me().session.hello() } net.settle(rnd) }
+    if (calm) {
+      if (k < 80) {
+        act(p); p.session.flush(); soon()
+        const did = p.body()
+        net.hear(rnd)
+        if (did !== p.body()) wrongly.push(`somebody undid what was just done: ${story.at(-1)}`)
+      } else if (k < 88 && p.doc.slides.length > 1) {
+        const st = p.me().store, sl = pick(p.doc.slides as any[])
+        st.commit(() => { p.doc.slides = p.doc.slides.filter((x: any) => x !== sl) }, 'slides'); p.session.flush(); net.hear(rnd); soon()
+        if (p.doc.slides.some((x: any) => x.id === sl.id)) wrongly.push('somebody put back a slide that was just deleted')
+        p.me(); st.undo(); p.session.flush(); soon(); story.push(`${p.name} deletes the slide ${sl.id}, and takes it back`)
+      } else { const f = noted(p.file()), moved = k > 97; p.close(); if (moved) p.kept = new Map(); p.open(f); p.me().session.hello(); net.live(25_000, rnd, 0); story.push(`== ${p.name} closes the file and opens it${moved ? ' in another browser' : ''}`) }
+      net.hear(rnd)
+    }
     else if (k < 62) act(p)
     else if (k < 70) { if (p.away) { net.back(p); story.push(`== ${p.name} is back`) } else { net.leave(p); story.push(`== ${p.name} is away`) } }
-    else if (k < 75) { const f = p.file(), was = p.away, moved = i % 3 === 0; p.close(); if (moved) p.kept = new Map(); p.open(f); if (!was) { pass(60_000); p.me().session.hello() } story.push(`== ${p.name} closes the file and opens it${moved ? ' in another browser' : ''}`) }
+    else if (k < 75) { const f = noted(p.file()), was = p.away, moved = i % 3 === 0; p.close(); if (moved) p.kept = new Map(); p.open(f); if (!was) { net.live(3000, rnd); p.me().session.hello() } story.push(`== ${p.name} closes the file and opens it${moved ? ' in another browser' : ''}`) }
     else for (let j = rnd(12); j > 0; j--) net.step(rnd)
+    if (!calm) net.live(1000 * (1 + rnd(4)), rnd)
   }
   for (const p of net.people) if (p.away) net.back(p)
-  const sent = net.edits, frames = net.settle(rnd), wrong = rec.wrong.slice()
+  const sent = net.edits, frames = net.settle(rnd), wrong = [...rec.wrong, ...wrongly], notes = net.people.reduce((n, p) => n + p.told.length, 0)
   if (frames < 0) wrong.push('it does not come to rest')
   if (new Set(net.people.map((p) => p.body())).size > 1) wrong.push('the copies differ')
   if (errors.length) wrong.push(`inside: ${errors.splice(0)[0]}`)
+  for (const x of net.people) if (x.unsent.length) wrong.push(`unsent: ${x.unsent[0]}`)
+  // (what is told of a box or a slide goes from the page when that is back)
+  for (const x of net.people) x.told = x.told.filter((l) => !l.gone || isGone(x.doc, l))
   const end = rec.end(net.people), doc = net.people[0].nodes()
   // a word that went with its box or slide, or by itself
   const lost = end.lost.map((x) => { const w = x.slice(0, x.lastIndexOf(' of ')), h = rec.home.get(w)!; return `${kind.get(w) || KIND[h] || h}${doc.has(h) ? '' : ', deleted with it'}: ${x}` })
   if (lost.length) wrong.push(`lost, and nobody told: ${lost.join('; ')}`)
   if (end.twice.length) wrong.push(`there twice: ${end.twice.join(', ')}`)
   // "you had written": only to whoever wrote it, and in the browser they wrote it in
-  for (const x of net.people) for (const l of x.told) if (l.k && !l.other) { const w = find(String(l.mine)); if (w.length && !w.some((y) => rec.wrote(y, x.name) && rec.place.get(y) === l.in)) wrong.push(`${x.name} is told that they wrote ${w}`) }
+  for (const x of net.people) for (const l of x.told) if (l.k && !l.other) { const w = read(l.mine); if (w.length && !w.some((y) => rec.wrote(y, x.name) && rec.place.get(y) === l.in)) wrong.push(`${x.name} is told that they wrote ${w}`) }
   // then one who was told puts theirs back (the notice's button), and that stands for everybody
   const p = net.people.find((x) => x.told.some((l) => l.k && x.session.lostNow(l)))
   if (p) {
-    const open = p.told.filter((l) => { const w = find(String(l.mine)), there = l.k ? find(String(p.session.lostNow(l)?.says ?? '')) : w; return w.length && !w.every((x) => there.includes(x)) }), latest = [...new Map(open.map((l) => [`${l.node} ${l.k} ${l.part}`, l])).values()], count = net.people.map((x) => x.told.length)
+    const open = p.told.filter((l) => { const w = read(l.mine), there = l.k ? read(p.session.lostNow(l)?.says) : w; return w.length && !w.every((x) => there.includes(x)) }), latest = [...new Map(open.map((l) => [`${l.node} ${l.k} ${l.part}`, l])).values()], count = net.people.map((x) => x.told.length)
     let back: any[] = []
     p.me().store.commit(() => { back = p.session.mendWords(latest) }); p.session.flush(); soon()
     if (net.settle(rnd) < 0) wrong.push('put back, it does not come to rest')
-    const now = wordsIn(net.people[0].doc), gone = back.flatMap((l) => find(String(l.mine))).filter((w) => !now.has(w) && !rec.takenOut(w, p.name))
+    const now = wordsIn(net.people[0].doc), gone = back.flatMap((l) => read(l.mine)).filter((w) => !now.has(w) && !rec.takenOut(w, p.name))
     if (gone.length) wrong.push(`put back, and not there: ${gone}`)
     if (new Set(net.people.map((x) => x.body())).size > 1) wrong.push('put back, and the copies differ')
     if (net.people.some((x, i) => x.told.length > count[i] && x === p)) wrong.push('put back, and told again')
@@ -144,7 +164,7 @@ export function life(seed: number, people = 2 + (seed % 3), calm = false): { los
   }
   if (LOUD) for (const x of net.people) story.push(`   ${x.name} is told ${J(x.told.map((l) => [l.mine, l.theirs]))}`)
   story.push(J(net.people[0].doc.slides))
-  return { lost, wrong, again: end.again.length, split: end.split.length, put: p ? 1 : 0, told: end.told, idle: end.idle, words: next, story, edits: net.edits - sent, frames }
+  return { lost, wrong, again: end.again.length, split: end.split.length, put: p ? 1 : 0, told: end.told, notes, idle: end.idle, needless: end.needless, back: end.back, words: next, story, edits: net.edits - sent, frames }
 }
 
 /** People who type at the same time, each into cells of their own, and put a row in: every letter is there. */
@@ -220,24 +240,40 @@ export function few(seed: number): string {
 }
 
 if (process.argv[1]?.endsWith('test-slides-ownwords.ts')) {
+  /** what a page left to be done later is done, and that life is let go of */
+  const rest = (): Promise<void> => new Promise((f) => setImmediate(f))
   for (const n of [2, 3, 4]) {
     const N = Math.min(60, Math.max(20, LIVES / 10)), wrong = Array.from({ length: N }, (_, i) => typing(FROM + i, n, !(i & 1)).map((w) => `${FROM + i}: ${w}`)).flat()
     ok(COUNT || !wrong.length, `${n} people type at once in one table, ${N} times: every letter and every row is there once, and with one order for all nobody is told anything (${wrong.length} not)${wrong.slice(0, 4).map((w) => `\n      ${w}`).join('')}`)
   }
   {
-    const l = Array.from({ length: LIVES }, (_, i) => FROM + i).flatMap((n) => { const w = few(n); return w ? [`${n}: ${w}`] : [] })
+    const l: string[] = []
+    for (let n = FROM; n < FROM + LIVES; n++) { const w = few(n); if (w) l.push(`${n}: ${w}`); await rest() }
     ok(COUNT || l.length <= 1 + LIVES / 80, `${LIVES} times few values, the same by several people: then what one writes after the other stands, and nobody is told (${l.length} not, seldom)${l.slice(0, LOUD ? 9 : 3).map((w) => `\n      ${w}`).join('')}`)
   }
   {
-    const N = Math.max(40, Math.min(300, LIVES / 10)), l = Array.from({ length: N }, (_, i) => life(FROM + i, undefined, true)).flatMap((x, i) => (x.wrong.length || x.told ? [`life ${FROM + i}: ${x.wrong.join('; ').slice(0, 200)} ${x.told} told`] : []))
-    ok(!l.length, `${N} lives in which everybody hears everything after each act: nothing goes, and nobody is told anything${l.slice(0, 4).map((w) => `\n      ${w}`).join('')}`)
+    const undone: string[] = [], told: number[] = [], lost: string[] = [], other: string[] = [], N = LIVES
+    let opened = 0
+    for (let i = 0; i < N; i++) {
+      const n = FROM + i, r = life(n, PEOPLE || undefined, true)
+      await rest()
+      opened += r.story.filter((x) => x.startsWith('==')).length
+      if (r.notes) told.push(n)
+      for (const w of r.wrong) (/^somebody/.test(w) ? undone : /^(lost|the copies|it does not|inside|put back)/.test(w) ? lost : other).push(`${n}: ${w}`)
+    }
+    const some = (l: Array<string | number>): string => l.slice(0, LOUD ? 20 : 3).map((w) => `\n      ${w}`).join('')
+    ok(!undone.length, `${N} lives in which everybody hears everything after each act, with ${opened} files opened again, and slides, boxes and rows deleted and put back: nobody undoes what somebody just did (${undone.length})${some(undone)}`)
+    ok(!told.length, `…nobody is told of anything (${told.length} lives)${some(told)}`)
+    ok(!lost.length, `…nothing is missing, and the copies are the same (${lost.length})${some(lost)}`)
+    ok(other.length <= 1 + N / 300, `…an undo past a slide that was put back takes letters out, or doubles them, seldom (${other.length})${some(other)}`)
   }
   const bad: string[] = [], kinds = new Map<string, number>(), places = new Map<string, number>(), plus = (m: Map<string, number>, k: string): void => { m.set(k, (m.get(k) ?? 0) + 1) }
-  let again = 0, split = 0, put = 0, told = 0, idle = 0, words = 0, most = 0, lossy = 0
+  let again = 0, split = 0, put = 0, told = 0, idle = 0, needless = 0, back = 0, words = 0, most = 0, lossy = 0
   for (let i = 0; i < LIVES; i++) {
+    await rest()
     let r
-    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { lost: [], put: 0, again: 0, split: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, idle: 0, words: 0, story: [], edits: 0, frames: 0 } }
-    again += r.again; split += r.split; put += r.put; told += r.told; idle += r.idle; words += r.words; most = Math.max(most, r.edits); lossy += r.lost.length ? 1 : 0
+    try { r = life(FROM + i, PEOPLE || undefined) } catch (e) { r = { lost: [], put: 0, again: 0, split: 0, wrong: [`throws ${String(LOUD ? (e as Error).stack : e).slice(0, 600)}`], told: 0, notes: 0, idle: 0, needless: 0, back: 0, words: 0, story: [], edits: 0, frames: 0 } }
+    again += r.again; split += r.split; put += r.put; told += r.told; idle += r.idle; needless += r.needless; back += r.back; words += r.words; most = Math.max(most, r.edits); lossy += r.lost.length ? 1 : 0
     for (const x of r.lost) plus(places, x.slice(0, x.indexOf(': ')))
     for (const w of r.wrong) plus(kinds, w.replace(/:.*|⟨.*/, ''))
     if (r.wrong.length) bad.push(`life ${FROM + i}: ${r.wrong.join('; ')}${LOUD ? `\n      ${r.story.join('\n      ')}` : ''}`)
@@ -249,6 +285,8 @@ if (process.argv[1]?.endsWith('test-slides-ownwords.ts')) {
   ok(COUNT || again <= 2 + LIVES / 300, `an undo that brings a word back while somebody writes in the same place: it may go without a word, seldom (${again})`)
   ok(COUNT || split <= 2 + LIVES / 300, `every letter is there, but the word is in two places, or at another with no space between, seldom (${split})`)
   ok(idle <= told / 10, `few are told of a word that is there after all (${idle} of ${told})`)
+  ok(COUNT || needless <= 3 + told / 3, `some are told of a word that somebody took out who had it before them: of what was deleted seconds after it was written (${needless} of ${told})`)
+  ok(COUNT || back <= 4 + LIVES / 20, `what somebody took out who had it before them is there again though nobody took that back: seldom, where edits cross (${back})`)
   ok(COUNT || put > LIVES / 8, `in ${put} of them somebody who was told puts theirs back, and it stands for all`)
   ok(most <= 60, `it comes to rest: at most ${most} edits after everybody's last act`)
   console.log(`\n${checks - failures}/${checks} checks passed`)

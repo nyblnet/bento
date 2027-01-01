@@ -11,6 +11,7 @@ export type StoreEvent =
   | 'selection'  // selected element ids changed
   | 'dirty'      // dirty flag changed
   | 'replace'    // another document took this one's place (replaceDoc) — not undo/redo
+  | 'stepped'    // an undo or a redo is done: the session sends it by itself
   | 'kept'       // an undo or redo left in place something someone else had changed since (keptCount)
 
 type Listener = () => void
@@ -307,6 +308,7 @@ export class Store {
     this.seen = indexDoc(this.doc)
     void skipped
     this.keptCount = kept
+    this.emit('stepped')
     if (kept) this.emit('kept')
     return { kept }
   }

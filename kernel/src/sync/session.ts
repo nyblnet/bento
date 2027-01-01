@@ -51,7 +51,8 @@ import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
 import { OwnWords, thisBrowser, type LostWords, type PlaceNow, type WordsHost } from '../ownwords.ts'
 import { OwnLetters, type Missing } from '../ownletters.ts'
-import { wordsOf, type Since } from '../unseen.ts'
+import { putAway, takeAway, Unseen, wordsOf, type Since } from '../unseen.ts'
+import { GoneWords, type GonePlace, type Said } from '../gonewords.ts'
 
 /**
  * The store the session drives, reduced to what it actually touches.
@@ -1059,6 +1060,13 @@ export class SyncSession {
     // (after Reset access the page still knows of the lines written before)
     if (note) this.fromElsewhere = !!this.ownLetters?.other
     this.wroteHere = false
+    const gone = this.host.words?.gone
+    this.gone = gone && new GoneWords(gone, { item: (n) => this.state.nodeAt(this.store.doc as never, n), wrote: (l) => this.wroteIn(l), mine: (n) => { const by = this.state.tombs[n]?.[1]; return !!by && (by === this.actor || !!this.ownLetters?.all().includes(by)) } })
+    if (note && gone) {
+      this.unseen = new Unseen(this.actor, this.clock(), takeAway(this.store.doc))
+      // (who was away is told by who was silent; there is no more to say of the connection)
+      this.unseen.link(true, this.clock(), Date.now())
+    }
   }
   /** this person wrote something, since `lookAfter` */
   private wroteHere = false
@@ -1596,7 +1604,10 @@ export class SyncSession {
     try {
       this.own?.hear(ops, DOC_NODE)
       this.ownLetters?.before(this.state.comings([...ops, ...this.state.waiting()]))
+      const dels = this.gone ? [...ops, ...this.state.waiting()].filter((o) => o.op === 'del' && o.a !== this.actor) : []
+      if (dels.length) this.mayGo([...new Set(dels.map((o) => o.a))])
       const res = this.state.apply(this.store.doc, ops)
+      if (dels.length) this.went()
       if (res.changed) this.putBack()
       if (res.changed) this.afterRemoteChange(res.structure, view)
     } finally {
@@ -1617,16 +1628,19 @@ export class SyncSession {
   /** The engine's clock now: a letter written later has a later one. */
   clock(): number { return this.state.lamport }
   /** The lines these writers wrote in from their clocks on, by blockKey: the
-   *  words, place by place, or null where the line as a whole is theirs. */
-  wroteSince(list: readonly Since[]): Map<string, string[] | null> {
+   *  words, place by place, or null where the line as a whole is theirs. `values`:
+   *  also a value that travels as one, whoever's words are in it. */
+  wroteSince(list: readonly Since[], values = true): Map<string, string[] | null> {
     const out = new Map<string, string[] | null>()
-    const said = this.host.words?.said ?? new Set<string>(), SEP = '\u001f'
+    const said = this.host.words?.said ?? new Set<string>(), SEP = '\u001f', whole = !!this.host.words?.gone
+    // (where a slide or a page is told of as well, what somebody wrote in it itself counts)
+    const place = (k: string): boolean => k.includes(SEP) || (whole && k !== DOC_NODE)
     const after = (l: number, a: string): boolean => list.some((s) => s.a === a && l > s.c)
     if (!list.some((s) => s.a !== this.actor || s.c < this.state.lamport)) return out
-    for (const [k, r] of Object.entries(this.state.births)) if (k.includes(SEP) && after(r[0], r[1])) out.set(k, null)
+    for (const [k, r] of Object.entries(this.state.births)) if (place(k) && after(r[0], r[1])) out.set(k, null)
     for (const [k, r] of Object.entries(this.state.regs)) {
       const cut = k.lastIndexOf(' '), key = k.slice(0, cut)
-      if (said.has(k.slice(cut + 1)) && key.includes(SEP) && after(r[0], r[1])) out.set(key, null)
+      if (said.has(k.slice(cut + 1)) && place(key) && after(r[0], r[1]) && (values || !this.host.words?.keys.has(k.slice(cut + 1)))) out.set(key, null)
     }
     for (const [k, x] of Object.entries(this.state.txt)) {
       if (!k.includes(SEP) || out.has(k)) continue
@@ -1634,6 +1648,27 @@ export class SyncSession {
       if (words.length) out.set(k, words)
     }
     return out
+  }
+
+  /** …for what goes as a whole: this person's words, each with the value it stood in; null: they put all of it in. */
+  private wroteIn(list: readonly Since[]): Map<string, Said[] | null> {
+    const out = new Map([...this.wroteSince(list, false)].map(([k, l]) => [k, l && l.map((v): Said => ({ v }))]))
+    for (const [k, l] of this.own?.since((r) => list.some((s) => s.a === r[1] && r[0] > s.c)) ?? []) if (k !== DOC_NODE && out.get(k) !== null) out.set(k, [...out.get(k) ?? [], ...l])
+    return out
+  }
+  private gone: GoneWords | undefined
+  private unseen: Unseen | undefined
+  /** Places somebody deleted with words of this person's in them, perhaps without having seen those. */
+  onGone: ((places: GonePlace[]) => void) | null = null
+  /** Before something is taken in that may delete. `by`: whose edits; none for a whole copy. */
+  private mayGo(by: readonly string[]): void {
+    if (!this.gone || !this.unseen || this.store.readOnly) return
+    this.unseen.peers(this.peersMap.values(), this.clock(), Date.now())
+    this.gone.before((by.length ? by : [undefined]).flatMap((a) => this.unseen!.since(a, this.clock(), Date.now())))
+  }
+  private went(): void {
+    const l = this.gone?.after() ?? []
+    if (l.length) queueMicrotask(() => this.onGone?.(l.map((g) => ({ ...g, ...(this.fromElsewhere && { other: true as const }) }))))
   }
 
   private own: OwnWords | undefined
@@ -2044,6 +2079,7 @@ export class SyncSession {
   }
 
   private emitPeers() {
+    this.unseen?.peers(this.peersMap.values(), this.clock(), Date.now())
     this.peerListeners.forEach((fn) => this.quietly(fn))
   }
 
@@ -2508,7 +2544,9 @@ export class SyncSession {
     try {
       const had = JSON.stringify(this.have)
       this.ownLetters?.before([...this.state.comings(rstate), ...this.state.comings(this.state.waiting())])
+      this.mayGo([])
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
+      this.went()
       if (res.changed) {
         this.putBack()
         this.afterRemoteChange(true, view)
@@ -2582,6 +2620,7 @@ export class SyncSession {
     const marks = this.own?.save() ?? [], letters = this.ownLetters?.save(this.wroteHere) ?? {}, some = Object.keys(letters).length > 0
     const by = marks.length || some ? thisBrowser(doc.docId, true) : undefined
     if (marks.length || some) doc.collab.own = { ...(by && { by }), ...(marks.length && { marks }), ...(some && { letters }) }; else delete doc.collab.own
+    if (this.unseen) putAway(doc, this.unseen.keep(this.clock(), Date.now()))
   }
 
   // --- plumbing -------------------------------------------------------------

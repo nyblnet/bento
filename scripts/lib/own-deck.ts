@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 // People in one deck (people.ts, with slides' own Store and SyncSession).
-import { use, type Person } from './people.ts'
+import { seen, use, type Person } from './people.ts'
 export * from './people.ts'
 const { Store } = await import('../../slides/src/store.ts') as any
 const { SyncSession } = await import('../../slides/src/sync/session.ts') as any
@@ -26,8 +26,9 @@ use({
   lines: (doc) => doc.slides.flatMap((s: any) => s.elements.filter((e: any) => e.type === 'text').map((e: any) => [e.id, String(e.html)])),
   endRun: () => {},
   pageTells: false,
+  beats: true,
   signs: SIGNS,
-  told: (l) => { const m = String(l.mine); try { return words(JSON.parse(m.replace(/^\0/, ''))) || m } catch { return m } },
-  // what the session says of a text box or a slide that went, once it does
-  hook(p: Person) { if ('onGone' in p.session) p.session.onGone = (l: any[]) => { p.told.push(...l.map((x) => ({ ...x, mine: x.words.join(' ') }))) } },
+  told: (l) => { const m = String(l.mine); try { const x = JSON.parse(m.replace(/^\0/, '')) as unknown; return x && typeof x === 'object' ? words(x) : m } catch { return m } },
+  // a text box or a slide that went: the page says so while it is gone (slides/src/editor/wordsbar.ts)
+  hook(p: Person) { p.session.onGone = (l: any[]) => { p.told.push(...l.map((x) => ({ ...x, gone: true, mine: seen(x.words.join(' ')).join(' ') }))) } },
 })

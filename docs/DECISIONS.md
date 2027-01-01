@@ -25810,3 +25810,37 @@ everything after each act, that was so in 6% and 24% of 4,000 random lives with 
 Guarded by `scripts/test-ownwords.ts` (the lives in which everybody hears everything: nobody undoes what was just done, nobody is told, nothing is
 missing; lives with pages deleted and put back, and with more than 60 windows; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
 `scripts/test-spaces-typed-stands-browser.mjs`.
+
+## 2026-12-31 — slides: what somebody typed stands, or they are told
+
+Before this, of 191,888 words that two to four people typed in one deck at random, away now and then, 39,808 were gone and nobody was told; 1 of 191,797 is now.
+What spaces has since 2026-12-30 is the kernel's (`ownwords.ts`, `gridwords.ts`, `ownletters.ts`, `unseen.ts`), and slides uses it (`slides/src/ownplaces.ts`).
+
+- **What is looked after:** the cells of a table; speaker notes; the title of the deck; remarks and replies; code; alt texts; names of slides and of what is on them; charts.
+- **A chart is one value,** its numbers and its look together: one version stands, whoever wrote the other is told what their axis, series and numbers said and can put theirs back.
+  Where only the look differs nobody is told. Cell by cell inside a chart is for later.
+  A chart that a table feeds is written by every copy for itself and is not looked after.
+- **A cell's colour travels with its table.** Two who change one table at once: the words of both are in it, the looks are those of the version that stands. A row or a column keeps its look when it moves.
+- **A text box or a slide that somebody deleted stays deleted, and whoever had written in it is told,** with their words, if the one who deleted it may not have seen them (`kernel/src/gonewords.ts`).
+  *Put my words back* brings the box or the slide back as it was; a box whose slide is back without it, onto that slide; words whose box is back without them, to the end of it. Speaker notes and remarks go
+  back into the notes and the remarks, never onto the slide, where an audience would see them. A state of a slide that is gone comes as a slide of its own, and a second main of a component as a copy.
+- **Whether something is still gone goes by the words,** counted in the whole deck, not by the box: a layout moves a text into another box, and somebody may take the deletion back. Nobody is told of what they deleted themselves,
+  in this window or an earlier one, nor of a new box or table that says what every new one says.
+- **"May not have seen" is a matter of time** (`unseen.ts`): what was written in the ten seconds before is taken for unseen, so one of five who are told of a deletion had been read;
+  and when a file is opened again, what was written in it in the last two weeks, so the same deletion can be told twice if the file was not saved in between. Two mends,
+  for spaces as well: somebody's sign of life was sent before my last words had reached them (2 s), and who is back for a moment has seen no more than before.
+- **The notice stays until it is answered** (`slides/src/editor/wordsbar.ts`), waits while a show is on, and closing the window asks first. The sentences are spaces'.
+- **The connection is tried at once when the browser says that the network is back** (the `online` event), in every app; the pause before the next try could be 30 s.
+
+In a room with a copy of slides 1.4.0:
+- Nobody with a new copy loses a word. Whoever has the old one is told nothing, as before, and fewer of their words go (3,340 in 10,000 lives, 19,836 before): others' copies put nothing over them.
+- **Known:** a table written by the old copy has no names for its rows, so a row can come in twice (one of 250 such lives). No word is lost by it.
+- **Known, and in the released version:** where the old copy deleted a slide or a box and took it back while somebody's edit of it was on its way, that copy can stay different until its file is opened
+  again (four of 10,000 lives before, three now). The new copies are the same.
+
+Limits of the shared part, met in the random lives of spaces and named here so that nobody looks for them again:
+- a word typed again by hand in a line where the same word had been deleted, while that line was deleted and put back by somebody else: it can go without a notice (seed 72405607);
+- a redo after the line was put back by somebody else can double a word (seed 72303952), and an undo there can mix or drop letters (seeds 72100594, and 73201053 with `--parts`).
+
+Guarded by `scripts/test-slides-ownwords.ts` (people at random, `OLD_SLIDES` for a room with an earlier release), `scripts/test-slides-ownwords-file.ts`, `scripts/test-slides-typed-stands-browser.mjs` and
+`scripts/test-net-back.ts`.
