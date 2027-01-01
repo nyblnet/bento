@@ -206,6 +206,8 @@ export interface PaintOpts {
   editing?: boolean
   /** this person's own row */
   self?: boolean
+  /** the name is their address, not one they typed (presence `unnamed`) */
+  unnamed?: () => boolean
   /** the flag's sentence after an incident, where the document is no deck */
   incident?: string
   /** the row to flag for the room owner after an incident; null when the
@@ -232,6 +234,8 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
   }
   const label = (txt: string) => { mark.textContent = txt }
   const tips: string[] = []
+  // an address nobody confirmed is not what they typed, but it is no more than what their copy says
+  const bare = o.unnamed?.() ? t('Nothing here confirms this address. It is only what their copy says.') : null
   const shown = (state.kind === 'verified' || state.kind === 'changed') ? state.name : claimed
   // The name sits in its own direction-isolated span that alone takes the
   // ellipsis, so no name (long, right-to-left, or one that reads like a voucher)
@@ -271,15 +275,15 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
       break
     case 'revoked':
       label(state.deleted ? t('account deleted') : t('this sign-in was revoked'))
-      tips.push(t('This sign-in was revoked, so their name is only what they typed.'))
+      tips.push(bare ?? t('This sign-in was revoked, so their name is only what they typed.'))
       break
     case 'unverified':
       label(t('not verified'))
-      tips.push(t('Nothing vouches for this person’s name — it is only what they typed.'))
+      tips.push(bare ?? t('Nothing vouches for this person’s name — it is only what they typed.'))
       break
     case 'unproven':
       label(t('not verified'))
-      tips.push(t('This person’s key can’t be checked yet, so their name is only what they typed.'))
+      tips.push(bare ?? t('This person’s key can’t be checked yet, so their name is only what they typed.'))
       break
     case 'failed':
       label(t('couldn’t check'))

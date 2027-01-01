@@ -80,7 +80,7 @@ import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
 import { setTypedName, typedName } from '../../../kernel/src/author.ts'
-import { hostRelay, onOfflineSwitch } from '../../../kernel/src/net.ts'
+import { hostRelay, onOfflineSwitch, relayReachable } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
 import { deletePlan, expand, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
@@ -388,26 +388,11 @@ export class Editor {
     // an embedded view blocks every connection: no relay socket, no retry
     // loop, unless its host declared a relay (kernel net.ts hostRelay)
     if (sandboxed() && hostRelay() === null) return
-    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport() && this.relayReachable()) {
+    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport() && relayReachable(this.store.doc.collab?.room)) {
       joinFromDoc(this.session, this.store)
       this.wireOnlineStatus()
     }
     this.useIdentityHere()
-  }
-
-  /**
-   * In an embedded view only the relay its host declared can be reached, so a
-   * session on any other relay starts no transport there: it would close at
-   * once, and the Share button would read "Connecting…" for good.
-   */
-  private relayReachable(): boolean {
-    if (!sandboxed()) return true
-    try {
-      const u = new URL(this.store.doc.collab?.room ?? '')
-      return `${u.protocol}//${u.host}` === hostRelay()
-    } catch {
-      return false
-    }
   }
 
   /** the document whose open carries our bento/id identity, if any */
@@ -2001,7 +1986,7 @@ export class Editor {
         // lands beside ✕ and not ahead of the dot.
         if (vouchAgent && this.session) {
           decoratePeer(who, peer.name, peer.actor,
-            { t, locale: locale(), editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
+            { t, locale: locale(), unnamed: () => !!peer.unnamed, editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
         }
         list.appendChild(row)
       }
@@ -2009,7 +1994,8 @@ export class Editor {
     }
     // what the others see of this person, once they chose to use their bento/id here
     if (ownRow && vouchAgent && this.session && identityHere) {
-      decorateSelf(ownRow.who, ownRow.name, () => this.session?.ownIdentity() ?? null, { t, locale: locale() })
+      decorateSelf(ownRow.who, ownRow.name, () => this.session?.ownIdentity() ?? null,
+        { t, locale: locale(), unnamed: () => !typedName() && !!this.session?.addressAsName() })
     }
 
     if (offlineEnabled()) {

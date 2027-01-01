@@ -1528,5 +1528,7 @@ export const ja: Catalog = {
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "このファイルを開いているアプリが ID サービスの回答をすべて伝えなかったため、ここでは誰の身元も保証されません。アプリを更新すると直る場合があります。",
   "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "このファイルではまだ自分の ID を使うことを選んでいないため、ここにいる人を確認できません。",
   "The identity service didn’t answer. Try again in a minute.": "ID サービスから応答がありませんでした。しばらくしてからもう一度お試しください。",
-  "This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.": "このサインインはセキュリティインシデントの後に取り消されました。この鍵がこの Spaceで行った操作は本人によるものではない可能性があります。そのままにするか、✕ でこの端末を削除してください。",
+  "This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.": "このサインインはセキュリティインシデントの後に取り消されました。この鍵がこの Space で行った操作は本人によるものではない可能性があります。そのままにするか、✕ でこの端末を削除してください。",
+  "Nothing here confirms this address. It is only what their copy says.": "このアドレスを確認するものはここにはありません。相手のコピーがそう伝えているだけです。",
+  "This view can’t connect to anyone. To work together, open the file itself.": "この表示では誰にも接続できません。一緒に作業するには、ファイル自体を開いてください。",
 }

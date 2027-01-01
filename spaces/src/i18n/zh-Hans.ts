@@ -1528,5 +1528,7 @@ export const zh_Hans: Catalog = {
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "打开此文件的应用没有完整转达身份服务的回答，因此这里不为任何人担保。更新该应用可能会解决此问题。",
   "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "你还没有选择在此文件中使用自己的身份，所以无法核实这里的任何人。",
   "The identity service didn’t answer. Try again in a minute.": "身份服务没有响应。请稍后再试。",
-  "This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.": "此登录在一次安全事件后被撤销。此密钥在此 Space中所做的操作可能并非本人所为：保留对方，或用 ✕ 移除此设备。",
+  "This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.": "此登录在一次安全事件后被撤销。此密钥在此 Space 中所做的操作可能并非本人所为：保留对方，或用 ✕ 移除此设备。",
+  "Nothing here confirms this address. It is only what their copy says.": "此处没有任何信息可以确认该地址，它只是对方的副本所声明的。",
+  "This view can’t connect to anyone. To work together, open the file itself.": "此视图无法连接到任何人。要一起协作，请直接打开文件。",
 }

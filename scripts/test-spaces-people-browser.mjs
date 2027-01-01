@@ -82,7 +82,7 @@ const AGENT_INIT = () => {
   window.__answer = (email, extra = {}) => ({ name: email, email, vouchedBy: 'id.bento.page', accountPub: 'g', firstSeen: 1, changed: false, fields: 'g1', accountSince: 1, tier: 'passkey', ...extra })
   Object.defineProperty(globalThis, '__bentoIdentity', { writable: false, configurable: false, value: Object.freeze({
     contract: 1,
-    whoami: async () => { window.__whoami++; const k = await own; window.__answers[k.pub] = window.__answer('me@example.com'); return { name: 'me@example.com', email: 'me@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: k.pub, proof: { device: { devicePub: k.pub, rig: true }, chain: [] } } },
+    whoami: async () => { window.__whoami++; await window.__gate; const k = await own; window.__answers[k.pub] = window.__answer('me@example.com'); return { name: 'me@example.com', email: 'me@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: k.pub, proof: { device: { devicePub: k.pub, rig: true }, chain: [] } } },
     sign: async (_p, payload) => {
       await new Promise((d) => setTimeout(d, 30))
       if (window.__refuse) return { ok: false, reason: window.__refuse }
@@ -96,8 +96,9 @@ const row = (p, sel) => p.evaluate((sel) => { const r = document.querySelector(s
 const until = async (f, ms = 8000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await f(); if (v) return v; await new Promise((d) => setTimeout(d, 100)) } return v }
 
 /** An open, shared space; the People panel opens and closes by its button. */
-async function open({ agent = false, viewport = { width: 1440, height: 900 }, live = true } = {}) {
+async function open({ agent = false, gate = false, viewport = { width: 1440, height: 900 }, live = true } = {}) {
   const ctx = await browser.newContext({ viewport, locale: 'en-US' })
+  if (gate) await ctx.addInitScript(() => { window.__gate = new Promise((r) => { window.__open = r }) })
   if (agent) await ctx.addInitScript(AGENT_INIT)
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => ws.close())
@@ -137,6 +138,24 @@ try {
     await p.evaluate(() => window.__peer.beat('rig-claimed', 'Claimed', window.__k.pub, null))
     await p.waitForTimeout(500); r = await people(p)
     ok(/^Claimed key/.test(r.find((x) => x.name === 'Claimed')?.title) && !r.find((x) => x.name === 'Claimed').kick, 'and a beat without a proof takes it back')
+    // ✕: the question names the row's name and the key, and it is that key that goes
+    const asked = []; p.on('dialog', (d) => { asked.push(d.message()); void d.dismiss() })
+    await p.evaluate(() => { const k = document.querySelector('[data-actor="rig-proven"] .sp-pkick'); window.__fp = k.closest('.sp-pitem').title.split(' · ')[1]; k.click() })
+    ok(asked.length === 1 && asked[0].includes(`Remove Proven (${await p.evaluate(() => window.__fp)}) from this space?`), `\u2715 asks with the name and the key of the row (${asked})`)
+    // a list longer than its box, and somebody beats
+    await p.evaluate(async () => { for (let i = 0; i < 20; i++) await window.__peer.beat(`rig-n${String(i).padStart(2, '0')}`, `N${i}`, null, null) }); await p.waitForTimeout(600)
+    const top = (v) => p.evaluate((v) => { const l = document.querySelector('.sp-plist'); if (v !== undefined) l.scrollTop = v; return Math.round(l.scrollTop) }, v)
+    const at = await top(150); await p.evaluate(() => { window.__row = document.querySelector('[data-actor="rig-n01"]'); return window.__peer.beat('rig-n03', 'N3', null, null) }); await p.waitForTimeout(300)
+    ok(at > 100 && await top() === at && await p.evaluate(() => window.__row.isConnected), `a beat that changes nothing paints nothing: the list stays where it was (${at} -> ${await top()})`)
+    await p.evaluate(() => { document.querySelector('[data-actor="rig-n00"]').focus({ preventScroll: true }); return window.__peer.beat('rig-n03', 'N three', null, null) }); await p.waitForTimeout(300)
+    ok(await top() === at && await p.evaluate(() => !window.__row.isConnected && document.activeElement?.dataset.actor === 'rig-n00' && /N three/.test(document.querySelector('.sp-plist').textContent)), `one that changes a name paints it, and neither list nor focus moves (${await top()})`)
+    ok(/^● Live|Connecting/.test(await p.evaluate(() => document.querySelector('.sp-pstatus').textContent)), 'and the line beneath says what holds now')
+    // the hand is on a row while somebody's name changes
+    const b = await p.evaluate(() => { const l = document.querySelector('.sp-plist').getBoundingClientRect(), r = [...document.querySelectorAll('.sp-pitem[data-actor]')].map((x) => x.getBoundingClientRect()).find((x) => x.top > l.top + 30); return [r.left + 60, r.top + r.height / 2] })
+    await p.mouse.move(...b); await p.mouse.down(); await p.evaluate(() => window.__peer.beat('rig-n03', 'N 3', null, null)); await p.waitForTimeout(300)
+    const during = await p.evaluate(() => /N three/.test(document.querySelector('.sp-plist').textContent)); await p.mouse.up(); await p.waitForTimeout(200)
+    ok(during && !(await p.evaluate(() => !!document.querySelector('.sp-people'))), 'a press on a person while that happens still goes to them')
+    await ensureOpen()
     // typing a name while people come and go
     await p.click('.sp-share-name input'); await p.keyboard.type('Al'); await p.evaluate(() => window.__peer.beat('rig-proven', 'Proven', window.__k.pub, window.__k.key)); await p.waitForTimeout(300); await p.keyboard.type('ma')
     ok(await p.inputValue('.sp-share-name input') === 'Alma', 'a name being typed is not disturbed by it')
@@ -215,6 +234,45 @@ try {
     const texts = await p.evaluate(async () => { clearInterval(window.__i); const out = [JSON.stringify(window.bento.doc), await window.bento.serialize(), JSON.stringify(localStorage)]; for (const { name } of await indexedDB.databases()) { const db = await new Promise((ok) => { const q = indexedDB.open(name); q.onsuccess = () => ok(q.result) }); for (const st of db.objectStoreNames) out.push(await new Promise((ok) => { const q = db.transaction(st).objectStore(st).getAll(); q.onsuccess = () => ok(JSON.stringify(q.result)); q.onerror = () => ok('') })); db.close() } return out })
     ok(texts.length >= 3 && texts[1].length > 1000 && !texts.some((x) => x.includes('@example.com')), `the document, a saved file and what the browser keeps hold no address, a page in the Trash included (${texts.length} places)`)
     ok(errors.length === 0, `no page errors ${errors.join('|')}`)
+    await ctx.close()
+  }
+
+  console.log('\n   the panel stood open while the host asked')
+  {
+    const { ctx, p, ensureOpen } = await open({ agent: true, gate: true })
+    await ensureOpen(); const ph = () => p.evaluate(() => document.querySelector('.sp-share-name input').placeholder), was = await ph()
+    await p.evaluate(() => window.__open())
+    ok(was === 'Guest' && await until(async () => (await ph()) === 'me@example.com'), `"Your name" says "${was}", and once the person agreed the address, in the same panel (${await ph()})`)
+    // somebody who typed no name and proves no address
+    await p.evaluate(() => window.__peer.beat('rig-bare', 'bare@example.com', null, null, { unnamed: true })); await p.waitForTimeout(400)
+    const tip = await p.evaluate(() => document.querySelector('[data-actor="rig-bare"] .vouch')?.title)
+    ok(tip === 'Nothing here confirms this address. It is only what their copy says.', `an address nobody confirmed does not say it was typed (${tip})`)
+    await p.getByRole('button', { name: 'Stop sharing', exact: true }).click()
+    ok(await until(() => p.evaluate(() => window.__sent.name === 'Guest' && !window.__sent.proof)), 'sharing stopped: no proof and no address goes out any more')
+    await ctx.close()
+  }
+
+  console.log('\n   an embedded view')
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, locale: 'en-US' }); let sockets = 0
+    await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() }); await ctx.addInitScript(AGENT_INIT)
+    await ctx.addInitScript(() => { const m = /relay=([^&]+)/.exec(location.search); if (m) Object.defineProperty(globalThis, '__bentoHostNet', { writable: false, configurable: false, value: Object.freeze({ v: 1, relay: decodeURIComponent(m[1]) }) }) })
+    const live = await ctx.newPage(); await ctx.route('https://rig.example/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().includes('/host') ? `<!doctype html><iframe sandbox="allow-scripts allow-modals" src="/space.html${new URL(r.request().url()).search}" style="width:1150px;height:760px"></iframe>` : html }))
+    let html = readFileSync(shell, 'utf8')
+    await live.goto('https://rig.example/space.html'); await live.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-live'))
+    await live.click('.sp-live'); await live.getByRole('button', { name: 'Go live', exact: true }).click(); await until(() => live.evaluate(() => window.bento.doc.collab?.on !== false && !!window.bento.doc.collab?.room))
+    html = await live.evaluate(() => window.bento.serialize()); await live.close()
+    const room = JSON.parse(/<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1]).collab.room
+    for (const [what, relay, joins] of [['no relay', null, false], ['another relay than its own', 'wss://other.example', false], ['its relay', new URL(room).origin, true]]) {
+      const p = await ctx.newPage(), n0 = sockets
+      await p.goto('https://rig.example/host' + (relay ? `?relay=${encodeURIComponent(relay)}` : ''))
+      const f = await until(async () => { const f = p.frames()[1]; return f && await f.evaluate(() => !!window.bento?.doc && !!document.querySelector('.sp-live')).catch(() => false) && f }, 15000)
+      await p.waitForTimeout(900); await f.evaluate(() => document.querySelector('.sp-live').click()); await p.waitForTimeout(300)
+      const s = await f.evaluate(() => ({ text: document.querySelector('.sp-people').innerText, whoami: window.__whoami, online: window.bento.sync.online() }))
+      if (joins) ok(sockets > n0 && s.whoami === 1 && /Invite to edit/.test(s.text), `control: ${what}: it goes there, and the host is asked once (${sockets - n0} sockets, ${s.online})`)
+      else ok(sockets === n0 && s.whoami === 0 && s.online === 'off' && /This view can\u2019t connect to anyone/.test(s.text) && !/Go live|Invite to edit|Connecting|View-only/.test(s.text) && /reading copy/.test(s.text), `${what}: no connection, nobody is asked who this is, and the panel says so and offers no more than it can do (${JSON.stringify(s)})`)
+      await p.close()
+    }
     await ctx.close()
   }
 

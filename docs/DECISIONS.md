@@ -25885,11 +25885,14 @@ Guarded by `scripts/test-sync-proofs.ts`, `scripts/test-identity.ts`, `scripts/t
 
 - **"Key-verified identity" is said of a key once the session has seen its holder prove it** (`keyProven`), in the words of slides; before that
   "Claimed key". A device can be removed by its key from then on; before that a "?" points at "Reset access…". The open panel follows.
-- **The check mark comes with 0.1.0,** by the kernel's shared module and its rules (2027-01-01, above). whoami is asked once per open, and only
-  while the space is live. A role nobody proved says "(unconfirmed)" beside a ✓, which never vouches for a role.
+- **The check mark comes with 0.1.0,** by the kernel's shared module and its rules (2027-01-01, above). whoami is asked each time the
+  space goes live, and only then; bento/home puts the question to the person once per open. A role nobody proved says "(unconfirmed)" beside a ✓, which never vouches for a role.
 - **A space joins its live session in a host that declares a relay** (`allowHostRelay`), as slides does, and makes no connection in an
-  embedded view without one. `bento.sync` gives the host and a script the state to read: `online()`, `peers()`, `actor`.
+  embedded view without one, or with another relay than its own: the Share panel says there that this view cannot connect, and offers only
+  the reading copy. `bento.sync` gives the host and a script the state to read: `online()`, `peers()`, `actor`.
 - **No mark beside comments or "who wrote this".** Those are names in the file, and a mark there would claim more than is known.
+- **The question before a device is removed names who the row names, and the key.** A typed name is the other person's to choose.
+- **An address nobody confirmed has a tooltip of its own,** in slides too: "only what their copy says", not "what they typed".
 - **The names of people who typed none** are not offered in the @ list or for a person property.
 
 Guarded by `scripts/test-spaces-people-browser.mjs` and `scripts/test-id-local-e2e.mjs --app spaces`.

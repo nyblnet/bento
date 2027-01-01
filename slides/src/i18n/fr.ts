@@ -1502,4 +1502,5 @@ export const fr: Catalog = {
   "Pause or resume auto-advance": "Mettre en pause ou reprendre l’avance automatique",
   "Auto-advance waits while the show’s window is covered or minimised.": "L’avance automatique attend tant que la fenêtre du diaporama est masquée ou réduite.",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Cette image n’est pas dans cette copie. Elle apparaîtra quand une personne qui l’a ouvrira aussi le document.",
+  "Nothing here confirms this address. It is only what their copy says.": "Rien ici ne confirme cette adresse. C’est seulement ce qu’indique sa copie.",
 }

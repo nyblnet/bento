@@ -1529,4 +1529,6 @@ export const it: Catalog = {
   "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "Non hai scelto di usare la tua identità in questo file, quindi qui non si può verificare nessuno.",
   "The identity service didn’t answer. Try again in a minute.": "Il servizio di identità non ha risposto. Riprova tra un minuto.",
   "This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.": "Questo accesso è stato revocato dopo un incidente di sicurezza. Ciò che questa chiave ha fatto in questo Space potrebbe non essere opera di questa persona: mantienila o rimuovi questo dispositivo con ✕.",
+  "Nothing here confirms this address. It is only what their copy says.": "Nulla qui conferma questo indirizzo. È solo ciò che dichiara la sua copia.",
+  "This view can’t connect to anyone. To work together, open the file itself.": "Questa vista non può connettersi con nessuno. Per lavorare insieme, apri il file stesso.",
 }

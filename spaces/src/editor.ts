@@ -1566,7 +1566,7 @@ export class Editor {
       dialog: (title, build) => { this.openOverlay(title, build) },
       notice: (msg) => this.notice(msg),
       repaint: () => this.repaint(),
-      sharing: () => !!this.collab && this.collab.state() !== 'off' && this.collab.state() !== 'offline',
+      sharing: () => !!this.collab && !['off', 'offline', 'shut'].includes(this.collab.state()),
       pageIcon: (icon) => pageIcon(icon),
     }
   }
@@ -7653,6 +7653,7 @@ export class Editor {
   /** Turn the live session on (idempotent). Sharing a copy calls this first. */
   async goLive(): Promise<void> {
     if (this.noSharing) { this.notice(this.noSharing(), { hold: true }); return }
+    if (this.collab && !this.collab.canConnect()) return // the panel says so, and offers nothing that goes live
     if (!this.session || this.session.staysOff(true) || offlineEnabled()) return
     this.session.enableSharing()
     await startSharing(this.session, this.store)
