@@ -524,9 +524,13 @@ console.log('\nshe opens her file again, and what others had seen before them is
     net.leave(cem); act(ann, () => { page(ann).blocks.push({ id: 't2', type: 'table', rows: [['x', 'y'], ['', '']], html: '' }, { id: 'i2', type: 'image', src: '', caption: '' }) }); net.settle(first)
     net.leave(ann); net.leave(bob); put(ann, 'ANN'); for (const w of ['1', '2', '3', 'BOB']) put(bob, w)
     act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') }); net.back(ann); net.back(cem); net.settle(first); net.back(bob); net.settle(first)
-    const told = ann.told.map((l) => l.mine); if (shut) { again(ann); net.settle(first) }
+    const told = ann.told.map((l) => l.mine), notices = [...ann.told], open = notices.filter((l) => l.k && ann.session.lostNow(l)).length; if (shut) { again(ann); net.settle(first) }
     cem.me().store.undo(); cem.session.flush(); soon(); net.settle(first)
     const has = J(page(ann)).includes('ANN')
+    if (!shut) { // (and "put mine back" is for a place that is there)
+      const l = notices.filter((x) => x.k && ann.session.lostNow(x)); act(ann, () => { ann.session.mendWords(l) }); await settle(net)
+      ok(!open && l.length === 1 && net.people.every((p) => J(page(p)).includes('ANN')), `a ${what} of hers: what she is told of can be put back when the page is there again, not before (${J([open, l.length])})`)
+    }
     ok(alike(net) && (has || told.includes('ANN') || ann.told.some((l) => l.mine === 'ANN')), `a ${what} of hers written over while the page is deleted${shut ? ', her file closed before it is back' : ''}: it is there, or she is told (${J([has, told])})`)
   }
   { // what a page that is deleted lacks of hers goes in there by an edit, so all have it when the page is back

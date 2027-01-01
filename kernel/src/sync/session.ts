@@ -1616,9 +1616,9 @@ export class SyncSession {
   /** Lines that somebody put back without the letters this person had typed in them, and otherwise than they were. */
   onLettersLost: ((lines: Missing[]) => void) | null = null
   /** Where words of this person's were replaced: what stands there now (ownwords.ts). */
-  lostNow(l: LostWords): PlaceNow | undefined { return this.own?.place(l) }
+  lostNow(l: LostWords): PlaceNow | undefined { return l.node in this.state.limbo ? undefined : this.own?.place(l) }
   /** …and theirs go in again there. Called inside an edit of the app's. */
-  mendWords(l: readonly LostWords[]): LostWords[] { return this.own?.mend(l) ?? [] }
+  mendWords(l: readonly LostWords[]): LostWords[] { return this.own?.mend(l.filter((x) => !(x.node in this.state.limbo))) ?? [] }
   /** Words of this person's that somebody replaced with others, not having seen them. */
   onWordsLost: ((lost: LostWords[]) => void) | null = null
 

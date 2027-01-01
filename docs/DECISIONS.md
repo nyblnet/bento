@@ -25825,7 +25825,7 @@ everything after each act, that was so in 6% and 24% of 4,000 random lives with 
 - **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
   mine, and may have taken in what a third person wrote.
 - **What the engine keeps of a deleted page is in no document, so what is put back there is said by an edit** (`DiffOpts.parked`), as anywhere else. Words and letters went into it, no edit said so, and two copies stayed different
-  under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that is there said by an edit?
+  under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that is there said by an edit? "Put mine back" waits until the page is there again.
 - **A mark is this person's own whatever name it was made under.** The file keeps the names of 60 windows and marks for a year.
 - **In the note of a table each stamp stands once.** Where a table has more than there is room for, its words come first, then what was cleared, the newest of each; it was all or nothing.
 - **The note may be 256,000 characters, not 64,000.** It is in one's own file only, and only as large as what one wrote: 1,170 cells typed one by one are 64,000. Full (4,680 cells, a
