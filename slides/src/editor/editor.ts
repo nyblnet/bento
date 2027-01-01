@@ -79,7 +79,8 @@ import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
-import { hostRelay, onOfflineSwitch } from '../../../kernel/src/net.ts'
+import { setTypedName, typedName } from '../../../kernel/src/author.ts'
+import { hostRelay, onOfflineSwitch, relayReachable } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
 import { deletePlan, expand, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
@@ -99,8 +100,8 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
-import { ID_RESEND_WINDOW_MS } from '../../../kernel/src/sync/idproof.ts'
-import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, type OwnIdentity } from './vouch'
+import { shownName } from '../../../kernel/src/ui/vouchstate.ts'
+import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from '../../../kernel/src/ui/vouch.ts'
 import { SlideSorter, type SorterHost } from './sorter'
 import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
 import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'
@@ -370,7 +371,7 @@ export class Editor {
     this.store.on('doc', () => words.soon())
     this.store.on('slides', () => words.soon())
     const toasts = new PresenceToasts({
-      toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
+      toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name: shownName(name, t('Guest')) }) : t('{name} left', { name: shownName(name, t('Guest')) })),
     }, session.peers())
     session.onPeers(() => {
       this.renderAvatars()
@@ -408,26 +409,11 @@ export class Editor {
     // an embedded view blocks every connection: no relay socket, no retry
     // loop, unless its host declared a relay (kernel net.ts hostRelay)
     if (sandboxed() && hostRelay() === null) return
-    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport() && this.relayReachable()) {
+    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport() && relayReachable(this.store.doc.collab?.room)) {
       joinFromDoc(this.session, this.store)
       this.wireOnlineStatus()
     }
     this.useIdentityHere()
-  }
-
-  /**
-   * In an embedded view only the relay its host declared can be reached, so a
-   * session on any other relay starts no transport there: it would close at
-   * once, and the Share button would read "Connecting…" for good.
-   */
-  private relayReachable(): boolean {
-    if (!sandboxed()) return true
-    try {
-      const u = new URL(this.store.doc.collab?.room ?? '')
-      return `${u.protocol}//${u.host}` === hostRelay()
-    } catch {
-      return false
-    }
   }
 
   /** the document whose open carries our bento/id identity, if any */
@@ -467,19 +453,6 @@ export class Editor {
     })
   }
 
-  /**
-   * The identity this copy carries now, for this person's own row: read from the session, which renews it after
-   * "Confirm it's you" and drops it when consent is withdrawn. What counts is the possession proof its beats carry, as
-   * the others judge it: for this proof, and not older than they accept. `idRetryAt` only tells "refused" from "not
-   * asked yet". (The session has no door for this yet; reading is all that is done here.)
-   */
-  private ownIdentity(): OwnIdentity | null {
-    const s = this.session, me = s?.['idSelf'], ik = s?.['idIk']
-    if (!me) return null
-    const proven = !!ik && ik.hash === me.hash && Date.now() - ik.t <= ID_RESEND_WINDOW_MS
-    return { pub: me.pub, proof: me.proof, beats: proven ? 'proven' : ik || s!['idRetryAt'] ? 'lapsed' : 'waiting' }
-  }
-
   private wireOnlineStatus() {
     this.useIdentityHere()
     const tr = onlineTransport()
@@ -512,12 +485,13 @@ export class Editor {
       const chip = document.createElement('button')
       chip.className = 'ed-avatar'
       chip.style.background = cssColor(peer.color, '#888') // a peer's colour: gated
-      chip.textContent = (peer.name || '?').trim().charAt(0).toUpperCase() || '?'
+      const shown = shownName(peer.name, t('Guest'))
+      chip.textContent = [...shown][0]?.toUpperCase() ?? '?'
       const idx = this.store.doc.slides.findIndex((s) => s.id === peer.slide)
       chip.title =
         idx >= 0
-          ? t('{name} — on slide {n} (click to follow)', { name: peer.name, n: idx + 1 })
-          : peer.name
+          ? t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
+          : shown
       chip.addEventListener('click', () => {
         const i = this.store.doc.slides.findIndex((s) => s.id === peer.slide)
         if (i >= 0) this.store.goTo(i)
@@ -1919,18 +1893,10 @@ export class Editor {
     nameRow.title = t('Shown next to your cursor and in the People list — stored only in this browser.')
     const nameInput = document.createElement('input')
     nameInput.type = 'text'
-    nameInput.placeholder = t('Guest')
-    try {
-      nameInput.value = lsGet('bento-author') ?? ''
-    } catch {
-      /* storage unavailable */
-    }
+    nameInput.placeholder = this.session?.addressAsName() ?? t('Guest') // what the others see while nothing is typed
+    nameInput.value = typedName()
     nameInput.addEventListener('change', () => {
-      try {
-        lsSet('bento-author', nameInput.value.trim())
-      } catch {
-        /* storage unavailable */
-      }
+      setTypedName(nameInput.value.trim())
       this.session?.hello() // push the new name to peers right away
     })
     nameRow.append(nameLabel, nameInput)
@@ -1954,7 +1920,7 @@ export class Editor {
     // YOUR identity on this device: which key this copy signs with + its role.
     // Per-device by design — the same person on another machine is a separate
     // key (and roster entry) the owner can admit or remove independently.
-    let ownRow: { who: HTMLElement; name: string } | null = null
+    let ownRow: { who: HTMLElement; name: () => string } | null = null
     if (cme) {
       let myPub: string | undefined
       let myRole: 'owner' | 'editor' | 'viewer' | undefined
@@ -1971,9 +1937,8 @@ export class Editor {
         const me = div('ed-share-peer ed-share-me')
         const who = document.createElement('span')
         who.className = 'who'
-        let myName = t('Guest')
-        myName = lsGet('bento-author') || myName
-        who.textContent = `${myName} (${t('you')})`
+        const myName = () => typedName() || this.session?.addressAsName() || t('Guest')
+        who.textContent = `${myName()} (${t('you')})`
         const where = document.createElement('span')
         where.className = 'where'
         where.textContent = [roleLabel(myRole), fp(myPub)].filter(Boolean).join(' · ')
@@ -1995,7 +1960,8 @@ export class Editor {
         dot.style.background = cssColor(peer.color, '#888')
         const who = document.createElement('span')
         who.className = 'who'
-        who.textContent = peer.editing ? `${peer.name} ✏️` : peer.name
+        const shown = shownName(peer.name, t('Guest'))
+        who.textContent = peer.editing ? `${shown} ✏️` : shown
         // a peer's key reads as verified only where the session has proven it
         // for this actor (v2 rooms); a legacy room has no per-key identity, so
         // it shows no key at all
@@ -2011,7 +1977,7 @@ export class Editor {
         const roleShown = role && vouchAgent && this.session && !keyOk ? t('{role} (unconfirmed)', { role }) : role
         where.textContent = [roleShown, idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
         row.append(dot, who, where)
-        row.title = t('{name} — on slide {n} (click to follow)', { name: peer.name, n: idx + 1 })
+        row.title = t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
         row.addEventListener('click', () => {
           if (idx >= 0) this.store.goTo(idx)
         })
@@ -2042,8 +2008,8 @@ export class Editor {
         // Once the row is whole, so an incident flag painted from the cache
         // lands beside ✕ and not ahead of the dot.
         if (vouchAgent && this.session) {
-          decoratePeer(who, peer.name, peer.actor,
-            { t, locale: locale(), editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
+          decoratePeer(who, shown, peer.actor,
+            { t, locale: locale(), unnamed: () => !!peer.unnamed, editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
         }
         list.appendChild(row)
       }
@@ -2051,7 +2017,8 @@ export class Editor {
     }
     // what the others see of this person, once they chose to use their bento/id here
     if (ownRow && vouchAgent && this.session && identityHere) {
-      decorateSelf(ownRow.who, ownRow.name, () => this.ownIdentity(), { t, locale: locale() })
+      decorateSelf(ownRow.who, ownRow.name, () => this.session?.ownIdentity() ?? null,
+        { t, locale: locale(), unnamed: () => !typedName() && !!this.session?.addressAsName() })
     }
 
     if (offlineEnabled()) {
@@ -2510,7 +2477,8 @@ export class Editor {
       store: this.store,
       get thumbs() { return ed.thumbs },
       get signal() { return ed.buildScope.signal },
-      peerNames: () => this.session?.peers().map((p) => p.name) ?? [],
+      // an address that only stands in for a name is not offered: it gets into a deck when its owner types it
+      peerNames: () => this.session?.peers().filter((p) => !p.unnamed).map((p) => p.name) ?? [],
       targetsFor: (i) => this.thumbTargets(i).map((k) => this.store.doc.slides[k]?.id).filter((id): id is string => !!id),
     }
   }

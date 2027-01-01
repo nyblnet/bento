@@ -59,7 +59,7 @@
 // session, that it holds the key its identity names) is its own state, never
 // an answer read as one: stateFromResolve.
 
-import { RESOLVED_FIELDS, isVoucher } from '../../../kernel/src/identity.ts'
+import { RESOLVED_FIELDS, isVoucher } from '../identity.ts'
 
 export type Tier = 'passkey' | 'native'
 
@@ -120,6 +120,15 @@ export function cleanText(s: unknown, max: number): string {
  *  removed so it can't pose as a ✓. */
 export function claimedName(s: unknown): string {
   return typeof s === 'string' ? cleanText(s.replace(TICKS, ''), NAME_MAX) : ''
+}
+
+/**
+ * A peer's name wherever it is shown without a mark beside it: joined, left, at a
+ * cursor, on an avatar. Cleaned as in the People row, so that no typed name draws
+ * a tick there either; `none` for one with nothing left of it.
+ */
+export function shownName(s: unknown, none: string): string {
+  return claimedName(s) || none
 }
 
 /** the latest instant a Date can hold; a larger number would render "Invalid Date" */

@@ -28,7 +28,7 @@
 //   [offline]  the offline switch still refuses a permitted relay request;
 //   [unframed] a top-level document is unaffected (no declaration needed);
 //   [policy]   in the source, only sync/online.ts (the socket) and sync/blobs.ts
-//              (the blob fetch) ask for the exception, and only slides opts in.
+//              (the blob fetch) ask for the exception, and only slides and spaces opt in.
 //
 // BENTO_KERNEL_SRC points this rig at another copy of kernel/src (a base
 // tree, say).
@@ -274,10 +274,10 @@ ok(sorted(asks) === sorted(want), `[policy] relay: true appears in exactly sync/
   ok(calls.length === 1 && !/,\s*\{/.test(calls[0]),
     `[policy] dash's transport calls netWebSocket(url) alone, so its socket stays refused in a --live frame (${calls.join(' | ')})`)
 }
-// Slides opts in, once, at boot (its tryJoin then joins only when a host declared
-// a relay: scripts/test-slides-host-relay.mjs). spaces and type follow in their
-// own PRs; dash stays out (above). A new caller must be added here on purpose.
-ok(JSON.stringify(joins.sort()) === JSON.stringify(['slides/src/main.ts']), `[policy] only slides/src/main.ts calls allowHostRelay() (${joins.join(', ') || 'none'})`)
+// Slides and spaces opt in, once, at boot (their tryJoin then joins only when a host
+// declared a relay: scripts/test-slides-host-relay.mjs, and for spaces
+// scripts/test-id-local-e2e.mjs --app spaces). type follows in its own PR; dash stays out (above). A new caller must be added here on purpose.
+ok(JSON.stringify(joins.sort()) === JSON.stringify(['slides/src/main.ts', 'spaces/src/main.ts']), `[policy] only slides and spaces call allowHostRelay() (${joins.join(', ') || 'none'})`)
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

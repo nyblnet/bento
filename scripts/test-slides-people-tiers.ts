@@ -4,7 +4,7 @@
 //
 //   node scripts/test-slides-people-tiers.ts
 //
-// Rows over slides/src/editor/vouchstate.ts, the decision behind every label:
+// Rows over kernel/src/ui/vouchstate.ts, the decision behind every label:
 // no ✓ without the completeness marker (ResolvedIdentity.fields), "unconfirmed
 // since <date>", "(passkey sign-in)", "new account" (14 days), "account changed
 // on <date>" (7 days; 30 after a reset), "this sign-in was revoked" (no ✓; an
@@ -20,12 +20,12 @@
 // (ruling A5), never its `name`; and resolvePeer's 'unproven' is its own state
 // (stateFromResolve), never read as an answer.
 
-const SRC = new URL('../slides/src/editor/vouchstate.ts', import.meta.url)
+const SRC = new URL('../kernel/src/ui/vouchstate.ts', import.meta.url)
 const DAY = 86_400_000
 const HOUR = 3_600_000
 const NOW = Date.UTC(2026, 10, 12, 12)
 
-type Mod = typeof import('../slides/src/editor/vouchstate.ts')
+type Mod = typeof import('../kernel/src/ui/vouchstate.ts')
 type Row = [string, (m: Mod) => boolean]
 
 // the six fields every host sends (what home/bridge.js relays today) ...

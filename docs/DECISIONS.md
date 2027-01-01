@@ -25864,6 +25864,42 @@ Guarded by `scripts/test-ownwords.ts` (the lives in which everybody hears everyt
 missing; lives with pages deleted and put back, and with more than 60 windows; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
 `scripts/test-spaces-typed-stands-browser.mjs`.
 
+## 2027-01-01 — a name for people who typed none, and one check mark for every app
+
+- **In a live session, who typed no name is shown by their bento/id address** (`SyncSession.myName`), only while they use their bento/id in
+  this document and the host signs for them; else "Guest". bento/home's question says that everybody in the session will see the address.
+  The typed name wins. The address goes out only on a beat that carries the proof of it.
+- **The address is shown, never kept as a name.** It is not stored as "your name", not written into the document, and not offered where a
+  person is picked for the document: presence marks it (`unnamed`), and slides' list of assignees leaves it out. An app that starts to use
+  an identity does the same in its own lists (spaces' @-list, dash's comments). It gets into a document when its owner types
+  it. A first comment still asks for the name. An older version ignores the mark and would offer the address in such a list.
+- **Where a document can store nothing** (bento/home's frame), a typed name is kept in memory for that open (`kernel/src/author.ts`).
+- **What a session carries of this person's own identity is asked of the session** (`ownIdentity`), which asks nobody.
+- **The check mark is one module,** `kernel/src/ui/vouch.ts` and `vouchstate.ts`, moved from slides as it was. It stays the one file that may
+  ask the host for an agent, now held over the source of every app. bento/talk keeps its own adapted copy, which asks for none.
+
+Guarded by `scripts/test-sync-proofs.ts`, `scripts/test-identity.ts`, `scripts/test-slides-people-tiers-browser.mjs` and
+`scripts/test-id-local-e2e.mjs`.
+
+## 2027-01-01 — spaces: bento/id in the People list, live in bento/home, and a key is verified once it is proven
+
+- **"Key-verified identity" is said of a key once the session has seen its holder prove it** (`keyProven`), in the words of slides; before that
+  "Claimed key". A device can be removed by its key from then on; before that a "?" points at "Reset access…". The open panel follows.
+- **The check mark comes with 0.1.0,** by the kernel's shared module and its rules (2027-01-01, above). whoami is asked each time the
+  space goes live, and only then; bento/home puts the question to the person once per open. A role nobody proved says "(unconfirmed)" beside a ✓, which never vouches for a role.
+- **A space joins its live session in a host that declares a relay** (`allowHostRelay`), as slides does, and makes no connection in an
+  embedded view without one, or with another relay than its own: the Share panel says there that this view cannot connect, and offers only
+  the reading copy. `bento.sync` gives the host and a script the state to read: `online()`, `peers()`, `actor`.
+- **No mark beside comments or "who wrote this".** Those are names in the file, and a mark there would claim more than is known.
+- **The question before a device is removed names who the row names, and the key.** A typed name is the other person's to choose.
+- **An address nobody confirmed has a tooltip of its own,** in slides too: "only what their copy says", not "what they typed".
+- **The names of people who typed none** are not offered in the @ list or for a person property.
+- **The controls of a person's row in spaces are buttons of their own beside the person,** always shown and reached by Tab: ✕, and "?" and "!", which pressed say their words in the panel. A tooltip alone says nothing on a phone.
+- **A typed name goes through `shownName()` (kernel ui/vouchstate.ts) wherever it is shown,** not in the People list alone: joined, left, at a selection, on an avatar, "is presenting", following. A new place that shows a peer's name uses it too. The names offered in a pick list stay as typed.
+- **A list held still under a press lets go at the click,** not at the finger's leaving: on a touch screen the click comes later and is aimed anew.
+
+Guarded by `scripts/test-spaces-people-browser.mjs` and `scripts/test-id-local-e2e.mjs --app spaces`.
+
 ## 2026-12-31 — slides: what somebody typed stands, or they are told
 
 Before this, of 191,888 words that two to four people typed in one deck at random, away now and then, 39,808 were gone and nobody was told; 1 of 191,797 is now.

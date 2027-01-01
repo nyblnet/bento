@@ -19,7 +19,7 @@ import type { CtxItem } from './ctxmenu'
 import { openCtxMenu } from './ctxmenu'
 import type { Command } from './commands'
 import { t } from '../i18n'
-import { lsGet } from '../../../kernel/src/storage.ts'
+import { typedName } from '../../../kernel/src/author.ts'
 import {
   OWNER_MAX, STATUSES, applyOwner, applyStatus, commonOwner, commonStatus, displayText, normalizeOwner,
   ownerChanges, ownerSuggestions, statusChanges, statusKind, type KnownStatus, type StatusKind,
@@ -208,7 +208,7 @@ export function openAssignDialog(h: StatusHost, ids: string[]): void {
 
   const names = ownerSuggestions({
     peers: h.peerNames(),
-    self: lsGet('bento-author'),
+    self: typedName(),
     author: h.store.doc.meta?.author,
     slides,
   })

@@ -165,6 +165,22 @@ export const hostRelay = (): string | null => declaredRelay
  */
 export function allowHostRelay(): void { hostRelayJoins = true }
 
+/**
+ * Can a live session on this relay be reached from here? Anywhere but in an
+ * embedded view: yes. There only the relay its host declared can be, so a
+ * session on any other one would close at once and read "Connecting…" for good.
+ * `room` is the document's room address; without one, its relay's.
+ */
+export function relayReachable(room: string | undefined): boolean {
+  if (!sandboxed()) return true
+  try {
+    const u = new URL(room ?? '')
+    return declaredRelay !== null && `${u.protocol}//${u.host}` === declaredRelay
+  } catch {
+    return false
+  }
+}
+
 /** How a request asks for the host-frame relay exception. */
 export interface NetHow { relay?: boolean }
 

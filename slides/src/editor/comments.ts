@@ -11,25 +11,25 @@ import { tell } from './openfield'
 import type { Store } from '../store'
 import { uid, type Comment } from '../model'
 import { t } from '../i18n'
-import { lsGet, lsSet } from '../../../kernel/src/storage.ts'
+import { setTypedName, typedName } from '../../../kernel/src/author.ts'
 
-/** The commenter's name, remembered per browser (localStorage, never sent
- *  anywhere); asked for on first use. */
+/** The commenter's name, as typed (kernel author.ts); asked for on first use,
+ *  also of somebody the others see by their address: it is written into the file. */
 export function commentAuthor(): string | null {
-  let name = lsGet('bento-author')
+  let name = typedName()
   if (!name) {
     name = window.prompt(t('Your name (shown on comments):'))?.trim() || ''
     if (!name) return null
-    lsSet('bento-author', name)
+    setTypedName(name)
   }
   return name
 }
 
 /** Re-ask for the name; existing threads keep their original author. */
 export function changeCommentAuthor(): string | null {
-  const next = window.prompt(t('Your name (shown on new comments):'), lsGet('bento-author') ?? '')?.trim()
+  const next = window.prompt(t('Your name (shown on new comments):'), typedName())?.trim()
   if (!next) return null
-  lsSet('bento-author', next)
+  setTypedName(next)
   return next
 }
 
@@ -128,7 +128,7 @@ export class CommentsUI {
       : typeof c.x === 'number' ? t('Comment · point ({x}, {y})', { x: c.x!, y: c.y! }) : t('Comment · slide')
     const me = document.createElement('button')
     me.className = 'ed-comment-me'
-    me.textContent = t('you: {name} ✎', { name: lsGet('bento-author') ?? '—' })
+    me.textContent = t('you: {name} ✎', { name: typedName() || '—' })
     me.title = t('Change the name used for your new comments and replies')
     me.addEventListener('click', () => {
       const next = changeCommentAuthor()

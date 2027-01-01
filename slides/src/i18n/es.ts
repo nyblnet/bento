@@ -1515,4 +1515,5 @@ export const es: Catalog = {
   "Go there": "Ir allí",
   "Somebody deleted something you had added or written in, perhaps without having seen it: {words}": "Alguien ha eliminado algo que habías añadido o en lo que habías escrito, quizá sin haberlo visto: {words}",
   "Somebody deleted something that had been added or written in here, perhaps without having seen it: {words}": "Alguien ha eliminado algo que se había añadido o escrito aquí, quizá sin haberlo visto: {words}",
+  "Nothing here confirms this address. It is only what their copy says.": "Nada aquí confirma esta dirección. Es solo lo que dice su copia.",
 }

@@ -53,6 +53,10 @@ function sweepKeys() {
   }
   walk(srcDir)
 
+  // what the People list shows from the kernel asks with this app's own t (the
+  // check mark). Its one sentence about a deck has a wording of its own here.
+  for (const m of readFileSync(join(srcDir, '../../kernel/src/ui/vouch.ts'), 'utf8').matchAll(/(o\.incident \?\? )?\bt\('((?:\\.|[^'\\])*)'/g)) if (!m[1]) keys.add(m[2].replace(/\\'/g, "'"))
+
   // …AND THE STRINGS THAT REACH t() THROUGH A VARIABLE.
   //
   // Block specs carry `label` and `hint` in a data table (blocks.ts), and the

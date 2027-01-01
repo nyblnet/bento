@@ -175,6 +175,8 @@ const RIGS = [
   { name: 'views-browser', file: 'scripts/test-spaces-views-browser.mjs' },
   // what exists only where two features meet: one paste, one menu row, one drop
   { name: 'together-browser', file: 'scripts/test-spaces-together-browser.mjs' },
+  // who the People list says somebody is, and what can be done with their device, at 1440 and 390 wide
+  { name: 'people-browser', file: 'scripts/test-spaces-people-browser.mjs' },
   // equations and inline maths in the built shell: / menu, typing, undo, ⇧⌘E
   { name: 'math-browser', file: 'scripts/test-spaces-math-browser.mjs' },
   // a Notion .zip dropped on the built shell, the report, one undo; a vault folder

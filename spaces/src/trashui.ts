@@ -18,7 +18,7 @@ import type { Store } from './store.ts'
 import { t, locale } from './i18n.ts'
 import { ICONS } from './icons.ts'
 import { humanBytes } from './assets.ts'
-import { lsGet } from '../../kernel/src/storage.ts'
+import { typedName } from '../../kernel/src/author.ts'
 import {
   trashPage, restorePage, purgePage, emptyTrash, trashEntries, trashMark, type TrashEntry,
 } from './trash.ts'
@@ -70,7 +70,7 @@ export function moveToTrash(host: TrashHost, pageId: string): void {
   // your comments (`bento-author`, collabui.ts). Never asked for: a private
   // file has one author, and writing a name into it unprompted would be news
   // to them.
-  const by = host.sharing() ? (lsGet('bento-author') ?? '').trim() || undefined : undefined
+  const by = host.sharing() ? typedName().trim() || undefined : undefined
   const mark = { at: new Date().toISOString(), ...(by ? { by } : {}) }
   const dry = trashPage(s.doc, pageId, mark, true)
   if (!dry.ok) {
