@@ -620,6 +620,16 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
     await until(async () => { await peopleRows(fa); ownA = await vouchOf(fa, '.ed-share-me', PEOPLE.alice); return /✓/.test(ownA?.said ?? '') }, 15000)
     const fromB = await vouchOf(fb, '.ed-share-peers .ed-share-peer', PEOPLE.alice)
     ok(ownA?.name === `${PEOPLE.alice} (you)` && ownA.said === fromB?.said && /✓/.test(ownA.said), `[alice] her own row says of her what bob reads: "${ownA?.name} ${ownA?.said}"`)
+    // the name: in this frame nothing can be stored, so a typed name lives as long as the open
+    const nameOf = (f, actorOf) => f.evaluate((m) => window.bento.sync.peers().filter((p) => p.name === m).map((p) => !!p.unnamed), actorOf)
+    ok((await until(async () => (await nameOf(fa, PEOPLE.bob)).join() === 'true', 15000)) === true, '[alice] bob, who typed no name, is there by his address, marked as no typed name')
+    await peopleRows(fb)
+    const typeName = (v) => fb.evaluate((v) => { const i = document.querySelector('.ed-share-name input'); const was = [i.value, i.placeholder]; i.value = v; i.dispatchEvent(new Event('change')); return was }, v)
+    const was = await typeName('Bob B.')
+    const typed = await until(async () => (await nameOf(fa, 'Bob B.')).join() === 'false', 15000)
+    await fb.evaluate(() => { const b = document.querySelector('.ed-btn-share'); b.click(); b.click() }); await peopleRows(fb)
+    const again = await typeName('')
+    ok(was.join() === `,${PEOPLE.bob}` && typed === true && again[0] === 'Bob B.', `[bob] the field was empty and named the address; the typed name reached alice and is still there when the panel is opened again (${JSON.stringify([was, again])})`)
     note(`[bob] alice's row tooltip: ${rowsFor(rowsB, PEOPLE.alice)[0]?.title ?? '(none)'}`)
 
     section('alice, second browser (her passkey, synced)')

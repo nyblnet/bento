@@ -79,6 +79,7 @@ import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
+import { setTypedName, typedName } from '../../../kernel/src/author.ts'
 import { hostRelay, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
 import { deletePlan, expand, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
@@ -1885,18 +1886,10 @@ export class Editor {
     nameRow.title = t('Shown next to your cursor and in the People list — stored only in this browser.')
     const nameInput = document.createElement('input')
     nameInput.type = 'text'
-    nameInput.placeholder = t('Guest')
-    try {
-      nameInput.value = lsGet('bento-author') ?? ''
-    } catch {
-      /* storage unavailable */
-    }
+    nameInput.placeholder = this.session?.addressAsName() ?? t('Guest') // what the others see while nothing is typed
+    nameInput.value = typedName()
     nameInput.addEventListener('change', () => {
-      try {
-        lsSet('bento-author', nameInput.value.trim())
-      } catch {
-        /* storage unavailable */
-      }
+      setTypedName(nameInput.value.trim())
       this.session?.hello() // push the new name to peers right away
     })
     nameRow.append(nameLabel, nameInput)
@@ -1920,7 +1913,7 @@ export class Editor {
     // YOUR identity on this device: which key this copy signs with + its role.
     // Per-device by design — the same person on another machine is a separate
     // key (and roster entry) the owner can admit or remove independently.
-    let ownRow: { who: HTMLElement; name: string } | null = null
+    let ownRow: { who: HTMLElement; name: () => string } | null = null
     if (cme) {
       let myPub: string | undefined
       let myRole: 'owner' | 'editor' | 'viewer' | undefined
@@ -1937,9 +1930,8 @@ export class Editor {
         const me = div('ed-share-peer ed-share-me')
         const who = document.createElement('span')
         who.className = 'who'
-        let myName = t('Guest')
-        myName = lsGet('bento-author') || myName
-        who.textContent = `${myName} (${t('you')})`
+        const myName = () => typedName() || this.session?.addressAsName() || t('Guest')
+        who.textContent = `${myName()} (${t('you')})`
         const where = document.createElement('span')
         where.className = 'where'
         where.textContent = [roleLabel(myRole), fp(myPub)].filter(Boolean).join(' · ')
@@ -2476,7 +2468,8 @@ export class Editor {
       store: this.store,
       get thumbs() { return ed.thumbs },
       get signal() { return ed.buildScope.signal },
-      peerNames: () => this.session?.peers().map((p) => p.name) ?? [],
+      // an address that only stands in for a name is not offered: it gets into a deck when its owner types it
+      peerNames: () => this.session?.peers().filter((p) => !p.unnamed).map((p) => p.name) ?? [],
       targetsFor: (i) => this.thumbTargets(i).map((k) => this.store.doc.slides[k]?.id).filter((id): id is string => !!id),
     }
   }

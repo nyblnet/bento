@@ -337,15 +337,15 @@ const SELF_LOOK_MS = 500
  *
  * Nobody else's beat repaints the panel when this person is alone, so the row looks again by itself while it is shown.
  */
-export function decorateSelf(who: HTMLElement, claimed: string, mine: () => OwnIdentity | null, o: PaintOpts): void {
+export function decorateSelf(who: HTMLElement, claimed: () => string, mine: () => OwnIdentity | null, o: PaintOpts): void {
   const op = open
   if (!op || !op.own) return
-  const name = claimedName(claimed), own = { ...o, self: true }, plain = who.textContent
+  const own = { ...o, self: true }
   let shown = ''
-  const paint = (id: string, state: VouchState) => { shown = id; paintVouch(who, name, state, own) }
+  const paint = (id: string, state: VouchState) => { shown = id; paintVouch(who, claimedName(claimed()), state, own) }
   const look = () => {
     const me = mine()
-    if (!me) { if (shown) { shown = ''; who.classList.remove('vouched'); who.textContent = plain } return }
+    if (!me) { if (shown) { shown = ''; who.classList.remove('vouched'); who.textContent = `${claimed()} (${o.t('you')})` } return }
     if (me.beats !== 'proven') {
       if (shown !== me.beats) paint(me.beats, { kind: me.beats === 'lapsed' ? 'unproven' : 'checking' })
       return
