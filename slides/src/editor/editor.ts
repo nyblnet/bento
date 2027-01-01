@@ -1973,8 +1973,10 @@ export class Editor {
           kick.className = 'kick'
           kick.textContent = '✕'
           // who the ROW names, and the key: a typed name is the other person's to choose
-          const named = () => `${(who.querySelector('.vouch-name')?.textContent ?? peer.name).replace(/ ✏️$/, '')} (${fp(peer.pub)})`
-          kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: named() })
+          const named = () => `${(who.querySelector('.vouch-name')?.textContent || shown).replace(/ ✏️$/, '')} (${fp(peer.pub)})`
+          const label = () => { kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: named() }) }
+          label()
+          kick.addEventListener('pointerenter', label) // who vouches for them stands in the row only later
           kick.addEventListener('click', async (ev) => {
             ev.stopPropagation()
             const name = named()
@@ -2030,6 +2032,7 @@ export class Editor {
       tick()
       this.uploadPoll = window.setInterval(tick, 1000)
     }
+    const shut = !this.canConnect()
     if (on) {
       const n = (this.session?.peers().length ?? 0) + 1
       status.textContent = tr!.status === 'open'
@@ -2038,14 +2041,13 @@ export class Editor {
       status.classList.toggle('ok', tr!.status === 'open')
     } else {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
-      if (neverShared(this.store)) {
+      if (!shut && neverShared(this.store)) {
         note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
         note(t('Nothing leaves this file until you share it.'))
       }
     }
 
     // an embedded view that reaches no relay of this deck: no status to wait for, and only the copies that go nowhere live
-    const shut = !this.canConnect()
     if (shut) { status.remove(); note(t('This view can’t connect to anyone. To work together, open the file itself.')) }
 
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and
@@ -3434,6 +3436,7 @@ export class Editor {
     // no show, no sharing: refused, failed or cancelled, the deck is as it was
     const c = this.store.doc.collab
     if (c && !(c.v === 2 && c.ownerPriv)) throw new Error('only the deck owner can broadcast')
+    if (!this.canConnect()) throw new ShowStartError('no-connection')
     const settle = this.settleAfter()
     let started = false
     try {
