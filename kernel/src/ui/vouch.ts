@@ -208,6 +208,8 @@ export interface PaintOpts {
   self?: boolean
   /** the name is their address, not one they typed (presence `unnamed`) */
   unnamed?: () => boolean
+  /** the flag is a control of its own: pressed, the app says its sentence (the row must not be a button itself) */
+  onFlag?: () => void
   /** the flag's sentence after an incident, where the document is no deck */
   incident?: string
   /** the row to flag for the room owner after an incident; null when the
@@ -302,10 +304,11 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
   if (row) {
     row.querySelector(':scope > .vouch-flag')?.remove()
     if (state.kind === 'revoked' && state.incident) {
-      const flag = document.createElement('span')
+      const flag = document.createElement(o.onFlag ? 'button' : 'span')
       flag.className = 'vouch-flag'
       flag.textContent = '!'
       flag.title = o.incident ?? t('This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.')
+      if (o.onFlag) { (flag as HTMLButtonElement).type = 'button'; flag.setAttribute('aria-label', flag.title); flag.addEventListener('click', o.onFlag) }
       const kick = row.querySelector(':scope > .kick')
       if (kick) row.insertBefore(flag, kick)
       else row.appendChild(flag)

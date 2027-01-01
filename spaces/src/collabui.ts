@@ -33,6 +33,7 @@ import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rota
 import { offlineEnabled, onOfflineSwitch, relayReachable } from '../../kernel/src/net.ts'
 import { setTypedName, typedName } from '../../kernel/src/author.ts'
 import { decoratePeer, decorateSelf, vouchAgent, vouchOpen } from '../../kernel/src/ui/vouch.ts'
+import { shownName } from '../../kernel/src/ui/vouchstate.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 
 export interface Peerish {
@@ -129,9 +130,9 @@ export class CollabUi {
     // Three, then a count. A page everybody happens to be on must not push the
     // page title out of a 220px sidebar.
     for (const p of here.slice(0, 3)) {
-      const d = el('span', 'sp-dot', initial(p.name))
+      const name = shownName(p.name, t('Guest')), d = el('span', 'sp-dot', initial(name))
       d.style.backgroundColor = p.color
-      d.title = p.name
+      d.title = name
       wrap.append(d)
     }
     if (here.length > 3) wrap.append(el('span', 'sp-dot sp-dot-more', `+${here.length - 3}`))
@@ -249,7 +250,7 @@ export class CollabUi {
     this.sync()
     this.host.paintTree()
     this.repaintPeople?.()
-    const now = new Map(this.peers().map((p) => [p.actor, p.name]))
+    const now = new Map(this.peers().map((p) => [p.actor, shownName(p.name, t('Guest'))]))
     if (now.size <= 8) {
       for (const [actor, name] of now) {
         if (!this.known.has(actor)) this.host.status(t('{name} joined', { name }))
@@ -292,6 +293,12 @@ export class CollabUi {
   }
 
   private repaintPeople: (() => void) | null = null
+  /** whose "?" or "!" is being explained in the open panel */
+  private said: { actor: string; what: 'claimed' | 'incident' } | null = null
+  private say(actor: string, what: 'claimed' | 'incident'): void {
+    this.said = this.said?.actor === actor && this.said.what === what ? null : { actor, what }
+    this.repaintPeople?.()
+  }
 
   /** What the others see while this person has typed no name. */
   private standIn(): string {
@@ -314,7 +321,7 @@ export class CollabUi {
    */
   private peopleKey(): string {
     const s = this.host.session, v2 = this.host.store.doc.collab?.v
-    return JSON.stringify([this.me(), this.identityOwn, v2, vouchAgent() ? Math.floor(Date.now() / 10_000) : 0, this.peers().map((p) =>
+    return JSON.stringify([this.me(), typedName(), this.said, this.identityOwn, v2, vouchAgent() ? Math.floor(Date.now() / 10_000) : 0, this.peers().map((p) =>
       [p.actor, p.name, p.color, p.role, p.pub, p.unnamed, !!p.pub && s.keyProven(p.actor, p.pub), s.peerIdentity(p.actor)?.pub, this.host.store.index.page.get(p.slide)?.title])])
   }
 
@@ -357,6 +364,7 @@ export class CollabUi {
     const agent = vouchAgent(), here = this.identityOwn === doc.docId
     const paint = { t, locale: locale(), incident: t('This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.') }
     if (agent) vouchOpen(this.host.session, doc.docId, agent, peers.map((p) => p.actor), here)
+    const claimed = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
     let own: { who: HTMLElement; name: () => string } | null = null
     into.replaceChildren()
     if (mine.role || peers.length) into.append(el('div', 'sp-share-label', t('People')))
@@ -375,14 +383,18 @@ export class CollabUi {
     const iAmOwner = isOwner(doc)
     const list = el('div', 'sp-plist')
     for (const p of peers) {
+      // the row, and in it two controls: the person, who one goes to, and what can be done with the device
+      const row = el('div', 'sp-prow')
+      row.dataset.actor = p.actor
       const item = document.createElement('button')
       item.type = 'button'
       item.className = 'sp-pitem'
-      item.dataset.actor = p.actor
-      const d = el('span', 'sp-dot', initial(p.name))
+      const shown = shownName(p.name, t('Guest'))
+      const d = el('span', 'sp-dot', initial(shown))
       d.style.backgroundColor = p.color
-      const who = el('span', 'sp-pname', p.name)
+      const who = el('span', 'sp-pname', shown)
       item.append(d, who)
+      row.append(item)
       const page = store.index.page.get(p.slide)
       // The key a person's presence names is verified once the session has seen
       // them prove it; until then it is what they say. A room without keys of
@@ -405,16 +417,30 @@ export class CollabUi {
       // re-sent — the difference between this and Reset access. It is offered
       // once the key is proven; before that a "?" says what to use instead.
       if (iAmOwner && keyed && p.pub !== doc.collab!.owner) {
-        if (proven) item.append(this.kick(p, () => who.querySelector('.vouch-name')?.textContent || p.name, close))
+        if (proven) row.append(this.kick(p, () => who.querySelector('.vouch-name')?.textContent || shown, close))
         else {
-          const q = el('span', 'sp-pclaimed', '?')
-          q.title = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
-          item.append(q)
+          const q = document.createElement('button')
+          q.type = 'button'
+          q.className = 'sp-pclaimed'
+          q.textContent = '?'
+          q.title = claimed
+          q.setAttribute('aria-label', claimed)
+          q.addEventListener('click', () => this.say(p.actor, 'claimed'))
+          row.append(q)
         }
       }
       // who vouches for this person, once the row is whole (the flag stands beside ✕)
-      if (agent) decoratePeer(who, p.name, p.actor, { ...paint, unnamed: () => !!p.unnamed, ownerRow: iAmOwner ? item : null })
-      list.append(item)
+      if (agent) decoratePeer(who, shown, p.actor, { ...paint, unnamed: () => !!p.unnamed, ownerRow: iAmOwner ? row : null, onFlag: () => this.say(p.actor, 'incident') })
+      list.append(row)
+      // what the "?" or the "!" means, in the panel itself: a tooltip is not there on a phone
+      const q = row.querySelector('.sp-pclaimed')
+      q?.setAttribute('aria-expanded', String(this.said?.actor === p.actor && this.said.what === 'claimed'))
+      // only while it holds: the key may have been proven meanwhile
+      if (this.said?.actor === p.actor && (this.said.what === 'claimed' ? q : /^(revoked|checking)$/.test(who.querySelector<HTMLElement>('.vouch')?.dataset.vouch ?? ''))) {
+        const says = el('div', 'sp-pnote sp-psays', this.said.what === 'claimed' ? claimed : paint.incident)
+        says.setAttribute('role', 'status')
+        list.append(says)
+      }
     }
     if (peers.length) into.append(list)
     // what the others see of this person, once they use their bento/id here
@@ -423,11 +449,19 @@ export class CollabUi {
 
   /** Remove one device. The question names who the ROW names, and the key: a typed name is the other person's to choose. */
   private kick(p: Peerish, shown: () => string, close: () => void): HTMLElement {
-    const kick = el('span', 'sp-pkick kick', '✕')
+    const kick = document.createElement('button')
+    kick.type = 'button'
+    kick.className = 'sp-pkick kick'
+    kick.textContent = '✕'
     const name = (): string => `${shown()} (${fingerprint(p.pub)})`
-    kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: name() })
-    kick.addEventListener('click', (ev) => {
-      ev.stopPropagation()
+    const label = (): void => {
+      kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: name() })
+      kick.setAttribute('aria-label', kick.title)
+    }
+    label()
+    // who vouches for them may be known only after the row was painted
+    for (const ev of ['focus', 'pointerenter']) kick.addEventListener(ev, label)
+    kick.addEventListener('click', () => {
       const who = name()
       if (!confirm(t('Remove {name} from this space? Their copy drops to read-only.', { name: who }))) return
       close()
@@ -448,6 +482,8 @@ export class CollabUi {
       // framed buttons with the first one primary, then — set apart — the
       // session controls. It hangs from the Share button's end, as slides'.
       pop.classList.add('sp-people', 'sp-pop-end')
+      if (vouchAgent()) pop.classList.add('sp-people-wide') // the rows carry marks
+      this.said = null
       const store = this.host.store
       const doc = store.doc
       const st = this.state()
@@ -492,6 +528,7 @@ export class CollabUi {
       // shown. The rows are made anew only when something did, never under a
       // hand that is pressing one, and the list stays where it was scrolled to.
       let shown = this.peopleKey(), held = false
+      let said: CollabUi['said'] = null
       const refresh = (): void => {
         if (!people.isConnected) { if (this.repaintPeople === refresh) this.repaintPeople = null; return }
         name.placeholder = this.standIn()
@@ -499,18 +536,30 @@ export class CollabUi {
         const key = this.peopleKey()
         if (held || key === shown) return
         shown = key
-        const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.sp-pitem')?.dataset.actor
+        const on = document.activeElement as HTMLElement | null, at = on?.closest<HTMLElement>('.sp-prow')?.dataset.actor
+        const part = ['sp-pitem', 'vouch-flag'].find((c) => on?.classList.contains(c)) ?? 'sp-pkick, .sp-pclaimed'
         const top = people.querySelector('.sp-plist')?.scrollTop ?? 0
         paint()
         const list = people.querySelector('.sp-plist')
-        if (at) people.querySelector<HTMLElement>(`.sp-pitem[data-actor="${CSS.escape(at)}"]`)?.focus({ preventScroll: true })
+        if (at) {
+          const row = people.querySelector<HTMLElement>(`.sp-prow[data-actor="${CSS.escape(at)}"]`)
+          ;(row?.querySelector<HTMLElement>(`.${part}`) ?? row?.querySelector<HTMLElement>('.sp-pitem'))?.focus({ preventScroll: true })
+        }
         if (list) list.scrollTop = top
+        if (this.said !== said) { said = this.said; list?.querySelector('.sp-psays')?.scrollIntoView({ block: 'nearest' }) }
       }
       this.repaintPeople = refresh
-      const hold = (): void => { held = true }
-      const release = (): void => { if (held) setTimeout(() => { held = false; refresh() }) } // after the click it ends in
-      people.addEventListener('pointerdown', () => { hold(); for (const e of ['pointerup', 'pointercancel']) addEventListener(e, release, { once: true }) })
-      people.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { hold(); addEventListener('keyup', release, { once: true }) } })
+      let letGo = 0
+      const hold = (): void => { clearTimeout(letGo); held = true }
+      const release = (ms = 0): void => { clearTimeout(letGo); if (held) letGo = window.setTimeout(() => { held = false; refresh() }, ms) }
+      // A press ends in its click. After a finger that comes a while later and is aimed anew, so the list waits for it.
+      people.addEventListener('pointerdown', () => {
+        hold()
+        addEventListener('pointerup', () => release(400), { once: true })
+        addEventListener('pointercancel', () => release(), { once: true })
+      })
+      people.addEventListener('click', () => release())
+      people.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { hold(); addEventListener('keyup', () => release(), { once: true }) } })
 
       // ONE status line, and it says which of the five states this is. A
       // "connecting" that reads as "off" sends people to fix a session that is
