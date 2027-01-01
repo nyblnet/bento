@@ -160,6 +160,11 @@ anything** — still blind. Client side is in
 Read-only is therefore **cryptographic, enforced at the edge — not an
 honour-system flag and not a permissions table someone can misconfigure.**
 
+Read-only is about **writing**. Whoever follows live is sent the same encrypted state as
+everybody in the room, and holds the key to it: also what the app does not show, such as
+the values of a column in bento/dash that is a lookup now. To hand out only what can be
+seen, use a *reading copy*, which connects to nothing.
+
 > **Legacy rooms are permissive.** Rooms created before v0.9.18 have `r`-prefixed
 > ids (random, not a key commitment) and are not signature-gated — existing
 > shared files keep working unchanged. Rotating keys upgrades a deck to an

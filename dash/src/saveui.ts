@@ -52,9 +52,9 @@
 // nobody honours is worse than no tier at all.
 
 import './saveui.css'
-import { afterPendingWrites, copyLanding, saveRevision, savingFor, type Acknowledge } from './saving.ts'
+import { afterPendingWrites, copyLanding, fileCopy, saveRevision, savingFor, type Acknowledge } from './saving.ts'
 import {
-  saveFile, serializeAuto, writeUpdatedFileAs, canWriteInPlace, adoptFileHandle,
+  saveFile, serializeAuto, writeUpdatedFileAs, canWriteInPlace, adoptFileHandle, hasFileHandle, openedFileName, suggestedFileName,
   isEncryptionActive, setEncryptionPassword,
 } from '../../kernel/src/save.ts'
 import { clearRecovery, clearVersions } from '../../kernel/src/autosave.ts'
@@ -62,6 +62,9 @@ import { duplicateWorkbook, openVersionHistory, openReplaceJson, copyDocJson, ty
 import { ICONS, menuLabel } from './icons.ts'
 import { docBytes, docBudget, type DashDoc } from './model.ts'
 import type { Store } from './store.ts'
+import { stampFits } from './sheetfilter.ts'
+import { withUsedWords } from './words.ts'
+import { mintCollab } from './sync/online.ts'
 import { t } from './i18n.ts'
 
 export interface SaveMenuHost {
@@ -78,8 +81,8 @@ export interface SaveMenuHost {
   ack: Acknowledge
   /** About's hooks — version history and Replace from JSON open from here */
   about: AboutHooks
-  /** "Start from scratch…" — main.ts owns the grid it must keep on its feet */
-  startFromScratch: () => void
+  /** "Start empty" — main.ts owns the grid it must keep on its feet */
+  startEmpty: () => void
 }
 
 /** A uuid, with the same fallback shape starter.ts uses for old runtimes. */
@@ -92,14 +95,28 @@ const clone = (doc: DashDoc): DashDoc => JSON.parse(JSON.stringify(doc)) as Dash
 
 let toastTimer: number | undefined
 
-export function toast(message: string): void {
-  document.querySelector('.dxs-toast')?.remove()
+/** One message at a time: a new one replaces the last. One that has to be read (`stands`) stays until it
+ *  could be seen for 8 s, whatever else is said; the others, errors too, come up right above it meanwhile. */
+export function toast(message: string, stands = false): void {
+  const standing = stands ? null : document.querySelector<HTMLElement>('.dxs-toast-stands')
+  for (const old of document.querySelectorAll('.dxs-toast')) if (old !== standing) old.remove()
   const el = document.createElement('div')
-  el.className = 'dxs-toast'
+  el.className = stands ? 'dxs-toast dxs-toast-stands' : 'dxs-toast'
   el.textContent = message
+  if (standing) el.style.bottom = `${window.innerHeight - standing.getBoundingClientRect().top + 8}px`
   document.body.appendChild(el)
   clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => el.remove(), 3600)
+  if (!stands) { toastTimer = window.setTimeout(() => el.remove(), 3600); return }
+  // (time in a window that is in the background does not count: nobody sees it there)
+  let left = 8000, since = 0, timer: number | undefined
+  const count = (): void => {
+    clearTimeout(timer)
+    if (since) left -= Date.now() - since
+    since = document.visibilityState === 'visible' ? Date.now() : 0
+    if (!el.isConnected || left <= 0) { el.remove(); document.removeEventListener('visibilitychange', count) } else if (since) timer = window.setTimeout(count, left)
+  }
+  document.addEventListener('visibilitychange', count)
+  count()
 }
 
 /**
@@ -139,6 +156,7 @@ function confirmBudget(doc: DashDoc): boolean {
  *     write path, and the title field is disabled from the same flag.
  */
 export function adoptOpenedDoc(doc: DashDoc, store: Store): void {
+  if (doc.template) savingFor(store).fresh = openedFileName() ?? ''
   forkTemplate(doc)
   applyDocLock(doc, store)
 }
@@ -163,11 +181,27 @@ export function forkTemplate(doc: DashDoc): void {
   if (doc.template) {
     delete doc.template
     doc.docId = newDocId()
+    // (one made by hand may have a room: every workbook made from it would be in that one. The rest is as in `duplicateWorkbook`)
+    delete doc.collab
+    for (const s of doc.sheets) if (s.kind === 'canvas') delete s.lines
   }
 }
 
 export function applyDocLock(doc: DashDoc, store: Store): void {
   if (doc.readonly) store.readOnly = true
+}
+
+/** Save where the person says, under a name that is not the template's: into a file that is kept, or as a copy (`saving.ts` `fresh`). */
+export async function saveFresh(store: Store, doc: DashDoc, copy = false): Promise<'saved-as' | 'copied' | 'downloaded' | 'cancelled'> {
+  const saving = savingFor(store), template = saving.fresh
+  if (!copy) adoptFileHandle(null as never) // (an installed app hands over the file it opened: the template)
+  const name = suggestedFileName(doc)
+  const ok = await writeUpdatedFileAs(await serializeAuto(doc), doc, { keepHandle: !copy, purpose: 'copy', suggestedName: name === template ? suggestedFileName(doc, 'new') : name })
+  if (!ok || copy) return ok ? 'copied' : 'cancelled'
+  if (!hasFileHandle()) return 'downloaded'
+  saving.fresh = undefined
+  saving.ask = false // (a file of its own: nobody's damage is in it)
+  return 'saved-as'
 }
 
 export interface SaveMenu {
@@ -177,7 +211,11 @@ export interface SaveMenu {
    * One list, two homes; it reflects live state, so it is built per open.
    */
   fill(into: HTMLElement, close: () => void): void
+  /** Press one of the list's own rows: how the command search runs it. */
+  press(row: SaveRow): void
 }
+
+export type SaveRow = 'save-new' | 'set-password'
 
 export function installSaveMenu(host: SaveMenuHost): SaveMenu {
   const { button, store } = host
@@ -221,10 +259,11 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
    * slides' for the same commands.
    */
   const item = (into: HTMLElement, done: () => void, icon: string, label: string, why: string,
-    run: () => void | Promise<void>, opts: { readOnlyOk?: boolean } = {}): void => {
+    run: () => void | Promise<void>, opts: { readOnlyOk?: boolean; row?: SaveRow } = {}): void => {
     const b = document.createElement('button')
     b.className = 'dx-btn dxs-item'
     b.type = 'button'
+    if (opts.row) b.dataset.row = opts.row
     b.innerHTML = icon
     b.append(menuLabel(label, why, b))
     if (store.readOnly && !opts.readOnlyOk) {
@@ -244,7 +283,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
     return true
   }
   const failed = (err: unknown): void =>
-    toast(t('Save failed — {why}').replace('{why}', err instanceof Error ? err.message : String(err)))
+    toast(t('Save failed — {why}', { why: err instanceof Error ? err.message : String(err) }))
 
   // FILE operations only, as in slides: everything that goes to OTHER PEOPLE —
   // the reading copy, an invite, a view-only follower — lives in Share.
@@ -258,7 +297,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         // but it is acknowledged as 'elsewhere': nothing is adopted as the
         // open file's content and the unsaved dot is left exactly as it was —
         // the original is still the file it describes.
-        const out = await saveRevision(store, (snap) => saveFile(snap, true), copyLanding, host.ack)
+        const out = await saveRevision(store, (snap): Promise<string> => (savingFor(store).fresh === undefined ? saveFile(snap, true) : saveFresh(store, snap, true)), copyLanding, host.ack)
         if (out.kind === 'failed') return failed(out.error)
         if (out.kind === 'done' && out.value !== 'cancelled') toast(t('Copy saved — you are still editing the original'))
       })
@@ -281,12 +320,17 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         // The `null` cast is the same KERNEL GAP dropopen.ts names: nothing
         // needed to RELEASE a handle until a document could stop belonging to
         // its file, and `adoptFileHandle` types its argument non-null.
+        // Its keys come WITH it: minted afterwards they missed the file being
+        // written, and left it marked unsaved the moment it was saved.
+        const collab = await mintCollab(), old = openedFileName() ?? ''
         await afterPendingWrites(store, () => {
           adoptFileHandle(null as never)
-          store.replaceDoc(duplicateWorkbook(store.doc, newDocId()))
+          // (nor is the file on screen its file, which is where the next save went)
+          savingFor(store).fresh = old
+          store.replaceDoc({ ...duplicateWorkbook(store.doc, newDocId()), collab } as unknown as DashDoc)
         })
-        const out = await saveRevision(store, (snap) => saveFile(snap, true),
-          (r) => r === 'saved' || r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',
+        const out = await saveRevision(store, (snap) => saveFresh(store, snap),
+          (r) => r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',
           host.ack)
         if (out.kind === 'failed') return failed(out.error)
         if (out.kind !== 'done') return
@@ -298,7 +342,11 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         } else {
           toast(t('Saved as a new workbook'))
         }
-      })
+      }, { row: 'save-new' })
+
+    item(into, done, ICONS.blank, t('Start empty'),
+      t('Replace every sheet with one blank sheet. ⌘Z brings everything back.'),
+      () => host.startEmpty())
 
     item(into, done, ICONS.template, t('Save as template…'), t('A starting point: every open of it becomes a fresh workbook of its own.'),
       async () => {
@@ -332,7 +380,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         void clearRecovery(store.doc.docId)
         void clearVersions(store.doc.docId)
         toast(t('Password set. Save to write the workbook encrypted, and keep the password somewhere safe.'))
-      })
+      }, { row: 'set-password' })
     }
 
     // THE DOCUMENT AS DATA — history and the AI/JSON round trip, with the
@@ -344,18 +392,22 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
     item(into, done, ICONS.code, t('Copy document JSON'),
       t('Copies this workbook as plain JSON — content only, no live-session keys. Edit it in another tool, then bring it back with Replace from JSON.'),
       async () => {
-        const size = await copyDocJson(store.doc)
+        const size = await copyDocJson(savingFor(store).letter ? fileCopy(store) : store.doc)
         toast(size ? t('Copied — {size} of JSON.', { size }) : t('This browser refused clipboard access.'))
       }, { readOnlyOk: true })
     item(into, done, ICONS.code, t('Replace from JSON…'),
       t('Paste edited document JSON to replace this workbook’s content.'),
       () => openReplaceJson(host.about))
-    item(into, done, ICONS.blank, t('Start from scratch…'),
-      t('Replace every sheet with one blank sheet. Keeps the workbook’s name, theme and live session — ⌘Z undoes.'),
-      () => host.startFromScratch())
   }
 
-  return { fill: (into, done) => build(into, done) }
+  return {
+    fill: (into, done) => build(into, done),
+    press: (row) => {
+      const list = document.createElement('div')
+      build(list, () => {})
+      list.querySelector<HTMLElement>(`[data-row="${row}"]`)?.click()
+    },
+  }
 }
 
 /**
@@ -365,6 +417,8 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
  */
 export async function writeExport(doc: DashDoc, suffix: string, done: string): Promise<void> {
   try {
+    doc = { ...withUsedWords(doc) }
+    stampFits(doc)
     const ok = await writeUpdatedFileAs(await serializeAuto(doc), doc, { suffix })
     if (ok) toast(done)
   } catch (err) {

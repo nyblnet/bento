@@ -121,8 +121,8 @@ ok(inferColumn(['', '  ']).type === 'text', 'an entirely blank column is text, n
 {
   const r = importDelimited('n\n1\n2\nnot-a-number\n4\n5\n6\n7\n8\n9\n10')
   const col = r.sheet.columns[0]
-  ok(col.type === 'number' && col.failed === 1,
-    'one junk value in a number column is COUNTED on the column, not hidden')
+  ok(col.type === 'number' && (r.sheet.data[col.id] as any).v[2] === 'not-a-number',
+    'one junk value in a number column is there as the text it is, not blank')
   ok(r.findings.some((f) => f.code === 'coerce-failed'), 'and reported to the caller')
 }
 {

@@ -34,8 +34,17 @@
 import './panels.css'
 import { t, intlLocale } from './i18n.ts'
 import { lsJson, lsSet } from '../../kernel/src/storage.ts'
-import { TYPE_LABEL, AGG_WORD, formatValue } from './format.ts'
-import { buildCellProps, buildNumberFormat, type CellRange, type PanelKit } from './cellprops.ts'
+import { TYPE_LABEL, typeLabel, AGG_WORD, formatValue } from './format.ts'
+import { buildProtectionSection, mountProtection } from './protectui.ts'
+import { fontsIn } from './fonts.ts'
+import { CELL_RULE, COMPARED, boxText, boxesOf, farOff, formulaFits, moved, rangeText, rulesOf, rulesOff, tooSlow, type CellRule } from './cellrules.ts'
+import { protectionHits } from './protect.ts'
+import { stopsIfTrue } from './condfmt.ts'
+import { liveFormula } from './xlsx.ts'
+import { colToLetters } from './a1.ts'
+import type { Rule } from './condfmt.ts'
+import { buildCellProps, buildNumberFormat, coerceInput, readAs, type CellRange, type PanelKit } from './cellprops.ts'
+import { openCellHistory } from './cellhistoryui.ts'
 import {
   appearancePatch, buildAppearanceSection, describeOverrideSelection,
   overrideFormatPatch, overrideKeys, type Appearance, type AppearanceEdit,
@@ -45,12 +54,12 @@ import {
   countViolations, columnRulePatch, boxRef, type DataRule,
 } from './datavalid.ts'
 import { mountTabs, renameSheetPatches, type SheetViews } from './tabs.ts'
-import { inferComputedType, retypePatch } from './computedtype.ts'
+import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { buildCondFmtSection, condFmtPatch, readCondFmt } from './condfmtui.ts'
 import { toast } from './saveui.ts'
-import type { CanvasSheet, Column, ColumnType, TableSheet } from './model.ts'
+import type { CanvasSheet, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { readCell, setColumnType, type Patch, type Store } from './store.ts'
-import type { Grid } from './grid.ts'
+import { formulaRefusal, type Grid } from './grid.ts'
 import {
   freezeAt, hiddenSet, readFrozen, resizeColumn, setHidden,
   type SetSheetProps,
@@ -245,6 +254,10 @@ export function mountPanels(host: PanelsHost): Panels {
   // exactly the shape of bug two people editing one screen produce.
   mountTabs({ store, grid, body, views: host.views })
 
+  // Protected sheets and ranges: the store's guard, the editor gate and the
+  // hatching (protectui.ts). Here for the reason the tabs are: one mount point.
+  const protection = mountProtection(store, grid)
+
   // --- widths and collapse, both remembered ---------------------------------
 
   const widths = { ...PANEL_DEFAULTS } as { right: number }
@@ -413,9 +426,20 @@ export function mountPanels(host: PanelsHost): Panels {
           cursor: grid.sel.cursor,
           readOnly: ro(),
           locale: intlLocale(),
-          commit,
+          // a number format or a look is the TABLE's inside a placed table,
+          // never the grid cell hidden under it (placedgrid.ts)
+          commit: (p) => { const r = grid.routeCanvasPatches(p, 'look'); if (r.length) commit(r) },
+          fonts: () => fontsIn(store.doc.sheets as never),
+          inTable: grid.placedAt(grid.sel.cursor.row, grid.sel.cursor.col),
           rerender: () => render(true),
           value: grid.cursorValue(),
+          merge: {
+            touches: grid.selectionTouchesMerge(),
+            range: grid.sel.isRange() && grid.sel.extra.length === 0,
+            run: (mode) => { grid.mergeSelection(mode); render(true) },
+            unmerge: () => { grid.unmergeSelection(); render(true) },
+          },
+          history: () => { openCellHistory() },
           message: cellMessage,
           say: (m) => {
             // Shown until the next edit or the next selection — a refusal is
@@ -426,6 +450,8 @@ export function mountPanels(host: PanelsHost): Panels {
           },
         })
         buildCanvasValidationSection(canvas)
+        buildCellRulesSection(canvas)
+        buildProtection(canvas, grid.sel.ranges() as CellRange[])
         buildWorkbookSection()
         applyAccordion(right)
         return
@@ -441,8 +467,16 @@ export function mountPanels(host: PanelsHost): Panels {
     buildDatasetValidationSection(sheet)
     buildCondFmtColumnSection(sheet)
     buildSheetSection(sheet)
+    buildProtection(sheet)
     buildWorkbookSection()
     applyAccordion(right)
+  }
+
+  function buildProtection(sheet: Sheet, ranges?: CellRange[]): void {
+    buildProtectionSection({
+      host: right, kit: KIT, store, sheet, ranges, readOnly: ro(), commit,
+      refresh: () => protection.refresh(), rerender: () => render(true),
+    })
   }
 
   /**
@@ -481,7 +515,7 @@ export function mountPanels(host: PanelsHost): Panels {
     const cell = sheet.cells?.[cursorKey]
     readonlyRow(right, t('Selection'),
       describeOverrideSelection(keys, `${col.name} ${grid.sel.cursor.row + 1}`))
-    readonlyRow(right, t('Type'), t(TYPE_LABEL[col.type]))
+    readonlyRow(right, t('Type'), t(typeLabel({ type: col.type })))
 
     const own = typeof cell?.format === 'string' && cell.format ? cell.format : undefined
     const colFmt = typeof col.format === 'string' && col.format ? col.format : undefined
@@ -530,6 +564,7 @@ export function mountPanels(host: PanelsHost): Panels {
       kit: KIT,
       cell: cell as Appearance | undefined,
       readOnly: ro(),
+      fonts: () => fontsIn(store.doc.sheets as never),
       write: (edit: AppearanceEdit) => {
         const p = appearancePatch(sheet, keys, edit)
         if (p) commit(p)
@@ -572,12 +607,14 @@ export function mountPanels(host: PanelsHost): Panels {
       // the type the reader picked while the header chip shows the one the
       // column still has. Report, then rebuild so the control tells the truth.
       (v) => {
-        if (!setColumnType(store, sheet.id, col.id, v as ColumnType, toast)) render(true)
+        if (!setColumnType(store, sheet.id, col.id, v as ColumnType, toast, readAs)) render(true)
       },
     ))
 
     // One expression for the WHOLE column — shown for a computed column only.
     if (typeof col.formula === 'string' && col.formula) {
+      // (judged by the names it was written with: a colleague may rename a column meanwhile)
+      const then = asNamed(sheet)
       const formula = text(col.formula, (v) => {
         const next = v.trim()
         if (next === (col.formula ?? '')) return
@@ -590,7 +627,7 @@ export function mountPanels(host: PanelsHost): Panels {
         // a type chosen by hand in the dropdown two rows up must not be undone by
         // an unrelated edit here. See computedtype.ts.
         const before = inferComputedType(sheet, col.formula ?? '', col.id)
-        const after = inferComputedType(sheet, next, col.id)
+        const after = inferComputedType(then, next, col.id)
         commit({
           op: 'setColumn', sheet: sheet.id, col: col.id,
           patch: retypePatch(col, before, after, next),
@@ -666,6 +703,59 @@ export function mountPanels(host: PanelsHost): Panels {
     })
   }
 
+  /** the rule that is open on each sheet, by its key */
+  const ruleOpen = new Map<string, string>()
+  /** The rules about the cells that are selected, the one that wins last. */
+  function buildCellRulesSection(sheet: CanvasSheet): void {
+    const sel = grid.wholeRanges(), mine = rulesOf(sheet).filter((r) => r.boxes.some((b) => sel.some((s) => b.top <= s.bottom && b.bottom >= s.top && b.left <= s.right && b.right >= s.left)))
+    const raw = (r: CellRule): object => (sheet as unknown as Record<string, object>)[r.key], here = sel.map(boxText).join(','), at = Math.max(0, mine.findIndex((r) => r.key === ruleOpen.get(sheet.id)))
+    const save = (props: Record<string, unknown>, drop?: string[]): Patch => ({ op: 'setSheetProps', sheet: sheet.id, props, ...(drop?.length ? { drop } : {}) } as Patch)
+    const locked = ro() || protectionHits(store.doc, [save({ [`${CELL_RULE}?`]: { n: 0, ref: here, rule: {} } })]).some((h) => h.mode === 'block')
+    // (a new one gets its name before it is there, so that it is the one that is open)
+    let fresh = ''
+    const off = rulesOff(sheet, sel)
+    buildCondFmtSection({
+      host: right, kit: KIT, sheetId: sheet.id, colId: '', scope: here, columns: [], rules: mine.map((r) => r.rule), readOnly: locked,
+      cells: {
+        at,
+        open: (i) => { ruleOpen.set(sheet.id, mine[i]?.key ?? (fresh = `${CELL_RULE}${crypto.randomUUID().slice(0, 8)}`)) },
+        ref: (i) => mine[i].ref,
+        setRef: (i, text) => {
+          const ref = rangeText(text), r = mine[i]
+          if (!ref) return t('That is no range. Write it like B2:B40, or like B2:B40, D2:D40.')
+          commit(save({ [r.key]: moved(r, raw(r), boxesOf(ref)) }))
+          return null
+        },
+        blankFormula: (i) => { const c = mine[i]?.boxes[0] ?? sel[0], one = `${colToLetters(c.left)}${c.top + 1}`; return { kind: 'formula', f: `=${one}>0`, style: { bg: '#fef9c3', color: '#713f12' } } as unknown as Rule },
+        operand: (rule, which, text) => {
+          const s = text.trim(), was = rule as unknown as { op: string; value?: unknown; to?: unknown; style?: unknown }
+          if (!Object.hasOwn(COMPARED, was.op)) return { ...rule, [which]: s === '' ? undefined : text } as Rule
+          if (s.startsWith('=') && s.length > 1) {
+            const c = mine[at].boxes[0], say = (v: unknown): string => (typeof v === 'number' ? String(v) : typeof v === 'string' ? (/^\d{4}-\d\d-\d\d$/.test(v) ? `DATEVALUE("${v}")` : `"${v.replace(/"/g, '""')}"`) : '0')
+            const own = `(${s.slice(1)})`, [a, b] = which === 'value' ? [own, say(was.to)] : [say(was.value), own]
+            return { kind: 'formula', f: `=${COMPARED[was.op](`${colToLetters(c.left)}${c.top + 1}`, a, b)}`, style: was.style, ...(stopsIfTrue(rule) ? { stopIfTrue: true } : {}) } as unknown as Rule
+          }
+          return { ...rule, [which]: s === '' ? undefined : coerceInput(undefined, text)?.v ?? text } as Rule
+        },
+        problem: (f) => {
+          if (!f) return null
+          const far = farOff(f), bad = formulaRefusal(f.replace(/^=/, '')), live = bad ? null : liveFormula(f.replace(/^=/, ''))
+          const what = far ?? (live && !live.ok ? live.fn ?? live.name : null)
+          return bad ?? (what ? t('A rule cannot work out {what}, so it paints nothing.', { what }) : formulaFits(f) ? null : t('A formula here can name cells of this sheet only.'))
+        },
+        slow: (i) => tooSlow(mine[i].rule),
+        clear: Object.keys(off.props).length ? () => commit(save(off.props, off.drop)) : null,
+      },
+      write: (next) => {
+        if (next.length > mine.length) { commit(save({ [fresh || `${CELL_RULE}${crypto.randomUUID().slice(0, 8)}`]: { n: Math.max(0, ...rulesOf(sheet).map((r) => r.n)) + 1, ref: here, rule: next[next.length - 1] } })); return }
+        const i = mine.findIndex((r, k) => r.rule !== next[k])
+        if (i < 0) return
+        commit(next.length < mine.length ? save({}, [mine[i].key]) : save({ [mine[i].key]: { ...raw(mine[i]), rule: next[i] } }))
+      },
+      rerender: () => render(true),
+    })
+  }
+
   /**
    * Validation on a DATASET — attached to the COLUMN, because on this kind the
    * column is what owns the type and a rule is a NARROWING of it. A per-cell
@@ -726,6 +816,10 @@ export function mountPanels(host: PanelsHost): Panels {
         if (p) commit(p as Patch)
       },
     })
+    // Insert ▸ Checkbox, from the panel: Sheets puts it under data validation.
+    const box = KIT.check(grid.cursorIsCheckbox(), (v) => { grid.setCheckboxes(v); render(true) })
+    box.disabled = ro()
+    row(right, t('Checkbox'), box)
   }
 
   function buildSheetSection(sheet: TableSheet): void {

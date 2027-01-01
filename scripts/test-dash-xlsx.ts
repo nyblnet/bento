@@ -31,7 +31,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { writeZip } from '../dash/src/zip.ts'
+import { readZip, writeZip } from '../dash/src/zip.ts'
 import {
   importXlsx, exportXlsx, serialToIso, isoToSerial, classifyFormat, liveFormula,
   escapeXml, unescapeXml, xlsxFileName, _internals,
@@ -133,8 +133,8 @@ const have = (cmd: string, ...args: string[]): boolean => {
   ok(liveFormula('VLOOKUP(A1,B1:C9,2,0)').ok, 'VLOOKUP goes live — dash implements it')
   ok(liveFormula('SUMPRODUCT(A1:A9,B1:B9)').ok,
     'SUMPRODUCT goes live too — it was the example here while dash lacked it, and now dash has it')
-  ok(!liveFormula('OFFSET(A1,1,1)').ok,
-    'but OFFSET does not, and a live #NAME? where a number used to be is not an import')
+  ok(!liveFormula('ERF(A1)').ok,
+    'but ERF does not, and a live #NAME? where a number used to be is not an import')
   ok(liveFormula('IF(A1>0,"up","down")').ok, 'a string containing nothing special is fine')
   ok(liveFormula('"a!b"&A1').ok, 'and a `!` inside a quoted string is not a sheet qualifier')
 }
@@ -296,6 +296,17 @@ async function buildXlsx(opts: {
     'merged ranges are reported — the value stays in the top-left cell, never spread across the range')
   ok(r.sheets.length === 2 && r.findings.some((f) => f.code === 'hidden-sheet'),
     'a hidden sheet is imported (hiding is not deleting) and reported')
+  // …and is hidden again when it goes back, or whoever gets that file sees what somebody had put out of sight
+  const doc = (sheets: unknown[]) => ({ format: 'bento/dash', version: 1, docId: 'h', title: 'h', sheets }) as never
+  const book = async (sheets: unknown[]) => { const x = await exportXlsx(doc(sheets)), z = await readZip(x.bytes); return { x, xml: new TextDecoder().decode(z.get('xl/workbook.xml')!) } }
+  const back = await book([r.sheets[1], r.sheets[0], { ...r.sheets[0], id: 'v', name: 'Very', excelState: 'veryHidden' }])
+  ok(/<sheet name="Hidden"[^>]* state="hidden"/.test(back.xml) && /<sheet name="Very"[^>]* state="veryHidden"/.test(back.xml) && (back.xml.match(/ state=/g) ?? []).length === 2 && back.xml.indexOf('<bookViews><workbookView activeTab="1"/></bookViews>') < back.xml.indexOf('<sheets>') && back.xml.includes('activeTab="1"'),
+    'an export hides it again, a very hidden one too, and opens on one that is shown')
+  ok(back.x.findings.filter((f) => f.code === 'hidden-sheet').map((f) => f.sheet).join() === 'Hidden,Very', 'and names each')
+  const again = await importXlsx(back.x.bytes, {})
+  ok(again.sheets.map((s) => s.excelState ?? '').join() === 'hidden,,veryHidden', 'there and back again, it is the same')
+  const alone = await book([r.sheets[1]])
+  ok(!/ state=/.test(alone.xml) && alone.x.findings.some((f) => f.code === 'hidden-sheet'), 'a workbook of hidden sheets only shows one, which Excel needs, and says so')
   ok(r.findings.some((f) => f.code === 'no-header'),
     'a sheet whose first row is data says so instead of eating a row as a header')
 }
@@ -327,8 +338,8 @@ async function buildXlsx(opts: {
   const bytes = await buildXlsx({ shared: ['N', 'n/a'], sheets: [{ name: 'N', xml: sheetXml(rows.join('')) }] })
   const r = await importXlsx(bytes, {})
   ok(r.sheets[0].columns[0].type === 'number', 'a column that is 95% numbers is a number column')
-  ok(r.sheets[0].columns[0].failed === 1 && r.findings.some((f) => f.code === 'coerce-failed'),
-    'and the one value that would not coerce is COUNTED and reported, never hidden')
+  ok(readCell(r.sheets[0].data.n, 19) === 'n/a' && r.findings.some((f) => f.code === 'coerce-failed'),
+    'and the one value that would not coerce is there as the text it is, and reported')
 }
 
 // --- findings do not become a wall

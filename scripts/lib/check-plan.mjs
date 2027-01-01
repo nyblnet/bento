@@ -423,7 +423,12 @@ export const ARTIFACTS = [
   { rig: 'test-deleted-content-browser.mjs', builds: LIVE_APPS, why: 'the same table of apps, the same red row' },
   { rig: 'test-sharing-tabs-browser.mjs', builds: LIVE_APPS, why: 'the same table; read as opening no shell, it was left out of every app\'s release check' },
   { rig: 'test-reset-stays-off-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps that have “Reset access”' },
+  { rig: 'test-recovery-notice-browser.mjs', builds: () => ['slides', 'spaces', 'type', 'draw', 'talk', 'form', 'dash'], why: 'its apps come from a table, by a path the scan cannot read' },
+  { rig: 'test-start-share-browser.mjs', builds: () => ['slides', 'spaces', 'dash'], why: 'its apps come from a table, by a path the scan cannot read' },
   { rig: 'test-share-opt-in-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps with a Share panel in its table' },
+  { rig: 'test-same-as-alone-browser.mjs', builds: (s) => [/--app[= ](\w+)/.exec(s.run)?.[1] ?? 'spaces'], why: 'drives the one app its --app names, by a path the scan cannot read' },
+  { rig: 'test-site.mjs', builds: () => [], why: 'build-site.mjs can measure a built shell, but the rig hands it stand-ins; reads no shell' },
+  { rig: 'test-site-browser.mjs', builds: () => [], why: 'the same stand-ins (lib/site-served.mjs)' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
   { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
@@ -438,6 +443,8 @@ export const ARTIFACTS = [
 const STYLES = /^(?:slides|spaces|dash|type)\/src\/styles\.css$/
 export const SCANS = [
   { rig: 'test-offline.ts', files: /^[\w-]+\/src\/.*(?<!\.d)\.ts$/, why: 'no source file of any app may open a connection outside kernel/src/net.ts' },
+  { rig: 'test-site.mjs', files: /^site-src\//, why: 'every page of bento.page, its parts and what the pages share' },
+  { rig: 'test-site-browser.mjs', files: /^site-src\//, why: 'the same pages in a browser' },
   { rig: 'test-css-balance.ts', files: /\.css$/, why: 'every stylesheet in the repository' },
   { rig: 'test-frame-sandbox.mjs', files: /^[\w-]+\/src\/.*\.ts$/, why: 'every frame an app or the kernel makes' },
   { rig: 'test-i18n-coverage.mjs', files: /^slides\/src\/i18n\//, why: 'every catalog and language pack' },

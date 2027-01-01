@@ -49,14 +49,18 @@ import { openSettings, updateWaiting, type SettingsHooks } from './settings.ts'
 import { APP_VERSION } from '../../kernel/src/update.ts'
 import { canWriteInPlace, isBodySealed, openedFileName } from '../../kernel/src/save.ts'
 import { addVersion, listVersions } from '../../kernel/src/autosave.ts'
+import { showChangesSince } from './cellhistoryui.ts'
 // CIRCULAR, DELIBERATELY, and safe: recovery.ts imports `planReplace` from
 // here. Both directions are used only inside function bodies — nothing at
 // the time either is called, under Node's loader and Vite's bundler alike.
 // The alternative was a third module for one banner, or a hook wired through
 // main.ts that a future edit could quietly forget to pass, which would put the
 // two restore paths straight back into disagreeing about reversibility.
-import { offerUndoRestore, restoredWorkbook } from './recovery.ts'
+import { offerUndoRestore, restoredWorkbook, versionForAll } from './recovery.ts'
+import { stampFits } from './sheetfilter.ts'
+import { withUsedWords } from './words.ts'
 import { t } from './i18n.ts'
+import { firstDrawable } from './placement.ts'
 import { docBudget, docBytes, parseDoc, rowCount, type DashDoc, type DocMeta , docForExport } from './model.ts'
 
 // The update check and the theme moved to settings.ts with the surface that
@@ -71,10 +75,8 @@ export interface AboutHooks extends SettingsHooks {
   /** Point the grid at another sheet (and repaint it). */
   showSheet: (id: string) => void
   /**
-   * The document changed outside `Store.commit`. Document properties are
-   * written straight onto `doc.meta` (see setMeta), so nothing emits `doc` for
-   * them and the dirty flag would never light — which means "close the tab and
-   * lose it" for a field the author just typed.
+   * The file is behind the screen. (Document properties were once written straight
+   * onto `doc.meta`, where nothing else lit the dirty flag.)
    */
   onDirty: () => void
 }
@@ -105,18 +107,20 @@ export interface ReplacePlan {
 
 /**
  * Decide how to swap in `next` while the grid is showing `showing`.
- * Null means the incoming document has no table sheet — nothing to show, so
+ * Null means the incoming document has no sheet the grid draws — nothing to show, so
  * the swap is refused rather than performed into an empty screen.
  */
 export function planReplace(next: DashDoc, showing: string): ReplacePlan | null {
-  const tables = next.sheets.filter((s) => s.kind === 'table')
-  if (!tables.length) return null
+  // a spreadsheet as well as a dataset: the grid draws both, and a workbook of
+  // nothing but spreadsheets could not be dropped in or restored
+  const first = firstDrawable(next)
+  if (!first) return null
   // Keeping the reader where they were matters more than it looks: the common
   // case is an agent handing back the SAME workbook edited, which keeps every
   // sheet id, and jumping to sheet one on every round trip would be a tell
   // that something was rebuilt underneath.
-  if (tables.some((s) => s.id === showing)) return { show: showing, carry: false }
-  return { show: tables[0].id, carry: true }
+  if (next.sheets.some((s) => s.id === showing && (s.kind === 'table' || s.kind === 'canvas'))) return { show: showing, carry: false }
+  return { show: first.id, carry: true }
 }
 
 const newDocId = (): string =>
@@ -150,6 +154,8 @@ export function duplicateWorkbook(doc: DashDoc, docId: string = newDocId()): Das
   // `template: true` means "every open starts a fresh document". A duplicate is
   // a document, not a template.
   delete clone.template
+  // which rows are which is between the copies of ONE workbook (sync/lines.ts)
+  for (const s of clone.sheets) if (s.kind === 'canvas') delete s.lines
   return clone
 }
 
@@ -191,7 +197,9 @@ export async function rememberVersion(doc: DashDoc): Promise<void> {
   if (isBodySealed()) return
   if (Date.now() - lastVersionAt < VERSION_EVERY_MS) return
   lastVersionAt = Date.now()
-  await addVersion(doc)
+  const out = { ...withUsedWords(doc) }
+  stampFits(out)
+  await addVersion(out)
 }
 
 // --- the dialog ---------------------------------------------------------------
@@ -271,12 +279,13 @@ export function openAbout(hooks: AboutHooks): void {
   card.append(d.h(t('Document properties')))
   const setMeta = (key: string, v: string) => {
     if (store.readOnly) return
-    const meta: DocMeta = store.doc.meta ?? (store.doc.meta = {})
+    const meta: DocMeta = { ...store.doc.meta }
     if (v) meta[key] = v
     else delete meta[key]
-    // an empty object is noise in a file whose bytes are the budget
-    if (!Object.keys(meta).length) delete store.doc.meta
-    store.touch()
+    // An edit like any other: written straight onto the document it reached nobody
+    // in a live workbook, and a copy that came back lost it. An empty object is
+    // noise in a file whose bytes are the budget.
+    store.commit(Object.keys(meta).length ? { op: 'setDocProps', props: { meta } } : { op: 'setDocProps', props: {}, drop: ['meta'] })
     hooks.onDirty()
   }
   const META: Array<[string, string]> = [
@@ -303,6 +312,8 @@ export function openAbout(hooks: AboutHooks): void {
   // Save ▾ is where both apps keep those. About keeps what the workbook IS.
   card.append(note(t('Copies, version history and the document as JSON: the ▾ beside Save.')))
 
+  card.append(note(t('bento/dash is MIT-licensed; some of its icons are from Lucide. The full notices travel in this file’s source.')))
+
   // --- the footer -----------------------------------------------------------
   // The way ACROSS, beside the way out. About and Settings are two halves of
   // one question people ask in one breath ("what is this thing / how do I make
@@ -324,6 +335,11 @@ export function openAbout(hooks: AboutHooks): void {
 // Opened from the Save ▾ menu (saveui.ts), where slides keeps the same three
 // commands. Each is its own small dialog rather than a section of About.
 
+/** Is this workbook shared? Then other content is put in as edits, for everybody (recovery.ts `versionForAll`): in its place nobody else would hear of it. */
+/** …or was it once? Those who have it get what is done here when it is live again. */
+const others = (hooks: AboutHooks): boolean => live(hooks.store.doc) || !!hooks.sync?.onceShared
+const live = (doc: DashDoc): boolean => { const c = (doc as { collab?: { on?: boolean } }).collab; return !!c && c.on !== false }
+
 /** The local timeline: restore an earlier auto-saved version. */
 export function openVersionHistory(hooks: AboutHooks): void {
   const { store } = hooks
@@ -334,9 +350,11 @@ export function openVersionHistory(hooks: AboutHooks): void {
   versions.className = 'dx-about-vers'
   card.append(versions)
   card.append(note(t('Versions are kept in this browser only — never in the file, never online. Restoring replaces the whole workbook, and offers one undo.')))
-  void listVersions(store.doc.docId).then((list) => {
+  if (live(store.doc)) card.append(note(t('This workbook is shared: the others get this too.')))
+  const whose = store.doc.docId
+  void listVersions(whose).then((list) => {
     if (!list.length) {
-      versions.replaceChildren(note(t('No versions kept yet — they accumulate as you edit.')))
+      versions.replaceChildren(note(isBodySealed() ? t('A workbook with a password keeps no versions in this browser.') : t('No versions kept yet — they accumulate as you edit.')))
       return
     }
     versions.replaceChildren(...list.map((snap, i) => {
@@ -357,11 +375,13 @@ export function openVersionHistory(hooks: AboutHooks): void {
         // And its docId, room, keys and locks are THIS workbook's, not the
         // snapshot's — see FROM_LIVE in recovery.ts for why a stored version
         // is not evidence of any of them.
+        if (store.doc.docId !== whose) { close(); return } // (another workbook by now)
         const restored = restoredWorkbook(snap.json, store.doc)
         if (!restored) { alert(t('That version could not be read.')); return }
         // Held BEFORE the swap: `replaceDoc` empties both undo stacks, so this
         // object is the only route back to the workbook on screen right now.
         const before = store.doc
+        if (others(hooks) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, restored, t('Restored the version from {when}.', { when: stamp }), snap.at); return }
         if (!replaceWorkbook(hooks, restored)) {
           alert(t('That version has no table sheet to show.'))
           return
@@ -371,7 +391,17 @@ export function openVersionHistory(hooks: AboutHooks): void {
         // a way back AFTER, when the reader can see what they agreed to.
         offerUndoRestore(hooks, before, t('Restored the version from {when}.', { when: stamp }))
       })
-      return b
+      // SHOW CHANGES (cellhistoryui.ts): mark the cells that differ from this
+      // version, without restoring anything. Beside the row, not inside it —
+      // a button inside a button is not a thing.
+      const show = document.createElement('button')
+      show.className = 'dx-btn dx-about-vershow'
+      show.textContent = t('Show changes')
+      show.addEventListener('click', () => { if (showChangesSince(snap.at, snap.json)) close() })
+      const line = document.createElement('div')
+      line.className = 'dx-about-verline'
+      line.append(b, show)
+      return line
     }))
   })
   const foot = d.actions(d.button(t('Close'), close))
@@ -387,7 +417,9 @@ export function openVersionHistory(hooks: AboutHooks): void {
  * copied, or null when the browser refused the clipboard.
  */
 export async function copyDocJson(doc: DashDoc): Promise<string | null> {
-  const text = JSON.stringify(docForExport(doc), null, 2)
+  let out = docForExport(doc)
+  try { out = withUsedWords(out) } catch { /* a file that is only shown, and is copied as it is */ }
+  const text = JSON.stringify(out, null, 2)
   try {
     if (!navigator.clipboard) return null
     await navigator.clipboard.writeText(text)
@@ -413,7 +445,7 @@ export function openReplaceJson(hooks: AboutHooks): void {
   card.append(ta)
   // SAY WHAT IT KEEPS: the paste replaces the content and not the room.
   if ((store.doc as { collab?: { on?: boolean } }).collab?.on) {
-    card.append(note(t('Sharing stays with this workbook: the pasted JSON replaces the content, not the live session or its keys.')))
+    card.append(note(t('Sharing stays with this workbook: the pasted JSON replaces the content, not the live session or its keys.')), note(t('This workbook is shared: the others get this too.')))
   }
   if (store.readOnly) card.append(note(t('This workbook is open read-only.')))
   const go = d.button(t('Replace workbook'), () => {
@@ -427,9 +459,13 @@ export function openReplaceJson(hooks: AboutHooks): void {
         { why: 'detail' in res ? res.detail : res.err })
       return
     }
+    if (res.frozen) {
+      outNote.textContent = t('“{name}” can only be shown, not edited: it is from a newer dash, or it is shared and has damaged values. Open it directly, and nothing in it is lost.', { name: res.doc.title })
+      return
+    }
     // Undo does NOT reach across this. Store.replaceDoc empties both stacks,
     // so unlike slides there is no ⌘Z back — say so before, not after.
-    if (!confirm(t('Replace this workbook with the pasted JSON? This cannot be undone.'))) return
+    if (!others(hooks) && !confirm(t('Replace this workbook with the pasted JSON? This cannot be undone.'))) return
     // THE ROOM BELONGS TO THIS FILE, NOT TO THE PASTED TEXT. Content is
     // replaced; the collaboration credentials are this workbook's and stay.
     //
@@ -451,6 +487,8 @@ export function openReplaceJson(hooks: AboutHooks): void {
     const merged = keep === undefined
       ? res.doc
       : { ...res.doc, collab: keep } as DashDoc
+    // (everybody gets it, as edits, and one click takes it back)
+    if (others(hooks) && hooks.sync) { close(); void versionForAll({ ...hooks, session: hooks.sync }, { ...merged, docId: store.doc.docId }, t('Replaced the content of this workbook.'), null); return }
     if (!replaceWorkbook(hooks, merged)) {
       outNote.textContent = t('That workbook has no table sheet to show.')
       return

@@ -85,6 +85,29 @@ jobs:
       - name: Saving is not sharing, through every Save and Share button
         run: node scripts/test-share-opt-in-browser.mjs
 
+  start-share-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone documents
+        run: |
+          for app in slides spaces dash; do
+            npm ci --prefix $app
+            npm run build:single --prefix $app
+          done
+      - name: How a new user begins, and one top bar in slides, spaces and dash
+        run: node scripts/test-start-share-browser.mjs
+
   sharing-tabs-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -101,7 +124,7 @@ jobs:
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: Build the tested standalone documents
         run: |
-          for app in slides spaces type draw talk; do
+          for app in slides spaces type draw talk form dash; do
             npm ci --prefix $app
             npm run build:single --prefix $app
           done
@@ -109,10 +132,54 @@ jobs:
         run: node scripts/test-sharing-tabs-browser.mjs
       - name: After "Reset access", this browser's other windows and older files stay off
         run: node --no-warnings scripts/test-reset-stays-off-browser.mjs
+      - name: A recovery copy that this browser cannot keep, in every app that keeps one
+        run: node scripts/test-recovery-notice-browser.mjs
+      - name: Two people format, type and undo in one text box at once
+        # through the editor's own text editing, over the real relay code; with
+        # `--with <a shipped file>` one of them is on an older version
+        run: node --no-warnings scripts/test-two-places-browser.mjs
+      - name: "One person's work comes out the same, shared or not: spaces (short)"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces --rounds 1 --acts 20
+      - name: "One person's work comes out the same, shared or not: spaces"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces
+      - name: "Two people in turn make what one person makes: spaces"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces --turns
+      - name: "...and a fault planted in the live session is found: spaces"
+        run: node scripts/test-same-as-alone-browser.mjs --app spaces --plant --rounds 6
+      - name: "One person's work comes out the same, shared or not: slides (short)"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides --rounds 1 --acts 20
+      - name: "One person's work comes out the same, shared or not: slides"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides
+      - name: "Two people in turn make what one person makes: slides"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides --turns
+      - name: "...and a fault planted in the live session is found: slides"
+        run: node scripts/test-same-as-alone-browser.mjs --app slides --plant --rounds 6
+      - name: "One person's work comes out the same, shared or not: type (short)"
+        run: node scripts/test-same-as-alone-browser.mjs --app type --rounds 1 --acts 20
+      - name: "One person's work comes out the same, shared or not: type"
+        run: node scripts/test-same-as-alone-browser.mjs --app type
+      - name: "Two people in turn make what one person makes: type"
+        run: node scripts/test-same-as-alone-browser.mjs --app type --turns
+      - name: "...and a fault planted in the live session is found: type"
+        run: node scripts/test-same-as-alone-browser.mjs --app type --plant --rounds 6
+      - name: Two small edits of one line, in every order (part)
+        # bold, italic, links, letters and pastes in slides and spaces: no letter goes
+        # missing, the copies agree, and formatting goes wrong no more often than it did
+        run: node scripts/test-format-orders-browser.mjs --few
+      - name: Two small edits of one line, in every order (all)
+        run: node scripts/test-format-orders-browser.mjs
+      - name: What somebody typed in a deck stands, or they are told (slides, Chromium)
+        # Two people apart, by hand in the built shell: one types a word, the other does
+        # something to the same place. The cases silent today are named in the rig.
+        run: node scripts/test-slides-typed-stands-browser.mjs
+      - name: What somebody typed in a text stands, or they are told (type, Chromium)
+        run: node scripts/test-type-typed-stands-browser.mjs
       - name: Offline mode switched on in one tab reaches every live tab of every app
         run: node --no-warnings scripts/test-offline-tabs-browser.mjs
       - name: A picture that is not in this copy says so, and appears when it comes
         run: node --no-warnings scripts/test-missing-pictures-browser.mjs
+      - name: A picture that was deleted is in no file spaces and draw write
+        run: node --no-warnings scripts/test-unused-pictures-browser.mjs
       - name: Deleted content is in no sync state the apps write
         run: node --no-warnings scripts/test-deleted-content-browser.mjs
 
@@ -402,6 +469,13 @@ jobs:
         # warning banner (Keep the file is the default and deletes nothing), a
         # newer one the plain banner that claims nothing.
         run: node scripts/test-slides-save-copy-browser.mjs
+      - name: A deck is only written to its own file, in Chromium
+        # Real files, read back after the automatic save and ⌘S: a dropped
+        # template stays a template; a second deck dropped without the right to
+        # write never lands in the first one's file; undo, a Restore banner or
+        # Version history of the first deck cannot reach the second one's file;
+        # "Duplicate as new deck" lets go of the original.
+        run: node scripts/test-slides-drop-handle-browser.mjs
       - name: People panel key proof in Chromium
         # A presence key is shown as verified, and offered a remove control,
         # only where the session has seen it proven; an unproven key reads

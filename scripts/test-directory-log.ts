@@ -157,7 +157,7 @@ function logEnv(over: Record<string, unknown> = {}) {
   return {
     LOG_ORIGIN: ORIGIN, LOG_KEY_NAME: ORIGIN, LOG_KEY_JWK: JSON.stringify(logJwk), VRF_KEY: b64uEnc(vrfSk),
     MIN_COUNTERSIGN_AT: String(FLOOR), LOG_WITNESSES: JSON.stringify([{ name: W.name, vkey: W.vkey, url: 'https://witness.test/w1' }]),
-    LOG_WITNESS_FETCH: (u: string, i: RequestInit) => W.fetch(u, i), DIR_KID: 'dir-1', ...over,
+    LOG_WITNESS_FETCH: (u: string, i: RequestInit) => W.fetch(u, i), DIR_KID: 'dir-1', BACKUP: 'off', ...over,
   } as Record<string, unknown>
 }
 const st = store()
@@ -449,9 +449,9 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
 }
 // ---------- rows 15 and 16: the public routes, and nothing that reads the log ----------
 {
-  const ns = { idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) }) }
+  const ns = { jurisdiction() { return this }, idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) }) }
   let charged = 0, allow = true
-  const ledgerNs = { idFromName: (n: string) => n, get: () => ({ fetch: async () => { charged++; return Response.json({ ok: allow }) } }) }
+  const ledgerNs = { jurisdiction() { return this }, idFromName: (n: string) => n, get: () => ({ fetch: async () => { charged++; return Response.json({ ok: allow }) } }) }
   const wenv = { ROSTER_LOG: ns, LEDGER: ledgerNs } as Record<string, unknown>
   const bodies: string[] = []
   const get = async (path: string, method = 'GET', e = wenv) => {
@@ -471,7 +471,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   const inf = await get(LOG_ROUTES.info)
   const ij = JSON.parse(inf.t)
   ok(inf.r.status === 200 && hdr(inf.r) && ij.origin === ORIGIN && ij.logKey === logVkey && ij.vrfPub === b64uEnc(publicKey(vrfSk)) && ij.minCountersignAt === FLOOR && Array.isArray(ij.witnesses) && typeof ij.genesis === 'string' &&
-    Object.keys(ij).sort().join() === 'genesis,logKey,minCountersignAt,origin,vrfPub,witnesses', 'routes: GET /v1/log/info is {origin, logKey, vrfPub, minCountersignAt, witnesses, genesis} and nothing more')
+    Object.keys(ij).sort().join() === 'genesis,logKey,minCountersignAt,origin,storedIn,vrfPub,witnesses', 'routes: GET /v1/log/info is {origin, logKey, vrfPub, minCountersignAt, witnesses, genesis, storedIn} and nothing more')
   const others = await Promise.all(['/v1/log/', '/v1/log', '/v1/log/entries', '/v1/log/tile/0/000', '/v1/log/proof', '/v1/log/index', '/v1/log/leaf/0', '/v1/log/checkpoint/1/proof', '/v1/log/consistency'].map((pth) => get(pth)))
   ok(others.every((o) => o.r.status === 404 && o.r.headers.get('access-control-allow-origin') === null), 'routes: no other /v1/log path answers, and none with CORS (no entry, tile, proof or index route)')
   const before = await sizeNow()
@@ -480,7 +480,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   // a flood of public reads never keeps the log object busy (#1036 review): every write needs that object
   {
     let calls = 0
-    const counted = { idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => { calls++; return (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) } }) }
+    const counted = { jurisdiction() { return this }, idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => { calls++; return (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) } }) }
     const fenv = { ROSTER_LOG: counted, LEDGER: ledgerNs } as Record<string, unknown>
     const l00 = charged
     const flood = []
@@ -513,7 +513,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
     ok(a0.t === was && a9.t === `${was}— later cosignature\n`, 'routes: a cosignature added to an archived checkpoint is served within a minute')
     // a caller that goes away mid-read ends its own call to the log: no other reader may wait on it
     let calls2 = 0
-    const hung = { idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => (calls2++ ? log.fetch(new Request(u, i)) : new Promise<Response>(() => {})) }) }
+    const hung = { jurisdiction() { return this }, idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => (calls2++ ? log.fetch(new Request(u, i)) : new Promise<Response>(() => {})) }) }
     const henv = { ROSTER_LOG: hung, LEDGER: ledgerNs } as Record<string, unknown>
     void get(LOG_ROUTES.checkpoint, 'GET', henv).catch(() => null)
     await new Promise((r) => setTimeout(r, 20))
@@ -523,7 +523,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   const pre = await worker.fetch(new Request(`https://id.bento.page${LOG_ROUTES.checkpoint}`, { method: 'OPTIONS' }), wenv as never)
   ok(pre.status === 204 && pre.headers.get('access-control-allow-methods') === 'GET, OPTIONS' && pre.headers.get('access-control-allow-origin') === '*', 'routes: a preflight is GET only, CORS *')
   const down = await get(LOG_ROUTES.checkpoint, 'GET', {})
-  const drift = { idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => new RosterLog(st as never, logEnv({ MIN_COUNTERSIGN_AT: String(FLOOR + 1) }) as never).fetch(new Request(u, i)) }) }
+  const drift = { jurisdiction() { return this }, idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => new RosterLog(st as never, logEnv({ MIN_COUNTERSIGN_AT: String(FLOOR + 1) }) as never).fetch(new Request(u, i)) }) }
   const dr = await get(LOG_ROUTES.info, 'GET', { ROSTER_LOG: drift, LEDGER: ledgerNs })
   ok(down.r.status === 500 && dr.r.status === 500 && JSON.parse(dr.t).error === 'log' && !dr.t.includes('drift'), 'routes: no log binding, or a log in drift, answers 500 and names nothing inside')
   // write-only: no answer carries a leaf, an account index, or any stored hash but a published root
@@ -549,7 +549,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   ok(t(M) && t(M, M + 1) && !t(M - 1) && !t(M, M - 1) && !t(M + 1, NaN) && !t(M, null as never), 'floor: every time >= the floor, else it throws (a non-integer included)')
   const dk = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair
   // the floor is judged before the log is asked: a log that takes anything, for the rows that sign
-  const anyLog = { idFromName: (n: string) => n, get: () => ({ fetch: async () => Response.json({ index: 1, size: 2 }) }) }
+  const anyLog = { jurisdiction() { return this }, idFromName: (n: string) => n, get: () => ({ fetch: async () => Response.json({ index: 1, size: 2 }) }) }
   const denv = { DIR_KID: 'dir-1', DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dk.privateKey)), MIN_COUNTERSIGN_AT: String(M), ROSTER_LOG: anyLog }
   const sign = (x: { from: number; to: number | null; issuedAt: number }) => signIncident(denv, { id: 'inc-floor', ...x }).then((r: { inc: string }) => r.inc, () => null)
   ok((await sign({ from: M - 1, to: null, issuedAt: M })) === null, 'floor: inc. with from at MIN - 1 is never signed')
@@ -559,7 +559,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   ok((await signIncident({ ...denv, MIN_COUNTERSIGN_AT: undefined }, { id: 'inc-floor', from: M, to: null, issuedAt: M }).then(() => 'signed', () => null)) === null, 'floor: inc. with MIN_COUNTERSIGN_AT missing is never signed (fail closed)')
   // an incident record the lever issues is logged (i) before it is signed; with the log down it is never signed
   let logDown = false
-  const ns = { idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => { if (logDown) throw new TypeError('down'); return log.fetch(new Request(u, i)) } }) }
+  const ns = { jurisdiction() { return this }, idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => { if (logDown) throw new TypeError('down'); return log.fetch(new Request(u, i)) } }) }
   const lenv = { ...denv, ROSTER_LOG: ns }
   now += MINUTE
   const before = await sizeNow()
@@ -583,7 +583,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   let inside = false, depth = 0, escaped = false
   const gate = async (f: () => Promise<void>) => { depth++; try { await f() } catch (e) { escaped = true; throw e } finally { depth-- } }
   const acct = store()
-  const hungLog = { idFromName: (n: string) => n, get: () => ({ fetch: () => { inside = depth > 0; return new Promise<Response>(() => {}) } }) }
+  const hungLog = { jurisdiction() { return this }, idFromName: (n: string) => n, get: () => ({ fetch: () => { inside = depth > 0; return new Promise<Response>(() => {}) } }) }
   const aenv = { ...logEnv(), ROSTER_LOG: hungLog }
   const gen = b64uEnc(new Uint8Array(32))
   const leaf = (state: unknown) => accountLeaf(aenv as never, state as never, 'gate@example.com', 'r', now, now, 'x', gen).then(() => null, (e: Error & { unreachable?: boolean }) => e)

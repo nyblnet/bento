@@ -300,6 +300,11 @@ export function extractSpace(
     for (const k of pageAssetKeys(p)) used.add(k)
     for (const b of p.blocks) for (const k of assetKeysOf(b)) used.add(k)
   }
+  // the templates travel (with the clone below), and so does what they show
+  for (const x of Array.isArray(doc.templates) ? doc.templates : []) {
+    for (const k of pageAssetKeys(x as unknown as Page)) used.add(k)
+    for (const b of Array.isArray(x?.blocks) ? x.blocks : []) for (const k of assetKeysOf(b)) used.add(k)
+  }
   // Fonts are the exception, and they are not an exception to the rule: a
   // `@font-face` the theme names is referenced by every page in the document.
   // Dropping it changes how the extract LOOKS, which an export must not do.

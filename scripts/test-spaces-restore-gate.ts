@@ -195,6 +195,13 @@ console.log('\nthe controls: honest restores still work\n')
   const s = new Store(liveA())
   ok(recoverInto(s, { json: JSON.stringify(snap), at: Date.now() }), 'an honest recovery snapshot restores (the banner\'s path, \'recover\')')
   ok(first(s) === 'edited after the save', 'with its edit')
+  {
+    // A template makes a new space every time; what was written in the one before a reload comes in, and nothing else of it.
+    const was = { ...clone(snap), docId: 'made-before', collab: { room: 'R', key: 'K', on: true } }, json = JSON.stringify(was), w = new Store(liveA()), id = w.doc.docId, keys = JSON.stringify(w.doc.collab)
+    ok(!recoveryOffered(json, w.doc, Date.now()) && !recoverInto(w, { json, at: Date.now() }), 'the copy of another space is refused')
+    ok(!recoveryOffered(json, w.doc, Date.now(), 'another') && recoveryOffered(json, w.doc, Date.now(), 'made-before'), 'unless it is the one that was asked for')
+    ok(recoverInto(w, { json, at: Date.now() }, 'made-before') && first(w) === 'edited after the save' && w.doc.docId === id && JSON.stringify(w.doc.collab) === keys, 'then its words come in; identity and keys stay the open space\'s own')
+  }
   ok((s.doc as Record<string, any>).futureField?.kept === true && (s.doc.pages[1] as Record<string, any>).futurePageField === 7,
     'and unknown fields survive, as a file open keeps them')
   ok(s.doc.pages[1].blocks[1].html === 'if (a &lt; b) return', 'a code block\'s escaped text is untouched')
@@ -228,8 +235,8 @@ console.log('\nevery restore path uses the gate\n')
   const about = readFileSync(join(root, 'spaces/src/about.ts'), 'utf8') +
     readFileSync(join(root, 'spaces/src/doccmds.ts'), 'utf8')
   const offer = main.slice(main.indexOf('async function offerRecovery('), main.indexOf('async function offerRecovery(') + 2400)
-  ok(/recoveryOffered\(snap\.json, doc, snap\.at\)/.test(offer), 'the recovery check gates before offering (timed by the snapshot)')
-  ok(/recoverInto\(store, snap\)/.test(offer), 'the banner\'s Restore goes through recoverInto (restoreInto, \'recover\')')
+  ok(/recoveryOffered\(s\.json, doc, s\.at, id\)[\s\S]*!recoveryOffered\(snap\.json, doc, snap\.at, snap\.docId\)\) return/.test(offer), 'the recovery check gates before offering (timed by the snapshot)')
+  ok(/recoverInto\(store, snap, of\)/.test(offer), 'the banner\'s Restore goes through recoverInto (restoreInto, \'recover\')')
   ok(/restoreVersion\((h\.)?store, v\.json\)/.test(about), 'History\'s Restore goes through restoreVersion (restoreInto, \'back\')')
   ok(!/JSON\.parse\((snap|v)\.json\)/.test(main + about), 'no raw JSON.parse of a stored entry remains')
   // the in-file timeline (history.ts) is the document's own, but what it

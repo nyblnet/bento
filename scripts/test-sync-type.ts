@@ -92,7 +92,7 @@ class Replica {
     return this.flush();
   }
   flush() {
-    const ops = this.state.diff(JSON.parse(this.shadow), this.doc as never, { text: true });
+    const ops = this.state.diff(JSON.parse(this.shadow), this.doc as never, { text: true, places: true });
     this.shadow = JSON.stringify(this.doc);
     return ops;
   }
@@ -339,7 +339,7 @@ console.log('\n=== what that looks like on one paragraph ===');
     dA.comments = COMMENT; dA.signatures = SIG;
     dA.revisions = [{ id: 'r1', at: 'x', label: 'Revision 1', body: [] }];
     dA.mystery = 'UNDECLARED';
-    const ops = A.diff(before as never, dA as never, { text: true });
+    const ops = A.diff(before as never, dA as never, { text: true, places: true });
     const keys = docKeys(ops);
     ok(keys.includes('comments'), 'comments IS emitted — synced to the room (ruling 2026-10-15)');
     ok(keys.some(k => k.startsWith('signatures.')), 'signatures IS emitted — each one as its own key (ruling 7)');
@@ -362,7 +362,7 @@ console.log('\n=== what that looks like on one paragraph ===');
     const dN = mk(); const dO = mk(); N.adopt(dN as never); O.adopt(dO as never);
     let before = clone(dN);
     dN.comments = COMMENT;
-    const nops = N.diff(before as never, dN as never, { text: true });
+    const nops = N.diff(before as never, dN as never, { text: true, places: true });
     ok(docKeys(nops).includes('comments') && !docKeys(nops).some(k => k.startsWith('comments.')),
       'comments goes on the wire as ONE `comments` register — 1.2.7\'s shape, not per-key');
     O.apply(dO as never, nops);
@@ -374,7 +374,7 @@ console.log('\n=== what that looks like on one paragraph ===');
     const dN2 = mk(); const dO2 = mk(); N2.adopt(dN2 as never); O2.adopt(dO2 as never);
     before = clone(dO2);
     dO2.comments = COMMENT; dO2.mystery = 'from old';
-    N2.apply(dN2 as never, O2.diff(before as never, dO2 as never, { text: true }));
+    N2.apply(dN2 as never, O2.diff(before as never, dO2 as never, { text: true, places: true }));
     ok(JSON.stringify(dN2.comments) === JSON.stringify(COMMENT), 'a bound peer receives a comment from a 1.2.7 peer');
     ok(dN2.mystery === 'from old', 'an undeclared key from the old peer is applied');
     // The bound peer holds `mystery` but never emits it; merging its state back
@@ -395,7 +395,7 @@ console.log('\n=== what that looks like on one paragraph ===');
     const sb = { alg: 'ES256', pub: 'PB', name: 'Bob', content: 'C', history: 'H', prev: '', sig: 'SB' };
     (dA.signatures as Record<string, unknown>).idAlice = sa;
     (dB.signatures as Record<string, unknown>).idBob = sb;
-    const oA = A.diff(bA as never, dA as never, { text: true }), oB = B.diff(bB as never, dB as never, { text: true });
+    const oA = A.diff(bA as never, dA as never, { text: true, places: true }), oB = B.diff(bB as never, dB as never, { text: true, places: true });
     A.apply(dA as never, oB); B.apply(dB as never, oA);
     const names = (d: Record<string, unknown>) => Object.values(d.signatures as object).map((x: any) => x.name).sort().join('+');
     ok(names(dA) === 'Alice+Bob' && names(dB) === 'Alice+Bob',
@@ -416,7 +416,7 @@ console.log('\n=== what that looks like on one paragraph ===');
     sigs['constructor'] = entry;
     sigs['a.b'] = entry;
     sigs['ok-id'] = entry;
-    const ops = A.diff(bA as never, dA as never, { text: true });
+    const ops = A.diff(bA as never, dA as never, { text: true, places: true });
     B.apply(dB as never, ops);
     const got = dB.signatures as Record<string, unknown>;
     ok(Object.getPrototypeOf(got) === Object.prototype || Object.getPrototypeOf(got) === null,

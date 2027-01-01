@@ -20,20 +20,36 @@
 // normal build REFUSES to write a page that still contains one: a privacy
 // notice that says "__CONTROLLER__" must never be published.
 //
+// PROCESSORS must not say more than is so (server/directory/README.md, "Where it
+// is kept"): the directory's records are stored and worked on in the EU; the
+// Worker in front of them may run anywhere, object ids are logged outside the
+// EU, and mail leaves the EU when the mailbox is elsewhere. So never "your data
+// never leaves the EU".
+//
 // A part of the notice that is not running yet is marked `data-planned`, and
 // must open with its visible "Planned" label, so it can never read as live.
+//
+// What depends on a switch stands between <!--#if BACKUP=on--> … <!--#else--> …
+// <!--#end--> (as on the site), and the fact BACKUP, "on" or "off", picks one.
+// It must be what [vars] BACKUP in server/directory/wrangler.toml says: the
+// build refuses otherwise, so the notice never speaks of a backup that does not
+// run, or keeps quiet about one that does. While it is "off" no page names a
+// provider, and BACKUP_PROVIDER may be missing.
 //
 // Publishing is the maintainer's, when the directory is live.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tomlVars } from '../server/directory/preflight.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const FACT_KEYS = [
   'CONTROLLER', 'CONTACT_EMAIL', 'EFFECTIVE_DATE', 'LEGAL_BASIS', 'RIGHTS_JURISDICTION', 'CHILDREN',
-  'PROCESSORS', 'DELETION_RETENTION', 'DELETE_URL', 'SETUP_TIMES_RETENTION', 'DELETION_RECORD_RETENTION',
+  'PROCESSORS', 'DELETION_RETENTION', 'DELETE_URL', 'SETUP_TIMES_RETENTION', 'DELETION_RECORD_RETENTION', 'BACKUP_PROVIDER',
 ]
+/** facts that are no text but a switch: the only words each may be */
+export const SWITCHES = Object.freeze({ BACKUP: ['on', 'off'] })
 /** page name → source in site-src/ and the path it is published at */
 export const PAGES = Object.freeze({
   privacy: { src: 'site-src/id-privacy.html', out: 'id/privacy/index.html' },
@@ -41,6 +57,9 @@ export const PAGES = Object.freeze({
 })
 const PLACEHOLDER = /__[A-Z0-9_]+__/
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** The switches as this checkout deploys them. */
+const configured = () => { const { vars } = tomlVars(readFileSync(join(root, 'server/directory/wrangler.toml'), 'utf8')); return Object.fromEntries(Object.keys(SWITCHES).map((k) => [k, vars[k]])) }
 
 /** The page rules a source must meet whatever the facts are. Throws naming the page and the rule. */
 export function checkPage(name, html) {
@@ -54,18 +73,39 @@ export function checkPage(name, html) {
   }
 }
 
-export function build({ facts = {}, preview = false, sources = {} } = {}) {
+/** The branch of every <!--#if NAME=word--> that the switches pick. Throws on one that does not read. */
+function pick(name, html, on) {
+  const out = html.replace(/<!--#if ([A-Z_]+)=([a-z]+)-->\n?((?:(?!<!--#if )[\s\S])*?)<!--#end-->\n?/g, (_, k, word, body) => {
+    if (!SWITCHES[k]?.includes(word)) throw new Error(`${name}: <!--#if ${k}=${word}--> names no switch`)
+    const parts = body.split(/<!--#else-->\n?/)
+    if (parts.length > 2) throw new Error(`${name}: <!--#if ${k}=${word}--> has two <!--#else-->`)
+    return on[k] === word ? parts[0] : parts[1] ?? ''
+  })
+  if (out.includes('<!--#')) throw new Error(`${name}: an <!--#if --> that does not close`)
+  return out
+}
+
+/** `deployed`: the switches as the directory's configuration has them (a rig gives its own). */
+export function build({ facts = {}, preview = false, sources = {}, deployed = configured() } = {}) {
   for (const k of FACT_KEYS) {
     const v = facts[k]
     if (v === undefined) continue
     if (typeof v !== 'string' || !v.trim() || PLACEHOLDER.test(v)) throw new Error(`fact ${k} must be non-empty text`)
   }
-  for (const k of Object.keys(facts)) if (!FACT_KEYS.includes(k)) throw new Error(`unknown fact ${k}`)
+  const on = {}
+  for (const [k, words] of Object.entries(SWITCHES)) {
+    if (facts[k] === undefined && !preview) throw new Error(`fact ${k} is missing: ${words.join(' or ')}, as [vars] ${k} in server/directory/wrangler.toml`)
+    if (facts[k] !== undefined && !words.includes(facts[k])) throw new Error(`fact ${k} must be ${words.join(' or ')}`)
+    if (facts[k] !== undefined && facts[k] !== deployed[k]) throw new Error(`fact ${k} is "${facts[k]}", but server/directory/wrangler.toml says "${deployed[k]}": the page would say what is not so`)
+    on[k] = facts[k] ?? deployed[k]
+  }
+  for (const k of Object.keys(facts)) if (!FACT_KEYS.includes(k) && !Object.hasOwn(SWITCHES, k)) throw new Error(`unknown fact ${k}`)
   if (facts.DELETE_URL !== undefined && !/^https:\/\/[a-z0-9.-]+\.bento\.page\/[^\s"<>]*$/.test(facts.DELETE_URL)) throw new Error('fact DELETE_URL must be an https:// address on bento.page')
   const out = {}
   for (const [name, page] of Object.entries(PAGES)) {
     let html = sources[name] ?? readFileSync(join(root, page.src), 'utf8')
-    checkPage(name, html)
+    checkPage(name, html) // both branches
+    html = pick(name, html, on)
     for (const k of FACT_KEYS) if (facts[k] !== undefined) html = html.split(`__${k}__`).join(esc(facts[k]))
     if (!preview) {
       const left = html.match(PLACEHOLDER)

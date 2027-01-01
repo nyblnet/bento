@@ -32,6 +32,8 @@
 // format"), and a second local description of what an invite is would be how a
 // client and the deployed worker drift apart.
 
+import { dropTrash } from './trash.ts'
+import { withoutUnusedAssets } from './usedassets.ts'
 import { mintInvite } from '../../kernel/src/sync/online.ts'
 import { projectForCopy, type FieldsOfClass } from '../../kernel/src/docfields.ts'
 import type { SpacesDoc } from './model.ts'
@@ -165,10 +167,13 @@ export function readerCopy(doc: SpacesDoc): SpacesDoc | null {
   // even to a build that knows no roles), `template` is dropped (it would
   // fork the copy out of its room on open), and the in-file history and any
   // top-level key this build does not declare stay behind.
+  // The Trash stays with whoever can bring a page back, as it does for a sealed
+  // reading copy. (Live, a follower hears the whole room.)
   const out = projectForCopy(clone(doc), SPACES_FIELDS, 'reader')
+  dropTrash(out)
   // the one thing a space adds: the copy is live from the moment it opens
   if (out.collab) out.collab.on = true
-  return out
+  return withoutUnusedAssets(out, true)
 }
 
 /**
@@ -213,7 +218,7 @@ export function stampSync(
 }
 
 /**
- * "Duplicate as a new space…": the same pages under a NEW identity.
+ * "Save as new space…": the same pages under a NEW identity.
  *
  * A fresh `docId` and no `collab` at all — not even the stamped `sync`. The
  * duplicate must never meet the space it came from: the docId keys the

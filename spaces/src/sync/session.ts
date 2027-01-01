@@ -19,11 +19,13 @@ import { SyncSession as KernelSession, type SyncHost } from '../../../kernel/src
 import type { Op } from '../../../kernel/src/sync/crdt.ts'
 import { elKey, SyncState } from './crdt.ts'
 import type { Letter } from '../remotetext.ts'
+import { putAway, type Since, wordsOf } from '../lostwords.ts'
 import { homePage, type Block, type Page } from '../model.ts'
 import type { Store } from '../store.ts'
 import { keepFields } from '../fields.ts'
 import { presentingSel } from '../presentmark.ts'
 import { capture, compare, type Capture } from '../arrival.ts'
+import { placesOf } from '../ownplaces.ts'
 
 /** Where this tab was looking, recorded BEFORE a remote change lands. */
 interface ViewSnapshot {
@@ -201,6 +203,7 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void, touc
     stateBeforeSharing: true,
 
     namesPictures: true,
+    words: placesOf(() => store.doc),
     carriesMedia,
   }
 }
@@ -210,6 +213,10 @@ const SEND_EVERY_MS = 250
 
 /** What joins a page id and a block id in an op's address. */
 const SEP = elKey('', '')
+/** The name wroteSince gives a line. */
+export const blockKey = elKey
+/** what somebody writes in a line, besides its text */
+const WORDS = new Set(['html', 'rows', 'value', 'caption', 'alt', 'title', 'desc', 'url', 'comments', 'src'])
 
 /** The pages a batch of ops names. (One op may wait in the engine for another
  *  and land with a later batch: the page in view is always captured, so the
@@ -265,6 +272,14 @@ export class SyncSession extends KernelSession {
     this.space = store
     this.touches = touches
     store.on('typed', () => this.typed())
+    // sent by itself: what is typed next is not a part of what came back (kernel/src/ownletters.ts)
+    const send = (): void => { this.undoing = true; try { this.flush() } finally { this.undoing = false } }
+    let soon: ReturnType<typeof setTimeout> | undefined
+    store.on('stepped', () => {
+      clearTimeout(soon)
+      // in a large space once for ⌘Z held down, and still before anybody types on
+      if (this.sent.took > 12) soon = setTimeout(send, 25); else send()
+    })
   }
   private readonly space: Store
   private readonly touches: Touches
@@ -337,7 +352,10 @@ export class SyncSession extends KernelSession {
     this.whenFree(() => {
       this.touches.pages = pagesOf(ops)
       this.touches.by = ops.find((o) => typeof o?.a === 'string')?.a ?? ''
-      try { super.applyRemote(ops) } finally { this.touches.pages = null; this.space.arrival = null }
+      const dels = [...ops, ...super.unplaced()].filter((o) => o?.op === 'del')
+      this.deletes = dels.length > 0
+      this.deleters = [...new Set(dels.map((o) => o.a))].filter((a) => typeof a === 'string' && a !== this.actor)
+      try { super.applyRemote(ops) } finally { this.touches.pages = null; this.touches.by = ''; this.deletes = true; this.deleters = []; this.space.arrival = null }
     })
   }
   override applySnapshot(...a: Parameters<KernelSession['applySnapshot']>): void {
@@ -345,7 +363,9 @@ export class SyncSession extends KernelSession {
   }
   override snapshot(): ReturnType<KernelSession['snapshot']> { this.takeIn(); return super.snapshot() }
   override unplaced(): Op[] { this.takeIn(); return super.unplaced() }
-  override stampInto(doc: Parameters<KernelSession['stampInto']>[0]): void { this.takeIn(); super.stampInto(doc) }
+  override stampInto(doc: Parameters<KernelSession['stampInto']>[0]): void { this.takeIn(); super.stampInto(doc); putAway(doc, this.away()) }
+  /** What was written here while others may not have heard of it (lostwords.ts): the saved file says so. */
+  away: () => Since[] = () => []
 
   /** The letters of a block as the engine keeps them, for a caret that has to
    *  stay beside one of them (remotetext.ts). */
@@ -355,6 +375,30 @@ export class SyncSession extends KernelSession {
 
   /** The engine's clock now: a letter written later has a later one. */
   clock(): number { return this.state.lamport }
+  /** May what is being taken in delete something? A whole copy may. */
+  deletes = true
+  /** Who deletes something in what is being taken in; none for a whole copy. One batch may bring several people's changes. */
+  deleters: string[] = []
+
+  /** The lines these writers wrote in from their clocks on, by blockKey: the
+   *  words, place by place, or null where the line as a whole is theirs. */
+  wroteSince(list: readonly Since[]): Map<string, string[] | null> {
+    const out = new Map<string, string[] | null>()
+    const after = (l: number, a: string): boolean => list.some((s) => s.a === a && l > s.c)
+    if (!list.some((s) => s.a !== this.actor || s.c < this.state.lamport)) return out
+    for (const [k, r] of Object.entries(this.state.births)) if (k.includes(SEP) && after(r[0], r[1])) out.set(k, null)
+    for (const [k, r] of Object.entries(this.state.regs)) {
+      const cut = k.lastIndexOf(' '), key = k.slice(0, cut)
+      if (WORDS.has(k.slice(cut + 1)) && key.includes(SEP) && after(r[0], r[1])) out.set(key, null)
+    }
+    for (const [k, x] of Object.entries(this.state.txt)) {
+      if (!k.includes(SEP) || out.has(k)) continue
+      const words = wordsOf(x.toks.filter((l) => !l.d).map((l) => { const [c, a] = l.id.split('.'); return { t: l.t, mine: !!a && after(Number(c), a) } }))
+      if (words.length) out.set(k, words)
+    }
+    return out
+  }
+
   /** Did this copy make this block, after the clock said `since`? */
   madeHere(pageId: string, blockId: string, since: number): boolean {
     const born = this.state.births[elKey(pageId, blockId)]

@@ -31,3 +31,12 @@
 .dce-rm:hover:not(:disabled) { background: var(--panel); color: var(--ink); }
 .dce-rm:disabled { opacity: .35; cursor: default; }
 .dce-add { width: 100%; margin: 4px 0 2px; }
+.dce-combo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px 42px;
+  font-size: 12px;
+}
+.dce-combo .dce-plot { flex: 0 1 auto; min-width: 0; }
+.dce-axis2 { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }

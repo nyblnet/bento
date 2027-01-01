@@ -178,7 +178,8 @@ console.log('\nSave a copy… leaves the workbook on the ORIGINAL (maintainer ru
   // must go through copyLanding, and the toast must say you are still on the original.
   const { readFileSync } = await import('node:fs')
   const ui = readFileSync(new URL('../dash/src/saveui.ts', import.meta.url), 'utf8')
-  ok(/saveRevision\(store, \(snap\) => saveFile\(snap, true\), copyLanding, host\.ack\)/.test(ui),
+  // (one line, both ways to write it: `saveFresh` for a workbook that is in no file yet)
+  ok(/saveRevision\(store, \(snap\)[^\n]*saveFile\(snap, true\) : saveFresh\(store, snap, true\)\), copyLanding, host\.ack\)/.test(ui),
     'saveui.ts writes the copy through copyLanding — not a mapping that could retarget the workbook')
   ok(ui.includes("t('Copy saved — you are still editing the original')"), 'and its toast says you are still on the original')
 }

@@ -13,7 +13,7 @@
 // forms, inputs, buttons, frames, event handlers. A part marked data-planned
 // must open with its visible "Planned" label. The rest are content rows: the
 // notice describes option G's records and none of the retired design's.
-import { build, checkPage, FACT_KEYS, PAGES } from './build-id-pages.mjs'
+import { build as realBuild, checkPage, FACT_KEYS, PAGES } from './build-id-pages.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,15 +23,18 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let fails = 0, passes = 0
 const ok = (c, n) => { if (c) passes++; else { fails++; console.log('FAIL ' + n) } }
+const build = (o) => realBuild({ deployed: { BACKUP: 'on' }, ...o })
 const refusal = (f) => { try { f(); return '' } catch (e) { return String(e.message) } }
 const FACTS = Object.fromEntries(FACT_KEYS.map((k) => [k, `fact-${k.toLowerCase()}`]))
 FACTS.CONTACT_EMAIL = 'privacy@bento.page'
 FACTS.DELETE_URL = 'https://signin.id.bento.page/delete'
+FACTS.BACKUP = 'on'
+const ON = { BACKUP: 'on' }, OFF = { BACKUP: 'off' } // what [vars] says, given here so the rows hold on whatever day they run
 const SRC = Object.fromEntries(Object.entries(PAGES).map(([n, p]) => [n, readFileSync(join(root, p.src), 'utf8')]))
 
 // --- placeholders and facts ---
 const none = refusal(() => build({ facts: {} }))
-ok(/__[A-Z_]+__/.test(none), `a publishing build with no facts is refused (${none.slice(0, 60)})`)
+ok(/BACKUP is missing/.test(none) && /__[A-Z_]+__/.test(refusal(() => build({ facts: ON }))), `a publishing build with no facts is refused (${none.slice(0, 60)})`)
 for (const k of FACT_KEYS) {
   const partial = { ...FACTS }; delete partial[k]
   ok(refusal(() => build({ facts: partial })).includes(`__${k}__`), `missing ${k} → refused`)
@@ -54,6 +57,22 @@ const used = new Set(Object.values(SRC).flatMap((s) => [...s.matchAll(/__([A-Z0-
 ok(FACT_KEYS.every((k) => used.has(k)), 'every fact key is used by a page (none is dead)')
 ok([...used].every((k) => FACT_KEYS.includes(k)), `every placeholder in the sources is a fact key (${[...used].filter((k) => !FACT_KEYS.includes(k))})`)
 for (const k of ['CONTROLLER', 'CONTACT_EMAIL', 'DELETION_RETENTION']) ok(SRC.delete.includes(`__${k}__`), `the deletion page carries __${k}__ too`)
+
+// --- the backup: said as it is on the day ---
+{
+  const { BACKUP_PROVIDER: _p, ...planned } = { ...FACTS, BACKUP: 'off' }
+  const off = build({ facts: planned, deployed: OFF }), flat = (h) => h.replace(/\s+/g, ' '), pOn = flat(pages.privacy), pOff = flat(off.privacy)
+  ok(/<h2>The backup<\/h2>/.test(pOn) && /writes a copy of every account/.test(pOn) && pOn.includes('fact-backup_provider') && !/there is no such copy|will write a copy/.test(pOn), 'BACKUP on: the notice describes the backup as running, and names the provider')
+  ok(/Planned<\/span> The backup<\/h2>/.test(pOff) && /will write a copy of every account/.test(pOff) && /Until then there is no such copy/.test(pOff), 'BACKUP off: it is planned, and the notice says that there is no copy yet')
+  ok(!/directory writes a copy|If we ever have to restore it|BACKUP_PROVIDER/.test(pOff) && !/backup/i.test(off.delete) && /encrypted backup are gone 30 days later/.test(flat(pages.delete)), 'BACKUP off: nothing on either page speaks of a backup that runs, and the provider may be missing')
+  ok([pOn, pOff].every((h) => /Whenever the directory was closed/.test(h) && !/<!--#/.test(h)) && /internal number and not by address/.test(pOff), 'both say what a closure does and that accounts are listed by number, and no mark of the choice is left')
+  ok(/fact BACKUP is missing/.test(refusal(() => build({ facts: { ...FACTS, BACKUP: undefined } }))) && /must be on or off/.test(refusal(() => build({ facts: { ...FACTS, BACKUP: 'yes' } }))), 'without the fact, or with another word: refused')
+  ok([[FACTS, OFF], [planned, ON], [planned, {}]].every(([facts, deployed]) => /the page would say what is not so/.test(refusal(() => build({ facts, deployed })))), 'the fact and [vars] BACKUP disagree: refused, either way')
+  const toml = /^BACKUP = "(\w+)"/m.exec(readFileSync(join(root, 'server/directory/wrangler.toml'), 'utf8'))[1]
+  ok(refusal(() => realBuild({ facts: { ...FACTS, BACKUP: toml } })) === '' && refusal(() => realBuild({ facts: { ...FACTS, BACKUP: toml === 'on' ? 'off' : 'on' } })) !== '', `and what counts is this checkout's wrangler.toml ("${toml}")`)
+  const odd = (h) => refusal(() => build({ facts: FACTS, sources: { privacy: SRC.privacy.replace('</main>', h + '</main>') } }))
+  ok(/names no switch/.test(odd('<!--#if BACKUP=maybe-->x<!--#end-->')) && /names no switch/.test(odd('<!--#if OTHER=on-->x<!--#end-->')) && /does not close/.test(odd('<!--#if BACKUP=on-->x')), 'a choice that does not read is refused')
+}
 
 // --- the pages are text ---
 const inject = (name, html) => refusal(() => build({ facts: FACTS, sources: { [name]: html } }))
@@ -139,12 +158,13 @@ ok(!/\/v1\//.test(D) && !/one-time code/.test(D), 'the deletion page names no di
 // --- the command line writes both pages, and never a preview into site/ ---
 const tmp = mkdtempSync(join(tmpdir(), 'id-pages-'))
 try {
-  writeFileSync(join(tmp, 'facts.json'), JSON.stringify(FACTS))
+  const said = /^BACKUP = "(\w+)"/m.exec(readFileSync(join(root, 'server/directory/wrangler.toml'), 'utf8'))[1]
+  writeFileSync(join(tmp, 'facts.json'), JSON.stringify({ ...FACTS, BACKUP: said }))
   execFileSync(process.execPath, [join(root, 'scripts/build-id-pages.mjs'), '--facts', join(tmp, 'facts.json'), '--out', join(tmp, 'out')], { stdio: 'pipe' })
   for (const p of Object.values(PAGES)) ok(existsSync(join(tmp, 'out', p.out)), `the build writes ${p.out}`)
   let cli = ''
   try { execFileSync(process.execPath, [join(root, 'scripts/build-id-pages.mjs'), '--out', join(tmp, 'none')], { stdio: 'pipe' }) } catch (e) { cli = String(e.stderr) }
-  ok(/refusing/.test(cli) && !existsSync(join(tmp, 'none')), 'the command line refuses a build with placeholders and writes nothing')
+  ok(/fact BACKUP is missing/.test(cli) && !existsSync(join(tmp, 'none')), 'the command line refuses a build with placeholders and writes nothing')
   let site = ''
   try { execFileSync(process.execPath, [join(root, 'scripts/build-id-pages.mjs'), '--preview', join(tmp, 'site')], { stdio: 'pipe' }) } catch (e) { site = String(e.stderr) }
   ok(/never writes into site/.test(site), 'a preview never writes into a site/ directory')

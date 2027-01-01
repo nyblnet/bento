@@ -81,6 +81,12 @@ export const CONTENT_TYPES = {
   json: 'application/json; charset=utf-8',
   xml: 'application/xml',
   png: 'image/png',
+  avif: 'image/avif',
+  woff2: 'font/woff2',
+  mp4: 'video/mp4',
+  jpg: 'image/jpeg',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
   zip: 'application/x-zip-compressed',
   // tools/: Node scripts to download and run (bento-edit), never to run in a
   // browser. Plain text, with nosniff (TOOLS_DIR), so bento.page never serves

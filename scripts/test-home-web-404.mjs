@@ -72,8 +72,8 @@ const ROWS = {
     ok(csp('/404.html').length === 1 && /^default-src 'none';.*frame-ancestors 'none'/.test(csp('/404.html')[0]), "a direct visit to /404.html gets default-src 'none' and frame-ancestors 'none'")
   },
   async serve(out, serve = SERVE) {
-    const { freePorts, startServers } = await import(serve)
-    const [l, f] = await freePorts(2)
+    const { holdPorts, startServers } = await import(serve)
+    const [l, f] = await holdPorts(2)
     const s = await startServers({ dist: out, ports: { library: l, frame: f } })
     try {
       const page = fs.readFileSync(path.join(out, 'library/404.html'))

@@ -11,8 +11,8 @@
 // writes {"LOG_KEY_JWK": <Ed25519 private JWK>, "VRF_KEY": <32-byte P-256
 // scalar, base64url>} to <path> (refusing an existing file, mode 0600) and
 // prints only the PUBLIC halves: the log's signed-note verifier key (vkey) and
-// the VRF public key. The two private values go in with `wrangler secret put
-// LOG_KEY_JWK` and `wrangler secret put VRF_KEY`.
+// the VRF public key. preflight.mjs `secrets` puts the two private values into
+// the first deploy's secrets file. They are PERMANENT: another key is another log.
 
 import { open } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'

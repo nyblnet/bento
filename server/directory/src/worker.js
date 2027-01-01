@@ -35,7 +35,11 @@ import { ObIndex } from './obindex.js'
 import { LEVER_ROUTE, leverRoute } from './lever.js'
 import { DEV_ROUTE, devRoute } from './devdrill.js'
 import { devClock } from './devclock.js'
+import { Backup, backupStatus } from './backup.js'
+import { restoreRoute } from './restore.js'
+import { isClosed } from './closed.js'
 import { RosterLog } from './rosterlog.js'
+import { objectIn } from './stores.js'
 
 /**
  * The roster transparency log's public routes (rosterlog.js), GET only. The log
@@ -102,13 +106,13 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/
 // --- routes ----------------------------------------------------------------------
 
 async function ledger(env, ip, kind) {
-  const stub = env.LEDGER.get(env.LEDGER.idFromName('ledger'))
+  const stub = objectIn(env, 'LEDGER', 'ledger')
   const r = await (await stub.fetch('https://ledger/check', { method: 'POST', body: JSON.stringify({ ip, kind }) })).json()
   return r.ok
 }
 
 async function rosterStub(env, email) {
-  return env.ROSTER.get(env.ROSTER.idFromName(await addressKey(email)))
+  return objectIn(env, 'ROSTER', await addressKey(email))
 }
 const call = async (stub, op, args) => {
   const r = await stub.fetch('https://address/op', { method: 'POST', body: JSON.stringify({ op, ...args }) })
@@ -129,9 +133,12 @@ async function body(req) {
 export const RETIRED = Object.freeze([
   '/v1/bind/start', '/v1/bind/complete', '/v1/lookup', '/v1/delete', '/v1/delete/start', '/v1/delete/complete',
 ])
+const statusReads = new WeakMap() // env -> { until, b }: the backup's status, as logReads below
+/** The backup's state, GET. */
+const BACKUP_STATUS = '/v1/backup/status'
 /** Every route anyone's page may call (CORS `*`): the ones below, and the retired ones' 410. */
 const PUBLIC = Object.freeze([
-  LOG_ROUTES.checkpoint, LOG_ROUTES.info,
+  LOG_ROUTES.checkpoint, LOG_ROUTES.info, BACKUP_STATUS,
   '/v1/keys', '/v1/roster', '/v1/roster/challenge', '/v1/roster/setup/start', '/v1/roster/setup', '/v1/roster/request', '/v1/void',
   '/v1/roster/reset/start', '/v1/roster/reset', '/v1/roster/reset/void', '/v1/roster/delete/challenge', '/v1/roster/delete', STATUS_ROUTE, ...RETIRED,
 ])
@@ -157,6 +164,8 @@ export default {
 
 async function route(req, env) {
   const url = new URL(req.url)
+  // closed (closed.js): nothing but a restore is answered, so nothing starts in an empty directory
+  if (isClosed(env) && req.method !== 'OPTIONS') return restoreRoute(req, env, url.pathname, (status, b) => json(status, b, headersFor(url.pathname)))
   // before anything else, a preflight included: a retired route answers nothing but 410
   if (RETIRED.includes(url.pathname)) return json(410, { error: 'gone' })
   if (req.method === 'OPTIONS') {
@@ -177,7 +186,7 @@ async function route(req, env) {
     json: (status, b) => json(status, b, headersFor(p)),
     ledger: (key, kind) => ledger(env, key, kind),
     // by address, or (the passkey sign-in) by the storage name a user handle carries
-    roster: async (email, op, args, key) => call(key ? env.ROSTER.get(env.ROSTER.idFromName(key)) : await rosterStub(env, email), op, args),
+    roster: async (email, op, args, key) => call(key ? objectIn(env, 'ROSTER', key) : await rosterStub(env, email), op, args),
     body,
   }
 
@@ -185,7 +194,7 @@ async function route(req, env) {
   if (p === SNS_PATH) {
     return snsRoute(req, env, {
       json: (status, b) => json(status, b, BASE),
-      stop: async (email, rec) => { const r = await call(await rosterStub(env, email), 'mailStop', rec); if (r.status !== 200) throw new Error('mail stop not stored') },
+      stop: async (email, rec) => { const r = await call(await rosterStub(env, email), 'mailStop', { ...rec, key: await addressKey(email) }); if (r.status !== 200) throw new Error('mail stop not stored') },
     })
   }
 
@@ -195,6 +204,18 @@ async function route(req, env) {
 
   if (p === '/v1/keys' && req.method === 'GET') {
     return json(200, { keys: JSON.parse(env.DIR_PUBKEYS || '[]') })
+  }
+
+  if (p === BACKUP_STATUS && req.method === 'GET') {
+    // for where.mjs: on or off, since when something is owed, when something was last written; never how much
+    // the object behind it is the one every change waits for: an answer is kept for a minute, as the log's are (LOG_READS)
+    let hit = statusReads.get(env)
+    if (!hit || hit.until <= Date.now()) {
+      if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })
+      hit = { until: Date.now() + LOG_READS.ttlMs, b: await backupStatus(env) }
+      statusReads.set(env, hit)
+    }
+    return json(200, hit.b)
   }
 
   if (p === '/v1/roster' && req.method === 'GET') {
@@ -376,7 +397,7 @@ async function logRoute(req, env, p, ip) {
   let hit = reads.get(key)
   if (!hit || hit.until <= now) {
     if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })
-    const r = await env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })
+    const r = await objectIn(env, 'ROSTER_LOG', 'log').fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })
     if (r.status !== 200) return json(500, { error: 'log' }) // a failure is never kept
     hit = { until: now + LOG_READS.ttlMs, b: await r.json() }
     if (reads.size >= LOG_READS.max) reads.clear()
@@ -391,7 +412,7 @@ async function logRoute(req, env, p, ip) {
 /** The sealed audience of a deletion request's challenge (challenge.js). */
 const DELETE_AUDIENCE = 'adel'
 
-export { Roster, ObIndex, RosterLog }
+export { Roster, ObIndex, RosterLog, Backup }
 
 // --- the per-IP ledger ----------------------------------------------------------------
 // Keys on HMAC(daySalt, ip); the salt is minted in storage per UTC day and

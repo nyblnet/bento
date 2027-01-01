@@ -38,6 +38,9 @@ export const LIBRARY_ORIGIN = 'https://home.bento.page'
  *                            the kernel's pinned directory keys, and is refused
  *                            before anything is signed when there are none
  *                            (identityCheck)
+ *   --home-web-live          build the frame WITH live sessions (build.mjs
+ *                            --live, pinning wss://sync.bento.page). Explicit,
+ *                            never a default
  */
 export function homeWebOptions({ args, opt, site }) {
   const asked = args.includes('--home-web')
@@ -46,15 +49,16 @@ export function homeWebOptions({ args, opt, site }) {
   const outArg = opt('home-web-out', null)
   const first = args.includes('--home-web-first')
   const identity = args.includes('--home-web-identity')
+  const live = args.includes('--home-web-live')
   if (!asked) {
-    if (frameOrigin || dev || outArg || first || identity) throw new Error('--frame-origin, --home-web-dev, --home-web-out, --home-web-first and --home-web-identity only mean something with --home-web')
+    if (frameOrigin || dev || outArg || first || identity || live) throw new Error('--frame-origin, --home-web-dev, --home-web-out, --home-web-first, --home-web-identity and --home-web-live only mean something with --home-web')
     return null
   }
   if (!frameOrigin || frameOrigin.startsWith('--')) {
     throw new Error('--home-web needs --frame-origin <url>: the frame site is a separate domain, and it is the maintainer\'s to choose (there is no default)')
   }
   if (outArg !== null && outArg.startsWith('--')) throw new Error('--home-web-out needs a folder')
-  return { frameOrigin, libraryOrigin: LIBRARY_ORIGIN, out: resolve(outArg ?? `${site}.home-web`), dev, first, identity, devKey: null }
+  return { frameOrigin, libraryOrigin: LIBRARY_ORIGIN, out: resolve(outArg ?? `${site}.home-web`), dev, first, identity, live, devKey: null }
 }
 
 /** A folder's identity on disk: device and inode, whatever path text reaches it. */
@@ -169,6 +173,7 @@ export function homeWebBuildArgs({ root, opts, histories, devKeyFile, check = fa
   if (opts.dev) a.push('--dev')
   if (devKeyFile) a.push('--key', devKeyFile)
   if (opts.identity) a.push('--identity')
+  if (opts.live) a.push('--live')
   return a
 }
 

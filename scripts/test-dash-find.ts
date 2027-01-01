@@ -286,7 +286,7 @@ const doc = (s: TableSheet): DashDoc => ({
   const hits = searchTarget(tg, q)
   const plan = planReplace(hits, new Map([["s1", s]]), q, 'Zeta', coerceForColumn)
   eq(plan.done, 1, 'one cell is rewritten')
-  eq(plan.skipped, { computed: 0, formula: 1, 'display-only': 0 },
+  eq(plan.skipped, { computed: 0, formula: 1, 'display-only': 0, protected: 0, refused: 0 },
     'the per-cell formula is refused and COUNTED, not skipped in silence')
   eq(plan.patches, [{ op: 'setCells', sheet: 's1', col: 'name', rids: [100], v: ['Zeta Ltd'] }],
     'the patch names the RID — so a filter cannot re-target the write')

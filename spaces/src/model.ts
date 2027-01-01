@@ -13,6 +13,7 @@
 // meeting a future 'kanban' block keeps it and renders its html fallback.
 // There is no server; a break here is permanent.
 
+import { makeSound, type Left } from './sound.ts'
 import type { CollabCreds } from './sync/crdt.ts'
 // Type-only, and therefore erased: no runtime dependency, no import cycle.
 import type { PageTemplate } from './templates.ts'
@@ -32,6 +33,7 @@ import type { Periods } from './periods.ts'
 // A VALUE import of a leaf: trash.ts imports only types from here (and two
 // leaves of its own), so there is no cycle at run time.
 import { trashedIds, type TrashMark } from './trash.ts'
+import { withoutUnusedAssets } from './usedassets.ts'
 import type { FieldSpec } from './fields.ts'
 import type { PageType } from './collections.ts'
 
@@ -602,13 +604,17 @@ export interface SpacesDoc {
  * has decided is safe to hand out. Content and the docId travel.
  */
 export function docForExport(doc: SpacesDoc): SpacesDoc {
-  return projectForCopy(doc, SPACES_FIELDS, 'copyJSON')
+  return withoutUnusedAssets(projectForCopy(doc, SPACES_FIELDS, 'copyJSON'), true) // (projected first: no history, nor its pictures)
 }
 
 export const uid = (p = 'b'): string => {
   const r = globalThis.crypto?.randomUUID?.()
   return r ? `${p}-${r.slice(0, 8)}` : `${p}-${Math.random().toString(36).slice(2, 10)}`
 }
+
+/** What in a file is newer than this build: it is shown, and never rewritten. */
+export const frozenBy = ({ version, policy }: { version?: unknown; policy?: unknown }): 'policy' | 'version' | undefined =>
+  typeof version === 'number' && version > FORMAT_VERSION ? 'version' : typeof policy === 'string' && policy !== 'bento-spaces-1' ? 'policy' : undefined
 
 const newDocId = (): string => globalThis.crypto?.randomUUID?.() ?? uid('doc')
 
@@ -625,7 +631,7 @@ const newDocId = (): string => globalThis.crypto?.randomUUID?.() ?? uid('doc')
  * Sanitize still runs — that is a security control, not an interpretation.
  */
 export type ParseResult =
-  | { ok: true; doc: SpacesDoc; repaired: string[]; frozen?: 'policy' | 'version' }
+  | { ok: true; doc: SpacesDoc; repaired: string[]; frozen?: 'policy' | 'version'; left?: Left[] }
   | { ok: false; err: 'empty' }
   | { ok: false; err: 'json' | 'format' | 'shape'; detail: string; found?: string }
 
@@ -655,6 +661,19 @@ export function repairId(scope: string, ordinal: number, content: string, salt =
     h = Math.imul(h, 0x01000193) >>> 0
   }
   return `r-${h.toString(36)}`
+}
+
+/**
+ * A template opened makes a NEW space: its own docId, no room keys, no mark.
+ * True when it did; the space then has no file yet, and must not be written
+ * over the template's (main.ts). Never for a frozen file, which is left as it is.
+ */
+export function fromTemplate(doc: SpacesDoc, mint: () => string): boolean {
+  if (!doc.template) return false
+  delete doc.template
+  delete doc.collab
+  doc.docId = mint()
+  return true
 }
 
 export function parseDoc(json: string): ParseResult {
@@ -692,8 +711,10 @@ export function parseDoc(json: string): ParseResult {
 
   const version = typeof raw.version === 'number' ? raw.version : FORMAT_VERSION
   const policy = typeof raw.policy === 'string' ? raw.policy : 'bento-spaces-1'
-  const frozen: 'policy' | 'version' | undefined =
-    version > FORMAT_VERSION ? 'version' : policy !== 'bento-spaces-1' ? 'policy' : undefined
+  const frozen = frozenBy({ version, policy })
+
+  // before anything reads them
+  const left = makeSound(raw)
 
   const repaired: string[] = []
   const seen = new Set<string>()
@@ -761,7 +782,7 @@ export function parseDoc(json: string): ParseResult {
     theme: { ...defaultTheme(), ...(isObj(raw.theme) ? raw.theme : {}) },
   } as SpacesDoc
 
-  return { ok: true, doc, repaired, ...(frozen ? { frozen } : {}) }
+  return { ok: true, doc, repaired, ...(frozen ? { frozen } : {}), ...(left.length ? { left } : {}) }
 }
 
 export function defaultTheme(): Theme {
@@ -1125,6 +1146,12 @@ export function assetValue(src: string, doc: SpacesDoc): string {
   const key = src.slice(6)
   const table = doc.assets
   return table && Object.hasOwn(table, key) ? String(table[key] ?? '') : ''
+}
+
+/** What a page's cover loads: the picture's bytes, or nothing. coverSrc judges what is written on the page, this what it leads to. */
+export function coverValue(page: Page, doc: SpacesDoc): string {
+  const v = assetValue(coverSrc(page), doc)
+  return isRemote(v) ? '' : v
 }
 
 /**

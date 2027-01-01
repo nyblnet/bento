@@ -10,7 +10,7 @@
 </head>
 <body data-link="setup" data-state="loading">
 <main>
-  <p class="brand">bento/id</p>
+  <p class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1d3351"/><rect x="5" y="5" width="7" height="22" rx="2.5" fill="#6c86ab"/><rect x="14" y="5" width="13" height="10" rx="2.5" fill="#ff9e8a"/><rect x="14" y="17" width="13" height="10" rx="2.5" fill="#f0ebe0"/></svg>bento<i>/</i>id</p>
 
   <section data-for="loading">
     <p>Loading…</p>
@@ -19,43 +19,40 @@
   <section data-for="ready" hidden>
     <h1>Set up bento/id</h1>
     <p>You are making a passkey for <strong data-address></strong>. Only continue if that is your email address and you asked for this link just now.</p>
-    <p>Your browser or password manager keeps the passkey, and it is how you sign in to bento/id.</p>
-    <p class="note" id="x3">Documents shared with you are opened by keys kept in this browser. If this browser forgets them, you lose access to those documents, and Safari forgets a site’s data after 7 days without a visit. To keep shared documents through a lost device or a forgetful browser, install the Bento app and make a recovery code.</p>
+    <p>Your browser or password manager keeps it, and it is how you sign in. There is no password.</p>
     <div class="actions">
       <button id="make" type="button" class="primary">Make a passkey</button>
     </div>
+    <details>
+      <summary>More about this</summary>
+      <p>If you ever lose every passkey, you can ask for a reset by email. It takes effect 72 hours later.</p>
+    </details>
   </section>
 
   <section data-for="working" hidden>
     <h1>Working…</h1>
     <p>Follow your browser’s passkey prompt.</p>
-  </section>
-
-  <section data-for="confirm" hidden>
-    <h1>Your account is set up</h1>
-    <p>Sign in once with the passkey you just made, so this site knows it is yours.</p>
-    <div class="actions">
-      <button id="confirm" data-confirm type="button" class="primary">Sign in with the new passkey</button>
-    </div>
+    <p>Saving afterwards can take a few seconds. Keep this page open.</p>
   </section>
 
   <section data-for="done" hidden>
-    <h1>You’re signed in</h1>
-    <p>This site is signed in to bento/id as <strong id="done-account"></strong>. You can now sign in to bento/home in this browser.</p>
-    <button type="button" data-close>Close</button>
-  </section>
-
-  <section data-for="unconfirmed" hidden>
-    <h1>Set up, not signed in</h1>
-    <p>Your account is set up, but signing in with the new passkey did not finish.</p>
+    <h1>Your bento/id is ready</h1>
+    <p>It is <strong id="done-account"></strong>. You use it in documents that you open in bento/home. One step is left: sign in this browser there with this account.</p>
+    <p class="warn" id="not-kept" hidden>This browser keeps nothing for this site, so signing in there will not work yet. Allow this site to store data, then sign in on <a href="/account">your account</a>.</p>
     <div class="actions">
-      <button type="button" data-confirm class="primary">Try again</button>
+      <a class="button primary" id="go-home" href="https://home.bento.page/#id">Continue to bento/home</a>
     </div>
   </section>
 
   <section data-for="failed" hidden>
-    <h1>Not set up</h1>
-    <p>Nothing was set up. If this link was used already or is more than 20 minutes old, ask for a new one.</p>
+    <h1 data-why="link backup now">Not set up</h1>
+    <h1 data-why="unknown" hidden>No answer</h1>
+    <h1 data-why="exists" hidden>Already set up</h1>
+    <p data-why="link">Nothing was set up. If this link was used already or is more than 20 minutes old, ask for a new one.</p>
+    <p data-why="backup" hidden>bento/id cannot save changes safely right now, so it set nothing up. Your link still works: try again in a few minutes. The passkey you just made does nothing, and you can delete it from your password manager.</p>
+    <p data-why="now" hidden>Nothing was set up. bento/id could not do this right now, and your link is not the reason: try again in a few minutes. If your browser just made a passkey, it does nothing, and you can delete it from your password manager.</p>
+    <p data-why="exists" hidden>This address has a bento/id account already, so a new link would not help: sign in on <a href="/account">your account</a>. If you have none of its passkeys any more, you can ask for a reset link there.</p>
+    <p data-why="unknown" hidden>bento/id did not answer, so this may have gone through or not. If an email says that your account was set up, it is: go to <a href="/account">your account</a> and sign in with the passkey you just made. If none comes in a few minutes, open your link again.</p>
     <div class="actions">
       <button id="retry" type="button">Try again</button>
       <button type="button" data-close>Close</button>

@@ -32,6 +32,9 @@
 export interface TopbarFitOpts {
   /** the three tier classes, in the order they apply */
   tiers: readonly [compact: string, tight: string, fold: string]
+  /** Share and Save keep their WORDS under any tier, by this class, while there is
+   *  room for them and the title: a new user looks for those two by name. */
+  words?: string
   /** the one shrinkable item. Squeezed below `titleFloor` counts as cramped. */
   title?: () => HTMLElement | null
   /** slides' 120px: below it a title is too narrow to read */
@@ -78,6 +81,7 @@ export function createTopbarFit(bar: HTMLElement, o: TopbarFitOpts): TopbarFit {
     if (!bar.isConnected) return
     // Phones fold unconditionally, as in slides.
     if (window.innerWidth <= phone) {
+      if (o.words) bar.classList.remove(o.words)
       bar.classList.add(compact, tight, fold)
       setFold(true)
       mo.takeRecords()
@@ -96,6 +100,7 @@ export function createTopbarFit(bar: HTMLElement, o: TopbarFitOpts): TopbarFit {
     // only when nothing else will do.
     const t = o.title?.()
     const cramped = () => overflow() || (!!t && t.getBoundingClientRect().width < floor)
+    if (o.words) bar.classList.remove(o.words)
     bar.classList.remove(compact, tight, fold)
     setFold(false)
     if (cramped()) bar.classList.add(compact)
@@ -104,6 +109,8 @@ export function createTopbarFit(bar: HTMLElement, o: TopbarFitOpts): TopbarFit {
       bar.classList.add(fold)
       setFold(true)
     }
+    // tried last, so nothing else gives way for them
+    if (o.words) { bar.classList.add(o.words); if (cramped()) bar.classList.remove(o.words) }
     // the class flips queued mutation records of their own; drop them, or the
     // observer re-runs this forever
     mo.takeRecords()

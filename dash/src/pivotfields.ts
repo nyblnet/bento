@@ -21,24 +21,34 @@
 //      itself. Moving a field between those three areas MOVES it.
 //   2. VALUES ARE NOT GROUPING. "Count of Region" beside Region in Rows is a
 //      legitimate question, and so is Sum and Average of Value side by side —
-//      so Values may repeat a column, but never the same column AND function
-//      twice (two identical columns of numbers read as a rendering bug).
+//      so Values may repeat a column, but never the same column, function AND
+//      Show Values As twice (two identical columns of numbers read as a
+//      rendering bug). "Sum of Revenue" beside "Sum of Revenue as % of grand
+//      total" is Excel's most common Show Values As layout, and is allowed.
+//   2b. A SORT OR TOP N NAMES ITS VALUE BY IDENTITY, and every edit that changes
+//      or removes that value carries the reference with it: changing Sum to Max
+//      re-points it, removing the value clears the sort and the Top N. A
+//      reference left naming nothing would leave the editor saying "Largest
+//      first" over a pivot in data order.
 //   3. THE FILTERS AREA STORES THE JSON SPELLING. A checklist is `values`, an
 //      array; filter.ts's `Set` serializes as `{}` and would reopen matching
 //      nothing (model.ts `StoredFilter`).
 //   4. AN EDIT NEVER MUTATES ITS INPUT. The spec it is handed is the one inside
 //      `store.doc`; mutating it in place is a change the undo stack never saw.
 
+import { isErr } from './formula.ts'
 import './pivotfields.css'
 import type { Column, TableSheet } from './model.ts'
 import type { PanelKit } from './cellprops.ts'
 import {
-  AGG_FNS, isPivotSheet, readPivotSpec,
-  type AggFn, type PivotFilter, type PivotSheet, type PivotSpec, type PivotValue,
+  cellKeyOf, cellLabel, AGG_FNS, DATE_LEVELS, SHOW_AS, SHOW_AS_NEEDS_BASE, dateGroups, isPivotSheet, readPivotSpec,
+  type AggFn, type DateLevel, type PivotFieldOpts, type PivotFilter, type PivotSheet, type PivotSpec,
+  type PivotValue, type PivotValueRef, type ShowAs,
+  refersTo, resolveValueRef, showAsMode, showAsName, valueName, valueRef,
 } from './pivot.ts'
 import { distinctValues, matchKey, BLANK_KEY } from './filter.ts'
 import { readCell } from './store.ts'
-import { listLabel, TYPE_LABEL } from './format.ts'
+import { listLabel, typeLabel } from './format.ts'
 import { t } from './i18n.ts'
 
 // --- the operations ---------------------------------------------------------
@@ -64,6 +74,9 @@ const clone = (spec: PivotSpec): PivotSpec => ({
   cols: [...spec.cols],
   values: spec.values.map((v) => ({ ...v })),
   ...(spec.filters ? { filters: spec.filters.map((f) => ({ ...f })) } : {}),
+  ...(spec.fieldOpts && typeof spec.fieldOpts === 'object'
+    ? { fieldOpts: Object.fromEntries(Object.entries(spec.fieldOpts).map(([k, o]) => [k, { ...o }])) }
+    : {}),
 })
 
 /** The filter-area columns, in order. */
@@ -90,6 +103,47 @@ function ungroup(s: PivotSpec, col: string): void {
   }
 }
 
+/** Rule 2's identity: column, function and Show Values As mode. */
+const sameValue = (a: PivotValue, b: PivotValue): boolean =>
+  a.col === b.col && a.fn === b.fn && showAsMode(a) === showAsMode(b)
+
+/**
+ * Rule 2b. Every sort / Top N whose reference names `from` now names `to`
+ * (`null`: the value is gone, and the option goes with it). A reference that is
+ * ABSENT means the first value, so it follows `values[0]` the same way. Mutates
+ * `s`, a clone; `before` is the values list the references were written against.
+ */
+function carryRefs(s: PivotSpec, before: readonly PivotValue[], from: PivotValue, to: PivotValue | null): void {
+  const all = s.fieldOpts
+  if (!all || typeof all !== 'object') return
+  for (const id of Object.keys(all)) {
+    const o = all[id]
+    if (!o || typeof o !== 'object') continue
+    let changed = false
+    const next: PivotFieldOpts = { ...o }
+    for (const key of ['sort', 'top'] as const) {
+      const opt = o[key]
+      if (!opt || typeof opt !== 'object') continue
+      const hit = opt.by === undefined ? before[0] === from : refersTo(opt.by, from)
+      if (!hit) continue
+      changed = true
+      if (to === null) delete next[key]
+      else if (opt.by !== undefined) next[key] = { ...opt, by: valueRef(to) } as never
+    }
+    if (!changed) continue
+    if (Object.keys(next).length) all[id] = next; else delete all[id]
+  }
+  if (!Object.keys(all).length) delete s.fieldOpts
+}
+
+/** Take values out of a clone, carrying every reference to them (rule 2b). */
+function dropValues(s: PivotSpec, keep: (v: PivotValue, i: number) => boolean): void {
+  const before = s.values
+  s.values = before.filter(keep)
+  if (s.values.length === before.length) return
+  for (const v of before) if (!s.values.includes(v)) carryRefs(s, before, v, null)
+}
+
 const clampAt = (at: number | undefined, len: number): number =>
   at === undefined || !Number.isFinite(at) ? len : Math.max(0, Math.min(len, Math.floor(at)))
 
@@ -110,7 +164,7 @@ export function addField(
   const s = clone(spec)
   if (area === 'values') {
     const fn = opts.fn ?? defaultAgg(opts.column)
-    if (s.values.some((v) => v.col === col && v.fn === fn)) return spec
+    if (s.values.some((v) => sameValue(v, { col, fn }))) return spec
     s.values.splice(clampAt(opts.at, s.values.length), 0, { col, fn })
     return s
   }
@@ -136,7 +190,7 @@ export function removeField(spec: PivotSpec, area: Area, index: number): PivotSp
   const s = clone(spec)
   if (area === 'values') {
     if (!s.values[index]) return spec
-    s.values.splice(index, 1)
+    dropValues(s, (_, i) => i !== index)
   } else if (area === 'filters') {
     if (!s.filters?.[index]) return spec
     s.filters.splice(index, 1)
@@ -200,9 +254,114 @@ function entryCol(spec: PivotSpec, area: Area, index: number): string | null {
 export function setAgg(spec: PivotSpec, index: number, fn: AggFn): PivotSpec {
   const v = spec.values[index]
   if (!v || v.fn === fn) return spec
-  if (spec.values.some((w, i) => i !== index && w.col === v.col && w.fn === fn)) return spec
+  const next: PivotValue = { ...v, fn }
+  if (spec.values.some((w, i) => i !== index && sameValue(w, next))) return spec
   const s = clone(spec)
   s.values[index] = { ...s.values[index], fn }
+  carryRefs(s, spec.values, v, s.values[index])
+  return s
+}
+
+/**
+ * Excel's "Show Values As" on the `index`th value. `null` is "No Calculation"
+ * and is spelled by ABSENCE, so switching one on and off again leaves the file
+ * as it was. A base field is kept only for the modes that walk one.
+ */
+export function setShowAs(
+  spec: PivotSpec, index: number, mode: ShowAs | null,
+  base?: { col: string; level?: DateLevel },
+): PivotSpec {
+  const v = spec.values[index]
+  if (!v) return spec
+  const s = clone(spec)
+  const next: PivotValue = { ...s.values[index] }
+  if (mode === null) delete next.showAs
+  else {
+    next.showAs = { mode }
+    if (SHOW_AS_NEEDS_BASE.has(mode) && base) {
+      next.showAs.base = base.col
+      if (base.level) next.showAs.baseLevel = base.level
+    }
+  }
+  if (JSON.stringify(next) === JSON.stringify(v)) return spec
+  if (spec.values.some((w, i) => i !== index && sameValue(w, next))) return spec
+  s.values[index] = next
+  carryRefs(s, spec.values, v, next)
+  return s
+}
+
+/**
+ * Show the `index`th value AGAIN, beside itself — Excel's "drag Revenue into
+ * Values a second time, then Show Values As % of Grand Total". The copy is the
+ * plain value when the original is shown as something, else the first Show
+ * Values As mode not already taken (rule 2: never an identical column).
+ * A display-name override stays with the original. No free mode → unchanged.
+ */
+export function duplicateValue(spec: PivotSpec, index: number): PivotSpec {
+  const v = spec.values[index]
+  if (!v) return spec
+  const { as: _as, showAs: _sa, ...bare } = v
+  const tries: Array<ShowAs | null> = showAsMode(v) ? [null, ...SHOW_AS] : [...SHOW_AS]
+  for (const m of tries) {
+    const copy: PivotValue = m ? { ...bare, showAs: { mode: m } } : { ...bare }
+    if (spec.values.some((w) => sameValue(w, copy))) continue
+    const s = clone(spec)
+    s.values.splice(index + 1, 0, copy)
+    return s
+  }
+  return spec
+}
+
+/** Write one field's options; an emptied entry (and an emptied map) is removed. */
+function setFieldOpt<K extends 'group' | 'sort' | 'top'>(
+  spec: PivotSpec, col: string, key: K, value: PivotFieldOpts[K] | null,
+): PivotSpec {
+  const cur = spec.fieldOpts?.[col]?.[key]
+  if (JSON.stringify(cur ?? null) === JSON.stringify(value)) return spec
+  const s = clone(spec)
+  const all = s.fieldOpts ?? {}
+  const o: PivotFieldOpts = { ...(all[col] ?? {}) }
+  if (value === null) delete o[key]; else o[key] = value
+  if (Object.keys(o).length) all[col] = o; else delete all[col]
+  if (Object.keys(all).length) s.fieldOpts = all; else delete s.fieldOpts
+  return s
+}
+
+/** Group a date field by these levels (any subset of Years, Quarters, Months,
+ *  Days — stored coarsest first). An empty list ungroups it. */
+export function setDateGroup(spec: PivotSpec, col: string, levels: readonly DateLevel[]): PivotSpec {
+  const g = dateGroups(levels)
+  return setFieldOpt(spec, col, 'group', g.length ? g : null)
+}
+
+/** Sort a row field's items by a value; `null` is data order again. */
+export function setFieldSort(
+  spec: PivotSpec, col: string, sort: { dir: 'asc' | 'desc'; by?: PivotValueRef } | null,
+): PivotSpec {
+  return setFieldOpt(spec, col, 'sort', sort ? { dir: sort.dir, ...(sort.by ? { by: refCopy(sort.by) } : {}) } : null)
+}
+
+/** Excel's Top 10 value filter on a row field; `null` (or n < 1) shows every item. */
+export function setFieldTop(
+  spec: PivotSpec, col: string, top: { n: number; bottom?: boolean; by?: PivotValueRef } | null,
+): PivotSpec {
+  const n = top ? Math.floor(top.n) : 0
+  if (!top || !Number.isFinite(n) || n < 1) return setFieldOpt(spec, col, 'top', null)
+  return setFieldOpt(spec, col, 'top', {
+    n, ...(top.bottom ? { bottom: true } : {}),
+    ...(top.by ? { by: refCopy(top.by) } : {}),
+  })
+}
+
+const refCopy = (r: PivotValueRef): PivotValueRef =>
+  ({ col: r.col, fn: r.fn, ...(r.showAs ? { showAs: r.showAs } : {}) })
+
+/** Point a row field's sort AND Top N at another value (rule 2b's identity). */
+export function setFieldBy(spec: PivotSpec, col: string, by: PivotValueRef): PivotSpec {
+  const fo = spec.fieldOpts?.[col]
+  let s = spec
+  if (fo?.sort && typeof fo.sort === 'object') s = setFieldOpt(s, col, 'sort', { ...fo.sort, by: refCopy(by) })
+  if (fo?.top && typeof fo.top === 'object') s = setFieldOpt(s, col, 'top', { ...fo.top, by: refCopy(by) })
   return s
 }
 
@@ -232,7 +391,7 @@ export function toggleField(spec: PivotSpec, col: string, column?: Pick<Column, 
   if (fieldAreas(spec, col).length) {
     const s = clone(spec)
     ungroup(s, col)
-    s.values = s.values.filter((v) => v.col !== col)
+    dropValues(s, (v) => v.col !== col)
     return s
   }
   return addField(spec, col, isMeasure(column) ? 'values' : 'rows', { column })
@@ -250,6 +409,15 @@ const aggLabel = (fn: AggFn): string =>
           : fn === 'max' ? t('Max')
             : fn === 'median' ? t('Median')
               : t('Distinct')
+
+/** "Show Values As" labels — pivot.ts owns them, so the header says the same. */
+const showAsLabel = showAsName
+
+const levelLabel = (lv: DateLevel): string =>
+  lv === 'years' ? t('Years') : lv === 'quarters' ? t('Quarters') : lv === 'months' ? t('Months') : t('Days')
+
+/** Separates a column id from a date level in a base-field option's value. */
+const SEP = '\u001f'
 
 const areaLabel = (a: Area): string =>
   a === 'filters' ? t('Filters') : a === 'cols' ? t('Columns') : a === 'rows' ? t('Rows') : t('Values')
@@ -275,6 +443,10 @@ export interface PivotFieldsHost {
   /** the source's computed columns, for the filter checklist */
   computed?: Map<string, unknown[]>
   readOnly: boolean
+  /** what a field is called whose column is gone */
+  lost?: (id: string) => string | undefined
+  /** made from the cells of a spreadsheet: which ones, and whether the first row names the columns */
+  cells?: { ref: string; head: boolean; setRef(text: string): string | null; setHead(on: boolean): void }
   /** write the next spec. The caller commits ONE patch for it. */
   commit(spec: PivotSpec): void
 }
@@ -305,14 +477,24 @@ export function buildPivotFields(o: PivotFieldsHost): void {
   const spec: PivotSpec = read
   const src = o.source
   const colOf = (id: string): Column | undefined => src?.columns.find((c) => c.id === id)
-  const nameOf = (id: string): string => colOf(id)?.name ?? id
+  const nameOf = (id: string): string => colOf(id)?.name ?? o.lost?.(id) ?? id
   const ro = o.readOnly
+  // (of cells: 007 is not 7, and each value is called what its cell shows)
+  const keyOf = o.lost ? cellKeyOf : matchKey, saysOf = (v: unknown, c: Column | undefined): string => (o.lost ? cellLabel(v, c) : listLabel(v, c))
   const commit = (next: PivotSpec): void => { if (!ro && next !== spec) o.commit(next) }
 
   kit.section(host, t('Pivot table'))
-  kit.readonlyRow(host, t('Source'), src ? src.name : t('(missing sheet)'))
+  kit.readonlyRow(host, t('Source'), src || o.cells ? src?.name ?? '' : t('(missing sheet)'))
+  if (o.cells) {
+    const c = o.cells, said = el('div', 'dp-note'), ref = kit.text(c.ref, (v) => { const why = c.setRef(v); if (why) { ref.value = c.ref; said.textContent = why } }), head = kit.check(c.head, (v) => c.setHead(v))
+    ref.disabled = head.disabled = ro
+    said.setAttribute('role', 'status')
+    kit.row(host, t('Cells'), ref)
+    kit.row(host, t('The first row holds the column names'), head)
+    host.append(said)
+  }
   if (!src) {
-    kit.note(host, t('The sheet this pivot summarised is not in the workbook any more.'))
+    kit.note(host, o.cells ? t('The cells this pivot summarised are not there any more.') : t('The sheet this pivot summarised is not in the workbook any more.'))
     return
   }
 
@@ -332,7 +514,7 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     box.disabled = ro
     box.addEventListener('change', () => commit(toggleField(spec, c.id, c)))
     const name = el('span', 'dpf-field-name', c.name)
-    const kind = el('span', 'dpf-field-type', t(TYPE_LABEL[c.type]))
+    const kind = el('span', 'dpf-field-type', t(typeLabel({ type: c.type })))
     item.append(box, name, kind)
     if (used.length) {
       item.title = used.map(areaLabel).join(' · ')
@@ -419,6 +601,8 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     }
     c.append(el('span', 'dpf-chip-name', nameOf(col)))
     if (missing) c.title = t('This column is not in {sheet} any more.', { sheet: src!.name })
+    const more = area === 'values' ? showAsControls(index)
+      : area === 'rows' || area === 'cols' ? fieldControls(area, col) : null
     if (area === 'filters') {
       const f = (spec.filters ?? [])[index]
       const btn = el('button', 'dpf-filter-btn', filterSummary(f, col))
@@ -434,6 +618,16 @@ export function buildPivotFields(o: PivotFieldsHost): void {
       })
       c.append(btn)
     }
+    if (!ro && area === 'values') {
+      // Excel's "drag it into Values again": the same value, beside itself,
+      // so one can be plain and the other a % of the total.
+      const d = el('button', 'dpf-dup', '⧉')
+      d.type = 'button'
+      d.title = t('Show {name} again, with another calculation', { name: nameOf(col) })
+      d.setAttribute('aria-label', d.title)
+      d.addEventListener('click', () => commit(duplicateValue(spec, index)))
+      c.append(d)
+    }
     if (!ro) {
       const x = el('button', 'dpf-x', '✕')
       x.type = 'button'
@@ -443,7 +637,148 @@ export function buildPivotFields(o: PivotFieldsHost): void {
       c.append(x)
     }
     if (area === 'filters' && openLists.has(col)) c.append(checklist(col, (spec.filters ?? [])[index]))
+    if (more) c.append(more)
     return c
+  }
+
+  /** The value's "Show Values As", and its base field when the mode walks one. */
+  function showAsControls(index: number): HTMLElement {
+    const box = el('div', 'dpf-opts')
+    const v: PivotValue = spec.values[index]
+    const sa = v.showAs && typeof v.showAs === 'object' ? v.showAs : undefined
+    const known = !sa || (SHOW_AS as string[]).includes(sa.mode)
+    const modes: Array<ShowAs | ''> = ['', ...SHOW_AS]
+    const cur = sa ? String(sa.mode) : ''
+    const sel = kit.select(
+      known ? modes.map((m) => [m, showAsLabel(m)] as const) : [[cur, cur] as const],
+      cur,
+      (m) => commit(setShowAs(spec, index, m === '' ? null : m as ShowAs,
+        sa && typeof sa.base === 'string'
+          ? { col: sa.base, ...(sa.baseLevel ? { level: sa.baseLevel } : {}) }
+          : defaultBase())))
+    sel.className = 'dpf-showas'
+    sel.disabled = ro || !known
+    sel.title = t('Show values as')
+    sel.setAttribute('aria-label', sel.title)
+    box.append(sel)
+    if (sa && known && SHOW_AS_NEEDS_BASE.has(sa.mode)) {
+      const opts = baseOptions()
+      const want = sa.base ? `${sa.base}${SEP}${sa.baseLevel ?? ''}` : ''
+      const value = opts.find(([k]) => k === want)?.[0]
+        ?? opts.find(([k]) => sa.base !== undefined && k.startsWith(`${sa.base}${SEP}`))?.[0]
+        ?? opts[opts.length - 1]?.[0] ?? ''
+      const bsel = kit.select(opts, value, (k) => {
+        const [bcol, lv] = k.split(SEP)
+        commit(setShowAs(spec, index, sa.mode, { col: bcol, ...(lv ? { level: lv as DateLevel } : {}) }))
+      })
+      bsel.className = 'dpf-base'
+      bsel.disabled = ro
+      bsel.title = t('Base field')
+      bsel.setAttribute('aria-label', bsel.title)
+      box.append(bsel)
+    }
+    return box
+  }
+
+  /** Every row and column level, a date-grouped field once per level. */
+  function baseOptions(): Array<readonly [string, string]> {
+    const out: Array<readonly [string, string]> = []
+    for (const id of [...spec.rows, ...spec.cols]) {
+      const g = dateGroups(spec.fieldOpts?.[id]?.group)
+      if (!g.length) out.push([`${id}${SEP}`, nameOf(id)])
+      else for (const lv of g) out.push([`${id}${SEP}${lv}`, `${nameOf(id)} (${levelLabel(lv)})`])
+    }
+    return out
+  }
+
+  /** The innermost row level (else column level) — the engine's own default,
+   *  written down so the file says which field it is. */
+  function defaultBase(): { col: string; level?: DateLevel } | undefined {
+    const opts = baseOptions()
+    const inner = spec.rows.length
+      ? opts.filter(([k]) => spec.rows.includes(k.split(SEP)[0])).pop()
+      : opts[opts.length - 1]
+    if (!inner) return undefined
+    const [bcol, lv] = inner[0].split(SEP)
+    return { col: bcol, ...(lv ? { level: lv as DateLevel } : {}) }
+  }
+
+  /** A date field's grouping; a row field's sort and Top N. */
+  function fieldControls(area: 'rows' | 'cols', col: string): HTMLElement | null {
+    const column = colOf(col)
+    const fo = spec.fieldOpts?.[col]
+    const groups = dateGroups(fo?.group)
+    const box = el('div', 'dpf-opts')
+    if (column?.type === 'date' || groups.length) {
+      const g = el('span', 'dpf-group')
+      g.title = t('Group dates by')
+      g.setAttribute('role', 'group')
+      g.setAttribute('aria-label', g.title)
+      for (const lv of DATE_LEVELS) {
+        const lab = el('label', 'dpf-group-lv')
+        const cb = document.createElement('input')
+        cb.type = 'checkbox'
+        cb.dataset.level = lv
+        cb.checked = groups.includes(lv)
+        cb.disabled = ro
+        cb.addEventListener('change', () => {
+          const next = cb.checked ? [...groups, lv] : groups.filter((x) => x !== lv)
+          commit(setDateGroup(spec, col, next))
+        })
+        lab.append(cb, el('span', '', levelLabel(lv)))
+        g.append(lab)
+      }
+      box.append(g)
+    }
+    // Sort and Top N are by a VALUE — they need one, and a date-grouped field
+    // is in time order, which is the order a reader of dates expects.
+    if (area === 'rows' && spec.values.length && !groups.length) {
+      // What the ENGINE applies, not merely what is stored: a reference naming
+      // a value that is not there (a peer's edit, a foreign file) is reported
+      // on the pivot and shown here as off, so re-picking it writes a fresh one.
+      const sortDir = fo?.sort?.dir === 'asc' || fo?.sort?.dir === 'desc' ? fo.sort.dir : ''
+      const sortVi = sortDir ? resolveValueRef(spec.values, fo?.sort?.by) : -1
+      const topN = Number(fo?.top?.n)
+      const topVi = fo?.top && Number.isFinite(topN) && topN >= 1 ? resolveValueRef(spec.values, fo.top.by) : -1
+      const cur = sortVi >= 0 ? sortVi : topVi >= 0 ? topVi : 0
+      const by: PivotValueRef = valueRef(spec.values[cur])
+      const dir = sortVi >= 0 ? sortDir : ''
+      const sort = kit.select([
+        ['', t('Data order')], ['desc', t('Largest first')], ['asc', t('Smallest first')],
+      ], dir, (d) => commit(setFieldSort(spec, col, d ? { dir: d as 'asc' | 'desc', by } : null)))
+      sort.className = 'dpf-sort'
+      sort.disabled = ro
+      sort.title = t('Sort {name} by value', { name: nameOf(col) })
+      sort.setAttribute('aria-label', sort.title)
+      box.append(sort)
+      const n = topVi >= 0 ? topN : NaN
+      const top = document.createElement('input')
+      top.type = 'number'
+      top.min = '1'
+      top.step = '1'
+      top.className = 'dpf-top'
+      top.placeholder = t('Top N')
+      top.value = Number.isFinite(n) && n > 0 ? String(n) : ''
+      top.disabled = ro
+      top.title = t('Show only the top N items of {name}', { name: nameOf(col) })
+      top.setAttribute('aria-label', top.title)
+      top.addEventListener('change', () => {
+        const k = Number(top.value)
+        commit(setFieldTop(spec, col, top.value.trim() && k >= 1 ? { n: k, by } : null))
+      })
+      box.append(top)
+      // Which value they rank by, once there is more than one to choose from.
+      if ((sortVi >= 0 || topVi >= 0) && spec.values.length > 1) {
+        const bsel = kit.select(spec.values.map((v, i) => [String(i), valueName(v, nameOf)] as const), String(cur),
+          (i) => { const v = spec.values[Number(i)]; if (v) commit(setFieldBy(spec, col, valueRef(v))) })
+        bsel.className = 'dpf-by'
+        bsel.disabled = ro
+        bsel.title = t('Sort and Top N by')
+        bsel.setAttribute('aria-label', bsel.title)
+        box.append(bsel)
+      }
+    }
+    return box.childElementCount ? box : null
   }
 
   function adder(area: Area): HTMLElement {
@@ -469,7 +804,7 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     if (!p) return t('All')
     if (p.op === 'isOneOf') {
       const vals = p.values ?? (p.set ? [...p.set] : [])
-      if (vals.length === 1) return vals[0] === null ? t('(Blanks)') : listLabel(vals[0], colOf(col))
+      if (vals.length === 1) return vals[0] === null ? t('(Blanks)') : saysOf(vals[0], colOf(col))
       return t('{n} selected', { n: vals.length })
     }
     return t('Custom')
@@ -481,21 +816,21 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     const n = src!.rids.reduce((a, [, k]) => a + k, 0)
     const comp = o.computed?.get(col)
     const get = (_c: string, r: number): unknown => (comp ? comp[r] : readCell(src!.data[col], r))
-    const all = distinctValues(get, col, n, FILTER_CAP)
+    const all = distinctValues(get, col, n, FILTER_CAP, o.lost ? { key: keyOf } : {})
     const p = f?.pred as { op?: string; values?: unknown[] } | undefined
     const ticked = new Set<string>(p?.op === 'isOneOf' && Array.isArray(p.values)
-      ? p.values.map(matchKey)
-      : all.values.map(matchKey))
+      ? p.values.map(keyOf)
+      : all.values.map(keyOf))
     const allBox = document.createElement('input')
     allBox.type = 'checkbox'
-    allBox.checked = all.values.every((v) => ticked.has(matchKey(v)))
+    allBox.checked = all.values.every((v) => ticked.has(keyOf(v)))
     allBox.disabled = ro
     const allRow = el('label', 'dpf-check-item dpf-check-all')
     allRow.append(allBox, el('span', '', t('(Select all)')))
     allBox.addEventListener('change', () => commit(setFilterValues(spec, col, allBox.checked ? null : [])))
     box.append(allRow)
     for (const v of all.values) {
-      const k = matchKey(v)
+      const k = keyOf(v)
       const row = el('label', 'dpf-check-item')
       const cb = document.createElement('input')
       cb.type = 'checkbox'
@@ -504,13 +839,14 @@ export function buildPivotFields(o: PivotFieldsHost): void {
       cb.dataset.k = k
       cb.addEventListener('change', () => {
         if (cb.checked) ticked.add(k); else ticked.delete(k)
-        const keep = all.values.filter((x) => ticked.has(matchKey(x)))
+        // (an error by what it says: in a file it is no error any more)
+        const keep = all.values.filter((x) => ticked.has(keyOf(x))).map((x) => (isErr(x) ? String(x) : x))
         // EVERYTHING TICKED IS "(All)", spelled by the absent predicate — not a
         // list of today's values, which would silently exclude every value a
         // later edit adds to the column.
         commit(setFilterValues(spec, col, keep.length === all.values.length && !all.truncated ? null : keep))
       })
-      row.append(cb, el('span', '', k === BLANK_KEY ? t('(Blanks)') : listLabel(v, column)))
+      row.append(cb, el('span', '', v === null || k === BLANK_KEY ? t('(Blanks)') : o.lost && typeof v === 'string' && all.values.some((x) => typeof x === 'number' && saysOf(x, column) === v) ? `'${v}` : saysOf(v, column)))
       box.append(row)
     }
     if (all.truncated) {

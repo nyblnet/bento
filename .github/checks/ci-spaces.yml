@@ -280,6 +280,74 @@ jobs:
         # what exists only where two features meet: a copied page card or block
         # link pasted once and as what it was, one .zip drop, one duplicate.
         run: node scripts/test-spaces-together-browser.mjs
+      - name: A damaged value costs that value (spaces, node)
+        # What is left out when a file is read, that it is named, and that a
+        # sound file is read as it is.
+        run: node scripts/test-spaces-sound.ts
+      - name: A space is only written to its own file, in Chromium
+        # Real file handles (the origin-private file system), read back from
+        # disk: a template opened from the launch queue, through a host, by a
+        # double click or behind a password is a new space and is never
+        # written over; a second space or a template dropped with, without and
+        # with refused leave to write, a duplicate, a copy, a restored version;
+        # and ⌘S while each kind of field is typed in. A damaged value is left
+        # out and named, and saving asks before it writes over the file.
+        run: node scripts/test-spaces-own-file-browser.mjs
+      - name: How long a notice about reset access can be read (spaces)
+        # The real relay in this process, somebody else in the session: text
+        # and opacity sampled every 25 ms.
+        run: node scripts/test-spaces-notice-browser.mjs
+      - name: Several people in one space at random (spaces, node)
+        # Spaces' own Store and session over the real relay code, in one
+        # process: typing, blocks and pages, undo, lines dropped, somebody
+        # away and working on, a file closed and opened. Every letter is a
+        # character of its own, so a row says whose is gone.
+        run: node --no-warnings scripts/test-spaces-live-random.ts --batched
+      - name: What somebody typed stands (spaces, node, one order)
+        # Two people apart: one types a word, the other does something to the same
+        # place without having seen it, and they meet. The cases known to lose
+        # the word are named in the rig; any other loss is red.
+        run: node --no-warnings scripts/test-spaces-typed-stands.ts --few
+      - name: What somebody typed stands (spaces, node, all eight orders)
+        run: node --no-warnings scripts/test-spaces-typed-stands.ts
+      - name: What somebody wrote stands, or they are told (spaces, node, short)
+        # Two to four people at random in tables, properties, titles, remarks
+        # and names, away and back, files closed and opened. A record outside
+        # the app says of each word who wrote it and who took it out.
+        run: node --no-warnings scripts/test-ownwords.ts --lives 120
+      - name: What somebody wrote stands, or they are told (spaces, node, long)
+        run: node --no-warnings scripts/test-ownwords.ts --lives 4000 --from 1000
+      - name: The note of what a person wrote stays in their own file (spaces, node)
+        # A row for each way a document leaves; its size; a large table; and the
+        # ways a file comes back.
+        run: node --no-warnings scripts/test-ownwords-file.ts
+      - name: Which words somebody may not have seen (spaces, node)
+        # What a file remembers of its writers: how much, for how long, and
+        # that anything else in its place is dropped.
+        run: node scripts/test-spaces-lostwords.ts
+      - name: Words in a line somebody else deleted unseen (spaces, Chromium)
+        # Two browsers over the real relay code, one offline: a line deleted or
+        # joined to the one above after the writer went on, several lines and
+        # a table, undo, a file closed and opened before the connection is
+        # back. The writer is shown the words and puts them back.
+        run: node scripts/test-spaces-lost-words-browser.mjs
+      - name: What somebody typed stands, or they are told (spaces, Chromium)
+        # The same by hand in the built shell, on clocks eleven minutes on, with
+        # every sentence the app shows. The silent cases are named in the rig.
+        run: node scripts/test-spaces-typed-stands-browser.mjs
+      - name: Two people at random with real keys, one offline now and then (spaces, Chromium)
+        # The built shell in two browsers over the real relay code: typing, ⏎,
+        # ⌫, ⌘Z; the same on both sides and on the screen, no letter lost.
+        run: node scripts/test-spaces-live-random-browser.mjs
+      - name: Values of a space are shown as text, in Chromium
+        # A space with every field of the format, other values in all places,
+        # every view gone through: no element or handler of the document's,
+        # nothing runs, nothing is asked for, the files it writes the same.
+        run: node scripts/test-spaces-values-browser.mjs
+      - name: Values from a colleague and from imports are shown as text (spaces, Chromium)
+        # The same look after a colleague's edit and after Markdown, .csv, a
+        # Notion export, .docx, a web page and another space are dropped in.
+        run: node --no-warnings scripts/test-spaces-values-from-browser.mjs
       - name: Spaces right-click menus in Chromium
         # Trusted input on the built shell: a block's menu opens at the
         # pointer (getBoundingClientRect), Duplicate and Colour are one ⌘Z,

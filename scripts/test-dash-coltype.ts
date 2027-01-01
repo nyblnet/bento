@@ -120,7 +120,7 @@ console.log('\n3 · what will not convert is refused, and nothing changes')
   try { st.commit({ op: 'setColumn', sheet: 's1', col: 'amt', patch: { type: 'number' } }) }
   catch (e) { why = e instanceof Error ? e.message : String(e) }
   const sh = st.doc.sheets[0] as any
-  ok(/cannot be read as number/.test(why), 'the commit is refused, with a reason')
+  ok(/cannot be read as Number/.test(why), 'the commit is refused, with a reason')
   ok(why.includes('n/a'), 'naming a value that would not convert, so the reader can go and look at it')
   ok(sh.columns[0].type === 'text', 'the declared type is unchanged')
   ok(sh.data.amt.v.join('|') === '1200.50|n/a|6108.35',
@@ -132,13 +132,14 @@ console.log('\n4 · the validator catches a document that already arrived broken
   // store.ts can only stop this being CREATED. A file saved by the buggy build
   // has it on disk, and PLATFORM §7 makes hand-edited JSON a first-class way in.
   const f = (d: any) => validateDoc(d).findings.filter((x: any) => x.code === 'type-storage-mismatch')
-  ok(f(mk(['1', '2'], 'number')).length === 1, 'a number column holding strings is reported')
-  ok(/SUM 0/.test(f(mk(['1'], 'number'))[0].message),
+  ok(f(mk(['007', '0010'], 'number')).length === 1, 'a number column holding strings is reported')
+  ok(f(mk(['1', '2'], 'number')).length === 0, 'and one whose numbers are written as text is none by then: they are numbers when the file is opened (test-dash-number-texts.ts)')
+  ok(/SUM 0/.test(f(mk(['007'], 'number'))[0].message),
     'and the message names the symptom the reader actually saw, not just the shape')
   ok(f(mk([1, 2, 3], 'number')).length === 0, 'a number column holding numbers is silent')
   ok(f(mk([1, null, 3], 'number')).length === 0, 'and a blank is not a violation — null is a legitimate empty cell')
   ok(f(mk(['a', 'b'], 'text')).length === 0, 'a text column holding text is silent')
-  ok(f(mk(['1', '2'], 'money')).length === 1, 'money is checked too — it is a number with a format')
+  ok(f(mk(['007', '0010'], 'money')).length === 1, 'money is checked too — it is a number with a format')
 }
 
 console.log('\n5 · a refusal is REPORTED, and both call sites report it')
@@ -161,7 +162,7 @@ console.log('\n5 · a refusal is REPORTED, and both call sites report it')
   const heard: string[] = []
   ok(setColumnType(bad, 's1', 'amt', 'number', (m: string) => heard.push(m)) === false,
     'a refusal returns false, so the caller can put its control back')
-  ok(heard.length === 1 && /cannot be read as number/.test(heard[0]),
+  ok(heard.length === 1 && /cannot be read as Number/.test(heard[0]),
     'and REPORTS the reason rather than throwing past the UI into the console')
   ok((bad.doc.sheets[0] as any).columns[0].type === 'text', 'with the column still untouched')
 
@@ -177,6 +178,27 @@ console.log('\n5 · a refusal is REPORTED, and both call sites report it')
   }
   ok(src('panels.ts').includes('render(true)'),
     'and the panel rebuilds on refusal, so the dropdown cannot keep showing a type the column does not have')
+}
+
+console.log('\n6 · what each type keeps comes back from its own text, by the one function that both a change of type and sync use')
+{
+  const { readBack } = await import('../dash/src/import.ts') as any, { setColumnType } = await import('../dash/src/store.ts')
+  const kept: Record<string, unknown[]> = { number: [0, -7, 1.234, 1e-7, 1e21, 1234567.89], money: [9.99, -5], percent: [0.12, 1], bool: [true, false], date: ['2024-03-01', '2024-03-01 14:00'], text: ['007', '1,200.5', 'yes'], enum: ['1', 'true'] }
+  for (const [type, l] of Object.entries(kept)) ok(l.every((v) => readBack(readBack(v, 'text'), type) === v), `${type}: made text and back, each value is what it was`)
+  const says: Array<[string, string, unknown]> = [['1,200.5', 'number', 1200.5], ['$7.50', 'money', 7.5], ['12.5%', 'percent', 0.125], ['no', 'bool', false], ['✓', 'bool', true], ['31/1/2024', 'date', '2024-01-31']]
+  ok(says.every(([v, type, is]) => readBack(v, type) === is), 'what somebody types while the column is text is read')
+  ok([['1,234', 'number'], ['1/2/2024', 'date'], ['maybe', 'bool'], ['abc', 'number']].every(([v, type]) => readBack(v, type) === v), 'and what cannot be read, or could be two things, stays the text it is')
+  const s = new Store(mk(['0.0000001', '5'])); (s.doc.sheets[0] as any).data.amt = { enc: 'raw', v: ['1e-7', '5'] }
+  ok(setColumnType(s, 's1', 'amt', 'number', () => {}) && JSON.stringify((s.doc.sheets[0] as any).data.amt.v) === '[1e-7,5]', 'a change of type reads 1e-7 as well')
+  const c = new Store(mk(['✓', '✗']))
+  const heard: string[] = [], day = new Store(mk(['2024-03-01 14:00', '2024-03-02', '2024-03-03T00:00:00', '2024-03-04 09:30']))
+  ok(setColumnType(day, 's1', 'amt', 'date', (m: string) => heard.push(m)) && heard.length === 1 && /left out: 2\./.test(heard[0]), `times of day that a date column does not keep are counted, midnight not: ${heard}`)
+  const imp = await import('../dash/src/import.ts') as any
+  const got = imp.importDelimited?.('Day,N\n2024-03-01 14:00,1\n2024-03-02 08:15,2\n', 'x')
+  ok(!!got?.findings.some((f: any) => f.code === 'time-cut' && /left out: 2\./.test(f.message)), 'and an import lists them')
+  const { mistypedWhy } = await import('../dash/src/grid.ts') as any, why = (v: any, more: any = {}): string | null => mistypedWhy({ id: 'a', name: 'A', type: 'money', ...more }, v)
+  ok(/^Not a number/.test(why('abc') ?? '') && /^Text here, so a sum/.test(why('2') ?? '') && !why(2) && !why('') && !why(null) && !why('2', { type: 'text' }) && !why('2', { kind: 'link' }), 'a text in a column of money is marked, also one that looks like a number: a sum leaves it out')
+  ok(setColumnType(c, 's1', 'amt', 'bool', () => {}) && JSON.stringify((c.doc.sheets[0] as any).data.amt.v) === '[true,false]', '✓ is a yes')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

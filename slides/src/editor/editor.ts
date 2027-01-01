@@ -10,7 +10,7 @@ import {
   BACKDROP_LAYOUT_ID, applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
   instantiateLayout, isLightBg, layoutElementIds, newDocId, parseDoc, readableInk, syncLinkedChart, uid,
   paginates,
-  type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
+  type BentoDoc, type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
 import { THEME_CHOICES, onThemeChange, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
 import { isEqual, renderTopbarBrand, resolveBrand, type Brand } from './brand'
 import type { InPlaceOutcome } from '../update'
@@ -47,10 +47,12 @@ import { canSuggest } from '../suggest'
 // in this file writes a real file for a person, so all of them must inherit an
 // active password. serializeAuto is the only encryption-aware serializer.
 import { adoptFileHandle, canWriteInPlace, currentFileName, decryptEnvelope, embeddedDocBlock, fileBase, fileChangedOnDisk, hasFileHandle, hostCan, isBodySealed, isEncryptionActive, keepMineOverDisk, onFileChangedOnDisk, openedFileName, parseEnvelope, readDiskVersion, saveFile, serializeAuto, setEncryptionPassword, suggestedFileName, writeUpdatedFile, writeUpdatedFileAs, type EncEnvelope } from '../save'
-import { createSaveQueue, saveRevision } from '../saving'
+import { afterPendingWrites, createSaveQueue, saveRevision } from '../saving'
+import { startLine } from './startline'
 import type { SaveQueue } from '../../../kernel/src/savequeue.ts'
 import { noteSavedFromWeb } from './returngate'
-import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, listVersions, onRecoveryOff, pruneOld, putRecovery, recoveryLooksOlder, type Snapshot } from '../autosave'
+import { stackBars } from '../../../kernel/src/ui/stackbars'
+import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, listVersions, noticeRecovery, onLateRecovery, onRecoveryOff, pruneOld, putRecovery, recoveryLooksOlder, type Snapshot } from '../autosave'
 import { freshGroups, insertElements, insertSlides, parseClip, serializeElements, serializeSlides } from './clipboard'
 import { estimatedFrames, fencedElements, splitFences } from './codefence'
 import { keepSpaces } from './markdown'
@@ -94,7 +96,8 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
-import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
+import { ID_RESEND_WINDOW_MS } from '../../../kernel/src/sync/idproof.ts'
+import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, type OwnIdentity } from './vouch'
 import { SlideSorter, type SorterHost } from './sorter'
 import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
 import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'
@@ -235,6 +238,14 @@ export class Editor {
   private fileChip?: HTMLElement
   /** Name of a deck opened by DROP when no writable handle came with it. */
   private openedAs?: string
+  /** the line under the untouched example (startline.ts); null: not up any more */
+  private start: HTMLElement | null = null
+  /** This deck has no file of its own yet: a new deck made from a template or a
+   *  duplicate, or a dropped file that may not be written. Whatever file the
+   *  window or a host offers for it is another document's, so no save may take
+   *  it: ⌘S asks (writeDeck), and that answer ends this state. `name` is the
+   *  name to propose, else the title's, but never `not`. */
+  private fileless?: { name?: string; not?: string | null }
   private thumbTimer = 0
   /** The slide the list last scrolled into view (highlightSidebar). */
   private thumbRevealed = -1
@@ -254,7 +265,15 @@ export class Editor {
   constructor(
     private root: HTMLElement,
     private store: Store,
+    fromTemplate = false,
+    /** the example this app makes for a file without a deck, still untouched */
+    private example = false,
   ) {
+    if (fromTemplate) this.fileless = { not: openedFileName() }
+    if (example) {
+      this.start = startLine(() => this.startEmpty(), () => this.closeStart())
+      for (const e of ['doc', 'dirty'] as const) store.on(e, () => this.exampleGone())
+    }
     this.build()
     this.wireKeyboard()
     // a slide-list change makes the sidebar selection's indices stale: drop it
@@ -428,13 +447,26 @@ export class Editor {
     })
   }
 
+  /**
+   * The identity this copy carries now, for this person's own row: read from the session, which renews it after
+   * "Confirm it's you" and drops it when consent is withdrawn. What counts is the possession proof its beats carry, as
+   * the others judge it: for this proof, and not older than they accept. `idRetryAt` only tells "refused" from "not
+   * asked yet". (The session has no door for this yet; reading is all that is done here.)
+   */
+  private ownIdentity(): OwnIdentity | null {
+    const s = this.session, me = s?.['idSelf'], ik = s?.['idIk']
+    if (!me) return null
+    const proven = !!ik && ik.hash === me.hash && Date.now() - ik.t <= ID_RESEND_WINDOW_MS
+    return { pub: me.pub, proof: me.proof, beats: proven ? 'proven' : ik || s!['idRetryAt'] ? 'lapsed' : 'waiting' }
+  }
+
   private wireOnlineStatus() {
     this.useIdentityHere()
     const tr = onlineTransport()
     if (tr) tr.onStatus = () => this.wireOnlineStatus()
     if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
-      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session')
+      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Share — invite people to edit, send view-only copies, see who’s here')
       if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       return
     }
@@ -686,7 +718,7 @@ export class Editor {
     this.closeOnOutsidePress(moreD)
     const slidesB = btn(ICONS.panelLeft, t('Slides'), () => this.togglePanel('left'), t('Slides — show or hide the slide list'))
     slidesB.classList.add('ed-phone-only')
-    const formatB = btn(ICONS.panelRight, t('Format'), () => this.togglePanel('right'), t('Show or hide the Format, Animate and Interact panel (])'))
+    const formatB = btn(ICONS.panelRight, t('Format'), () => { moreD.classList.remove('open'); this.togglePanel('right') }, t('Show or hide the Format, Animate and Interact panel (])'))
     formatB.classList.add('ed-phone-only')
     const phoneTools = div('ed-phone-tools')
     phoneTools.append(slidesB, insertD, history)
@@ -696,7 +728,8 @@ export class Editor {
     this.phoneChrome = {
       insertD, insertMenu, moreD, moreMenu, slidesB, formatB, insert, actions, history,
       // order matters: this is the order they appear in the ⋯ menu
-      demote: [redoB, commentB, shareD, keysB, helpD, prefsB, pdfB],
+      // (the panel's button too: with it in the bar a phone had no room for the title)
+      demote: [redoB, commentB, formatB, shareD, keysB, helpD, prefsB, pdfB],
       // filled in once the bar is fully assembled (formatB lands last)
       authored: new Map(), homeOf: new Map(),
     }
@@ -793,6 +826,7 @@ export class Editor {
     main.append(this.sidebar, this.makeResizer('left'), centre, this.makeResizer('right'), this.props)
 
     this.root.append(bar, main)
+    if (this.start) this.root.append(this.start)
     requestAnimationFrame(() => this.holdPanelMins())
     // the whole page, not just the editor root: menus, the ⌘K palette and
     // dialogs are appended to <body>, and their titles were native tooltips
@@ -1134,6 +1168,7 @@ export class Editor {
     // Phones fold unconditionally. The 700px media query is also what turns
     // the panels into overlay drawers, and the folded bar belongs with it.
     if (window.innerWidth <= 700) {
+      bar.classList.remove('ed-bar-words')
       bar.classList.add(...tiers)
       this.applyPhoneChrome(true)
       this.barMO?.takeRecords()
@@ -1169,7 +1204,7 @@ export class Editor {
     // step down while the title is squeezed badly, not only on true overflow.
     const title = bar.querySelector<HTMLElement>('.ed-title')
     const cramped = () => overflow() || (!!title && title.getBoundingClientRect().width < 120)
-    bar.classList.remove(...tiers)
+    bar.classList.remove(...tiers, 'ed-bar-words')
     this.applyPhoneChrome(false)
     if (cramped()) bar.classList.add('ed-bar-compact')
     if (cramped()) bar.classList.add('ed-bar-tight')
@@ -1177,6 +1212,11 @@ export class Editor {
       bar.classList.add('ed-bar-fold')
       this.applyPhoneChrome(true)
     }
+    // Share and Save keep their WORDS for as long as there is room for them and
+    // the title: they are the two that a new user looks for by name. Tried last,
+    // so nothing else gives way for them.
+    bar.classList.add('ed-bar-words')
+    if (cramped()) bar.classList.remove('ed-bar-words')
     // the class flips and reparenting above queued mutation records of their
     // own; drop them, or the observer re-runs this forever
     this.barMO?.takeRecords()
@@ -1288,7 +1328,7 @@ export class Editor {
     item(ICONS.copy, t('Save a copy…'),
       t('A backup of this deck for yourself — same deck, same live session.'),
       () => void this.save(true))
-    item(ICONS.plus, t('Duplicate as new deck…'),
+    item(ICONS.plus, t('Save as new deck…'),
       t('A separate deck for you — same content, new identity; it never syncs with this one.'),
       () => this.saveAsNewDeck())
     if (isEncryptionActive()) {
@@ -1304,7 +1344,7 @@ export class Editor {
           void this.save(false)
         })
     } else {
-      item(ICONS.lock, t('Save with password…'),
+      item(ICONS.lock, t('Set a password…'),
         t('Protect this file with a password: the document (collaboration keys included) is encrypted at rest with AES-256. The password cannot be recovered.'),
         () => void this.setFilePassword())
     }
@@ -1333,9 +1373,9 @@ export class Editor {
     cap(t('New'))
     // the dialog explains itself; a tooltip here would say the same twice
     if (!this.store.readOnly) item(ICONS.catalog, t('New from template…'), '', () => this.openTemplates(), 'new-from-template')
-    item(ICONS.template, t('Start from scratch…'),
-      t('Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.'),
-      () => this.startFromScratch(), 'start-scratch')
+    item(ICONS.blank, t('Start empty'),
+      t('Replace every slide with one blank slide. ⌘Z brings everything back.'),
+      () => this.startEmpty(), 'start-scratch')
     if (!this.store.readOnly) {
       item(ICONS.template, t('Slides from outline…'),
         t('Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.'),
@@ -1406,7 +1446,7 @@ export class Editor {
    * Put the save-as list at the bottom of ⋯ on a phone.
    *
    * The split button's caret is hidden there — it does not fit beside a 44px
-   * Save target — which left Save a copy, Duplicate as new deck, every password
+   * Save target — which left Save a copy, Save as new deck, every password
    * action, Version history and the whole JSON round-trip with NO route on a
    * phone at all. They are file operations, so ⋯ ("everything occasional") is
    * where they belong rather than a second nested dropdown, which on glass is
@@ -1440,20 +1480,33 @@ export class Editor {
    * the deck refuses to delete.
    *
    * CONTENT ONLY: docId, theme, size, layouts and the live session all stay.
-   * "Duplicate as new deck…" (above) is the action that changes IDENTITY, and
+   * "Save as new deck…" (above) is the action that changes IDENTITY, and
    * conflating the two here would be the surprising choice — under collab this
    * lands as an ordinary edit everyone sees, which is what "let's start over
    * on this deck" means. One commit, so ⌘Z brings the whole deck back.
    */
-  private startFromScratch() {
+  private startEmpty() {
+    if (this.store.readOnly) return
     const n = this.store.doc.slides.length
-    if (!window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
+    // no question while it is still our own example: nobody's work is in it
+    if (!this.example && !window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
     const blank = dressLayouts(this.store.doc, builtinLayouts(this.store.doc.size, paletteOf(this.store.doc))).find((l) => l.id === 'layout-blank')
     if (!blank) return
     this.canvas.commitTextEdit() // a live text edit would commit ONTO the new slide
+    const named = !this.example // the name of our example is nobody's
     this.store.commit(() => {
       this.store.doc.slides = [instantiateLayout(blank)]
+      if (!named) this.store.doc.title = t('Untitled')
     }, 'slides')
+  }
+
+  /** Changed, shared or saved: it is somebody's deck now. */
+  private exampleGone() { this.example = false; this.closeStart() }
+  private closeStart() {
+    const had = this.start?.contains(document.activeElement)
+    this.start?.remove()
+    this.start = null
+    if (had) this.canvas.focusSlide() // its button had the focus: on to where the work is
   }
 
   /** The theme gallery: restyle the whole deck, one click = one undo step. */
@@ -1726,7 +1779,7 @@ export class Editor {
       const dlg = document.createElement('dialog')
       dlg.className = 'ed-dialog ed-pwdialog'
       dlg.innerHTML =
-        `<h2>${t('Encrypt with password…').replace(/…$/, '')}</h2>` +
+        `<h2>${t('Set a password…').replace(/…$/, '')}</h2>` +
         `<p>${t('The password cannot be recovered — if it is lost, the file is lost.')}</p>` +
         `<label>${t('Password')}<input type="password" class="pw1" autocomplete="new-password"></label>` +
         `<label>${t('Confirm password')}<input type="password" class="pw2" autocomplete="new-password"></label>` +
@@ -1761,12 +1814,22 @@ export class Editor {
   }
 
   private async saveAsNewDeck() {
-    const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
-    clone.docId = newDocId()
-    clone.collab = await mintCollab() // switched off: a new deck is not shared until someone shares it
-    this.store.replaceDoc(clone)
+    const collab = await mintCollab() // switched off: a new deck is not shared until someone shares it
+    const not = currentFileName() ?? this.openedAs ?? openedFileName()
+    // copied when its turn comes: what is typed behind a slow write comes along
+    await this.takeOver(() => {
+      // The original's file stays as last saved. An edit its auto-save has not
+      // reached yet is offered back when the original is opened again.
+      const doc = this.store.doc
+      if (this.store.dirty && !isBodySealed()) void this.opening.then((seen) => seen && putRecovery(doc))
+      const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
+      clone.docId = newDocId()
+      clone.collab = collab
+      return clone
+    }, { fileless: { not } })
+    this.syncWindowTitle()
     this.toast(t('This is now a new deck — save it under a new name'))
-    void this.save(true)
+    void this.save(false)
   }
 
   private async saveAsTemplate() {
@@ -1799,7 +1862,7 @@ export class Editor {
     }, t('Share — invite people to edit, send view-only copies, see who’s here'))
     // stable hook for the status dot (grey dormant / amber connecting / green live)
     this.shareB.classList.add('ed-btn-share')
-    this.shareB.title = t('Not sharing yet — click to start a live session')
+    this.shareB.title = t('Share — invite people to edit, send view-only copies, see who’s here')
     const panel = div('ed-menu ed-share-pop')
     wrap.append(this.shareB, panel)
     document.addEventListener('pointerdown', (ev) => {
@@ -1864,9 +1927,14 @@ export class Editor {
     // short, readable key fingerprint — the same rendering everywhere, so two
     // people can compare codes over a call to verify an identity out-of-band
     const fp = (pub?: string) => pub ? pub.slice(0, 4) + '·' + pub.slice(4, 8) + '·' + pub.slice(8, 12) : ''
+    // bento/id (vouch.ts): null unless the host has an agent and bento-people-vouch is not 'off'
+    const vouchAgent = vouchPeopleAgent()
+    const identityHere = this.identityOwn === this.store.doc.docId
+    if (vouchAgent && this.session) vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor), identityHere)
     // YOUR identity on this device: which key this copy signs with + its role.
     // Per-device by design — the same person on another machine is a separate
     // key (and roster entry) the owner can admit or remove independently.
+    let ownRow: { who: HTMLElement; name: string } | null = null
     if (cme) {
       let myPub: string | undefined
       let myRole: 'owner' | 'editor' | 'viewer' | undefined
@@ -1893,13 +1961,9 @@ export class Editor {
           ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fp(myPub) })
           : t('View-only copy — it holds no signing key.')
         me.append(who, where)
+        ownRow = { who, name: myName }
         panel.appendChild(me)
       }
-    }
-    // bento/id (vouch.ts): null unless the host has an agent and bento-people-vouch is not 'off'
-    const vouchAgent = vouchPeopleAgent()
-    if (vouchAgent && this.session && peers.length) {
-      vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor), this.identityOwn === this.store.doc.docId)
     }
     if (peers.length) {
       const list = div('ed-share-peers')
@@ -1965,6 +2029,10 @@ export class Editor {
       }
       panel.appendChild(list)
     }
+    // what the others see of this person, once they chose to use their bento/id here
+    if (ownRow && vouchAgent && this.session && identityHere) {
+      decorateSelf(ownRow.who, ownRow.name, () => this.ownIdentity(), { t, locale: locale() })
+    }
 
     if (offlineEnabled()) {
       note(t('Offline mode is on — nothing leaves this computer.'))
@@ -2000,7 +2068,10 @@ export class Editor {
       status.classList.toggle('ok', tr!.status === 'open')
     } else {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
-      if (neverShared(this.store)) note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+      if (neverShared(this.store)) {
+        note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
+        note(t('Nothing leaves this file until you share it.'))
+      }
     }
 
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and
@@ -3634,12 +3705,15 @@ export class Editor {
 
   private wireAutosave() {
     if (this.store.doc.readonly) return // player file — nothing to autosave
+    stackBars('.ed-recover')
     void pruneOld()
-    void this.checkRecovery()
+    this.opening = this.checkRecovery().catch(() => true)
     this.noticeIfCannotWriteInPlace()
     this.noticeIfJustUpdated()
     this.store.on('doc', () => this.scheduleAutosave())
     onRecoveryOff((docId) => this.noticeRecoveryOff(docId))
+    noticeRecovery({ docId: () => this.store.doc.docId, show: (kind) => { this.noCopy = kind }, hide: () => { this.noCopy = null; this.noCopyBar?.bar.remove(); this.noCopyBar = null } })
+    onLateRecovery((snap, opened) => snap.docId === this.store.doc.docId && this.checkRecovery(snap, opened as BentoDoc))
     onFileChangedOnDisk(({ name }) => this.showDiskChangedBanner(name))
   }
 
@@ -3656,31 +3730,67 @@ export class Editor {
   private noticeRecoveryOff(docId: string) {
     if (docId !== this.store.doc.docId || isBodySealed() || this.recoveryOffSaid.has(docId)) return
     this.recoveryOffSaid.add(docId)
+    this.forgetBackup()
+    this.flashSaved(t('Crash recovery is off for this deck — it’s too large to keep a backup copy. Save often.'), 8000)
+  }
+
+  /** The dot's tooltip no longer says that the work is kept in this browser. */
+  private forgetBackup() {
     this.lastBackupAt = 0
     this.dirtyDot.title = canWriteInPlace()
       ? t('Unsaved changes — ⌘S saves this file in place')
       : t('Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)')
-    this.flashSaved(t('Crash recovery is off for this deck — it’s too large to keep a backup copy. Save often.'), 8000)
   }
 
   private scheduleAutosave() {
     if (this.store.doc.readonly) return
     clearTimeout(this.autosaveTimer)
-    this.autosaveTimer = window.setTimeout(() => { void this.runAutosave() }, 2500)
+    this.autosaveTimer = window.setTimeout(() => {
+      const deck = this.takeOvers
+      void this.runAutosave().finally(() => { if (deck === this.takeOvers) this.sayNoCopy() })
+    }, 2500)
+  }
+
+  /** This browser has no room for a recovery copy of the deck (kernel noticeRecovery). Said once
+   *  the file was written, or was not: that decides the words. It goes when a copy is kept. */
+  private noCopy: 'too-large' | 'no-room' | null = null
+  private noCopyBar: { bar: HTMLElement; msg: HTMLElement } | null = null
+  /** After every auto-save: whether the file has the changes can become true, or stop being so. */
+  private sayNoCopy() {
+    const kind = this.noCopy, saved = this.ownHandle() && !this.store.dirty
+    if (!kind || isBodySealed()) { this.noCopyBar?.bar.remove(); return }
+    if (!this.noCopyBar) {
+      this.forgetBackup()
+      const bar = div('ed-recover ed-no-copy'), msg = document.createElement('span'), ok = document.createElement('button')
+      bar.setAttribute('role', 'status')
+      ok.className = 'ed-btn'
+      ok.textContent = t('Got it')
+      ok.addEventListener('click', () => bar.remove())
+      bar.append(msg, ok)
+      document.querySelector('.ed-in-place')?.remove() // it says that the work is kept here (and comes again next time)
+      document.body.appendChild(bar)
+      this.noCopyBar = { bar, msg }
+    }
+    const text = kind === 'too-large'
+      ? saved ? t('This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.') : t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.')
+      : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')
+    if (this.noCopyBar.msg.textContent !== text) this.noCopyBar.msg.textContent = text // (a screen reader would say it again)
   }
 
   private async runAutosave() {
-    const doc = this.store.doc
+    const doc = this.store.doc, deck = this.takeOvers
     if (doc.readonly) return
     // Never write a sealed deck's plaintext to IndexedDB (sealed = a password
     // OR the identity seal); its file write-back below stays sealed via
     // serializeAuto.
     let snapshotted = false
     if (!isBodySealed()) {
+      if (!await this.opening) return
       // only true if it REALLY stored — see putRecovery; no IndexedDB (Safari
       // private browsing, some file:// contexts) must not read as "backed up"
       snapshotted = await putRecovery(doc)
       if (Date.now() - this.lastVersionAt > 120_000) { this.lastVersionAt = Date.now(); await addVersion(doc) }
+      if (deck !== this.takeOvers) return // another deck was opened meanwhile, which has its own auto-save
     }
     // Silent file write-back once we hold a writable handle (Chrome/Edge).
     // Through the save queue: it waits behind a ⌘S already writing, writes a
@@ -3692,7 +3802,7 @@ export class Editor {
     // and do not flash "Backed up" over a banner saying the file is not being
     // saved. The snapshot above is still the backstop.
     const refusedOnDisk = fileChangedOnDisk()
-    if (hasFileHandle()) {
+    if (this.ownHandle()) {
       if (refusedOnDisk) return
       const out = await saveRevision(this.store, this.saveQueue,
         async (snapshot) => { await writeUpdatedFile(await serializeAuto(snapshot)); return 'saved' as const },
@@ -3734,8 +3844,13 @@ export class Editor {
     this.dirtyDot.title = t('Unsaved changes — kept in this browser at {when} and offered back if you reopen. ⌘S downloads an updated copy.', { when })
   }
 
-  private async checkRecovery() {
-    const doc = this.store.doc
+  /** The copy from an earlier visit is being read. No new one of this deck is written before it is
+   *  offered; false if it never was, as another deck was opened meanwhile: then it stays. */
+  private opening: Promise<boolean> = Promise.resolve(true)
+
+  /** `late`: a copy that could not be read when the deck was opened, as `opened` */
+  private async checkRecovery(late?: Snapshot, opened?: BentoDoc): Promise<boolean> {
+    const doc = this.store.doc, deck = this.takeOvers
     // A sealed document never offers or keeps an unsealed snapshot: anything
     // stored for this docId came from an earlier session that was not sealed,
     // so it is deleted (this docId only), never shown. Boot has already set the
@@ -3743,16 +3858,19 @@ export class Editor {
     if (isBodySealed()) {
       await clearRecovery(doc.docId)
       await clearVersions(doc.docId)
-      return
+      return true
     }
-    const snap = await getRecovery(doc.docId)
-    if (!snap) return
+    const snap = late ?? await getRecovery(doc.docId, doc)
+    if (!snap) return true
+    if (deck !== this.takeOvers) return false // (reading it may take a while)
     // A snapshot is foreign input (restoregate.ts): offered only if it is a
     // document after the untrusted gate, compared as it WOULD be restored
-    const gated = gateRestored(snap.json, doc)
-    if (!gated) return
-    if (docContentKey(gated.doc) === docContentKey(doc)) return // the file already has these edits
-    this.showRecoveryBanner(snap)
+    const file = opened ?? doc
+    const gated = gateRestored(snap.json, file)
+    if (!gated) return true
+    if (docContentKey(gated.doc) === docContentKey(file)) return true // the file already has these edits
+    this.showRecoveryBanner(snap, file, !!late)
+    return true
   }
 
   /**
@@ -3828,7 +3946,8 @@ export class Editor {
     // is named by the file it came from — the URL is stale the moment a drop
     // replaces the document, and would otherwise label this deck with the name
     // of the file still sitting in the address bar.
-    const file = currentFileName() ?? this.openedAs ?? openedFileName()
+    const held = this.ownHandle()
+    const file = currentFileName() ?? this.openedAs ?? (this.fileless ? null : openedFileName())
     const named = file && fileBase(file) !== this.store.doc.title
     // Two segments, never three: a tab is narrow, and once a file name is
     // shown the app name is the least informative thing competing for it.
@@ -3853,9 +3972,58 @@ export class Editor {
     // asks first and only then owns a file.
     this.fileChip.title = !canWriteInPlace()
       ? t('⌘S saves a copy — this browser can’t rewrite the file in place')
-      : hasFileHandle()
+      : held
         ? t('⌘S rewrites this file in place')
         : t('⌘S asks where to save, then rewrites that file in place')
+  }
+
+  /** counts them, for work that waits and must not land in the next deck */
+  private takeOvers = 0
+
+  /**
+   * ANOTHER document takes this window: the one way in for it. (Content put into
+   * the SAME document, a restore or Replace from JSON, is store.replaceDoc.)
+   * Behind the writes already queued, and in one step, the held handle is set or
+   * CLEARED: it is the file of the deck that goes, and left in place it would
+   * have this one written over it.
+   */
+  private async takeOver(next: () => import('../model').BentoDoc, to: {
+    named?: string; handle?: Parameters<typeof adoptFileHandle>[0]; fileless?: Editor['fileless']
+  }) {
+    let same = false
+    await afterPendingWrites(this.saveQueue, () => {
+      const { docId } = this.store.doc
+      this.takeOvers++
+      this.canvas.commitTextEdit() // what is being typed belongs to the deck that goes
+      adoptFileHandle(to.handle ?? null)
+      this.openedAs = to.named
+      this.fileless = to.fileless
+      this.store.openDoc(next())
+      same = this.store.doc.docId === docId
+      this.opening = Promise.resolve(true)
+    })
+    // offers made for the deck that went (Restore, Version history, the file
+    // changed on disk) would put its content into this one
+    this.closeDiskBanner()
+    this.recoveryBar?.remove()
+    // nor is what was said about its recovery copy true of this one (another file of the SAME
+    // document has none either, which the kernel says once: the next auto-save finds the words)
+    if (!same) this.noCopy = null
+    this.noCopyBar?.bar.remove()
+    this.noCopyBar = null
+    this.forgetBackup()
+    document.querySelectorAll('.ed-about-overlay, .ed-disk-pw').forEach((el) => el.remove())
+  }
+
+  private asking = false
+
+  /** Is the open deck's OWN file held? A host hands over the file the window was
+   *  opened with whenever it is ready; for a deck without a file that one is let
+   *  go again (it is the template). */
+  private ownHandle(): boolean {
+    if (this.asking) return false // the first save has its answer, but not yet its file
+    if (this.fileless && hasFileHandle()) adoptFileHandle(null)
+    return hasFileHandle()
   }
 
   /**
@@ -3881,6 +4049,7 @@ export class Editor {
     if (!item || !/\.bento\.html$/i.test(named)) return false
     ev.preventDefault()
 
+    this.canvas.commitTextEdit() // what is being typed counts as unsaved
     if (this.store.dirty && !confirm(t('Open {name}? Unsaved changes in this deck will be lost.', { name: named }))) return true
 
     // The handle is the prize; a plain File still opens, just without write-back.
@@ -3924,9 +4093,14 @@ export class Editor {
     const neutralised = guardOpenedDoc(next)
     if (neutralised.length) console.info('[bento] opened file: neutralised', neutralised)
 
-    if (writable) adoptFileHandle(handle)
-    this.openedAs = named
-    this.store.replaceDoc(next)
+    // A template is only ever read: parseDoc made a new deck of it, which has no
+    // file until ⌘S asks for one.
+    const template = !!(parsed as { template?: unknown }).template
+    await this.takeOver(() => next, {
+      named,
+      handle: writable && !template ? handle : null,
+      fileless: template ? { not: named } : writable ? undefined : { name: named },
+    })
     this.canvas.render()
     this.syncWindowTitle()
     this.flashSaved(hasFileHandle() ? t('Opened {name}', { name: named }) : t('Opened {name} — ⌘S will save a copy', { name: named }))
@@ -3936,7 +4110,7 @@ export class Editor {
   private noticeIfCannotWriteInPlace() {
     if (canWriteInPlace()) return
     if (lsGet(SAVE_NOTICE_KEY) === 'seen') return
-    const bar = div('ed-recover')
+    const bar = div('ed-recover ed-in-place')
     const msg = document.createElement('span')
     msg.textContent = t('This browser can’t rewrite files in place. ⌘S will download an updated copy instead — your work is also kept in this browser and offered back if you reopen.')
     const ok = document.createElement('button')
@@ -4001,6 +4175,7 @@ export class Editor {
    *  dropped file is opened (openDroppedDeck), and swap it in as one undoable
    *  step. Writing resumes (accept()) only once it has actually loaded. */
   private async loadDiskVersion(name: string) {
+    const deck = this.takeOvers
     let disk: { html: string; accept(): void }
     try {
       disk = await readDiskVersion()
@@ -4054,6 +4229,7 @@ export class Editor {
       } catch (err) { console.error(err) }
     }
 
+    if (deck !== this.takeOvers) return // another deck was opened meanwhile
     if (password !== undefined) {
       const wasSealed = isBodySealed()
       setEncryptionPassword(password)
@@ -4131,16 +4307,18 @@ export class Editor {
     })
   }
 
-  private showRecoveryBanner(snap: Snapshot) {
-    document.querySelector('.ed-recover')?.remove()
-    const bar = div('ed-recover')
+  private recoveryBar?: HTMLElement
+
+  private showRecoveryBanner(snap: Snapshot, file: BentoDoc, late = false) {
+    document.querySelector('.ed-recover:not(.ed-no-copy, .ed-disk-changed)')?.remove()
+    const bar = this.recoveryBar = div('ed-recover')
     const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     // The kernel's SIGNAL (recoveryLooksOlder): the snapshot is older than the
     // file now open. It only changes the words and the default — the snapshot is
     // still offered, and a false "older" (two devices' clocks) must never cost
     // work, so "Keep the file" dismisses without deleting it. When the signal is
     // false the banner is the plain one and claims nothing ("newer", "safe").
-    const older = recoveryLooksOlder(snap, this.store.doc)
+    const older = recoveryLooksOlder(snap, file)
     const msg = document.createElement('span')
     msg.textContent = older
       ? t('This recovered copy looks older than the file you opened. Keep the file unless you know it’s newer.')
@@ -4167,13 +4345,13 @@ export class Editor {
       keep.addEventListener('click', () => bar.remove())
       bar.append(msg, keep, restore)
       document.body.appendChild(bar)
-      keep.focus() // keeping the file is the default
+      if (!late) keep.focus() // keeping the file is the default
       return
     }
     const dismiss = document.createElement('button')
     dismiss.className = 'ed-btn'
     dismiss.textContent = t('Discard')
-    dismiss.addEventListener('click', () => { void clearRecovery(this.store.doc.docId); bar.remove() })
+    dismiss.addEventListener('click', () => { void clearRecovery(this.store.doc.docId, snap.at); bar.remove() })
     bar.append(msg, restore, dismiss)
     document.body.appendChild(bar)
   }
@@ -4181,7 +4359,9 @@ export class Editor {
   /** Browse and restore the locally-kept auto-save timeline for this deck. */
   private async openVersionHistory() {
     // a sealed document has no timeline here (checkRecovery deleted any)
+    const deck = this.takeOvers
     const versions = isBodySealed() ? [] : await listVersions(this.store.doc.docId)
+    if (deck !== this.takeOvers) return // another deck was opened meanwhile
     document.querySelector('.ed-about-overlay')?.remove()
     const overlay = div('ed-about-overlay')
     const box = div('ed-about ed-version-box')
@@ -4251,6 +4431,27 @@ export class Editor {
     this.savedTimer = window.setTimeout(() => tag!.classList.remove('show'), holdMs)
   }
 
+  /** saveFile, except for a deck without a file of its own: saveFile (and a host,
+   *  by the `in-place` picker id) would take the window's file for it. */
+  private async writeDeck(snapshot: import('../model').BentoDoc, forcePicker: boolean) {
+    if (this.ownHandle() || !this.fileless || !canWriteInPlace()) return saveFile(snapshot, forcePicker)
+    const { name, not } = this.fileless
+    const titled = suggestedFileName(snapshot)
+    let ok = false
+    this.asking = true
+    try {
+      ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
+        keepHandle: !forcePicker, purpose: 'copy',
+        suggestedName: name ?? (titled === not ? suggestedFileName(snapshot, 'copy') : titled),
+      })
+    } finally { this.asking = false }
+    if (!ok) return 'cancelled'
+    if (forcePicker) return 'copied' // "Save a copy…": this deck still has no file
+    if (!hasFileHandle()) return 'downloaded' // the browser blocked the dialog
+    this.fileless = undefined
+    return 'saved-as'
+  }
+
   /** Resolves true when a file was written (a download is one), false when none
    *  was: the dialog was cancelled, the write failed, the deck was swapped. */
   async save(forcePicker: boolean): Promise<boolean> {
@@ -4262,7 +4463,7 @@ export class Editor {
     // the saved copy can rejoin as a true fork later (offline edits merge both
     // ways) and a save queued behind another carries the state of its own start.
     const out = await saveRevision(this.store, this.saveQueue,
-      (snapshot) => saveFile(snapshot, forcePicker),
+      (snapshot) => this.writeDeck(snapshot, forcePicker),
       () => this.session?.stampInto(this.store.doc))
     if (out.kind === 'discarded' || out.kind === 'cancelled') return false
     if (out.kind === 'failed') {
@@ -4288,6 +4489,7 @@ export class Editor {
       this.toast(t('Copy saved — you are still editing the original'))
       return true
     }
+    this.exampleGone()
     try {
       // the file name is knowable from here on — put it in the tab and the chip
       this.syncWindowTitle()
@@ -4474,7 +4676,9 @@ export class Editor {
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
       { id: 'new-from-template', label: 'New from template…', scope: 'always', when: writable, run: () => this.openTemplates() },
-      { id: 'start-scratch', label: 'Start from scratch…', scope: 'always', when: writable, run: () => this.startFromScratch() },
+      { id: 'save-new', label: 'Save as new deck…', aliases: ['duplicate as new deck'], scope: 'always', run: () => void this.saveAsNewDeck() },
+      { id: 'set-password', label: 'Set a password…', aliases: ['save with password', 'encrypt with password'], scope: 'always', when: () => writable() && !isEncryptionActive(), run: () => void this.setFilePassword() },
+      { id: 'start-scratch', label: 'Start empty', aliases: ['start from scratch'], scope: 'always', when: writable, run: () => this.startEmpty() },
       { id: 'slides-from-outline', label: 'Slides from outline…', scope: 'always', when: writable, run: () => this.openOutline() },
       { id: 'themes', label: 'Themes…', scope: 'always', when: writable, run: () => this.openThemes() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },
@@ -5285,11 +5489,13 @@ export class Editor {
           const out = await saveRevision(this.store, this.saveQueue,
             async (snapshot) => (await applyUpdateInPlace(release, snapshot)) ?? 'cancelled',
             () => this.session?.stampInto(this.store.doc))
+          if (out.kind === 'written') this.exampleGone()
           if (out.kind === 'written') done({ ...out.result, current: out.current })
           else if (out.kind === 'failed') fail(out.error)
           else { inPlaceB.disabled = false; inPlaceB.textContent = t('Update this file…') }
         })
-        actions.appendChild(inPlaceB)
+        // a deck without a file of its own: "this file" would be another one's
+        if (!this.fileless) actions.appendChild(inPlaceB)
 
         const getB = document.createElement('button')
         getB.className = 'ed-btn'

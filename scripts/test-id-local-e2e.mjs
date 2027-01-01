@@ -52,6 +52,10 @@ import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { addressKey } from '../server/directory/src/address.js'
+import { openObject, openingKey } from '../server/directory/src/backupseal.js'
+import { main as backupTool, mintBackupKeys } from '../server/directory/backup.mjs'
+import { s3Mock } from './lib/s3-mock.mjs'
 import { mintLogKeys } from '../server/directory/logkeys.mjs'
 import { siteHandler } from '../server/signin/local.mjs'
 import { parseHeaders } from '../home/web/serve.mjs'
@@ -115,6 +119,11 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify((({ kty, crv, x, y, d }) => ({ kty, crv, x, y, d }))(await crypto.subtle.exportKey('jwk', dirKp.privateKey)))
 const dirKeysFile = join(work, 'directory-keys.json')
 writeFileSync(dirKeysFile, JSON.stringify({ 'dev-1': b64u(await crypto.subtle.exportKey('raw', dirKp.publicKey)) }))
+// post-quantum ML-DSA-65 seal key (wrangler.toml ships PQ_SEALS = "on" from day 1; test key)
+const dirPqKp = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])
+const DIR_PQ_KEY = b64u(await crypto.subtle.exportKey('raw-seed', dirPqKp.privateKey))
+const dirPqKeysFile = join(work, 'directory-pq-keys.json')
+writeFileSync(dirPqKeysFile, JSON.stringify({ 'pq-1': { alg: 'ML-DSA-65', pub: b64u(await crypto.subtle.exportKey('raw-public', dirPqKp.publicKey)) } }))
 // the roster log: the directory signs nothing without its keys and the minimum countersign date (test values)
 const rosterLog = (await mintLogKeys('id.bento.page/roster-log/v1')).secrets
 const MIN_COUNTERSIGN_AT = String(Date.parse('2026-01-01T00:00:00Z'))
@@ -124,16 +133,31 @@ const relKeyFile = join(work, 'release-pub.json')
 writeFileSync(relKeyFile, JSON.stringify((({ kty, crv, x, y }) => ({ kty, crv, x, y }))(await crypto.subtle.exportKey('jwk', relKp.publicKey))))
 const signEnvelope = async (payload) => JSON.stringify({ payload, sig: Buffer.from(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, relKp.privateKey, new TextEncoder().encode(payload))).toString('base64') })
 
+// the directory's backup (server/directory/src/backup.js), ON, into a stand-in bucket on this machine
+const backupKeys = await mintBackupKeys()
+const bucket = s3Mock(), bucketHttp = await bucket.listen()
+const BACKUP_VARS = { ...backupKeys.vars, ...backupKeys.online, BACKUP: 'on', BACKUP_ENDPOINT: bucketHttp.url, BACKUP_REGION: bucket.region, BACKUP_BUCKET: bucket.bucket, BACKUP_ACCESS_KEY_ID: bucket.write.keyId, BACKUP_SECRET_ACCESS_KEY: bucket.write.secret }
+/** Every account in the bucket, as its newest object has it: storage state by storage key. */
+async function savedAccounts() {
+  const priv = await openingKey(backupKeys.offline.open), out = new Map()
+  for (const [k, versions] of bucket.objects) for (const v of versions) {
+    const o = await openObject(v.bytes, backupKeys.offline.signers[0].pub, k.slice(3), priv)
+    if (o.value.kind === 'account' && !(out.get(o.value.key)?.n > o.n)) out.set(o.value.key, o)
+  }
+  return new Map([...out].map(([k, o]) => [k, o.value.state]))
+}
+
 // ---- the directory under wrangler dev ------------------------------------------------------------
 const mails = []
 const dir = { port: 0, child: null, skew: 0, log: [] }
-async function startDirectory(skew = 0) {
+async function startDirectory(skew = 0, { state = 'directory-state', vars = {} } = {}) {
   dir.port = await freePort()
   dir.skew = skew
   dir.log = []
-  const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, 'directory-state'),
-    '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
-    '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
+  const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, state),
+    '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `DIR_PQ_KEY:${DIR_PQ_KEY}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
+    '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', 'LOG_WITNESSES:[]', '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
+    ...Object.entries({ ...BACKUP_VARS, ...vars }).flatMap(([k, v]) => ['--var', `${k}:${v}`]),
     ...(skew ? ['--var', `DEV_CLOCK_SKEW_MS:${skew}`] : [])]
   const child = spawn(wranglerBin(), args, { cwd: join(ROOT, 'server/directory'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } })
   children.add(child)
@@ -301,7 +325,13 @@ async function person(who, name, browser) {
   {
     // the library's answers to the document, in order: read by the countersign row at the end
     await ctx.addInitScript(() => {
-      if (location.origin !== 'https://home.bento.page') return
+      if (location.origin !== 'https://home.bento.page') {
+        // the frame's side: what each request asked, by its number (an answer of null does not say)
+        window.__idask = {}
+        const pm = MessagePort.prototype.postMessage
+        MessagePort.prototype.postMessage = function (m, ...r) { try { if (m && m.t === 'bento-id' && m.op) window.__idask[m.id] = m.op } catch {} return pm.call(this, m, ...r) }
+        return
+      }
       window.__idlog = []
       const pm = MessagePort.prototype.postMessage
       MessagePort.prototype.postMessage = function (m, ...r) {
@@ -338,7 +368,7 @@ const state = (page) => page.evaluate(() => document.body.dataset.state).catch((
 const settledState = (page, not) => until(async () => { const s = await state(page); return !not.includes(s) && s })
 async function click(page, sel, not) { await page.click(sel, { timeout: 8000 }); return settledState(page, not) }
 
-/** Ask for a setup link on the sign-in host, open the mailed link, make the passkey and confirm. */
+/** Ask for a setup link on the sign-in host, open the mailed link and make the passkey: nothing more is asked. */
 async function setUp(p) {
   const email = PEOPLE[p.who]
   const page = await newPage(p, `${S}/account`)
@@ -352,10 +382,9 @@ async function setUp(p) {
   await page.goto(link)
   await settledState(page, ['loading'])
   const s2 = await click(page, '#make', ['loading', 'ready', 'working'])
-  const s3 = await click(page, '#confirm', ['loading', 'confirm', 'working'])
   await syncCreds(p)
   const stored = await page.evaluate(() => localStorage.getItem('bento-id-account'))
-  ok(s3 === 'done' && stored === email, `[${p.name}] the passkey was made and confirmed: the sign-in host is signed in as ${stored} (${s2} -> ${s3})`)
+  ok(s2 === 'done' && stored === email, `[${p.name}] the passkey was made: the sign-in host remembers ${stored} (${s2})`)
   ok(creds[p.who].size === 1, `[${p.name}] the virtual authenticator holds one passkey for rp id.bento.page (${creds[p.who].size})`)
   await page.close()
   return true
@@ -419,12 +448,16 @@ async function peopleRows(frame) {
     return rows.map((r, i) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector('.who')?.title || '', kind: r.querySelector('.vouch')?.dataset.vouch || 'none', actor: rows.length === peers.length ? peers[i].actor : null }))
   })
 }
+/** What a row says of a person: the name, and the mark with its tags. */
+const vouchOf = (f, sel, email) => f.evaluate(({ sel, email }) => { const r = [...document.querySelectorAll(sel)].find((x) => x.textContent.includes(email)), w = r?.querySelector('.who'); return w && { name: w.querySelector('.vouch-name')?.textContent, said: [...w.querySelectorAll('.vouch, .vouch-tag')].map((x) => x.textContent).join(' ') } }, { sel, email })
 const rowsFor = (rows, email) => rows.filter((r) => r.text.includes(email))
 const verified = (r) => /✓/.test(r.text) && r.text.includes('id.bento.page')
 /** The open copies whose row for `email` carries the ✓. */
 const verifiedActors = (rows, email) => rowsFor(rows, email).filter(verified).map((r) => r.actor)
 /** Past every way an old ✓ can still stand: an accepted possession proof (ID_RESEND_WINDOW_MS, 45 s) and then the panel's cached answer (30 s). */
 const OLD_PROOF_MS = 80_000
+/** How long a row may read "checking…" while an answer is asked for again: two readings, a second apart. */
+const CHECKING_MS = 2_000
 
 /** "Confirm it's you" from the bar, after routine signing lapsed: a new ceremony in the sign-in window. */
 async function confirmAgain(p) {
@@ -530,7 +563,7 @@ try {
   writeFileSync(historyFile, signedHistory)
 
   const out = join(work, 'home-web')
-  const b = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', dirKeysFile, '--key', relKeyFile,
+  const b = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', dirKeysFile, '--directory-pq-keys', dirPqKeysFile, '--key', relKeyFile,
     '--history', historyFile, '--live', '--frame-origin', FRAME, '--out', out], { encoding: 'utf8' })
   ok(b.status === 0, `bento/home builds (--dev --identity --live, test directory and release keys)${b.status ? ': ' + b.stderr.slice(-400) : ''}`)
   if (b.status !== 0) throw new Error('no build')
@@ -582,6 +615,11 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
     ok(!!seenA, `[bob] sees alice verified: ${JSON.stringify(rowsB.map((r) => r.text))}`)
     const seenB = await until(async () => { rowsA = await peopleRows(fa); return rowsFor(rowsA, PEOPLE.bob).some(verified) }, 30000)
     ok(!!seenB, `[alice] sees bob verified: ${JSON.stringify(rowsA.map((r) => r.text))}`)
+    // her own row says what bob reads of her: the real host's answer about its own certificate
+    let ownA = null
+    await until(async () => { await peopleRows(fa); ownA = await vouchOf(fa, '.ed-share-me', PEOPLE.alice); return /✓/.test(ownA?.said ?? '') }, 15000)
+    const fromB = await vouchOf(fb, '.ed-share-peers .ed-share-peer', PEOPLE.alice)
+    ok(ownA?.name === `${PEOPLE.alice} (you)` && ownA.said === fromB?.said && /✓/.test(ownA.said), `[alice] her own row says of her what bob reads: "${ownA?.name} ${ownA?.said}"`)
     note(`[bob] alice's row tooltip: ${rowsFor(rowsB, PEOPLE.alice)[0]?.title ?? '(none)'}`)
 
     section('alice, second browser (her passkey, synced)')
@@ -620,7 +658,10 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 2, `[bob] after "Confirm it's you", both of alice's browsers are verified again in the same open: ${JSON.stringify(rowsB.map((r) => r.text))}`)
       rowsA = await proved(fa, PEOPLE.bob, 1) || await peopleRows(fa)
       ok(rowsFor(rowsA, PEOPLE.bob).some(verified), `[alice] and bob is verified again in hers: ${JSON.stringify(rowsA.map((r) => r.text))}`)
-      const log = (await bob.page.evaluate(() => window.__idlog)).filter((x) => x.at >= at - 60_000 && x.who)
+      const ownAgain = await until(async () => { await peopleRows(fa); const o = await vouchOf(fa, '.ed-share-me', PEOPLE.alice); return /✓/.test(o?.said ?? '') && o }, 40000)
+      ok(!!ownAgain, `[alice] and her own row has its ✓ again, by the new key (${ownAgain?.name} ${ownAgain?.said})`)
+      const asked = await fb.evaluate(() => window.__idask)
+      const log = (await bob.page.evaluate(() => window.__idlog)).filter((x) => x.at >= at - 60_000 && x.who && asked[x.id] === 'whoami')
       ok(log.length > 0 && log.every((x) => x.who !== 'null'), `[bob] the document asked whoami again after the sleep, and was never told null (${log.map((x) => x.who).join(', ') || 'never asked'})`)
     }
 
@@ -665,12 +706,23 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       // moment, so "exactly one" is read BEFORE the old ✓ has gone, then both, then one again (the
       // timeline printed below). So the wait is the bound itself (OLD_PROOF_MS), and then as long again:
       // the second browser's ✓ in every reading, and after the bound no other.
+      // WHAT A READING ALLOWS, and only this: "checking…". The panel keeps an answer 30 s; the redraw after
+      // that asks the agent again and paints "checking…" until it answers (measured: 6 to 15 ms, five times
+      // in the 160 s), and a reading can fall into it. That is no answer yet, so the row is read again until
+      // it has one, at most CHECKING_MS; what it says then counts. Every other state counts as read: a proof
+      // that is really away ("unproven") or a failed check stands until the next beat, 5 s, or longer.
       {
         const name = (a) => (a === first ? 'first' : a === second ? 'second' : 'other')
         const t0 = Date.now()
-        const readings = [], timeline = []
+        const readings = [], timeline = [], waits = []
         while (Date.now() - t0 < 2 * OLD_PROOF_MS) {
-          const rows = await peopleRows(fb)
+          let rows = await peopleRows(fb)
+          const asked = Date.now()
+          const checking = () => rowsFor(rows, PEOPLE.alice).concat(rows.filter((x) => x.actor === second)).some((x) => x.kind === 'checking')
+          if (checking()) {
+            while (checking() && Date.now() - asked < CHECKING_MS) { await sleep(50); rows = await peopleRows(fb) }
+            waits.push(Date.now() - asked)
+          }
           const at = Date.now() - t0
           readings.push({ at, on: verifiedActors(rows, PEOPLE.alice) })
           const now = rows.map((x) => `${name(x.actor)} ${x.kind}`).sort().join(', ')
@@ -689,7 +741,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
         const never = readings.filter((x) => !x.on.includes(second)).length
         const b2 = await box(alice2.page)
         const held = onlyLate(second) && never === 0 && b2?.state === 'signed-in'
-        const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; second browser ${b2?.state}`
+        const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; ${waits.length} read again while "checking…"${waits.length ? `, at most ${Math.max(...waits)} ms` : ''}; second browser ${b2?.state}`
         ok(held, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design), and only it, past every old proof (${said})`)
       }
       // (a deleted account's row names no address: slides draws it as a guest, "account deleted")
@@ -709,6 +761,44 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       ok(bb?.state === 'signed-in', `[bob] is still signed in (${bb?.state}: ${bb?.text})`)
     }
 
+    section('the backup, written by the real runtime')
+    {
+      const status = async () => (await fetch(`http://127.0.0.1:${dir.port}/v1/backup/status`)).json()
+      const st = await until(async () => { const x = await status(); return x.owedSince === null && x.written && x }, 150_000)
+      ok(st?.backup === 'on' && st.failedAt === null, `everything is written and nothing failed (${JSON.stringify(st || await status())})`)
+      const saved = await savedAccounts(), of = async (e) => saved.get(await addressKey(e))
+      const al = await of(PEOPLE.alice), bo = await of(PEOPLE.bob)
+      ok(saved.size === 2 && al?.rdel && !al.head && bo?.head?.members.length === 1, `it holds bob's account, and of alice's only the deletion record (${saved.size} accounts; ${Object.keys(al ?? {})})`)
+      ok(bucket.requests.every((q) => q.who === 'write' && q.method === 'PUT'), `the directory only ever wrote to the bucket (${bucket.requests.length} writes)`)
+    }
+
+    section('the directory is lost, and restored from the backup into an empty one')
+    {
+      const before = { bob: await (await fetch(`http://127.0.0.1:${dir.port}/v1/roster?e=${encodeURIComponent(PEOPLE.bob)}`)).json(), cp: await (await fetch(`http://127.0.0.1:${dir.port}/v1/log/checkpoint`)).text() }
+      const skew = dir.skew, off = join(work, 'backup-offline.json'), read = join(work, 'read-key.json'), no = 'restore-e2e-1'
+      writeFileSync(off, JSON.stringify(backupKeys.offline)); writeFileSync(read, JSON.stringify(bucket.read))
+      await stopDirectory()
+      await startDirectory(skew, { state: 'restored-state', vars: { CLOSED: no } })
+      const shut = await (await fetch(`http://127.0.0.1:${dir.port}/v1/log/info`)).json()
+      ok(shut.error === 'closed', `the empty directory is closed (${JSON.stringify(shut)})`)
+      const said = [], run = (...more) => backupTool(['restore', '--offline', off, '--read', read, '--number', no, '--unseen', '--to', `http://127.0.0.1:${dir.port}`, ...more], (x) => said.push(x), { vars: { ...BACKUP_VARS, DEV: '1', MAILER: 'log' } })
+      const dry = await run(), gone = await run('--go')
+      note(said.join(' / '))
+      ok(dry === 0 && gone === 0, `the restore was tried, then written (${dry}, ${gone})`)
+      await stopDirectory()
+      await startDirectory(skew, { state: 'restored-state' })
+      const after = { bob: await (await fetch(`http://127.0.0.1:${dir.port}/v1/roster?e=${encodeURIComponent(PEOPLE.bob)}`)).json(), alice: await fetch(`http://127.0.0.1:${dir.port}/v1/roster?e=${encodeURIComponent(PEOPLE.alice)}`), info: await (await fetch(`http://127.0.0.1:${dir.port}/v1/log/info`)).json() }
+      ok(after.bob.ros === before.bob.ros && after.info.origin === 'id.bento.page/roster-log/v1', "bob's account is the one it was")
+      ok(after.alice.status === 410 || after.alice.status === 404, `alice's account is still deleted (${after.alice.status})`)
+      const cp = await until(async () => { const r = await fetch(`http://127.0.0.1:${dir.port}/v1/log/checkpoint`); return r.status === 200 && r.text() }, 5000)
+      ok(!!cp && Number(cp.split('\n')[1]) >= Number(before.cp.split('\n')[1] || 0), `the log goes on from ${before.cp.split('\n')[1]} lines (${String(cp).split('\n')[1]})`)
+      const page = await newPage(bob, `${S}/account`)
+      await settledState(page, ['loading'])
+      const steps = [await click(page, '#passkeys-ask', ['loading', 'signed-in']), await click(page, '#pk-dates-go', ['passkeys']), await click(page, '#prove-go', ['prove', 'working'])]
+      ok(steps.join() === 'passkeys,prove,passkeys' && /Added/.test(await page.locator('#pk-list').textContent()), `[bob] his passkey works at the restored directory (${steps})`)
+      await page.close()
+    }
+
     section('isolation')
     ok(sockets.length === 0, `no socket went anywhere but the relay (${JSON.stringify(sockets.slice(0, 3))})`)
     const stray = refused.filter((u) => !u.startsWith('https://fonts.') && !u.startsWith('data:'))
@@ -719,6 +809,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
 } finally {
   await browser.close().catch(() => {})
   await stopDirectory()
+  await bucketHttp.close()
 }
 if (TRY) process.exit(0)
 console.log(`\n${checks - failures}/${checks} checks passed${knownBreaks.length ? `; ${knownBreaks.length} known break(s), listed as KNOWN above (not counted as passes)` : ''}`)

@@ -110,7 +110,7 @@ function source(extra: Obj = {}): SpacesDoc {
     home: 'p1',
     modified: '2026-10-10T00:00:00.000Z',
     pages: [
-      { id: 'p1', title: 'Home', blocks: [{ id: 'b1', type: 'p', html: 'hello [^1]' }] },
+      { id: 'p1', title: 'Home', cover: 'asset:a1', blocks: [{ id: 'b1', type: 'p', html: 'hello [^1]' }] },
       { id: 'p2', title: 'Child', parent: 'p1', blocks: [{ id: 'b2', type: 'p', html: 'kid' }] },
     ],
     theme: { background: '#FFFFFF', color: '#1E2A3A', accent: '#F7A600', fontFamily: 'sans-serif', measure: 720 },
@@ -526,7 +526,7 @@ console.log('\nCopy document JSON (model.ts docForExport, what doccmds copyJson 
 }
 
 // ---------------------------------------------------------------------------
-console.log('\nduplicate — "Duplicate as new space…" (share.ts duplicateAsNew)')
+console.log('\nduplicate — "Save as new space…" (share.ts duplicateAsNew)')
 {
   const src = source({ readonly: false, template: true })
   const o = duplicateAsNew(src, 'doc-fresh', '2026-10-11T00:00:00.000Z') as Obj
@@ -547,7 +547,7 @@ console.log('\nthe page extract — "Export page as a space…" (portable.ts ext
   const o = out as Obj
   // (no page in the fixture references `a1`, so the extract's own asset rule
   // drops the pool — that is portable.ts, not the table)
-  ok(same(keys(o), sorted([...CONTENT.filter((k) => k !== 'assets'), 'docId', 'readonly', 'futureField'])), `extract: EXACT top-level keys (${show(o)})`)
+  ok(same(keys(o), sorted([...CONTENT, 'docId', 'readonly', 'futureField'])), `extract: EXACT top-level keys (${show(o)})`)
   ok(o.futureField === 'FROM-A-NEWER-BUILD', 'extract: the undeclared key is KEPT (a new identity of the owner\'s own, like a duplicate)')
   ok(!('revisions' in o) && !('trail' in o), 'extract: NO history — it records the whole space, the pages left out included')
   ok(!JSON.stringify(o).includes('THE-WHOLE-SPACE'), 'extract: nothing of the history survives anywhere in it')
@@ -566,6 +566,23 @@ console.log('\nfile — "Save a copy…" (main.ts writes the table\'s \'file\' t
 }
 
 // ---------------------------------------------------------------------------
+console.log('\nwhat a copy for somebody else holds of the Trash, and an extract of its templates')
+{
+  const { fullDoc } = await import('./lib/spaces-full-doc.mjs')
+  const d = fullDoc() as unknown as SpacesDoc & { templates: Obj[] }
+  d.collab = { room: 'wss://relay.test/d/r', key: 'k', on: true, away: [{ a: 'me', c: 3 }] } as never
+  d.pages[1].blocks.push({ id: 'tl', type: 'p', html: '<a href="#p/bin">Binned</a>' }, { id: 'tc', type: 'pagelink', page: 'bin', html: 'Binned' })
+  const r = readerCopy(d)!, s = JSON.stringify(r)
+  ok(!r.pages.some((p) => p.id === 'bin') && !s.includes('Thrown away') && !s.includes('#p/bin') && r.pages.length === d.pages.length - 1, 'a view-only copy holds no page of the Trash, nor a link to one')
+  ok(!s.includes('"away"'), 'nor who wrote here while offline')
+  ok(d.pages.some((p) => p.id === 'bin') && JSON.stringify(d).includes('Thrown away'), 'the owner still has it')
+  ok(JSON.stringify(docForExport(d)).includes('Thrown away'), 'and so has the own Copy document JSON')
+  d.assets = { ...d.assets, tpic: 'data:image/gif;base64,R0lGOD', tcov: 'data:image/gif;base64,R0lGOC', stray: 'data:image/gif;base64,R0lGOB' }
+  d.templates[0].cover = 'asset:tcov'; (d.templates[0].blocks as Obj[]).push({ id: 'ti', type: 'image', src: 'asset:tpic' })
+  const x = extractSpace(d, 'words', { subtree: false, docId: 'x' } as never).doc
+  ok(!!x.assets?.tpic && !!x.assets.tcov && !x.assets.stray, 'a page exported as a space takes the pictures of the templates it takes along, and no other')
+}
+
 console.log('\naudience / link / template — no spaces builder yet; the map as the kernel projects it')
 {
   // When a builder for one of these lands it inherits exactly this.
@@ -617,7 +634,7 @@ console.log('\nevery builder routes through projectForCopy (source)')
       '"Save a reading copy…" writes readingCopy\'s output, and nothing else')
   }
   ok(/projectForCopy\(clone\(doc\), SPACES_FIELDS, 'duplicate'\)/.test(body(portable, 'extractSpace')), 'extractSpace → tier duplicate')
-  ok(/return projectForCopy\(doc, SPACES_FIELDS, 'copyJSON'\)/.test(body(model, 'docForExport')), 'docForExport → tier copyJSON')
+  ok(/return withoutUnusedAssets\(projectForCopy\(doc, SPACES_FIELDS, 'copyJSON'\), true\)/.test(body(model, 'docForExport')), 'docForExport → tier copyJSON')
   ok(/docForExport\(h\.store\.doc\)/.test(body(cmds, 'copyJson')), 'Copy document JSON writes docForExport\'s output')
   ok(/projectForCopy\(store\.doc, SPACES_FIELDS, 'file'\)/.test(main), '"Save a copy…" → tier file')
   // nothing rebuilds a copy by hand: no `delete x.collab`, no withoutCaps on a
@@ -626,7 +643,10 @@ console.log('\nevery builder routes through projectForCopy (source)')
   const handStrip: string[] = []
   for (const f of files) {
     const s = rd(f)
-    if (/delete [\w.]+\.collab\b/.test(s)) handStrip.push(`${f}: delete .collab`)
+    // two that are no copy, pinned as written: the OPEN document loses its room when it is made from a template, and when it is a
+    // damaged shared space (main.ts `held`: read only, not live)
+    const open: Record<string, RegExp> = { 'model.ts': /delete doc\.template\n  delete doc\.collab\n  doc\.docId = mint\(\)/, 'main.ts': /if \(held\) delete doc\.collab\n/ }
+    if (/delete [\w.]+\.collab\b/.test(open[f] ? s.replace(open[f], '') : s)) handStrip.push(`${f}: delete .collab`)
     if (/collabFor(Reader|Invite)\(/.test(s)) handStrip.push(`${f}: collabFor*`)
     // and no HISTORY field is stripped by name: the class drops it, from the
     // map, so a copy rule added later covers it without anyone remembering.

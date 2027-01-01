@@ -73,8 +73,11 @@
 // is the behaviour those two exist to argue against.
 
 import { formatRef } from './a1.ts'
+import { holdsContent, withoutContent } from './canvascell.ts'
 import { translateCellFormula } from './cellformula.ts'
-import { coerce } from './import.ts'
+import { coerceKept } from './import.ts'
+import { tooLong } from './cellprops.ts'
+import { slashDay } from './typeddays.ts'
 import { APPEARANCE_FIELDS, type AppearanceField } from './model.ts'
 import type { CanvasCell, CellOverride, ColumnType } from './model.ts'
 import type { Patch } from './store.ts'
@@ -98,6 +101,10 @@ export interface ClipCell {
   v?: unknown
   f?: string
   look?: Look
+  /** its note, which goes along with all of a cell */
+  note?: string
+  /** the number format; null: it has none. Undefined: nothing is known of it, and the target keeps its own */
+  format?: string | null
   r: number
   c: number
 }
@@ -157,6 +164,9 @@ export interface PlannedCell {
   v?: unknown
   f?: string
   look?: Look
+  note?: string
+  /** as `ClipCell.format`; a dataset's column has its own */
+  format?: string | null
   /** write the appearance and LEAVE the value and formula exactly as they are */
   looksOnly?: boolean
 }
@@ -215,10 +225,11 @@ export function planPasteSpecial(
       if (what === 'formats') {
         at.looksOnly = true
         at.look = cell.look
+        at.format = cell.format
         cells.push(at)
         continue
       }
-      if (what === 'all') at.look = cell.look
+      if (what === 'all') { at.look = cell.look; at.format = cell.format; if (cell.note !== undefined) at.note = cell.note }
       const wantsFormula = (what === 'formulas' || what === 'all') && cell.f !== undefined
       if (wantsFormula) {
         at.f = cell.f
@@ -286,6 +297,18 @@ export interface CanvasTarget {
   maxCols: number
 }
 
+/** …without the look it had, when another's takes its place: a plain one is a look too */
+function plainly(cell: object | null | undefined, look: Look | undefined): Record<string, unknown> {
+  const out = { ...(cell ?? {}) } as Record<string, unknown>
+  if (look) for (const k of APPEARANCE_FIELDS) delete out[k]
+  return out
+}
+/** …with that number format: a string, none at all (null), or its own (undefined) */
+function formatted(cell: CanvasCell, format: string | null | undefined): CanvasCell {
+  if (format === null) delete cell.format; else if (format !== undefined) cell.format = format
+  return cell
+}
+
 /**
  * A plan into `setCanvasCells` — ONE patch, so it is ONE undo step however many
  * cells it covers.
@@ -306,15 +329,17 @@ export function canvasPastePatches(
     const key = formatRef({ row: r, col: c, absRow: false, absCol: false })
     const had = target.cellAt(r, c)
     if (p.looksOnly) {
-      if (!p.look) continue
-      const next = { ...(had ?? {}), ...p.look } as CanvasCell
-      cells[key] = next
+      if (!p.look && p.format === undefined) continue
+      const next = formatted({ ...plainly(had, p.look), ...p.look } as CanvasCell, p.format)
+      if (Object.keys(next).length || had) cells[key] = Object.keys(next).length ? next : null
       continue
     }
     // Keep everything that is NOT value, formula or appearance — a note, a
     // number format someone set. A paste replaces content, not annotation.
-    const { v: _v, f: _f, ...rest } = (had ?? {}) as Record<string, unknown>
+    const rest = { ...withoutContent(had) } as Record<string, unknown>
     for (const k of APPEARANCE_FIELDS) delete rest[k]
+    formatted(rest as CanvasCell, p.format)
+    if (p.note !== undefined) rest.note = p.note
     const look = p.look ?? pickLook(had as Record<string, unknown> | undefined)
     if (p.f !== undefined) {
       const dRow = plan.cut ? 0 : r - p.sr
@@ -379,12 +404,14 @@ export interface TableWrite {
    * edit the user believes happened. The caller reports this.
    */
   skipped: number
+  /** by column, how many came in as the text they are, where the column holds numbers, days or yes and no: said as well */
+  texts: Array<{ col: string; type: ColumnType; n: number }>
 }
 
 export function tablePastePatches(
   target: TableTarget, plan: PastePlan,
 ): TableWrite {
-  const byCol = new Map<string, { rids: number[]; v: unknown[] }>()
+  const byCol = new Map<string, { rids: number[]; v: unknown[] }>(), types = new Map<string, ColumnType>()
   const keys: string[] = []
   const overs: Array<Record<string, unknown> | null> = []
   let skipped = 0
@@ -396,33 +423,38 @@ export function tablePastePatches(
     const key = `${col.id}:${rid}`
     const had = target.overrideAt(key)
     if (p.looksOnly) {
-      if (!p.look) continue
+      if (!p.look || (!had && !Object.keys(p.look).length)) continue
+      const next = { ...plainly(had, p.look), ...p.look }
       keys.push(key)
-      overs.push({ ...(had ?? {}), ...p.look })
+      overs.push(Object.keys(next).length ? next : null)
       continue
     }
     if (p.f !== undefined) {
       const dRow = plan.cut ? 0 : target.rowOf(rid) - p.sr
       const dCol = plan.cut ? 0 : col.index - p.sc
       keys.push(key)
-      overs.push({ ...(had ?? {}), ...(p.look ?? {}), f: translateCellFormula(p.f, dRow, dCol) })
+      overs.push({ ...plainly(withoutContent(had), p.look), ...(p.look ?? {}), f: translateCellFormula(p.f, dRow, dCol) })
       continue
     }
     const e = byCol.get(col.id) ?? { rids: [], v: [] }
+    types.set(col.id, col.type)
     e.rids.push(rid)
     e.v.push(coerceInto(p.v, col))
     byCol.set(col.id, e)
     // A pasted VALUE over a formula cell has to remove the formula, or the
     // formula simply recomputes and the paste appears to have done nothing.
-    if (had?.f !== undefined || p.look) {
-      const { f: _f, ...rest } = (had ?? {}) as Record<string, unknown>
+    if (holdsContent(had) || (p.look && (had || Object.keys(p.look).length))) {
+      const rest = plainly(withoutContent(had), p.look)
       const next = { ...rest, ...(p.look ?? {}) }
       keys.push(key)
       overs.push(Object.keys(next).length ? next : null)
     }
   }
   const patches: Patch[] = []
+  const texts: TableWrite['texts'] = []
   for (const [col, e] of byCol) {
+    const type = types.get(col)!, n = type === 'text' || type === 'enum' ? 0 : e.v.filter((v) => typeof v === 'string' && !(type === 'date' && /^\d{4}-\d\d-\d\d/.test(v))).length
+    if (n) texts.push({ col, type, n })
     patches.push({ op: 'setCells', sheet: target.sheetId, col, rids: e.rids, v: e.v })
   }
   if (keys.length) {
@@ -430,7 +462,7 @@ export function tablePastePatches(
       op: 'setOverrides', sheet: target.sheetId, keys, v: overs as never, dropEmpty: true,
     })
   }
-  return { patches, skipped }
+  return { patches, skipped, texts }
 }
 
 /**
@@ -449,5 +481,11 @@ function coerceInto(v: unknown, col: TargetColumn): unknown {
   if (t === 'text' || t === 'enum') return typeof v === 'string' ? v : String(v)
   if (typeof v === 'number' && (t === 'number' || t === 'money' || t === 'percent')) return v
   if (typeof v === 'boolean' && t === 'bool') return v
-  return coerce(String(v), { type: t, ...(col.parsed ? { parsed: col.parsed } : {}), failed: 0 })
+  if (tooLong(v)) return v
+  if (t === 'date') {
+    // (a day that is one only in one order is that day; one that can be two is what the column was read by, or it stays the text it is: no guess)
+    const d = slashDay(String(v)), own = d && (d.dmy === d.mdy || !d.mdy ? d.dmy : !d.dmy ? d.mdy : col.parsed === 'dmy' || col.parsed === 'mdy' ? d[col.parsed] : null)
+    return own ?? (d ? v : coerceKept(String(v), { type: t, parsed: 'iso', failed: 0 }))
+  }
+  return coerceKept(String(v), { type: t, ...(col.parsed ? { parsed: col.parsed } : {}), failed: 0 })
 }

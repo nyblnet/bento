@@ -41,18 +41,24 @@
 // again leaves the workbook changed — panels.ts `totalsPatch` makes the same
 // argument at length.
 
+import { readTemporal } from './datetime.ts'
 import './condfmt.css'
 import { t } from './i18n.ts'
 import { colourControl } from './cellfmt.ts'
 import { dependencies, FUNCTIONS } from './formula.ts'
-import type { CellStyle, CompareOp, Rule } from './condfmt.ts'
+import {
+  DATE_PERIODS, ICON_SETS, defaultThresholds, isIconSet, stopsIfTrue,
+  type CellStyle, type CompareOp, type DatePeriod, type IconSetName, type IconThreshold, type Rule,
+} from './condfmt.ts'
+import { iconSvg } from './cficons.ts'
 import type { PanelKit } from './cellprops.ts'
 import type { TableSheet } from './model.ts'
 import type { SetSheetProps } from './rowcol.ts'
 
-/** The six the engine implements, in the order the dropdown offers them. */
+/** Every kind the engine implements, in the order the dropdown offers them. */
 export const CF_KINDS = [
-  'cellValue', 'colorScale', 'dataBar', 'topN', 'duplicates', 'formula',
+  'cellValue', 'colorScale', 'dataBar', 'iconSet', 'topN', 'topPercent', 'average',
+  'duplicates', 'unique', 'dateOccurring', 'formula',
 ] as const
 export type CfKind = (typeof CF_KINDS)[number]
 
@@ -79,7 +85,48 @@ export function cfKindLabel(kind: string): string {
     case 'topN': return t('Top or bottom')
     case 'duplicates': return t('Duplicate values')
     case 'formula': return t('Formula')
+    case 'iconSet': return t('Icon set')
+    case 'topPercent': return t('Top or bottom percent')
+    case 'average': return t('Above or below average')
+    case 'unique': return t('Unique values')
+    case 'dateOccurring': return t('A date occurring')
     default: return kind
+  }
+}
+
+export function iconSetLabel(set: IconSetName): string {
+  switch (set) {
+    case '3Arrows': return t('3 arrows')
+    case '3TrafficLights1': return t('3 traffic lights')
+    case '3Symbols': return t('3 symbols')
+    case '4Rating': return t('4 ratings')
+    case '5Quarters': return t('5 quarters')
+    default: return t('5 ratings')
+  }
+}
+
+export function periodLabel(p: DatePeriod): string {
+  switch (p) {
+    case 'yesterday': return t('Yesterday')
+    case 'today': return t('Today')
+    case 'tomorrow': return t('Tomorrow')
+    case 'last7Days': return t('In the last 7 days')
+    case 'lastWeek': return t('Last week')
+    case 'thisWeek': return t('This week')
+    case 'nextWeek': return t('Next week')
+    case 'lastMonth': return t('Last month')
+    case 'thisMonth': return t('This month')
+    default: return t('Next month')
+  }
+}
+
+type AvgMode = 'above' | 'aboveEq' | 'below' | 'belowEq'
+function avgLabel(m: AvgMode): string {
+  switch (m) {
+    case 'above': return t('Above average')
+    case 'aboveEq': return t('Equal to or above average')
+    case 'below': return t('Below average')
+    default: return t('Equal to or below average')
   }
 }
 
@@ -116,6 +163,14 @@ export function describeCondFmtRule(rule: Rule): string {
     }
     case 'topN':
       return (rule.bottom ? t('Bottom {n}') : t('Top {n}')).replace('{n}', String(rule.n))
+    case 'topPercent':
+      return (rule.bottom ? t('Bottom {n}%') : t('Top {n}%')).replace('{n}', String(rule.n))
+    case 'iconSet':
+      return isIconSet(rule.set) ? `${t('Icon set')}: ${iconSetLabel(rule.set)}` : t('Icon set')
+    case 'dateOccurring':
+      return (DATE_PERIODS as readonly string[]).includes(rule.period) ? periodLabel(rule.period) : t('A date occurring')
+    case 'average':
+      return avgLabel(rule.below ? (rule.equal ? 'belowEq' : 'below') : (rule.equal ? 'aboveEq' : 'above'))
     default:
       return cfKindLabel(rule.kind)
   }
@@ -132,6 +187,11 @@ export function blankCondFmtRule(kind: CfKind): Rule {
     case 'dataBar': return { kind: 'dataBar', color: '#F7A600', negativeColor: '#E1616C' }
     case 'topN': return { kind: 'topN', n: 10, style: { bg: '#dcfce7', color: '#14532d' } }
     case 'duplicates': return { kind: 'duplicates', style: { ...HIT } }
+    case 'iconSet': return { kind: 'iconSet', set: '3Arrows' }
+    case 'topPercent': return { kind: 'topPercent', n: 10, style: { bg: '#dcfce7', color: '#14532d' } }
+    case 'average': return { kind: 'average', style: { bg: '#fef9c3', color: '#713f12' } }
+    case 'unique': return { kind: 'unique', style: { bg: '#dcfce7', color: '#14532d' } }
+    case 'dateOccurring': return { kind: 'dateOccurring', period: 'today', style: { ...HIT } }
     default: return {
       kind: 'formula', expr: 'value > AVERAGE(value)',
       style: { bg: '#fef9c3', color: '#713f12' },
@@ -212,6 +272,17 @@ export interface CondFmtCtx {
   columns: readonly string[]
   rules: readonly Rule[]
   readOnly: boolean
+  /** the rules of cells of a spreadsheet (cellrules.ts): what they are about can be written, and a formula names cells */
+  cells?: {
+    ref(i: number): string; setRef(i: number, ref: string): string | null; blankFormula(i: number): Rule; problem(f: string): string | null
+    /** which one is open, by its own name: the list is another one with every other selection */
+    at: number; open(i: number): void
+    /** what is typed as a value, read as in a cell; a formula makes the rule one */
+    operand(rule: Rule, which: 'value' | 'to', raw: string): Rule
+    slow(i: number): boolean
+    /** take the rules away from the cells that are selected; null when that is all of their cells */
+    clear: (() => void) | null
+  }
   write(rules: Rule[]): void
   /** rebuild the panel — the rows below the dropdown depend on the kind */
   rerender(): void
@@ -220,9 +291,17 @@ export interface CondFmtCtx {
 export function buildCondFmtSection(ctx: CondFmtCtx): void {
   const { host, kit, rules, readOnly } = ctx
   kit.section(host, t('Conditional formatting'))
-  kit.readonlyRow(host, t('Applies to'), ctx.scope)
-
-  const at = currentIndex(ctx.sheetId, ctx.colId, rules.length)
+  const cells = ctx.cells, at = cells ? cells.at : currentIndex(ctx.sheetId, ctx.colId, rules.length)
+  const open = (i: number): void => { if (cells) cells.open(i); else openRule(ctx.sheetId, ctx.colId, i) }
+  const blank = (k: CfKind): Rule => (k === 'formula' && cells ? cells.blankFormula(at) : blankCondFmtRule(k))
+  if (cells && rules[at]) {
+    const area = kit.text(cells.ref(at), (v) => { const why = cells.setRef(at, v); if (why) { area.value = cells.ref(at); said.textContent = why } }), said = document.createElement('div')
+    area.disabled = readOnly
+    said.className = 'dp-note'
+    said.setAttribute('role', 'status')
+    kit.row(host, t('Applies to'), area)
+    host.appendChild(said)
+  } else kit.readonlyRow(host, t('Applies to'), ctx.scope)
 
   // The other rules, above the one being edited. Only when there is more than
   // one: a single rule needs no navigation, and a list of one reads as though
@@ -234,7 +313,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       const b = document.createElement('button')
       b.className = `dp-btn dp-block${i === at ? ' dp-cf-on' : ''}`
       b.textContent = `${i + 1}. ${describeCondFmtRule(r)}`
-      b.addEventListener('click', () => { openRule(ctx.sheetId, ctx.colId, i); ctx.rerender() })
+      b.addEventListener('click', () => { open(i); ctx.rerender() })
       list.appendChild(b)
     })
     host.appendChild(list)
@@ -260,9 +339,9 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       if (v === kind) return
       const next = [...rules]
       if (v === 'none') next.splice(at, 1)
-      else if ((CF_KINDS as readonly string[]).includes(v)) next[at] = blankCondFmtRule(v as CfKind)
+      else if ((CF_KINDS as readonly string[]).includes(v)) next[at] = blank(v as CfKind)
       else return
-      openRule(ctx.sheetId, ctx.colId, Math.min(at, Math.max(0, next.length - 1)))
+      open(Math.min(at, Math.max(0, next.length - 1)))
       ctx.write(next)
     },
   )
@@ -288,6 +367,11 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
   const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v))
 
   if (rule.kind === 'cellValue') {
+    const typed = (which: 'value' | 'to', raw: string): void => {
+      if (!cells) { put({ [which]: readOperand(rule.op, raw) }); return }
+      if (readOnly) return
+      const next = [...rules]; next[at] = cells.operand(rule, which, raw); ctx.write(next)
+    }
     const op = kit.select(OPS.map((o) => [o, opLabel(o)] as const), rule.op, (v) => {
       const nextOp = v as CompareOp
       // The operand is re-read under the NEW op, so switching "greater than 40"
@@ -299,12 +383,12 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
     kit.row(host, t('Condition'), op)
 
     if (!NULLARY_OPS.has(rule.op)) {
-      const val = kit.text(str(rule.value), (v) => put({ value: readOperand(rule.op, v) }))
+      const val = kit.text(str(rule.value), (v) => typed('value', v))
       val.disabled = readOnly
       kit.row(host, t('Value'), val)
     }
     if (rule.op === 'between') {
-      const hi = kit.text(str(rule.to), (v) => put({ to: readOperand(rule.op, v) }))
+      const hi = kit.text(str(rule.to), (v) => typed('to', v))
       hi.disabled = readOnly
       // NOT a row labelled "and". A bare conjunction is the worst possible
       // translation key — it is a fragment of an English sentence that no other
@@ -312,6 +396,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       // guess what it joins.
       kit.row(host, t('Upper bound'), hi)
     }
+    if (cells && NUMERIC_OPS.has(rule.op)) for (const v of rule.op === 'between' ? [rule.value, rule.to] : [rule.value]) if (typeof v === 'string' && v.trim() && !readTemporal(v) && !Number.isFinite(Number(v))) kit.note(host, t('“{text}” is no number and no date here, so it is compared as a text.', { text: v.slice(0, 40) }))
     styleRows(host, kit, rule.style, readOnly, putStyle)
   } else if (rule.kind === 'colorScale') {
     // A HAND-EDITED OR IMPORTED RULE MAY HAVE NO `colors` AT ALL, and reading
@@ -354,7 +439,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       pin.disabled = readOnly
       kit.row(host, t('Middle at'), pin)
     }
-    kit.note(host, t('Leave the bounds empty to scale from this column’s own data. Set them and two columns can be coloured on one scale, and compared.'))
+    kit.note(host, cells ? t('Leave the bounds empty to scale from what is in these cells.') : t('Leave the bounds empty to scale from this column’s own data. Set them and two columns can be coloured on one scale, and compared.'))
   } else if (rule.kind === 'dataBar') {
     kit.row(host, t('Bar colour'), colourControl(rule.color, '#F7A600', readOnly,
       (v) => put({ color: v ?? '#F7A600' }), t('Use the default colour')))
@@ -362,8 +447,9 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       (v) => put({ negativeColor: v ?? undefined }), t('Use the bar colour')))
     boundRows(host, kit, rule.min, rule.max, readOnly, put)
     kit.note(host, t('Zero sits where the data puts it and negatives run left from it, so one bar can be read against another.'))
-  } else if (rule.kind === 'topN') {
-    const n = kit.number(rule.n, 1, (v) => put({ n: Math.max(1, Math.round(v)) }))
+  } else if (rule.kind === 'topN' || rule.kind === 'topPercent') {
+    const pct = rule.kind === 'topPercent'
+    const n = kit.number(rule.n, 1, (v) => put({ n: Math.min(pct ? 100 : 1000, Math.max(1, Math.round(v))) }))
     n.disabled = readOnly
     kit.row(host, t('How many'), n)
     const from = kit.select(
@@ -373,11 +459,44 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
     )
     from.disabled = readOnly
     kit.row(host, t('Which end'), from)
+    if (pct) kit.note(host, t('Excel’s count: the top 10% of 15 values is the top one (10% of 15 rounded down), and never fewer than one.'))
     styleRows(host, kit, rule.style, readOnly, putStyle)
     kit.note(host, t('Ties are included: the top 1 of 10, 10, 9 is both tens, because highlighting one of two equal cells claims a difference the data does not have.'))
+  } else if (rule.kind === 'iconSet') {
+    iconSetRows(host, kit, rule.set, rule.thresholds, rule.reverse === true, rule.iconOnly === true, readOnly, put)
+  } else if (rule.kind === 'average') {
+    const mode: AvgMode = rule.below ? (rule.equal ? 'belowEq' : 'below') : (rule.equal ? 'aboveEq' : 'above')
+    const modes: AvgMode[] = ['above', 'aboveEq', 'below', 'belowEq']
+    const sel2 = kit.select(modes.map((m) => [m, avgLabel(m)] as const), mode, (v) => put({
+      below: v === 'below' || v === 'belowEq' ? true : undefined,
+      equal: v === 'aboveEq' || v === 'belowEq' ? true : undefined,
+    }))
+    sel2.disabled = readOnly
+    kit.row(host, t('Condition'), sel2)
+    styleRows(host, kit, rule.style, readOnly, putStyle)
+    kit.note(host, cells ? t('The average is of the numbers in these cells; text and empty cells are not counted and never highlighted.') : t('The average is of this column’s numbers; text and empty cells are not counted and never highlighted.'))
+  } else if (rule.kind === 'unique') {
+    styleRows(host, kit, rule.style, readOnly, putStyle)
+    kit.note(host, t('Values that appear exactly once, compared the way duplicates are. Empty cells are never unique.'))
+  } else if (rule.kind === 'dateOccurring') {
+    const sel2 = kit.select(DATE_PERIODS.map((p) => [p, periodLabel(p)] as const), rule.period, (v) => put({ period: v }))
+    sel2.disabled = readOnly
+    kit.row(host, t('Date'), sel2)
+    styleRows(host, kit, rule.style, readOnly, putStyle)
+    kit.note(host, t('Weeks run Sunday to Saturday, as in Excel, and “today” is the reader’s own today.'))
   } else if (rule.kind === 'duplicates') {
     styleRows(host, kit, rule.style, readOnly, putStyle)
     kit.note(host, t('Values that LOOK the same count as the same — trimmed, and ignoring case. Empty cells are never duplicates.'))
+  } else if (rule.kind === 'formula' && cells) {
+    const now = String((rule as { f?: unknown }).f ?? ''), f = kit.text(now, (v) => put({ f: v.trim() && !v.trim().startsWith('=') ? `=${v.trim()}` : v.trim() }))
+    f.classList.add('dp-mono')
+    f.disabled = readOnly
+    kit.row(host, t('Formula'), f)
+    const bad = cells.problem(now)
+    if (bad) kit.note(host, bad)
+    if (cells.slow(at)) kit.note(host, t('This rule takes too long to work out, so it paints nothing. A shorter range makes it faster.'))
+    styleRows(host, kit, rule.style, readOnly, putStyle)
+    kit.note(host, t('It is written for the first of these cells, and each cell asks about its own row and column: “=$C2>100” over B2:B40 colours a cell when column C of its row is over 100. A $ holds a row or a column fast.'))
   } else if (rule.kind === 'formula') {
     const f = kit.text(rule.expr, (v) => put({ expr: v }))
     f.classList.add('dp-mono')
@@ -387,11 +506,17 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
     kit.note(host, t('“value” is this column, and other columns bind by name — so “value > [Target] * 1.1” colours one column by comparing it with another.'))
     const bad = unknownName(rule.expr, ctx.columns)
     if (bad) {
-      kit.note(host, t('Nothing on this sheet is called {name}, so this rule matches no rows.')
-        .replace('{name}', `“${bad}”`))
+      kit.note(host, t('Nothing on this sheet is called {name}, so this rule matches no rows.', { name: `“${bad}”` }))
     }
   } else {
     kit.note(host, t('This rule came from a later build of dash. It is kept in the file and written back out unchanged, and this build paints nothing for it.'))
+  }
+
+  if (known && 'style' in rule) {
+    const stop = kit.check(stopsIfTrue(rule), (v) => put({ stopIfTrue: v ? true : undefined }))
+    stop.disabled = readOnly
+    kit.row(host, t('Stop if true'), stop)
+    if (stopsIfTrue(rule)) kit.note(host, t('Where this rule matches, the rules listed above it do not paint the cell.'))
   }
 
   const add = document.createElement('button')
@@ -400,10 +525,17 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
   add.disabled = readOnly
   add.addEventListener('click', () => {
     const next: Rule[] = [...rules, blankCondFmtRule('cellValue')]
-    openRule(ctx.sheetId, ctx.colId, next.length - 1)
+    open(next.length - 1)
     ctx.write(next)
   })
   host.appendChild(add)
+  if (cells?.clear && !readOnly) {
+    const off = document.createElement('button')
+    off.className = 'dp-btn dp-block'
+    off.textContent = t('Clear the rules of the selected cells')
+    off.addEventListener('click', cells.clear)
+    host.appendChild(off)
+  }
 }
 
 /** min/max, shared by the two rules that take a pinned domain. */
@@ -465,4 +597,65 @@ export function unknownName(expr: string, columns: readonly string[]): string | 
     if (!known.has(d.toLowerCase()) && !fns.has(d.toUpperCase())) return d
   }
   return null
+}
+
+/**
+ * An icon set's controls: which set (each option previewed by its icons),
+ * the cut-offs between icons, and Excel's two switches.
+ */
+function iconSetRows(
+  host: HTMLElement, kit: PanelKit, set: IconSetName, thresholds: IconThreshold[] | undefined,
+  reverse: boolean, iconOnly: boolean, readOnly: boolean,
+  put: (edit: Record<string, unknown>) => void,
+): void {
+  const safeSet: IconSetName = isIconSet(set) ? set : '3Arrows'
+  const sets = Object.keys(ICON_SETS) as IconSetName[]
+  const sel = kit.select(sets.map((k) => [k, iconSetLabel(k)] as const), safeSet, (v) => {
+    // A new set has a different number of icons, so its cut-offs restart at
+    // Excel's defaults rather than keeping a list of the wrong length.
+    if (isIconSet(v)) put({ set: v, thresholds: undefined })
+  })
+  sel.disabled = readOnly
+  kit.row(host, t('Icon style'), sel)
+
+  // the set itself, lowest first, so the reader sees what the choice draws
+  const strip = document.createElement('span')
+  strip.className = 'dp-cf-icons'
+  for (let i = 0; i < ICON_SETS[safeSet]; i++) {
+    const svg = iconSvg(safeSet, i)
+    if (svg) strip.appendChild(svg)
+  }
+  kit.row(host, t('Icons'), strip)
+
+  const n = ICON_SETS[safeSet]
+  const cuts = Array.isArray(thresholds) && thresholds.length === n - 1 ? thresholds : defaultThresholds(safeSet)
+  cuts.forEach((c, k) => {
+    const box = document.createElement('span')
+    box.className = 'dp-cf-cut'
+    const write = (edit: Partial<IconThreshold>): void => {
+      const next = cuts.map((x) => ({ ...x }))
+      next[k] = { ...next[k], ...edit }
+      put({ thresholds: next })
+    }
+    const type = kit.select(
+      [['percent', t('Percent')] as const, ['percentile', t('Percentile')] as const, ['num', t('Number')] as const],
+      c.type, (v) => write({ type: v as IconThreshold['type'] }),
+    )
+    type.disabled = readOnly
+    const val = kit.text(String(c.value), (v) => {
+      const x = Number(v.trim())
+      if (v.trim() !== '' && Number.isFinite(x)) write({ value: x })
+    })
+    val.disabled = readOnly
+    box.append(type, val)
+    kit.row(host, t('Icon {n} from').replace('{n}', String(k + 2)), box)
+  })
+
+  const rev = kit.check(reverse, (v) => put({ reverse: v ? true : undefined }))
+  rev.disabled = readOnly
+  kit.row(host, t('Reverse icon order'), rev)
+  const only = kit.check(iconOnly, (v) => put({ iconOnly: v ? true : undefined }))
+  only.disabled = readOnly
+  kit.row(host, t('Show icon only'), only)
+  kit.note(host, t('Icon 1 is for the lowest values. A percent is of the span from the lowest number to the highest; a percentile is of the values ranked.'))
 }

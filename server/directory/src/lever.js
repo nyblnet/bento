@@ -58,6 +58,8 @@
 // takes the lever's op only on its own path (/lever), which the worker's
 // generic call never uses.
 
+import { oweFirst } from './backup.js'
+import { objectIn } from './stores.js'
 import { b64uDec, verifyStatementSig, sha256b64u } from '../../../kernel/src/statements.ts'
 import { buildRos, parseRos, ROSTER_WAIT_MS } from '../../../kernel/src/roster.ts'
 import { leverCovers } from '../../../kernel/src/devices.ts'
@@ -162,7 +164,7 @@ export async function leverRoute(req, env, json) {
   while (budget > 0 && day <= last) {
     const page = await shardPage(env, day, after, budget)
     for (const key of page.keys) {
-      const r = await env.ROSTER.get(env.ROSTER.idFromName(key)).fetch('https://roster/lever', {
+      const r = await objectIn(env, 'ROSTER', key).fetch('https://roster/lever', {
         method: 'POST', body: JSON.stringify({ id: c.id, t0: c.t0, t1: c.t1, open: rec.to === null, op: c.op === 'plan' ? 'leverPlan' : 'lever' }),
       })
       if (!r.ok) throw new Error(`lever: an account answered ${r.status}`) // the cursor does not move: a re-run resumes here
@@ -269,6 +271,7 @@ export async function leverOp(obj, a, now) {
   counts.mails = affected && !held ? 1 : 0
   counts.already = !affected && mark ? 1 : 0
   if (dry) return out(200, counts)
+  await oweFirst(obj) // best effort, as everything about the backup is here: the lever never waits for it
 
   // 1: sticky marks (security's N1 on #957): standing() reads revokedAt before
   // membership. An earlier revocation keeps its time; the reason becomes the incident's.
@@ -433,7 +436,7 @@ export async function leverRevert(obj, th, now, origin, out) {
   await s.delete(`rv:${th}`)
   await obj.ended(th, 'used', now)
   await obj.dropHold(hold)
-  await obj.schedule(removesAt)
+  await obj.waitFor(removesAt)
   await obj.log({ k: 'revert', at: now, seq: cur.seq + 1, pub: rv.target, incident: rv.id, os: origin, rq: '' })
   return out(200, { done: 'reverted', removesAt })
 }

@@ -534,6 +534,13 @@ export class SlideCanvas {
 
   // --- panning ----------------------------------------------------------------
 
+  /** The keyboard's place, when what had it is gone. A stop for this once: a click must not leave it here. */
+  focusSlide(): void {
+    this.stage.tabIndex = -1
+    this.stage.focus({ preventScroll: true })
+    this.stage.addEventListener('blur', () => this.stage.removeAttribute('tabindex'), { once: true })
+  }
+
   /**
    * Is space free to mean "pan" right now? Not while any text is being edited
    * on the canvas, and not while a panel field, the title or any other input

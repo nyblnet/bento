@@ -1,116 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Help — bento/slides — bento.page</title>
-<meta name="description" content="How to use bento/slides: elements, morph, charts, tables, media, presenting, live collaboration, building with AI, and keyboard shortcuts.">
-<link rel="canonical" href="https://bento.page/help">
-<meta name="theme-color" content="#0D1B2E">
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="bento">
-<meta property="og:url" content="https://bento.page/help">
-<meta property="og:title" content="Help — bento/slides">
-<meta property="og:description" content="How to use bento/slides: elements, morph, charts, tables, media, presenting, live collaboration, building with AI, and keyboard shortcuts.">
-<meta property="og:image" content="https://bento.page/og.png">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://bento.page/og.png">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2316273E'/%3E%3Crect x='5' y='5' width='7' height='22' rx='2.5' fill='%235E7699'/%3E%3Crect x='14' y='5' width='13' height='10' rx='2.5' fill='%23FF9E8A'/%3E%3Crect x='14' y='17' width='13' height='10' rx='2.5' fill='%23F0EBE0'/%3E%3C/svg%3E">
-<style>
-:root{
-  --ink:#0D1B2E; --panel:#16273E; --panel2:#1B2F49; --line:rgba(182,193,210,.16);
-  --text:rgba(196,206,221,.92); --dim:rgba(182,193,210,.62); --white:#F4F6F9;
-  --peach:#FF9E8A; --peach2:#ED8266; --steel:#5E7699; --bone:#F0EBE0;
-  --fr:Fraunces,Georgia,'Times New Roman',serif;
-  --in:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-  --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
-}
-*{margin:0;padding:0;box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{background:var(--ink);color:var(--text);font-family:var(--in);line-height:1.65;-webkit-font-smoothing:antialiased}
-a{color:var(--peach)}
-.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
-
-/* header */
-header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,27,46,.86);backdrop-filter:blur(10px);z-index:10}
-.bar{display:flex;align-items:center;gap:16px;height:60px}
-.mark{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--white);font-weight:800;font-size:19.5px;letter-spacing:-.01em}
-.mark svg{border-radius:6px}
-.bar .spacer{flex:1}
-.bar a.nav{color:var(--dim);text-decoration:none;font-weight:600;font-size:14px}
-.bar a.nav:hover{color:var(--white)}
-.cta{background:linear-gradient(180deg,#FFB29B,#ED8266);color:#0D1B2E !important;padding:9px 18px;border-radius:999px;font-weight:700;font-size:14px;text-decoration:none}
-
-/* hero */
-.hero{padding:64px 0 40px;border-bottom:1px solid var(--line)}
-.kick{font-size:12px;font-weight:700;letter-spacing:.28em;color:var(--peach)}
-h1{font-family:var(--fr);font-weight:900;color:var(--white);font-size:clamp(40px,6vw,64px);line-height:1.02;margin:14px 0 16px}
-.lede{font-size:19px;max-width:60ch;color:var(--dim)}
-
-/* layout: toc + content */
-.grid{display:grid;grid-template-columns:220px 1fr;gap:56px;padding:48px 0 96px;align-items:start}
-nav.toc{position:sticky;top:84px}
-nav.toc h4{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--steel);margin:0 0 10px}
-nav.toc a{display:block;color:var(--dim);text-decoration:none;font-size:14px;padding:5px 0;border-left:2px solid transparent;padding-left:12px;margin-left:-14px}
-nav.toc a:hover{color:var(--white)}
-
-section.doc{margin:0 0 52px;scroll-margin-top:84px}
-section.doc h2{font-family:var(--fr);color:var(--white);font-weight:800;font-size:28px;margin:0 0 8px;display:flex;align-items:center;gap:12px}
-section.doc h2 .ix{font-family:var(--in);font-size:13px;font-weight:800;color:var(--peach);background:rgba(255,158,138,.12);border-radius:8px;width:30px;height:30px;display:grid;place-items:center;flex:none}
-section.doc h3{color:var(--white);font-weight:700;font-size:16px;margin:22px 0 4px}
-section.doc p{margin:8px 0}
-section.doc ul{margin:8px 0 8px 4px;list-style:none}
-section.doc li{padding:5px 0 5px 22px;position:relative}
-section.doc li::before{content:"";position:absolute;left:2px;top:14px;width:7px;height:7px;border-radius:2px;background:var(--peach2)}
-b,strong{color:var(--white);font-weight:600}
-code{font-family:var(--mono);font-size:.86em;background:rgba(94,118,153,.18);padding:2px 6px;border-radius:5px;color:var(--bone)}
-pre.cmd{font-family:var(--mono);font-size:13px;line-height:1.6;background:var(--ink);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:14px 0;overflow-x:auto;color:var(--white)}
-kbd{font-family:var(--in);font-size:12px;font-weight:600;background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:2px 7px;color:var(--white);white-space:nowrap}
-
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:16px 0}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-.card h3{margin:0 0 4px}
-.card p{font-size:14px;color:var(--dim);margin:0}
-.card .g{font-size:18px;margin-bottom:6px;display:block}
-
-.note{background:var(--panel);border-left:3px solid var(--peach2);border-radius:0 10px 10px 0;padding:12px 16px;margin:14px 0;font-size:14.5px}
-.note b{color:var(--peach)}
-
-table.keys{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
-table.keys td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-table.keys td:first-child{width:170px;white-space:nowrap}
-table.keys tr:last-child td{border-bottom:none}
-
-footer{border-top:1px solid var(--line);padding:32px 0;color:var(--dim);font-size:14px}
-footer a{color:var(--dim)}
-@media(max-width:760px){.grid{grid-template-columns:1fr;gap:0}nav.toc{display:none}}
-</style>
+<!--#parts/head.html card="og.png" title="Help for bento/slides: bento.page" description="How to use bento/slides: elements, morph, charts, tables, media, presenting, live collaboration, building with AI, and keyboard shortcuts." path="/help" colour="#F7F4EE" -->
+<link rel="stylesheet" href="{{asset:css/text.css}}">
 </head>
 <body>
-<header>
-  <div class="wrap bar">
-    <a class="mark" href="/">
-      <svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#16273E"/><rect x="5" y="5" width="7" height="22" rx="2.5" fill="#5E7699"/><rect x="14" y="5" width="13" height="10" rx="2.5" fill="#FF9E8A"/><rect x="14" y="17" width="13" height="10" rx="2.5" fill="#F0EBE0"/></svg>
-      bento<span style="color:var(--dim);font-weight:500">/help</span>
-    </a>
-    <div class="spacer"></div>
-    <a class="nav" href="https://github.com/nyblnet/bento" target="_blank" rel="noopener">GitHub</a>
-    <a class="nav" href="/agents.md">For AI agents</a>
-    <a class="cta" href="/slides/">Open the editor ↗</a>
-  </div>
-</header>
-
-<div class="hero">
-  <div class="wrap">
-    <div class="kick">BENTO SLIDES</div>
-    <h1>Everything you need to<br>build a deck.</h1>
-    <p class="lede">bento/slides is one HTML file that is the document, the viewer and the editor at once. Open it, edit it, present it — it saves itself. Here's how each piece works.</p>
-  </div>
-</div>
-
-<div class="wrap grid">
-  <nav class="toc">
-    <h4>On this page</h4>
+<!--#parts/bar.html tone="" -->
+<main id="main">
+<div data-tone="light"></div><div class="top"><p class="which">bento<i>/</i>slides, help</p>
+<h1>Everything you need to build a deck.</h1>
+<p class="lede">bento/slides is one HTML file that is the document, the viewer and the editor at once. Open it, edit it, present it — it saves itself. Here's how each piece works.</p>
+<!--#if spaces=out|next--><p class="lede">bento/spaces and bento/dash bring their own: look behind the ? in the app.</p><!--#end-->
+<div class="acts"><a class="btn" href="/slides/">Open the editor</a><a class="btn line" href="/agents.md">For AI agents</a></div></div>
+<div class="book">
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
     <a href="#start">Quick start</a>
     <a href="#elements">Adding content</a>
     <a href="#morph">Morph</a>
@@ -125,8 +29,7 @@ footer a{color:var(--dim)}
     <a href="#ai">Build with AI</a>
     <a href="#keys">Keyboard shortcuts</a>
   </nav>
-
-  <main>
+  <div>
     <section class="doc" id="start">
       <h2><span class="ix">1</span>Quick start</h2>
       <p>A Bento deck is a single <code>.bento.html</code> file. There's nothing to install and no account to create.</p>
@@ -240,9 +143,10 @@ footer a{color:var(--dim)}
       <h2><span class="ix">9</span>Live collaboration</h2>
       <p>Choose <b>Share → Invite to edit…</b> and send the copy it saves — <b>the file itself is the invitation</b>. Anyone who opens that copy joins the room; edits merge in real time, and offline changes merge back when they return.</p>
       <ul>
-        <li><b>End-to-end encrypted:</b> the keys live inside your file. The relay only ever sees ciphertext — it can't read your deck.</li>
+        <li><b>End-to-end encrypted:</b> the keys live inside your file. The relay passes on and stores what is encrypted and can't read your deck. It does see timing, sizes and your IP address.</li>
         <li><b>No account:</b> sharing is just sharing the file.</li>
-        <li><b>Sending a plain file connects nobody.</b> A deck gets its keys when you first share it, so a plain copy you gave away before is a deck of its own. Save your own file after sharing too, so you are there the next time you open it, on any computer.</li>
+        <li><b>Until you share a deck, sending the file connects nobody.</b> A deck gets its keys when you first share it, so a copy you gave away before is a deck of its own and does not join.</li>
+        <li><b>Keep your own file for yourself.</b> Once a deck is shared, it is the owner’s file: whoever has it can invite people and remove them. Save it after sharing too, so you are there the next time you open it, on any computer.</li>
         <li><b>Decks saved by version 1.3.2 or earlier</b> connect whenever they are opened, shared or not. To stop one, choose <b>Share → Stop sharing</b>, then save. Or turn on <b>Offline mode</b> in Preferences (the gear, top right); that covers this browser only. The relay keeps the encrypted copy it already has for about 30 days after the last connection.</li>
         <li>Set your name in the Share panel so your cursor has one. "Reset access…" there cuts off the copies you sent before. Save the deck afterwards, or no file has the new keys, and send new copies from it.</li>
       </ul>
@@ -312,14 +216,10 @@ curl -fsSL https://bento.page/skills/bento-slides/SKILL.md \
         <tr><td><kbd>Esc</kbd></td><td>End the show</td></tr>
       </table>
     </section>
-  </main>
-</div>
-
-<footer>
-  <div class="wrap">
-    <a href="/">bento.page</a> · <a href="/agents.md">agents.md</a> · <a href="https://github.com/nyblnet/bento" target="_blank" rel="noopener">GitHub</a> · <a href="/slides/">Open the editor</a><br>
-    One file — deck, viewer and editor together.
   </div>
-</footer>
+</div>
+</main>
+<div class="last dark" data-tone="dark"><!--#parts/foot.html--></div>
+<script src="{{asset:js/site.js}}" defer></script>
 </body>
 </html>

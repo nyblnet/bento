@@ -44,6 +44,7 @@ import type { SpacesDoc } from './model'
 import { t, locale } from './i18n.ts'
 import { phaseField, type FieldOption } from './fields.ts'
 import { observe } from './observe.ts'
+import { safeColor } from './atmention.ts'
 import { periodOf, periodList, scopeOf, startPeriod, type Period } from './periods.ts'
 import { row, type Menu } from './menus.ts'
 import {
@@ -135,7 +136,7 @@ function optionBands(doc: SpacesDoc, seen: Set<string>): Band[] {
   for (const o of declared) {
     if (!o || typeof o.id !== 'string') continue
     used.add(o.id)
-    bands.push({ id: o.id, label: String(o.label ?? o.id), color: String(o.color ?? UNKNOWN_COLOR) })
+    bands.push({ id: o.id, label: String(o.label ?? o.id), color: safeColor(o.color) || (/^[a-z]{3,20}$/i.test(String(o.color)) ? String(o.color) : UNKNOWN_COLOR) })
   }
   for (const id of [...seen].sort()) {
     if (used.has(id)) continue
@@ -659,7 +660,7 @@ function legend(data: ChartData): HTMLElement {
     const s = document.createElement('span')
     s.className = `sp-chart-key ${cls}`
     const sw = document.createElement('i')
-    if (color) sw.style.background = color
+    if (color) sw.style.backgroundColor = color
     const tx = document.createElement('span')
     tx.textContent = label
     s.append(sw, tx)

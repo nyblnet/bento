@@ -11,7 +11,32 @@ pre-1.0.
 
 ## [Unreleased]
 
-## [1.4.0] — 2026-12-26
+- **Start empty.** When Bento opens with its example, a line at the foot of the
+  window says so. Start empty there leaves one blank slide, without a question,
+  and ⌘Z brings the example back; Keep it, or your first change, takes the line
+  away. The command is in the File menu too, where it was called Start from
+  scratch, and asks first when the deck is yours.
+- **Share and Save say so.** Both buttons show their word wherever the bar has
+  room for it; on a phone, their signs.
+- **Two commands have a clearer name:** Set a password… was Save with password…,
+  and Save as new deck… was Duplicate as new deck…. The command search finds
+  them by the old names too.
+- **On a phone, Save is on the screen again.** At the width of most phones Save
+  and the ⋯ menu were outside the bar until you swiped it. The button for the
+  Format panel is in ⋯ now, which makes the room.
+
+- **Two people can change the same text at the same moment.** When both
+  formatted the same words, or one typed inside words the other had just
+  formatted, the words could be there twice or the new letters end up behind
+  them. Now each change is sent by itself. With somebody who still uses an
+  older version it can happen as before, but less often.
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  deck. Now one is kept again soon after. If the deck is too large for a
+  copy, or the device is full, you are told once, and whether your changes are
+  in the file.
+
+## [1.4.0] — 2026-12-27
 
 - **A new deck goes online only when you share it; before, every saved deck
   did.** Up to 1.3.2, a deck connected to the relay from its first save,
@@ -303,6 +328,13 @@ pre-1.0.
   dialog, Bento downloads the file instead. In a very large deck (over about
   127 MB), automatic saving no longer stops for good when the browser can't
   store the recovery copy.
+- **A deck is saved into its own file, not over another one.** Duplicate as
+  new deck… now goes on in the new file and leaves the original alone. A deck
+  made from a template asks where to save it, and the template stays as it
+  is, also when you drop it on the window or open it through the extension or
+  the app. A deck dropped without permission to write no longer lands in the
+  file of the deck that was open, and ⌘Z does not go back past a drop or a
+  duplicate.
 - **The dimmed prompt in an empty text box goes away as soon as you start
   editing it.**
 

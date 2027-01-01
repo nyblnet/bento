@@ -88,11 +88,11 @@ async function opens(file) {
   return k
 }
 const start = async (at) => { const x = await page(); await x.p.goto(pathToFileURL(at).href); await x.p.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await x.p.waitForTimeout(700); return x }
-const save = (p) => written(p, () => p.keyboard.press('Control+s'))
+const save = (p) => written(p, () => p.keyboard.press('ControlOrMeta+s'))
 const text = (p) => p.evaluate(() => document.body.innerText)
 
 const APPS = {
-  slides: { copy: ['More ways to save', 'Save options', '▾'], on: [['Invite to edit…'], ['View-only copy…'], ['Audience copy…']], off: [['Present-only file…'], ['Template…'], ['Duplicate as new deck…', ['More ways to save', 'Save options', '▾']]] },
+  slides: { copy: ['More ways to save', 'Save options', '▾'], on: [['Invite to edit…'], ['View-only copy…'], ['Audience copy…']], off: [['Present-only file…'], ['Template…'], ['Save as new deck…', ['More ways to save', 'Save options', '▾']]] },
   spaces: { copy: ['▾', 'More ways to save', 'Save options'], on: [['Invite to edit…'], ['View-only copy…']], off: [['Save a reading copy…']] },
   type: { on: [['Invite to edit…'], ['View-only copy…']], off: [] },
 }
@@ -112,7 +112,7 @@ try {
       ok(plain && x.sockets.length === 0 && c.on === false && c.shared === false, `a new document, saved: ${x.sockets.length} sockets (on ${c?.on})`)
       const again = plain ? await opens(plain) : -1
       ok(again === 0, `opened again by someone else: ${again} sockets`)
-      const title = await x.p.evaluate(() => [...document.querySelectorAll('button')].some((b) => (b.title + (b.getAttribute('aria-label') ?? '')).includes('Not sharing yet')))
+      const title = await x.p.evaluate(() => [...document.querySelectorAll('button')].some((b) => (b.title + (b.getAttribute('aria-label') ?? '')).match(/Not sharing yet|Share — invite people/)))
       await press(x.p, 'Go live\u0000', SHARE).catch(() => {}) // opens the panel; there is no such button
       let said = await text(x.p); if (!said.includes(NOBODY)) { await click(x.p, SHARE); await x.p.waitForTimeout(400); said = await text(x.p) }
       ok(title && said.includes('Not live') && said.includes(NOBODY), `its Share button and panel say so (${title}, ${said.includes('Not live')}, ${said.includes(NOBODY)})`)
@@ -259,22 +259,25 @@ try {
         ok(held.asked === 1 && held.on === true && twice.asked === 1 && s.on === false && !s.online && after.wrote && after.on === true, `${who} presses Invite twice: one dialog (${twice.asked}), off when it is cancelled, and it works again after`)
         await x.close()
       }
-      {
-        // another deck is opened while the dialog waits: its sharing is its own
+      for (const [button, waits] of [['View-only copy…', false], ['Invite to edit…', true]]) {
+        // another deck is dropped while the dialog waits: its sharing is its own.
+        // A member's invite is a save of the deck itself, so there the drop has
+        // its turn after that save; beside a view-only copy it opens at once.
         const other = as('other', {}), html = readFileSync(other, 'utf8').replace(/"docId":"[^"]+"/, '"docId":"another-deck-0001"')
-        const x = await start(stopped)
+        const x = await start(stopped), docId = () => x.p.evaluate(() => window.bento.doc.docId)
         await dialog(x.p, 'hold')
-        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        await press(x.p, button); await x.p.waitForTimeout(600)
         await x.p.evaluate(async (html) => {
           const dt = new DataTransfer(); dt.items.add(new File([html], 'other.bento.html', { type: 'text/html' }))
           const at = document.querySelector('.ed-canvas-wrap')
           for (const k of ['dragover', 'drop']) at.dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt }))
         }, html)
         await x.p.waitForTimeout(1200)
-        const id = await x.p.evaluate(() => window.bento.doc.docId), was = await now(x)
-        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(700)
-        const s = await now(x)
-        ok(id === 'another-deck-0001' && was.on === true && s.on === true, `another deck opened meanwhile, then cancelled: that one stays live (${id}, on ${s.on})`)
+        const during = await docId(), was = await now(x)
+        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(1200)
+        const id = await docId(), s = await now(x)
+        ok((during !== 'another-deck-0001') === waits && was.asked === 1 && was.on === true && id === 'another-deck-0001' && s.on === true,
+          `${button} waits, another deck opened meanwhile, then cancelled: that one stays live (${id}, on ${was.on} then ${s.on})`)
         await x.close()
       }
       {

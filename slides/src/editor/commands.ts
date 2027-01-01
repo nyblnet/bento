@@ -19,6 +19,8 @@ export interface Command {
   id: string
   /** English source string; shown through t() */
   label: string
+  /** other words it is looked for by (English source strings) */
+  aliases?: string[]
   /** display chips, e.g. '⌘S' or '⇧⌘G' */
   keys?: string
   /** the key press that runs it; absent = palette only */
@@ -95,7 +97,8 @@ export function rank(cmds: Command[], query: string): Command[] {
   return live
     // the id too: it holds the other tools' word ("distribute-x" for "Space
     // evenly across"), so a Figma or PowerPoint habit finds the command
-    .map((c) => ({ c, s: Math.max(fuzzy(query, t(c.label)), fuzzy(query, c.label), fuzzy(query, c.id.replace(/-/g, ' ')) - 1) }))
+    .map((c) => ({ c, s: Math.max(fuzzy(query, t(c.label)), fuzzy(query, c.label), fuzzy(query, c.id.replace(/-/g, ' ')) - 1,
+      ...(c.aliases ?? []).map((a) => fuzzy(query, a) - 1)) }))
     .filter((x) => x.s >= 0)
     .sort((a, b) => b.s - a.s)
     .map((x) => x.c)

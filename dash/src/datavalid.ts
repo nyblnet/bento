@@ -96,6 +96,7 @@
 // which is where the markup it styles is emitted, and every rig that mounts the
 // grid already stubs css because find.ts has always brought one along.
 import { t } from './i18n.ts'
+import { monthNamed } from './datetime.ts'
 import { colToLetters, parseRange, parseRef } from './a1.ts'
 import type {
   CanvasSheet, Column, DataRule, DataRuleKind, RangeValidation, TableSheet,
@@ -280,7 +281,8 @@ const asDay = (v: unknown): number | null => {
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
   const ms = iso
     ? Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
-    : Date.parse(s)
+    // (`Date` reads the first three letters of a word: 5 Marble 2026 was a day in March)
+    : (s.match(/[a-z]{3,}/gi) ?? []).some((w) => !monthNamed(w) && monthNamed(w.slice(0, 3))) ? NaN : Date.parse(s)
   return Number.isFinite(ms) ? Math.floor(ms / 86_400_000) : null
 }
 
@@ -312,12 +314,13 @@ export function violationOf(rule: DataRule, v: unknown): string | null {
     const allowed = rule.list ?? []
     const key = listKey(String(v))
     if (allowed.some((a) => listKey(a) === key)) return null
-    return say(t('Must be one of: {list}').replace('{list}', allowed.join(', ')))
+    return say(t('Must be one of: {list}', { list: allowed.join(', ') }))
   }
 
   if (rule.kind === 'number') {
     const n = asNumber(v)
     if (n === null) return say(t('Must be a number.'))
+    if (rule.whole === true && !Number.isInteger(n)) return say(t('Must be a whole number.'))
     return rangeWhy(n, numBound(rule.min), numBound(rule.max), say, (x) => String(x))
   }
 
@@ -347,10 +350,10 @@ function rangeWhy(
   loText?: string, hiText?: string,
 ): string | null {
   if (lo !== null && n < lo) {
-    return say(t('Must be {min} or more.').replace('{min}', loText || show(lo)))
+    return say(t('Must be {min} or more.', { min: loText || show(lo) }))
   }
   if (hi !== null && n > hi) {
-    return say(t('Must be {max} or less.').replace('{max}', hiText || show(hi)))
+    return say(t('Must be {max} or less.', { max: hiText || show(hi) }))
   }
   return null
 }
@@ -366,12 +369,12 @@ export const hasDropdown = (rule: DataRule | null): boolean =>
 /** One line describing the rule, for the panel and for a cell's tooltip. */
 export function describeRule(rule: DataRule): string {
   if (rule.kind === 'list') {
-    return t('One of: {list}').replace('{list}', (rule.list ?? []).join(', '))
+    return t('One of: {list}', { list: (rule.list ?? []).join(', ') })
   }
   if (rule.kind === 'formula') return t('Custom formula (not checked by this build)')
   const lo = rule.min
   const hi = rule.max
-  const what = rule.kind === 'number' ? t('Number')
+  const what = rule.kind === 'number' ? (rule.whole === true ? t('Whole number') : t('Number'))
     : rule.kind === 'date' ? t('Date')
       : rule.kind === 'textLength' ? t('Text length') : rule.kind
   if (lo !== undefined && hi !== undefined) {
@@ -486,57 +489,130 @@ export function openListMenu(opts: {
   options: readonly string[]
   current?: unknown
   onPick: (v: string) => void
+  /** Escape, or a click away: nothing was picked. The grid takes focus back. */
+  onCancel?: () => void
 }): HTMLElement {
   closeListMenu()
   const menu = document.createElement('div')
   menu.className = 'dv-menu'
-  menu.setAttribute('role', 'listbox')
   const rect = opts.anchor.getBoundingClientRect()
   menu.style.left = `${Math.round(rect.left)}px`
   menu.style.top = `${Math.round(rect.bottom)}px`
   menu.style.minWidth = `${Math.max(90, Math.round(rect.width))}px`
   const cur = opts.current === null || opts.current === undefined ? '' : listKey(String(opts.current))
-  for (const v of opts.options) {
+
+  // THE SEARCH FIELD, which is what makes this a picker rather than a menu:
+  // Sheets' dropdown chip filters as you type, and a list of forty regions is
+  // not a list anybody scrolls. It holds focus while the menu is open, so the
+  // keys are the picker's — ↑/↓ move, Enter picks, Escape closes — and never
+  // reach the grid (main.ts ignores keys aimed at an input).
+  const search = document.createElement('input')
+  search.type = 'text'
+  search.className = 'dv-search'
+  search.placeholder = t('Search')
+  search.setAttribute('aria-label', t('Search the list'))
+  search.setAttribute('autocomplete', 'off')
+  search.spellcheck = false
+  const list = document.createElement('div')
+  list.className = 'dv-list-opts'
+  list.setAttribute('role', 'listbox')
+  list.id = `dv-list-${++menuSeq}`
+  search.setAttribute('role', 'combobox')
+  search.setAttribute('aria-expanded', 'true')
+  search.setAttribute('aria-controls', list.id)
+
+  const pick = (v: string): void => { done = true; closeListMenu(); opts.onPick(v) }
+  const buttons: HTMLButtonElement[] = []
+  opts.options.forEach((v, i) => {
     const b = document.createElement('button')
     b.type = 'button'
     b.className = 'dv-opt'
+    b.id = `${list.id}-${i}`
+    b.tabIndex = -1
     b.setAttribute('role', 'option')
-    b.textContent = v
+    // The chip's colour beside the name, so the picker and the cell agree.
+    const sw = document.createElement('span')
+    sw.className = 'dv-chip dv-swatch'
+    sw.dataset.dvC = String(i % 8)
+    sw.textContent = v
+    b.appendChild(sw)
     if (listKey(v) === cur) {
       b.classList.add('dv-opt-on')
       b.setAttribute('aria-selected', 'true')
     }
     b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
-    b.addEventListener('click', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      closeListMenu()
-      opts.onPick(v)
-    })
-    menu.appendChild(b)
-  }
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick(v) })
+    buttons.push(b)
+    list.appendChild(b)
+  })
   // A "clear" entry, because a list rule that allows blanks has no other way
   // to say so from the menu — and typing over the cell to empty it is exactly
   // the gesture the dropdown was supposed to replace.
   const clear = document.createElement('button')
   clear.type = 'button'
   clear.className = 'dv-opt dv-opt-clear'
+  clear.tabIndex = -1
   clear.textContent = t('Clear')
   clear.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
-  clear.addEventListener('click', (e) => {
-    e.preventDefault(); e.stopPropagation(); closeListMenu(); opts.onPick('')
-  })
-  menu.appendChild(clear)
+  clear.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick('') })
 
+  // The ACTIVE option: the current value's, else the first. Moved by ↑/↓ over
+  // the options the search leaves visible.
+  let active = Math.max(0, buttons.findIndex((b) => b.classList.contains('dv-opt-on')))
+  const shown = (): number[] => buttons.flatMap((b, i) => (b.hidden ? [] : [i]))
+  const mark = (): void => {
+    buttons.forEach((b, i) => b.classList.toggle('dv-opt-active', i === active && !b.hidden))
+    const b = buttons[active]
+    if (b && !b.hidden) {
+      search.setAttribute('aria-activedescendant', b.id)
+      b.scrollIntoView?.({ block: 'nearest' })
+    } else search.removeAttribute('aria-activedescendant')
+  }
+  search.addEventListener('input', () => {
+    const q = listKey(search.value)
+    buttons.forEach((b, i) => { b.hidden = q !== '' && !listKey(opts.options[i]).includes(q) })
+    const vis = shown()
+    if (!vis.includes(active)) active = vis[0] ?? -1
+    mark()
+  })
+  search.addEventListener('keydown', (e) => {
+    const vis = shown()
+    const at = vis.indexOf(active)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!vis.length) return
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      active = vis[Math.min(vis.length - 1, Math.max(0, at < 0 ? 0 : at + step))]
+      mark()
+    } else if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation()
+      if (active >= 0 && !buttons[active]?.hidden) pick(opts.options[active])
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault(); e.stopPropagation()
+      closeListMenu()
+    }
+    e.stopPropagation()
+  })
+
+  menu.append(search, list, clear)
   document.body.appendChild(menu)
-  const away = (): void => closeListMenu()
+  let done = false
+  const away = (e: Event): void => {
+    if (e.target instanceof Node && menu.contains(e.target)) return
+    closeListMenu()
+  }
   document.addEventListener('mousedown', away)
   openMenu = () => {
     document.removeEventListener('mousedown', away)
     menu.parentElement?.removeChild(menu)
+    if (!done) opts.onCancel?.()
   }
+  mark()
+  search.focus()
   return menu
 }
+
+let menuSeq = 0
 
 // --- the panel section, drawn once for both kinds ---------------------------
 

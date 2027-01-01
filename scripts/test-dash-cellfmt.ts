@@ -216,7 +216,7 @@ console.log('\npainting — the one CSS answer both grids need')
     'a cell with no appearance emits NOTHING — the common row costs no string')
   const css = appearanceCss({ bold: true, italic: true, underline: true, wrap: true })
   ok(css.includes('font-weight:600') && css.includes('font-style:italic') &&
-    css.includes('text-decoration:underline') && css.includes('white-space:normal'),
+    css.includes('text-decoration:underline') && css.includes('white-space:pre-wrap'),
     'bold, italic, underline and wrap each emit their declaration')
   const b = appearanceCss({ border: 'tb', borderStyle: 'dashed', borderColor: '#112233' })
   ok(b.includes('border-top:1px dashed #112233') && b.includes('border-bottom:1px dashed #112233') &&

@@ -167,16 +167,16 @@ const doccmds = read('doccmds.ts')
 const SAVE_ORDER: string[] = JSON.parse(('[' + (/export const SAVE_ORDER = \[([\s\S]*?)\]/.exec(doccmds)?.[1] ?? '') + ']').replace(/'/g, '"').replace(/,\s*\]$/, ']'))
 // spaces' command for each of slides' (null: spaces has none)
 const EQUIV: Record<string, string | null> = {
-  'Save a copy…': 'Save a copy…', 'Duplicate as new deck…': 'Duplicate as new space…',
-  'Export slides as images…': 'Export as Markdown…', 'Encrypt with password…': 'Encrypt with password…',
+  'Save a copy…': 'Save a copy…', 'Save as new deck…': 'Save as new space…',
+  'Export slides as images…': 'Export as Markdown…', 'Set a password…': 'Set a password…',
   'Change password…': null, 'Remove password': null,
   // the revamp's Save ▾ (DECISIONS 2026-10-30): the password rows renamed
-  'Save with password…': 'Encrypt with password…', 'Save without password': null,
+  'Save without password': null,
   // …and what acts on the document moved to slides' File menu, which this
   // slice also reads; spaces has no counterpart for these
   'Print or save as PDF…': null, 'Document properties…': null, 'Compress pictures in this deck…': null, 'About bento/slides': null,
   'Version history…': 'Version history…', 'Copy document JSON': 'Copy document JSON',
-  'Copy compact JSON (for agents)': null, 'Replace from JSON…': 'Replace from JSON…', 'Start from scratch…': null,
+  'Copy compact JSON (for agents)': null, 'Replace from JSON…': 'Replace from JSON…', 'Start empty': 'Start empty',
   // slides' way in from another format, in the slot spaces gives its own
   'Import PowerPoint…': 'Import…',
   // the converter's other direction; spaces has no PowerPoint form to export
@@ -209,7 +209,7 @@ ok(slidesSave.length >= 9 && unmapped.length === 0, `every row of slides' Save m
 // exports. Spaces still has one menu, with Encrypt after its exports and
 // Import last, where slides had both before. Everything else keeps slides'
 // order. If spaces gains a File menu, take these out again.
-const PARTED = new Set(['Encrypt with password…', 'Import…'])
+const PARTED = new Set(['Set a password…', 'Import…'])
 ok([...PARTED].every((l) => SAVE_ORDER.includes(l) && Object.values(EQUIV).includes(l)), `the two commands exempt from slides' order are still real commands on both sides (${[...PARTED].join(', ')})`)
 const wantOrder = slidesSave.map((l) => EQUIV[l]).filter((x): x is string => !!x && !PARTED.has(x))
 const got = wantOrder.map((l) => SAVE_ORDER.indexOf(l))
@@ -395,6 +395,9 @@ async function browser(chrome: string, html: string): Promise<void> {
       (await js<boolean>(`navigator.platform.toLowerCase().includes('mac')`)) ? 4 : 2
     await send('Page.enable')
     await send('Runtime.enable')
+    // the shell's own launch check would ask bento.page for a manifest
+    await send('Network.enable')
+    await send('Network.setBlockedURLs', { urls: ['*bento.page*'] })
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
 
     const TRIG = (label: string) => `[...document.querySelectorAll('.sp-bar button')].find(b => b.getAttribute('aria-label') === ${JSON.stringify(label)})`
@@ -422,7 +425,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     const first = await js<string>(FOCUSED)
     await key('ArrowDown', 0, 'ArrowDown')
     const second = await js<string>(FOCUSED)
-    ok(first.startsWith('Save a copy') && second.startsWith('Duplicate as new space'), `arrow keys walk the Save rows ("${first}" → "${second}")`)
+    ok(first.startsWith('Save a copy') && second.startsWith('Save as new space'), `arrow keys walk the Save rows ("${first}" → "${second}")`)
     // the ring on a row reached by the keyboard is slides': --accent-ink, INSIDE
     const rowRing = await js<any>(`(() => { const e = document.activeElement; const c = getComputedStyle(e); return { style: c.outlineStyle, w: c.outlineWidth, color: c.outlineColor, off: c.outlineOffset, want: getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify(ringInk)}).trim() } })()`)
     const ringW = /(\d+px)/.exec(SLIDES_RING.outline ?? '')?.[1]
@@ -449,7 +452,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     const extra = shown.filter((l: string) => !SAVE_ORDER.includes(l))
     ok(inOrder && extra.every((l: string) => /^Export /.test(l)),
       `the Save menu renders the document commands in order (${saveRows.join(' · ')})`)
-    ok(saveRows.indexOf('—') === saveRows.indexOf('Version history…') - 1 && saveRows.indexOf('—') > saveRows.indexOf('Encrypt with password…'),
+    ok(saveRows.indexOf('—') === saveRows.indexOf('Version history…') - 1 && saveRows.indexOf('—') > saveRows.indexOf('Set a password…'),
       'a rule sets the timeline and JSON rows apart from the file rows, where slides has its separator')
 
     // …measured against slides' own stylesheet
@@ -736,7 +739,45 @@ async function browser(chrome: string, html: string): Promise<void> {
     const about = await js<any>(`(() => { const d = [...document.querySelectorAll('[aria-modal="true"]')].pop(); const a = d.querySelector('.sp-ab-promo a'); const b = [...d.querySelectorAll('.sp-btn:not(.sp-primary)')][0]; return { link: ${CONTRAST}(a), frame: getComputedStyle(b).borderTopColor } })()`)
     ok(about.link >= 4.5, `About's links clear 4.5:1 (${about.link}; 3.23 before)`)
     ok(!/rgba\(0, 0, 0, 0\)/.test(about.frame), `a dialog's secondary button has a visible frame (${about.frame})`)
+    // Offline mode: the Share panel and the security page send people to About for it
+    const OFF = `document.querySelector('[aria-modal="true"] [data-offline] input')`
+    const offline = async () => js<any>(`({ box: ${OFF}?.checked ?? null, kept: localStorage.getItem('bento-offline'), says: document.querySelector('.sp-ab-status')?.textContent ?? '', notice: document.querySelector('.sp-notice.sp-on')?.textContent ?? '' })`)
+    const o0 = await offline()
+    await js(`${OFF}?.click(); 1`)
+    const o1 = await offline()
+    ok(o0.box === false && o1.box === true && o1.kept === 'on' && /nothing leaves this computer/.test(o1.says) && /nothing leaves/.test(o1.notice), `About has the Offline mode switch, and says what it does (${JSON.stringify([o0, o1])})`)
+    await tap(`[...document.querySelectorAll('[aria-modal="true"] .sp-btn')].find(b => b.textContent === 'Check for updates')`)
+    ok(/nothing leaves this computer/.test((await offline()).says), 'a check asked for while it is on says why there is none')
+    await js(`${OFF}?.click(); 1`)
+    const o2 = await offline()
+    ok(o2.box === false && o2.kept === 'off' && !/Offline mode is on/.test(o2.says), `and off again (${JSON.stringify(o2)})`)
+    // where the browser keeps nothing, each way still says what is true
+    const kept = await js<any>(`(async () => { const real = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('blocked') }
+      const said = async () => { ${OFF}.click(); await new Promise(r => setTimeout(r, 60)); return document.querySelector('.sp-notice.sp-on')?.textContent ?? '' }
+      const r = [await said(), await said()]; Storage.prototype.setItem = real; return r })()`)
+    ok(/could not be saved/.test(kept[0]) && /^Offline mode off/.test(kept[1]), `with site data blocked: on says it will not last, off says off (${JSON.stringify(kept)})`)
+    // a picture or a clip on the web is a request like any other. A button that was
+    // refused must not load by itself later, so each count is read before the next click.
+    const pic = await js<any>(`(async () => { const wait = () => new Promise(r => setTimeout(r, 150)), at = () => document.querySelectorAll('.sp-page-inner :is(img, video)[src^="https://pic.example/"]').length
+      const home = window.bento.doc.home, ids = window.bento.insertBlocks(home, null, [{ type: 'image', src: 'https://pic.example/a.png' }, { type: 'media', kind: 'video', src: 'https://pic.example/v.mp4' }, { type: 'p', html: 'end' }]); location.hash = '#p/' + home; await wait()
+      const load = async () => { for (let i = 0; i < 2; i++) { document.querySelector('.sp-page-inner [data-load-remote]')?.click(); await wait() } }, r = []
+      ${OFF}.click(); await load(); r.push(at()); const said = document.querySelector('.sp-notice.sp-on')?.textContent ?? ''
+      ${OFF}.click(); await wait(); r.push(at()); await load(); r.push(at())
+      window.__line = ids[2]; window.__ids = ids; return { r, said } })()`)
+    ok(pic.r.join() === '0,0,2' && /nothing leaves this computer/.test(pic.said), `a picture and a clip from the web: refused with a word while offline mode is on, not loaded by it going off, loaded when asked (${JSON.stringify(pic)})`)
     await key('Escape', 0, 'Escape')
+    // …and turned on in ANOTHER tab while a line is typed in here
+    const LINE = `document.querySelector('[data-edit="' + window.__line + '"]')`
+    await tap(LINE)
+    await key('End', 0, 'End', 35)
+    await send('Input.insertText', { text: 'abc' })
+    await js(`localStorage.setItem('bento-offline', 'on'); window.dispatchEvent(new StorageEvent('storage', { key: 'bento-offline', newValue: 'on', storageArea: localStorage })); 1`)
+    await sleep(150)
+    await send('Input.insertText', { text: 'def' })
+    const flip = await js<any>(`(() => { const r = { text: window.bento.doc.pages.flatMap(p => p.blocks).find(b => b.id === window.__line).html, media: document.querySelectorAll(':is(img, video)[src^="https://pic.example/"]').length, ask: document.querySelectorAll('.sp-page-inner [data-load-remote]').length }
+      localStorage.setItem('bento-offline', 'off'); window.dispatchEvent(new StorageEvent('storage', { key: 'bento-offline', newValue: 'off', storageArea: localStorage })); return r })()`)
+    ok(flip.text === 'endabcdef' && flip.media === 0 && flip.ask === 2, `offline mode turned on in another tab: the picture and the clip go, and no letter typed here is lost (${JSON.stringify(flip)})`)
+    await js(`window.bento.removeBlocks(window.__ids); 1`)
 
     // D3: an outcome is a notice the reader sees, not a whisper in the bar —
     // Copy document JSON from Save ▾ says whether the clipboard took it
@@ -1101,10 +1142,10 @@ async function browser(chrome: string, html: string): Promise<void> {
       390: [...BEFORE_BOTH, 'Pages', 'More'],
     }
     // renamed to slides' word for the same command
-    const ALIAS: Record<string, string> = { 'Set a password…': 'Encrypt with password…', 'Export as Markdown': 'Export as Markdown…',
+    const ALIAS: Record<string, string> = { 'Not sharing yet': 'Share', 'Export as Markdown': 'Export as Markdown…',
       // slides' labels, adopted 2026-09-26 (the walk keeps a name up to its first " (" or " — ")
       'About this space': 'About bento/spaces', 'Keyboard shortcuts': 'Shortcuts & tips', 'More': 'More actions',
-      'Other ways to save': 'Save as…', 'Print or save as PDF': 'Export PDF', 'Duplicate as a new space…': 'Duplicate as new space…',
+      'Other ways to save': 'Save as…', 'Print or save as PDF': 'Export PDF', 'Duplicate as a new space…': 'Save as new space…',
       // the one Insert menu became slides' insert group (2026-09-26): its
       // trigger is a container, not a command, and its rows took family names
       'Insert a block': 'Text', 'Video or audio': 'Video', 'Link to the web': 'Link card', 'Board or list': 'Board',
@@ -1188,7 +1229,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     const MORE_ROWS = `(() => { const m = ${OPEN}; return m ? [...m.querySelectorAll('.bkm-item .bkm-text')].map(x => x.textContent.trim()) : null })()`
     // where the pill sits, how it is drawn, and whether a press lands on it
     const FABAT = `(() => { const b = ${FAB}; if (!b) return null; const r = b.getBoundingClientRect(); const main = document.querySelector('.sp-main').getBoundingClientRect(); const top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0]; const c = getComputedStyle(b);
-      return { w: Math.round(r.width), h: Math.round(r.height), end: Math.round(main.right - r.right), bottom: Math.round(innerHeight - r.bottom), onScreen: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, topmost: !!top && (top === b || b.contains(top)),
+      return { w: Math.round(r.width), h: Math.round(r.height), end: Math.round(main.right - r.right), bottom: Math.round(main.bottom - r.bottom), onScreen: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, topmost: !!top && (top === b || b.contains(top)),
         radius: c.borderTopLeftRadius, border: c.borderTopWidth + ' ' + c.borderTopStyle, shadow: c.boxShadow, weight: c.fontWeight, padY: c.paddingTop, label: b.getAttribute('aria-label'), tip: b.title, pressed: b.getAttribute('aria-pressed'), icon: !!b.querySelector('svg') } })()`
     for (const w of [1440, 390]) {
       await open(w < 700)
@@ -1398,6 +1439,31 @@ async function browser(chrome: string, html: string): Promise<void> {
     const cb2 = await calBlock()
     ok(cb2 && !('span' in cb2) && (await viewHead(CA_CAL))?.span?.text === 'Month',
       `a second click returns to the month grid and removes the key (${JSON.stringify(cb2?.span)})`)
+
+    // THE ARROW ON EACH PANEL'S BUTTON, by its picture: which way it points cannot be read from a border. Of an arrow's first
+    // and last column with ink the shorter one is its tip. Open, it points where the panel goes; shut, back into the page.
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await js(`document.activeElement?.blur()`); await sleep(400)
+    for (const dir of ['ltr', 'rtl']) {
+      await js(`document.documentElement.dir = '${dir}'`); await sleep(300)
+      for (const [name, pane] of [['pages', '.sp-side'], ['settings', '.sp-insp']]) for (let n = 0; n < 2; n++) {
+        const box = `document.querySelector('${pane}').closest('.bkp')`
+        await js(`(${box}).querySelector('.bkp-toggle').click()`); await sleep(450)
+        const at = await js<any>(`(() => { const p = ${box}, r = p.querySelector('.bkp-toggle').getBoundingClientRect(), b = p.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, left: b.x + b.width / 2 < innerWidth / 2, shut: p.classList.contains('bkp-collapsed') } })()`)
+        const from = Math.max(0, at.x - 5) // (a shut panel's button may stand partly beyond the edge)
+        const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: from, y: at.y - 8, width: Math.min(1440, at.x + 5) - from, height: 16, scale: 4 } })
+        const ink = await js<any>(`(async () => {
+          const i = new Image(); i.src = 'data:image/png;base64,${shot.result.data}'; await i.decode()
+          const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0)
+          const d = x.getImageData(0, 0, c.width, c.height).data, cols = Array(c.width).fill(0)
+          for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - d[0]) + Math.abs(d[k + 1] - d[1]) + Math.abs(d[k + 2] - d[2]) > 90) cols[(k / 4) % c.width]++
+          const on = cols.flatMap((n, i) => (n ? [i] : [])); return { first: cols[on[0]] ?? 0, last: cols[on.at(-1)] ?? 0, wide: on.length }
+        })()`)
+        const left = ink.first < ink.last
+        ok(ink.wide > 10 && ink.first !== ink.last && left === (at.left !== at.shut), `${dir}: the ${name} panel, ${at.shut ? 'shut' : 'open'}, on the ${at.left ? 'left' : 'right'}: its arrow points ${left ? 'left' : 'right'} (${ink.first} and ${ink.last} dots high at its ends)`)
+      }
+    }
+    await js(`document.documentElement.dir = ''`)
     ws.close()
   } finally {
     try { child.kill('SIGKILL') } catch { /* gone */ }
