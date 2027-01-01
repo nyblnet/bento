@@ -25808,6 +25808,23 @@ Guarded by `scripts/test-start-share-browser.mjs`.
 
 Guarded by `scripts/test-signin-host.mjs`, `-pages.mjs` and `-browser.mjs`, `scripts/test-home-web-identity.mjs` and `scripts/test-id-local-e2e.mjs`.
 
+## 2026-12-31 — slides: a person's own row says what the others see of them
+
+- **In People, the own row shows the address and the ✓ with its tags,** by the same rules and words as a peer's row, once this
+  person chose to use their bento/id in this document. Before, it read "Guest (you)" while everybody else read the address.
+  Without a bento/id, after "Not here" and once sharing is stopped, the row is as it was. The order of the rows did not change.
+- **The row never asks who is signed in.** To the host a `whoami` answered null is final for that open, so a question asked only
+  to paint a row could end the identity for it. The row reads the key and proof the session carries now, and asks the host about
+  them as about a peer's.
+- **A ✓ only while the beats carry a proof the others accept:** one for this identity, not older than 45 seconds. Before the first,
+  "checking…". While the host does not sign ("Confirm it's you" is open, or the person chose "Stop using it"), "not verified", as it reads
+  to the others. An open panel follows by itself, also when nobody else is there.
+- **What the row cannot know:** whether anybody is connected to read it, and whether this computer's clock is so far off (90 seconds)
+  that the others refuse its proofs. Somebody whose copy has no host to ask sees no mark on anybody.
+- **The address is shown, not kept.** It is in no saved file and in no invite copy.
+
+Guarded by `scripts/test-slides-people-tiers-browser.mjs` (section 1d), `scripts/test-identity.ts` and `scripts/test-id-local-e2e.mjs`.
+
 ## 2026-12-31 — what others had seen of my words is still known after a file was opened again
 
 A copy looks after what its person wrote (2026-12-30, `kernel/src/ownwords.ts`) by asking of each value that takes its place: had its writer
@@ -25824,7 +25841,8 @@ everything after each act, that was so in 6% and 24% of 4,000 random lives with 
   only if they had seen what I wrote over. "a", then Cem's "open", then "a" again by me: whoever never heard of "open" has the first "a", and mine was gone without a word.
 - **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
   mine, and may have taken in what a third person wrote.
-- **What the engine keeps of a deleted page is in no document, so what is put back there is said by an edit** (`DiffOpts.parked`), as anywhere else. Words and letters went into it, no edit said so, and two copies stayed different
+- **What the engine keeps of a deleted page is in no document, so what is put back there is said by an edit** (`DiffOpts.parked`), as anywhere else. All that goes in again goes through one place
+  (`SyncSession.putIn`): at once, when letters of an earlier window have their turn, and when the file is saved. Words and letters went into it, no edit said so, and two copies stayed different
   under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that is there said by an edit? "Put mine back" waits until the page is there again.
 - **A mark is this person's own whatever name it was made under.** The file keeps the names of 60 windows and marks for a year.
 - **In the note of a table each stamp stands once.** Where a table has more than there is room for, its words come first, then what was cleared, the newest of each; it was all or nothing.

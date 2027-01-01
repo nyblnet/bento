@@ -18,11 +18,13 @@ let beats: Array<{ ms: number; at: number; f: () => void; id: number; who: Map<s
 Date.now = () => clock
 g.setTimeout = (f: () => void, ms = 0) => { timers.push({ at: clock + ms, f, id: ++ids, who: memory.stood }); return ids }
 g.clearTimeout = (id: number) => { timers = timers.filter((t) => t.id !== id) }
+/** how the page whose time it is looks after what it does then */
+const turns = new WeakMap<object, (f: () => void) => void>()
 export function pass(ms: number): void {
   for (const end = clock + ms; ;) {
     const t = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0]
     if (!t) { clock = end; return }
-    timers = timers.filter((x) => x !== t); clock = Math.max(clock, t.at); memory.stood = t.who; t.f(); soon()
+    timers = timers.filter((x) => x !== t); clock = Math.max(clock, t.at); memory.stood = t.who; const turn = turns.get(t.who); if (turn) turn(t.f); else t.f(); soon()
   }
 }
 g.window ??= { setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: (f: () => void, ms: number) => { if (app.beats) beats.push({ ms, at: clock + ms, f, id: ++ids, who: memory.stood }); return ids }, clearInterval: (id: number) => { beats = beats.filter((b) => b.id !== id) }, addEventListener() {} }
@@ -129,15 +131,17 @@ export class Person {
   /** What this page has is what it has sent or been sent: nothing is in the document that no edit says, and what it writes
    *  itself in what the engine keeps of a deleted page it has said as well. */
   private honest(): void {
-    const s = this.session, mend = s.putBack?.bind(s), cast = s.broadcast.bind(s), kept = (): Map<string, string> => new Map(Object.entries(s.state.limbo).map(([k, v]) => [k, JSON.stringify(v)]))
+    const s = this.session, kept = (): Map<string, string> => new Map(Object.entries(s.state.limbo).map(([k, v]) => [k, JSON.stringify(v)])), cast = s.broadcast.bind(s)
     let said = ''
     s.broadcast = (m: any) => { if (m.t === 'ops') said += JSON.stringify(m.ops); return cast(m) }
-    if (mend) s.putBack = () => {
-      const was = kept(); said = ''
-      const out = mend()
-      for (const [k, v] of kept()) if (was.has(k) && was.get(k) !== v && !said.includes(JSON.stringify(k).slice(1, -1))) this.unsent.push('its own mending wrote in what is kept of a deleted page, and no edit says so')
+    // every way in which the page writes there itself: when something came, when what waits has its turn, when the file is saved
+    const during = <T>(way: string, f: () => T): T => {
+      const was = kept(), from = said.length, out = f()
+      for (const [k, v] of kept()) if (was.has(k) && was.get(k) !== v && !said.slice(from).includes(JSON.stringify(k).slice(1, -1))) this.unsent.push(`${way} wrote in what is kept of a deleted page, and no edit says so`)
       return out
     }
+    for (const [k, way] of [['putBack', 'its own mending'], ['stampInto', 'the saving of the file']]) { const f = s[k]?.bind(s); if (f) s[k] = (...a: unknown[]) => during(way, () => f(...a)) }
+    turns.set(this.stood, (f) => during('what waited for its turn', f))
   }
   unsent: string[] = []
   /** (asked where nothing typed is still waiting to be sent) */
