@@ -25897,6 +25897,7 @@ Guarded by `scripts/test-sync-proofs.ts`, `scripts/test-identity.ts`, `scripts/t
 - **The controls of a person's row in spaces are buttons of their own beside the person,** always shown and reached by Tab: ✕, and "?" and "!", which pressed say their words in the panel. A tooltip alone says nothing on a phone.
 - **A typed name goes through `shownName()` (kernel ui/vouchstate.ts) wherever it is shown,** not in the People list alone: joined, left, at a selection, on an avatar, "is presenting", following. A new place that shows a peer's name uses it too. The names offered in a pick list stay as typed.
 - **A list held still under a press lets go at the click,** not at the finger's leaving: on a touch screen the click comes later and is aimed anew.
+- **Slides' rows have the same buttons,** and its Share panel, which is painted whole, waits for the click as well and keeps the control in hand.
 
 Guarded by `scripts/test-spaces-people-browser.mjs` and `scripts/test-id-local-e2e.mjs --app spaces`.
 

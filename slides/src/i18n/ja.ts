@@ -1516,4 +1516,5 @@ export const ja: Catalog = {
   "Somebody deleted something you had added or written in, perhaps without having seen it: {words}": "あなたが追加または書き込んだものを、ほかの人がおそらく見ないまま削除しました: {words}",
   "Somebody deleted something that had been added or written in here, perhaps without having seen it: {words}": "このコピーで追加または書き込まれたものを、ほかの人がおそらく見ないまま削除しました: {words}",
   "Nothing here confirms this address. It is only what their copy says.": "このアドレスを確認するものはここにはありません。相手のコピーがそう伝えているだけです。",
+  "This view can’t connect to anyone. To work together, open the file itself.": "この表示では誰にも接続できません。一緒に作業するには、ファイル自体を開いてください。",
 }

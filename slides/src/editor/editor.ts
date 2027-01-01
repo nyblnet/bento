@@ -70,7 +70,7 @@ import { injectFonts } from '../fonts'
 import { mountStatusChips, slideStatusRows, statusCommands, type StatusHost } from './slidestatus'
 import { stripWorkflow } from '../slidestatus'
 import { appConfig } from '../../../kernel/src/app.ts'
-import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, settleShare, shareState, sharingOn, startSharing, stopSharing } from '../sync/online'
+import { DEFAULT_SYNC_HOST, disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, settleShare, shareState, sharingOn, startSharing, stopSharing } from '../sync/online'
 import { ShowStartError } from '../sync/session'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
@@ -376,7 +376,7 @@ export class Editor {
     session.onPeers(() => {
       this.renderAvatars()
       this.canvas.setRemotePeers(session.peers())
-      if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+      this.repaintShare()
       toasts.update(session.peers())
     })
     // the relay refused something (too big, room full, throttled) — the user
@@ -448,7 +448,7 @@ export class Editor {
       // still this open, and the person said yes: peers can be checked now
       if (me && this.identityDoc === docId && this.store.doc.docId === docId) {
         this.identityOwn = docId
-        if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+        this.repaintShare()
       }
     })
   }
@@ -460,7 +460,7 @@ export class Editor {
     if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
       this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Share — invite people to edit, send view-only copies, see who’s here')
-      if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+      this.repaintShare()
       return
     }
     this.shareB.classList.toggle('ed-btn-live', tr.status === 'open')
@@ -468,7 +468,7 @@ export class Editor {
     this.shareB.title = tr.status === 'open'
       ? t('Live — this deck is being shared')
       : t('Connecting to the live session…')
-    if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+    this.repaintShare()
   }
 
   private renderAvatars() {
@@ -1852,22 +1852,57 @@ export class Editor {
     this.shareWrap = wrap
     this.shareB = btn(ICONS.share, t('Share'), () => {
       wrap.classList.toggle('open')
-      if (wrap.classList.contains('open')) this.renderSharePanel()
+      if (wrap.classList.contains('open')) { this.shareSaid = null; this.renderSharePanel() }
     }, t('Share — invite people to edit, send view-only copies, see who’s here'))
     // stable hook for the status dot (grey dormant / amber connecting / green live)
     this.shareB.classList.add('ed-btn-share')
     this.shareB.title = t('Share — invite people to edit, send view-only copies, see who’s here')
     const panel = div('ed-menu ed-share-pop')
     wrap.append(this.shareB, panel)
+    // A press ends in its click. After a finger that comes a while later and is aimed anew, so the panel waits for it.
+    let letGo = 0
+    const release = (ms = 0) => { clearTimeout(letGo); if (this.shareHeld) letGo = window.setTimeout(() => { this.shareHeld = false; this.repaintShare() }, ms) }
+    panel.addEventListener('pointerdown', () => {
+      clearTimeout(letGo); this.shareHeld = true
+      addEventListener('pointerup', () => release(400), { once: true })
+      addEventListener('pointercancel', () => release(), { once: true })
+    })
+    panel.addEventListener('click', () => release())
     document.addEventListener('pointerdown', (ev) => {
       if (!wrap.contains(ev.target as Node)) wrap.classList.remove('open')
     }, { signal: this.buildScope.signal })
     return wrap
   }
 
+  /** the panel is being pressed: nothing is painted under the hand */
+  private shareHeld = false
+  /** whose "?" or "!" is being explained in the open panel, and its words */
+  private shareSaid: { actor: string; text: string } | null = null
+  private sayOf(actor: string, text: string) {
+    this.shareSaid = this.shareSaid?.actor === actor ? null : { actor, text }
+    this.repaintShare()
+  }
+
+  /** Something the open panel shows may have changed. The list and the control in hand stay where they are. */
+  private repaintShare() {
+    if (this.shareHeld || !this.shareWrap.classList.contains('open')) return
+    const list = () => this.shareWrap.querySelector<HTMLElement>('.ed-share-peers'), top = list()?.scrollTop ?? 0
+    const on = document.activeElement, at = on?.closest<HTMLElement>('.ed-share-peers > .ed-share-peer')?.dataset.actor
+    const part = ['ed-share-go', 'vouch-flag'].find((c) => on!.classList.contains(c)) ?? 'kick, .kick-unproven'
+    this.renderSharePanel()
+    if (at) {
+      const row = list()?.querySelector<HTMLElement>(`[data-actor="${CSS.escape(at)}"]`)
+      ;(row?.querySelector<HTMLElement>(`.${part}`) ?? row?.querySelector<HTMLElement>('.ed-share-go'))?.focus({ preventScroll: true })
+    }
+    if (top) list()?.scrollTo(0, top)
+  }
+
   private renderSharePanel() {
     const panel = this.shareWrap.querySelector<HTMLElement>('.ed-share-pop')!
-    panel.innerHTML = ''
+    // "Your name", the panel's one field, stays in the page while it is typed in: taken out, its caret and an input
+    // method's word are lost, and so are the next keys
+    const typing = [...panel.children].find((e) => e.matches('.ed-share-name') && e.contains(document.activeElement))
+    for (const e of [...panel.children]) if (e !== typing) e.remove()
     const note = (txt: string, cls = 'ed-share-note') => {
       const e = div(cls)
       e.textContent = txt
@@ -1900,7 +1935,8 @@ export class Editor {
       this.session?.hello() // push the new name to peers right away
     })
     nameRow.append(nameLabel, nameInput)
-    panel.appendChild(nameRow)
+    if (typing) typing.querySelector('input')!.placeholder = nameInput.placeholder
+    else panel.appendChild(nameRow)
 
     // People: colored dot, key-bound name, role, slide; click follows. The
     // OWNER (v2) also gets a Remove button per member — a signed revocation of
@@ -1953,8 +1989,11 @@ export class Editor {
     if (peers.length) {
       const list = div('ed-share-peers')
       for (const peer of peers) {
-        const row = document.createElement('button')
-        row.className = 'ed-share-peer'
+        // the row, and in it: the person, who one goes to, and what can be done with the device
+        const row = div('ed-share-peer')
+        row.dataset.actor = peer.actor
+        const go = document.createElement('button')
+        go.className = 'ed-share-go'
         const dot = document.createElement('span')
         dot.className = 'dot'
         dot.style.background = cssColor(peer.color, '#888')
@@ -1976,29 +2015,37 @@ export class Editor {
         const role = roleLabel(peer.role)
         const roleShown = role && vouchAgent && this.session && !keyOk ? t('{role} (unconfirmed)', { role }) : role
         where.textContent = [roleShown, idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
-        row.append(dot, who, where)
-        row.title = t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
-        row.addEventListener('click', () => {
+        go.append(dot, who, where)
+        row.append(go)
+        go.title = t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
+        go.addEventListener('click', () => {
           if (idx >= 0) this.store.goTo(idx)
         })
         if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk) {
-          const unproven = document.createElement('span')
+          const unproven = document.createElement('button')
           unproven.className = 'kick-unproven'
           unproven.textContent = '?'
           unproven.title = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
+          unproven.setAttribute('aria-label', unproven.title)
+          unproven.setAttribute('aria-expanded', String(this.shareSaid?.actor === peer.actor))
+          unproven.addEventListener('click', () => this.sayOf(peer.actor, unproven.title))
           row.appendChild(unproven)
         }
         if (iAmOwner && peer.pub && peer.pub !== cme!.owner && keyOk) {
-          const kick = document.createElement('span')
+          const kick = document.createElement('button')
           kick.className = 'kick'
           kick.textContent = '✕'
-          kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: peer.name })
-          kick.addEventListener('click', async (ev) => {
-            ev.stopPropagation()
-            if (!confirm(t('Remove {name} from this deck? Their copy drops to read-only.', { name: peer.name }))) return
+          // who the ROW names, and the key: a typed name is the other person's to choose
+          const named = () => `${(who.querySelector('.vouch-name')?.textContent || shown).replace(/ ✏️$/, '')} (${fp(peer.pub)})`
+          const label = () => { kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: named() }); kick.setAttribute('aria-label', kick.title) }
+          label()
+          for (const ev of ['pointerenter', 'focus']) kick.addEventListener(ev, label) // who vouches for them stands in the row only later
+          kick.addEventListener('click', async () => {
+            const name = named()
+            if (!confirm(t('Remove {name} from this deck? Their copy drops to read-only.', { name }))) return
             const tr = onlineTransport()
             const ok = tr && (await tr.revokeKey(peer.pub!, cme!.owner!, cme!.ownerPriv!))
-            this.toast(ok ? t('{name} was removed', { name: peer.name }) : t('Couldn’t reach the live session'))
+            this.toast(ok ? t('{name} was removed', { name }) : t('Couldn’t reach the live session'))
           })
           row.appendChild(kick)
         }
@@ -2009,9 +2056,18 @@ export class Editor {
         // lands beside ✕ and not ahead of the dot.
         if (vouchAgent && this.session) {
           decoratePeer(who, shown, peer.actor,
-            { t, locale: locale(), unnamed: () => !!peer.unnamed, editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
+            { t, locale: locale(), unnamed: () => !!peer.unnamed, editing: !!peer.editing, ownerRow: iAmOwner ? row : null,
+              onFlag: () => this.sayOf(peer.actor, row.querySelector<HTMLElement>('.vouch-flag')!.title) })
         }
         list.appendChild(row)
+        // what the "?" or the "!" means, in the panel itself, while it holds: a tooltip is not there on a phone
+        if (this.shareSaid?.actor === peer.actor && (this.shareSaid.text === row.querySelector<HTMLElement>('.kick-unproven')?.title
+          || /^(revoked|checking)$/.test(who.querySelector<HTMLElement>('.vouch')?.dataset.vouch ?? ''))) {
+          const says = div('ed-share-note ed-share-says')
+          says.textContent = this.shareSaid.text
+          says.setAttribute('role', 'status')
+          list.appendChild(says)
+        }
       }
       panel.appendChild(list)
     }
@@ -2047,6 +2103,7 @@ export class Editor {
       tick()
       this.uploadPoll = window.setInterval(tick, 1000)
     }
+    const shut = !this.canConnect()
     if (on) {
       const n = (this.session?.peers().length ?? 0) + 1
       status.textContent = tr!.status === 'open'
@@ -2055,11 +2112,14 @@ export class Editor {
       status.classList.toggle('ok', tr!.status === 'open')
     } else {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
-      if (neverShared(this.store)) {
+      if (!shut && neverShared(this.store)) {
         note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
         note(t('Nothing leaves this file until you share it.'))
       }
     }
+
+    // an embedded view that reaches no relay of this deck: no status to wait for, and only the copies that go nowhere live
+    if (shut) { status.remove(); note(t('This view can’t connect to anyone. To work together, open the file itself.')) }
 
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and
     // turns the live session on. Labels stay short; the tooltips explain.
@@ -2068,26 +2128,26 @@ export class Editor {
       const label = div('ed-share-label')
       label.textContent = t('Share a copy')
       panel.appendChild(label)
-      action(ICONS.share, t('Invite to edit…'), () => void this.inviteToEdit(),
+      if (!shut) action(ICONS.share, t('Invite to edit…'), () => void this.inviteToEdit(),
         t('Saves a copy to send. Whoever opens it edits this deck live with you (end-to-end encrypted); you stay the owner and can remove them from the People list.'))
-      action(ICONS.eye, t('View-only copy…'), () => void this.saveReaderCopy(),
+      if (!shut) action(ICONS.eye, t('View-only copy…'), () => void this.saveReaderCopy(),
         t('A live viewer: follows every edit as it happens but can never change the deck — the relay enforces it.'))
       action(ICONS.slideshow, t('Present-only file…'), () => void this.savePresentationPackage(),
         t('A sealed hand-out that opens straight into the show — no editor, no live connection.') + ' ' + t('The file holds your speaker notes and hidden slides, but no comments.'))
-      action(ICONS.broadcast, t('Audience copy…'), () => void this.saveAudienceCopy(),
+      if (!shut) action(ICONS.broadcast, t('Audience copy…'), () => void this.saveAudienceCopy(),
         t('A hand-out for a live show: opens into the presentation and follows your slides while you are live. Never carries your speaker notes or comments.'))
-      if (this.store.doc.collab?.audience) {
+      if (!shut && this.store.doc.collab?.audience) {
         action(ICONS.broadcast, t('Issue new tickets…'), () => void this.issueNewTickets(),
           t('Replaces the audience tickets: every audience copy saved so far stops working.'))
       }
       action(ICONS.template, t('Template…'), () => void this.saveAsTemplate(),
         t('A reusable starter: everyone who opens it gets their own fresh, independent deck.'))
-    } else {
+    } else if (!shut) {
       note(t('This is a view-only copy — it follows the live session but can’t change the deck.'))
     }
 
     // advanced session controls, deliberately quiet at the bottom
-    if (canWrite) {
+    if (canWrite && !shut) {
       panel.appendChild(div('ed-share-sep'))
       if (on) {
         action(ICONS.stop, t('Stop sharing'), () => {
@@ -2112,10 +2172,16 @@ export class Editor {
     }
   }
 
+  /** Is there a way from here to this deck's relay? (A deck never shared has the suite's.) */
+  private canConnect(): boolean {
+    return relayReachable(this.store.doc.collab?.room ?? DEFAULT_SYNC_HOST)
+  }
+
   /** Turn the live session on (idempotent). Sharing a copy calls this first, so
    *  "share" is one action for users — no separate start-a-session step. */
   private async goLive(): Promise<void> {
     if (!this.session || this.session.staysOff(true)) return
+    if (!this.canConnect()) return // the panel says so, and offers nothing that goes live
     // offline: nothing goes live, but a copy made now has the keys the deck keeps
     if (offlineEnabled()) { if (this.shareBusy) await startSharing(this.session, this.store); return }
     // An audience copy holds the SHOW key, not the room key, and must never
@@ -3442,6 +3508,7 @@ export class Editor {
     // no show, no sharing: refused, failed or cancelled, the deck is as it was
     const c = this.store.doc.collab
     if (c && !(c.v === 2 && c.ownerPriv)) throw new Error('only the deck owner can broadcast')
+    if (!this.canConnect()) throw new ShowStartError('no-connection')
     const settle = this.settleAfter()
     let started = false
     try {

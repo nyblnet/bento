@@ -1516,4 +1516,5 @@ export const zhHant: Catalog = {
   "Somebody deleted something you had added or written in, perhaps without having seen it: {words}": "有人刪除了你新增或寫過的內容，可能並未看到這些內容：{words}",
   "Somebody deleted something that had been added or written in here, perhaps without having seen it: {words}": "有人刪除了在此副本中新增或寫過的內容，可能並未看到這些內容：{words}",
   "Nothing here confirms this address. It is only what their copy says.": "此處沒有任何資訊可以確認該地址，它只是對方的副本所聲明的。",
+  "This view can’t connect to anyone. To work together, open the file itself.": "此檢視無法連線到任何人。要一起協作，請直接開啟檔案。",
 }

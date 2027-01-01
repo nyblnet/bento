@@ -31,7 +31,7 @@ writeFileSync(file, readFileSync(shell))
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true })
   await ctx.route(/^https?:/, (r) => r.abort())
   const p = await ctx.newPage()
   const errors = []
@@ -44,7 +44,7 @@ try {
   })
   ok(info.v === 2 && info.hasPriv, 'the fresh deck is a v2 owner copy')
 
-  const panelOpen = () => p.evaluate(() => !!document.querySelector('.ed-dropdown.open .ed-share-pop'))
+  const panelOpen = () => p.evaluate(() => document.querySelector('.ed-btn-share').closest('.ed-dropdown').classList.contains('open'))
   const toggle = () => p.evaluate(() => document.querySelector('.ed-btn-share').click())
   const ensureOpen = async () => { if (!(await panelOpen())) await toggle() }
   const closePanel = async () => { if (await panelOpen()) await toggle() }
@@ -102,9 +102,76 @@ try {
   ok(!!pro && !!unp, 'both rows are listed')
   ok(pro?.who.startsWith('Key-verified identity'), 'control: the peer that proved its key reads "Key-verified identity"')
   ok(pro?.kick, 'control: the proven peer offers a remove control')
+  const asked = []; p.on('dialog', (d) => { asked.push(d.message()); void d.dismiss() })
+  await p.evaluate(() => [...document.querySelectorAll('.ed-share-peers .ed-share-peer')].find((r) => r.querySelector('.kick')).querySelector('.kick').click())
+  ok(asked.length === 1 && asked[0].startsWith(`Remove Proven (${kpub.slice(0, 4)}·${kpub.slice(4, 8)}·${kpub.slice(8, 12)}) from this deck?`), `the question names who the row names, and the key (${asked})`)
   ok(unp?.who.startsWith('Claimed key') && !/verified/i.test(unp.who), 'the unproven row reads "Claimed key", never "verified"')
   ok(unp && !unp.kick, 'the unproven row offers no remove control')
   ok(/Reset access/.test(unp?.hint || ''), 'the unproven row points at "Reset access…"')
+
+  // without a mouse, at both widths
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await closePanel(); await p.setViewportSize({ width, height }); await p.waitForTimeout(400)
+    await p.evaluate(async () => { await window.__peer.beat('rig-proven', 'Proven', window.__k.pub, window.__k.key); await window.__peer.beat('rig-unproven', 'Unproven', window.__k.pub, null) })
+    // on a phone Share is folded into \u22EF
+    await p.evaluate(() => { for (let a = document.querySelector('.ed-btn-share').closest('.ed-dropdown').parentElement; a; a = a.parentElement) if (a.classList?.contains('ed-dropdown') && !a.classList.contains('open')) a.firstElementChild.click() })
+    await ensureOpen(); await p.waitForTimeout(300); await p.mouse.move(3, height - 3)
+    const of = (n, c) => `.ed-share-peers .ed-share-peer[data-actor="${n}"] ${c}`
+    const ctl = await p.evaluate((sel) => sel.map((q) => {
+      const e = document.querySelector(q) ?? document.createElement('i'); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect()
+      return { tag: e.tagName, inButton: !!e.parentElement?.closest('button'), seen: e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), name: (e.getAttribute('aria-label') ?? '').slice(0, 30), w: Math.round(r.width), h: Math.round(r.height) }
+    }), [of('rig-proven', '.kick'), of('rig-unproven', '.kick-unproven')])
+    ok(ctl.every((c) => c.tag === 'BUTTON' && !c.inButton && c.seen && c.name.length > 10 && Math.min(c.w, c.h) >= (width < 600 ? 44 : 24)), `${width} wide: \u2715 and "?" are buttons of their own, seen, named and large enough (${JSON.stringify(ctl)})`)
+    await p.evaluate((q) => document.querySelector(q)?.focus(), of('rig-unproven', '.ed-share-go')); await p.keyboard.press('Tab')
+    await p.evaluate(() => window.__peer.beat('rig-proven', 'Proven', window.__k.pub, window.__k.key)); await p.waitForTimeout(300)
+    await p.keyboard.press('Enter'); await p.waitForTimeout(200)
+    const says = () => p.evaluate(() => [document.querySelector('.ed-share-says')?.textContent ?? '', document.activeElement?.className])
+    let w = await says(); ok(/only claimed, so it cannot be removed here/.test(w[0]) && w[1] === 'kick-unproven', `Tab reaches "?", somebody else's beat leaves it there, and Enter says its words in the panel (${w})`)
+    if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-${width}.png` })
+    await p.click(of('rig-unproven', '.kick-unproven'), { timeout: 2000 }).catch(() => {}); await p.waitForTimeout(200); w = await says(); ok(w[0] === '', 'pressed again they go')
+    const q = [], dlg = (d) => q.push(d.message()); p.on('dialog', dlg)
+    await p.evaluate((s) => document.querySelector(s)?.focus(), of('rig-proven', '.kick')); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
+    ok(q.length === 1 && /^Remove Proven \(/.test(q[0]), `\u2715 by key asks (${q})`)
+    // a press on \u2715, by mouse and by finger, while somebody who stands before them arrives
+    const at = () => p.evaluate(() => { const r = [...document.querySelectorAll('.ed-share-peers .ed-share-peer')].find((x) => /^Proven/.test(x.querySelector('.who').textContent)).querySelector('.kick').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    const come = async (k) => { await p.evaluate((k) => window.__peer.beat(`rig-a${k}`, `A${k}`, window.__k.pub, window.__k.key), k); await p.waitForTimeout(200) }
+    await ensureOpen(); q.length = 0; let c = await at(); await p.mouse.move(c.x, c.y); await p.mouse.down(); await come(`m${width}`); await p.mouse.up(); await p.waitForTimeout(600)
+    ok(q.length === 1 && /^Remove Proven \(/.test(q[0]), `a mouse on \u2715 while somebody arrives reaches the one it was put on (${q})`)
+    await ensureOpen(); await p.waitForTimeout(200); q.length = 0; c = await at(); const cdp = await ctx.newCDPSession(p)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [c] }); await come(`f${width}`); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(800)
+    ok(q.length === 1 && /^Remove Proven \(/.test(q[0]), `and so does a finger (${q})`)
+    ok((await rows()).some((x) => x.name === `Af${width}`), 'who came meanwhile is listed after')
+    p.off('dialog', dlg); await p.evaluate(() => { const ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`); for (const x of document.querySelectorAll('.ed-share-peers [data-actor^="rig-a"]')) ch.postMessage({ pv: window.__pv, t: 'bye', a: x.dataset.actor }) }); await p.waitForTimeout(200)
+  }
+  await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(300)
+
+  // "Your name" while somebody beats: real keys, at both widths
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await closePanel(); await p.setViewportSize({ width, height }); await p.waitForTimeout(400)
+    await p.evaluate(() => { localStorage.removeItem('bento-author') })
+    await p.evaluate(() => { for (let a = document.querySelector('.ed-btn-share').closest('.ed-dropdown').parentElement; a; a = a.parentElement) if (a.classList?.contains('ed-dropdown') && !a.classList.contains('open')) a.firstElementChild.click() })
+    await ensureOpen(); await p.waitForTimeout(200)
+    const beat = async (n) => { await p.evaluate((n) => window.__peer.beat('rig-proven', n, window.__k.pub, window.__k.key), n); await p.waitForTimeout(250) }
+    const field = () => p.evaluate(() => { const i = document.querySelector('.ed-share-name input'); return { value: i.value, focus: document.activeElement === i, caret: [i.selectionStart, i.selectionEnd].join() } })
+    const deck = () => p.evaluate(() => JSON.stringify(window.bento.doc.slides)), was = await deck()
+    await p.click('.ed-share-name input'); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('Ama'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft')
+    await beat('Proven B'); await p.keyboard.type('l'); let f = await field()
+    ok(f.value === 'Alma' && f.focus && f.caret === '2,2', `${width} wide: a name being typed goes on where the caret was, whoever beats (${JSON.stringify(f)})`)
+    ok((await rows()).some((x) => x.name === 'Proven B'), 'and the list beneath is painted meanwhile')
+    for (const k of ['Backspace', 'Delete', 'ControlOrMeta+a', 'Backspace', 't', 'r']) { await beat(`Proven ${k.length}`); await p.keyboard.press(k) }
+    f = await field(); const same = await deck() === was; ok(f.value === 'tr' && same, `every key goes to the field, Backspace and letters included (${JSON.stringify(f)}, deck ${same ? 'as it was' : 'changed'})`)
+    // a word an input method is at work on
+    const ime = await ctx.newCDPSession(p); await p.keyboard.press('ControlOrMeta+a')
+    await p.evaluate(() => { window.__ends = 0; document.querySelector('.ed-share-name input').addEventListener('compositionend', () => window.__ends++) })
+    await ime.send('Input.imeSetComposition', { text: '\u306B', selectionStart: 1, selectionEnd: 1 }); await beat('Proven C')
+    const ends = await p.evaluate(() => window.__ends)
+    await ime.send('Input.imeSetComposition', { text: '\u306B\u307B', selectionStart: 2, selectionEnd: 2 }); await beat('Proven D')
+    await ime.send('Input.insertText', { text: '\u65E5\u672C' }); f = await field()
+    ok(f.value === '\u65E5\u672C' && f.focus && ends === 0, `a word an input method is at work on is finished as it was begun (${JSON.stringify(f)}, ended early ${ends})`)
+    await p.keyboard.press('Tab'); ok(await p.evaluate(() => localStorage.getItem('bento-author')) === '\u65E5\u672C', 'and the name is kept once the field is left')
+    await beat('Proven'); await closePanel()
+  }
+  await p.evaluate(() => localStorage.removeItem('bento-author')); await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(300)
 
   // a typed name that ends in a tick of its own, in every place that says who somebody is
   await closePanel()
