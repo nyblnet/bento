@@ -11,6 +11,18 @@
 //      control only once the session has seen them prove it; before that
 //      "Claimed key", and a "?" that points at "Reset access…". A panel that
 //      stands open follows. A room that is not v2 says nothing of keys.
+//   2. with a host that has an identity agent (a test one): the check mark and
+//      its tags on a peer's row and on one's own, by the kernel's shared module
+//      (every state of it is in test-slides-people-tiers-browser.mjs); a peer
+//      who proves no identity is never asked about; a role nobody proved says
+//      so; whoami is asked once, and only while the space is live; the host
+//      refuses: "not verified", and no address.
+//   3. the address that stands in for a name nobody typed: shown in the field,
+//      the page tree and the list, and never written: not offered among the
+//      people of the @ list (nor for a person property, which reads the same
+//      list), not the author of a comment, which still asks, not who put a page
+//      in the Trash, not in the file, the copies or what the browser keeps.
+//   4. without an agent: no mark, and nobody is asked.
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,14 +46,22 @@ const PEER_INIT = () => {
   const b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   const ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`)
   const roomId = () => window.bento.doc.collab.room.split('/').pop()
-  ch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv }
+  ch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv; if (e.data?.t === 'p') window.__sent = { proof: !!e.data.ik, name: e.data.p.name, unnamed: e.data.p.unnamed === true } }
   window.__peer = {
     async key() {
       const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
       return { key: kp.privateKey, pub: b64u(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))) }
     },
-    async beat(actor, name, pub, signWith) {
-      const f = { pv: window.__pv, t: 'p', a: actor, p: { name, color: '#8FA3BF', slide: window.bento.doc.pages[0].id, sel: [], pub, role: 'editor' } }
+    async idKey() {
+      const k = await this.key(), proof = { device: { devicePub: k.pub, rig: true }, chain: [] }
+      return { ...k, proof, idh: b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(proof))))) }
+    },
+    async beat(actor, name, pub, signWith, { id, role = 'editor', unnamed } = {}) {
+      const f = { pv: window.__pv, t: 'p', a: actor, p: { name, color: '#8FA3BF', slide: window.bento.doc.pages[0].id, sel: [], ...(pub ? { pub } : {}), role, ...(unnamed ? { unnamed: true } : {}) } }
+      if (id) {
+        const t = Date.now(), n = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`idpres.v1.${roomId()}.${actor}.${id.pub}.${id.idh}.${t}`))).slice(0, 16)
+        Object.assign(f, { idk: id.pub, idh: id.idh, idp: id.proof, ik: { t, g: b64u(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, id.key, new TextEncoder().encode(`prove.${b64u(n)}.${roomId()}`)))) } })
+      }
       if (signWith) {
         const t = Date.now()
         const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signWith, new TextEncoder().encode(`pres.v1.${roomId()}.${actor}.${pub}.${t}`)))
@@ -54,9 +74,31 @@ const PEER_INIT = () => {
 const people = (p) => p.evaluate(() => [...document.querySelectorAll('.sp-plist .sp-pitem')].map((r) => ({
   name: r.querySelector('.sp-pname')?.textContent ?? '', title: r.title, kick: !!r.querySelector('.sp-pkick'), hint: r.querySelector('.sp-pclaimed')?.title ?? '',
 })))
+/** A host's agent, as the host must define it. It answers by the key asked about (`__answers`) and signs with its own. */
+const AGENT_INIT = () => {
+  const b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  Object.assign(window, { __answers: {}, __calls: [], __whoami: 0, __refuse: null })
+  const own = crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']).then(async (kp) => ({ key: kp.privateKey, pub: b64u(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))) }))
+  window.__answer = (email, extra = {}) => ({ name: email, email, vouchedBy: 'id.bento.page', accountPub: 'g', firstSeen: 1, changed: false, fields: 'g1', accountSince: 1, tier: 'passkey', ...extra })
+  Object.defineProperty(globalThis, '__bentoIdentity', { writable: false, configurable: false, value: Object.freeze({
+    contract: 1,
+    whoami: async () => { window.__whoami++; const k = await own; window.__answers[k.pub] = window.__answer('me@example.com'); return { name: 'me@example.com', email: 'me@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: k.pub, proof: { device: { devicePub: k.pub, rig: true }, chain: [] } } },
+    sign: async (_p, payload) => {
+      await new Promise((d) => setTimeout(d, 30))
+      if (window.__refuse) return { ok: false, reason: window.__refuse }
+      const k = await own
+      return { ok: true, pub: k.pub, sig: b64u(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.key, new TextEncoder().encode(payload)))) }
+    },
+    resolve: async (q) => { window.__calls.push(q.pub); return q.proof?.device?.devicePub === q.pub ? window.__answers[q.pub] ?? null : null },
+  }) })
+}
+const row = (p, sel) => p.evaluate((sel) => { const r = document.querySelector(sel), v = r?.querySelector('.vouch'); return r && { name: (r.querySelector('.vouch-name') ?? r.querySelector('.sp-pname')).textContent, mark: v?.textContent ?? null, state: v?.dataset.vouch ?? null, tags: [...r.querySelectorAll('.vouch-tag')].map((x) => x.textContent).join(), where: r.querySelector('.sp-ppage')?.textContent ?? '' } }, sel)
+const until = async (f, ms = 8000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await f(); if (v) return v; await new Promise((d) => setTimeout(d, 100)) } return v }
+
 /** An open, shared space; the People panel opens and closes by its button. */
-async function open() {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+async function open({ agent = false, viewport = { width: 1440, height: 900 }, live = true } = {}) {
+  const ctx = await browser.newContext({ viewport, locale: 'en-US' })
+  if (agent) await ctx.addInitScript(AGENT_INIT)
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => ws.close())
   const p = await ctx.newPage(), errors = []
@@ -67,11 +109,14 @@ async function open() {
   const isOpen = () => p.evaluate(() => !!document.querySelector('.sp-people'))
   const ensureOpen = async () => { if (!(await isOpen())) await p.click('.sp-live') }
   const closePanel = async () => { if (await isOpen()) await p.keyboard.press('Escape') }
+  const goLive = async () => {
   await ensureOpen()
   await p.getByRole('button', { name: 'Go live', exact: true }).click()
   await p.waitForFunction(() => window.bento.doc.collab?.v === 2 && window.__pv !== undefined, null, { timeout: 10000 })
   await closePanel()
-  return { ctx, p, errors, ensureOpen, closePanel }
+  }
+  if (live) await goLive()
+  return { ctx, p, errors, ensureOpen, closePanel, goLive }
 }
 
 try {
@@ -99,6 +144,80 @@ try {
     await p.evaluate(async () => { window.bento.doc.collab.v = undefined; await window.__peer.beat('rig-proven', 'Proven', window.__k.pub, window.__k.key) })
     await p.waitForTimeout(400); await ensureOpen(); r = await people(p)
     ok(r.length > 0 && r.every((x) => !x.kick && !x.hint && !/key/i.test(x.title)), 'a room that is not v2: nothing about keys, and nobody is removed by one')
+    ok(errors.length === 0, `no page errors ${errors.join('|')}`)
+    await ctx.close()
+  }
+
+  console.log('\n2. who vouches for a person')
+  {
+    const { ctx, p, errors, ensureOpen, closePanel, goLive } = await open({ agent: true, live: false })
+    await ensureOpen(); await p.waitForTimeout(300)
+    ok(await p.evaluate(() => window.__whoami + window.__calls.length) === 0, 'a space that is not live: nobody is asked who this is')
+    await closePanel(); await goLive(); await ensureOpen()
+    let me = await until(async () => { const r = await row(p, '.sp-pme'); return r?.state === 'verified' && r })
+    ok(me && me.name === 'me@example.com (you)' && me.mark === '\u2713 via id.bento.page' && me.tags === '(passkey sign-in)' && /^Owner · .{4}·.{4}·.{4}$/.test(me.where), `one's own row: the address, the \u2713 and its tag, role and key beneath (${JSON.stringify(me)})`)
+    await p.evaluate(async () => {
+      window.__a = await window.__peer.idKey(); window.__b = await window.__peer.idKey(); window.__m = await window.__peer.key()
+      window.__answers[window.__a.pub] = window.__answer('ann@example.com', { unconfirmedSince: Date.now() - 9e9 }); window.__answers[window.__b.pub] = window.__answer('ben@example.com', { revoked: 'incident' })
+      window.__beat = async () => { await window.__peer.beat('rig-ann', 'Ann', window.__m.pub, null, { id: window.__a }); await window.__peer.beat('rig-ben', 'Ben', window.__m.pub, window.__m.key, { id: window.__b }); await window.__peer.beat('rig-cy', 'Cy \u2713', null, null) }
+      await window.__beat()
+    })
+    const ann = await until(async () => { const r = await row(p, '[data-actor="rig-ann"]'); return r?.state === 'verified' && r }), ben = await row(p, '[data-actor="rig-ben"]'), cy = await row(p, '[data-actor="rig-cy"]')
+    ok(ann && ann.name === 'ann@example.com' && /^unconfirmed since /.test(ann.tags) && /\(passkey sign-in\)/.test(ann.tags), `a peer's row, in a panel that stood open: the address, the \u2713 and its tags (${JSON.stringify(ann)})`)
+    ok(/^Editor \(unconfirmed\)/.test(ann?.where) && /^Editor ·/.test(ben?.where), `beside a \u2713 a role nobody proved says so, a proven one does not (${ann?.where} | ${ben?.where})`)
+    const flag = await p.evaluate(() => { const r = document.querySelector('[data-actor="rig-ben"]'), f = r.querySelector('.vouch-flag'); return f && [f.title, f.nextElementSibling?.className] })
+    ok(ben?.state === 'revoked' && ben.name === 'Ben' && /in this space may not have been them/.test(flag?.[0]) && /kick/.test(flag?.[1]), `revoked after an incident: no \u2713, the typed name, and a flag for the owner beside \u2715 (${JSON.stringify(ben)}, ${flag})`)
+    ok(cy?.state === 'unproven' && cy.name === 'Cy' && await p.evaluate(() => { const known = new Set([window.__a.pub, window.__b.pub]); return window.__calls.filter((x) => !known.has(x)).every((x, _, l) => x === l[0]) }), `who proves no identity reads "not verified", draws no \u2713 of their own, and is not asked about (${JSON.stringify(cy)})`)
+    ok(await p.evaluate(() => window.__whoami) === 1, 'whoami was asked once')
+    const box = await p.evaluate(() => { const pop = document.querySelector('.sp-people').getBoundingClientRect(); return [...document.querySelectorAll('.sp-people :is(.vouch, .vouch-tag, .vouch-name, .sp-pme .sp-ppage)')].map((e) => [e.className, e.getBoundingClientRect(), e.scrollWidth <= e.clientWidth + 1 || e.className === 'vouch-name']).filter(([, r, whole]) => !whole || !(r.width > 0 && r.left >= pop.left && r.right <= pop.right)).map(([c]) => c) })
+    ok(box.length === 0, `every mark, tag and the key stand whole inside the panel (${box})`)
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '-1440.png', clip: { x: 1000, y: 0, width: 440, height: 560 } })
+    await p.evaluate(() => { window.__refuse = 'declined'; const d = Date.now; Date.now = () => d() + 40_000 })
+    me = await until(async () => { const r = await row(p, '.sp-pme'); return r?.state === 'unproven' && r.name.startsWith('Guest') && r }, 12000)
+    ok(me?.name === 'Guest (you)' && me.mark === 'not verified' && await p.evaluate(() => !window.__sent.proof && window.__sent.name === 'Guest'), `the host signs no more: "not verified", no address, in the open panel and in what is sent (${JSON.stringify(me)})`)
+    ok(errors.length === 0, `no page errors ${errors.join('|')}`)
+    await ctx.close()
+  }
+
+  console.log('\n3. the address stands in for a name that was not typed')
+  {
+    const { ctx, p, errors, ensureOpen, closePanel } = await open({ agent: true })
+    const ME = 'me@example.com'
+    await until(() => p.evaluate((m) => window.__sent?.name === m, ME))
+    await p.evaluate(async () => { window.__beat = () => Promise.all([window.__peer.beat('rig-typed', 'Tina Typed', null, null), window.__peer.beat('rig-address', 'somebody@example.com', null, null, { unnamed: true })]); await window.__beat(); window.__i = setInterval(window.__beat, 400) })
+    await ensureOpen(); await p.waitForTimeout(500)
+    const f = await p.evaluate(() => { const i = document.querySelector('.sp-share-name input'); return [i.value, i.placeholder, localStorage.getItem('bento-author')] })
+    ok(JSON.stringify(f) === JSON.stringify(['', ME, null]) && await p.evaluate(() => window.__sent.unnamed), `"Your name" is empty and says by what name the others see this person (${f})`)
+    ok(await p.evaluate(() => [...document.querySelectorAll('.sp-presence .sp-dot')].some((d) => d.title === 'somebody@example.com')), 'the page tree shows who is there, by the address too')
+    await closePanel()
+    // the @ list, in a line of its own
+    await p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.pages = [{ id: 'home', title: 'Home', blocks: [{ id: 'h1', type: 'p', html: 'x' }] }, { id: 'two', title: 'Two', blocks: [{ id: 't1', type: 'p', html: 'y' }] }]; window.bento.loadDoc(JSON.stringify(d)); location.hash = '#p/home' })
+    await p.locator('.sp-main [data-edit="h1"]').click(); await p.keyboard.press('End'); await p.keyboard.type(' @'); await p.waitForTimeout(500)
+    const all = await p.evaluate(() => document.body.innerText)
+    const pick = await p.evaluate(() => [...document.querySelectorAll('.bkm-item, [role=option], .sp-at-item')].map((x) => x.textContent))
+    ok(pick.some((x) => x.includes('Tina Typed')) && !pick.some((x) => /@example\.com/.test(x)), `the @ list offers who typed a name, and no address (${pick.join(' | ').slice(0, 200)}${pick.length ? '' : all.slice(0, 200)})`)
+    await p.keyboard.type('some'); await p.waitForTimeout(300)
+    ok(!(await p.evaluate(() => [...document.querySelectorAll('.bkm-item, [role=option], .sp-at-item')].map((x) => x.textContent).join())).includes('somebody@'), 'nor when its beginning is typed')
+    await p.keyboard.press('Escape')
+    // the Trash notes who, and a comment asks
+    await p.evaluate(() => window.bento.trashPage('two')); await p.waitForTimeout(200)
+    const asks = []; p.on('dialog', (d) => { if (d.type() !== 'prompt') return void d.accept(); asks.push([d.message(), d.defaultValue()]); void d.accept(/Your name/.test(d.message()) ? 'Alma' : 'hello') })
+    await p.locator('.sp-main [data-block-id="h1"]').hover(); await p.locator('.sp-main [data-block-id="h1"] > .sp-gutter button[aria-label="Block options"]').click()
+    await p.getByRole('menuitem', { name: /^Comment/ }).first().click(); await p.waitForTimeout(500)
+    const made = await p.evaluate(() => window.bento.doc.pages.flatMap((x) => [...(x.comments ?? []), ...x.blocks.flatMap((b) => b.comments ?? [])]).map((c) => c.author))
+    ok(/Your name/.test(asks[0]?.[0]) && asks[0][1] === '', `a first comment asks for the name and suggests no address (${JSON.stringify(asks)}; authors ${made})`)
+    const texts = await p.evaluate(async () => { clearInterval(window.__i); const out = [JSON.stringify(window.bento.doc), await window.bento.serialize(), JSON.stringify(localStorage)]; for (const { name } of await indexedDB.databases()) { const db = await new Promise((ok) => { const q = indexedDB.open(name); q.onsuccess = () => ok(q.result) }); for (const st of db.objectStoreNames) out.push(await new Promise((ok) => { const q = db.transaction(st).objectStore(st).getAll(); q.onsuccess = () => ok(JSON.stringify(q.result)); q.onerror = () => ok('') })); db.close() } return out })
+    ok(texts.length >= 3 && texts[1].length > 1000 && !texts.some((x) => x.includes('@example.com')), `the document, a saved file and what the browser keeps hold no address, a page in the Trash included (${texts.length} places)`)
+    ok(errors.length === 0, `no page errors ${errors.join('|')}`)
+    await ctx.close()
+  }
+
+  console.log('\n4. without an agent')
+  {
+    const { ctx, p, errors, ensureOpen } = await open()
+    await p.evaluate(async () => { window.__a = await window.__peer.idKey(); await window.__peer.beat('rig-ann', 'Ann', null, null, { id: window.__a }) })
+    await ensureOpen(); await p.waitForTimeout(500)
+    ok(await p.evaluate(() => document.querySelectorAll('.vouch, .vouched').length) === 0 && (await row(p, '[data-actor="rig-ann"]'))?.where.startsWith('Editor') && (await row(p, '.sp-pme'))?.name === 'Guest (you)', 'the list is as ever: no mark, no address')
     ok(errors.length === 0, `no page errors ${errors.join('|')}`)
     await ctx.close()
   }

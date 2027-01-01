@@ -206,6 +206,8 @@ export interface PaintOpts {
   editing?: boolean
   /** this person's own row */
   self?: boolean
+  /** the flag's sentence after an incident, where the document is no deck */
+  incident?: string
   /** the row to flag for the room owner after an incident; null when the
    *  viewer is not the owner */
   ownerRow?: HTMLElement | null
@@ -299,7 +301,7 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
       const flag = document.createElement('span')
       flag.className = 'vouch-flag'
       flag.textContent = '!'
-      flag.title = t('This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.')
+      flag.title = o.incident ?? t('This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.')
       const kick = row.querySelector(':scope > .kick')
       if (kick) row.insertBefore(flag, kick)
       else row.appendChild(flag)

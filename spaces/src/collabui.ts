@@ -25,12 +25,14 @@
 // than a new toast system — it already exists, it already clears itself, and a
 // second transient-message mechanism in one app is one too many.
 
-import { t } from './i18n.ts'
+import { t, locale } from './i18n.ts'
 import { ICONS } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession } from './sync/session.ts'
-import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rotateKeys } from '../../kernel/src/sync/online.ts'
-import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
+import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rotateKeys, cachedMemberPub } from '../../kernel/src/sync/online.ts'
+import { hostRelay, offlineEnabled, onOfflineSwitch, sandboxed } from '../../kernel/src/net.ts'
+import { setTypedName, typedName } from '../../kernel/src/author.ts'
+import { decoratePeer, decorateSelf, vouchAgent, vouchOpen } from '../../kernel/src/ui/vouch.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 
 export interface Peerish {
@@ -48,6 +50,8 @@ export interface Peerish {
    */
   pub?: string
   role?: 'owner' | 'editor' | 'viewer'
+  /** `name` is their bento/id address: they typed none (kernel PresenceInfo) */
+  unnamed?: true
 }
 
 const el = (tag: string, cls = '', text = ''): HTMLElement => {
@@ -188,6 +192,7 @@ export class CollabUi {
 
   /** Reflect connection + population onto the button. Cheap; called often. */
   sync(): void {
+    this.useIdentityHere()
     const b = this.btn
     if (!b) return
     const n = this.peers().length
@@ -265,8 +270,8 @@ export class CollabUi {
     if (isReaderCopy(doc)) return { role: 'viewer' }
     if (isOwner(doc)) return { role: 'owner', pub: c.owner }
     if (c.v === 2 && c.invite) {
-      let pub: string | undefined
-      try { pub = JSON.parse(localStorage.getItem(`bento-member-${doc.docId}`) || 'null')?.pub } catch { /* no storage */ }
+      let pub = cachedMemberPub(doc.docId)
+      if (!pub) try { pub = JSON.parse(localStorage.getItem(`bento-member-${doc.docId}`) || 'null')?.pub } catch { /* no storage */ }
       return { role: 'editor', pub }
     }
     if (c.writerPriv) return { role: 'editor', pub: c.writerPub }
@@ -279,26 +284,60 @@ export class CollabUi {
 
   private repaintPeople: (() => void) | null = null
 
+  /** the document this open has asked whoami for, or null */
+  private identityDoc: string | null = null
+  /** the document whose whoami answered with an identity: the host checks nobody before that consent */
+  private identityOwn: string | null = null
+
+  /**
+   * Carry this person's bento/id in presence (session.useIdentity), once per
+   * open and only while the space is live: whoami is the host's question to the
+   * person, so it is not asked of a space nobody else can see. Without an agent
+   * nothing is asked or sent. A reader carries its identity too.
+   */
+  private useIdentityHere(): void {
+    const s = this.host.session, docId = this.host.store.doc.docId
+    if (!sharingOn(this.host.store) || !onlineTransport()) {
+      if (this.identityDoc !== null) { this.identityDoc = null; this.identityOwn = null; void s.useIdentity(null) }
+      return
+    }
+    if (this.identityDoc === docId) return // another document is another open: the session cleared the old one
+    const agent = vouchAgent()
+    if (!agent) return
+    this.identityDoc = docId
+    this.identityOwn = null
+    void s.useIdentity(agent).then((me) => {
+      if (!me || this.identityDoc !== docId || this.host.store.doc.docId !== docId) return
+      this.identityOwn = docId
+      this.repaintPeople?.()
+    })
+  }
+
   /** The People part of the panel: this person, then who else is here. */
   private paintPeople(into: HTMLElement, close: () => void): void {
     const store = this.host.store
     const doc = store.doc
     const peers = this.peers()
     const mine = this.me()
+    // bento/id (kernel ui/vouch.ts): null unless the host has an agent
+    const agent = vouchAgent(), here = this.identityOwn === doc.docId
+    const paint = { t, locale: locale(), incident: t('This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.') }
+    if (agent) vouchOpen(this.host.session, doc.docId, agent, peers.map((p) => p.actor), here)
+    let own: { who: HTMLElement; name: () => string } | null = null
     into.replaceChildren()
     if (mine.role || peers.length) into.append(el('div', 'sp-share-label', t('People')))
     if (mine.role) {
       const meRow = el('div', 'sp-pitem sp-pme')
-      let myName = t('Guest')
-      try { myName = localStorage.getItem('bento-author') || myName } catch { /* no storage */ }
-      meRow.append(el('span', 'sp-pname', `${myName} (${t('you')})`))
+      const myName = (): string => typedName() || this.host.session.addressAsName() || t('Guest')
+      const who = el('span', 'sp-pname', `${myName()} (${t('you')})`)
+      own = { who, name: myName }
+      meRow.append(who)
       meRow.append(el('span', 'sp-ppage', [this.roleLabel(mine.role), fingerprint(mine.pub)].filter(Boolean).join(' · ')))
       meRow.title = mine.pub
         ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fingerprint(mine.pub) })
         : t('View-only copy — it holds no signing key.')
       into.append(meRow)
     }
-    if (!peers.length) return
     const iAmOwner = isOwner(doc)
     const list = el('div', 'sp-plist')
     for (const p of peers) {
@@ -308,16 +347,21 @@ export class CollabUi {
       item.dataset.actor = p.actor
       const d = el('span', 'sp-dot', initial(p.name))
       d.style.backgroundColor = p.color
-      item.append(d, el('span', 'sp-pname', p.name))
+      const who = el('span', 'sp-pname', p.name)
+      item.append(d, who)
       const page = store.index.page.get(p.slide)
-      const where = [this.roleLabel(p.role), page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')
-      if (where) item.append(el('span', 'sp-ppage', where))
       // The key a person's presence names is verified once the session has seen
       // them prove it; until then it is what they say. A room without keys of
       // its own per person (not v2) has nothing to say about either.
       const keyed = !!p.pub && doc.collab?.v === 2
       const proven = keyed && this.host.session.keyProven(p.actor, p.pub!)
       if (keyed) item.title = `${proven ? t('Key-verified identity') : t('Claimed key')} · ${fingerprint(p.pub)}`
+      // A role is what their copy says of itself until that key is proven. Where
+      // a row can carry a ✓, which never vouches for a role, it says so.
+      const said = this.roleLabel(p.role)
+      const role = said && agent && !proven ? t('{role} (unconfirmed)', { role: said }) : said
+      const where = [role, page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')
+      if (where) item.append(el('span', 'sp-ppage', where))
       // clicking a person GOES to them — the whole reason to list where
       // they are rather than merely that they exist
       item.addEventListener('click', () => { close(); if (page) this.host.goToPage(page.id) })
@@ -334,13 +378,17 @@ export class CollabUi {
           item.append(q)
         }
       }
+      // who vouches for this person, once the row is whole (the flag stands beside ✕)
+      if (agent) decoratePeer(who, p.name, p.actor, { ...paint, ownerRow: iAmOwner ? item : null })
       list.append(item)
     }
-    into.append(list)
+    if (peers.length) into.append(list)
+    // what the others see of this person, once they use their bento/id here
+    if (own && agent && here) decorateSelf(own.who, own.name, () => this.host.session.ownIdentity(), paint)
   }
 
   private kick(p: Peerish, close: () => void): HTMLElement {
-    const kick = el('span', 'sp-pkick', '✕')
+    const kick = el('span', 'sp-pkick kick', '✕')
     kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: p.name })
     kick.addEventListener('click', (ev) => {
       ev.stopPropagation()
@@ -381,12 +429,10 @@ export class CollabUi {
       const name = document.createElement('input')
       name.type = 'text'
       name.className = 'sp-input'
-      try { name.value = localStorage.getItem('bento-author') || '' } catch { /* locked-down origin */ }
-      name.placeholder = t('Guest')
+      name.value = typedName()
+      name.placeholder = this.host.session.addressAsName() ?? t('Guest') // what the others see while nothing is typed
       name.title = t('Shown next to your cursor and in the People list — stored only in this browser.')
-      name.addEventListener('input', () => {
-        try { localStorage.setItem('bento-author', name.value) } catch { /* no storage */ }
-      })
+      name.addEventListener('input', () => setTypedName(name.value))
       // push the new name to peers right away, or it lands on their screens
       // only at the next heartbeat
       name.addEventListener('change', () => this.host.session.hello())
@@ -562,7 +608,10 @@ export class CollabUi {
    */
   tryJoin(): void {
     const s = this.host.session
-    if (sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) {
+    // an embedded view blocks every connection: no socket and no retry loop,
+    // unless its host declared a relay (kernel net.ts hostRelay)
+    const shut = sandboxed() && hostRelay() === null
+    if (!shut && sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) {
       joinFromDoc(s, this.host.store)
     }
     this.watchStatus()

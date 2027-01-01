@@ -3069,6 +3069,19 @@ button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offse
 }
 .sp-pitem:hover .sp-pkick { opacity: 1; }
 .sp-pclaimed { margin-inline-start: 6px; padding: 0 4px; color: var(--muted); font-size: 12px; line-height: 1.6; cursor: help; }
+/* who vouches for a person (kernel ui/vouch.ts, only where the host has an agent): the name keeps one line and its
+   ellipsis, the mark and its tags never shrink out of view and fall to the next line instead */
+.sp-pname.vouched { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; white-space: normal; }
+.sp-pitem .vouch-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.sp-pitem :is(.vouch, .vouch-tag) { flex: none; max-width: 100%; overflow-wrap: anywhere; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.sp-pitem .vouch[data-vouch='verified'] { color: var(--c-green); font-weight: 600; }
+.sp-pitem :is(.vouch[data-vouch='changed'], .vouch[data-vouch='revoked'], .vouch-tag[data-tag='unconfirmed'], .vouch-flag) { color: var(--c-orange); }
+.sp-pitem .vouch-flag { flex: none; margin-inline-start: 6px; font-weight: 700; cursor: help; }
+/* your own row then has the whole address, and role and key on a line of their own: the key is there to be compared */
+.sp-pme:has(> .vouched) { flex-wrap: wrap; row-gap: 2px; }
+.sp-pme > .vouched { flex: 1 1 100%; }
+.sp-pme .vouch-name { white-space: normal; overflow-wrap: anywhere; }
+.sp-pme > .vouched ~ .sp-ppage { flex: 1 1 100%; max-width: 100%; margin: 0; }
 .sp-pkick:hover { background: color-mix(in srgb, var(--c-red) 18%, transparent); color: var(--c-red); }
 
 /* The connection line, slides' `.ed-share-status`: amber until live, green
