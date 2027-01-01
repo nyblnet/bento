@@ -233,7 +233,23 @@ H('keyproof: revocation')
   ok((await judge(false)).proven, 'kp control: the same beat, nothing revoked, is proven')
   const mid = await judge(true)
   ok(mid.fired && !mid.proven, 'kp: a key revoked while its proof was being verified is not proven')
-  // a new room forgets revocations
+  // by room
+  {
+    const r = new KeyProofs(() => clock), in2 = 'wRoomTwo', say = async (where: string, t: number) => { await r.accept('v', where, V.pub, await kpBy(V, where, 'v', V.pub, t)); return r.proven('v', V.pub) }
+    ok(await say(room, clock), 'kp control: proven in the first room')
+    r.revoke(V.pub, room)
+    ok(!r.proven('v', V.pub) && !(await say(room, clock + 1)) && r.isRevoked(V.pub, room) && !r.isRevoked(V.pub, in2), 'kp: revoked in a room: not proven there again')
+    ok(await say(in2, clock + 2), 'kp: in another room the same key proves itself')
+    r.revoke(V.pub, room)
+    ok(r.proven('v', V.pub), 'kp: the revocation said once more for the first room leaves that as it is')
+    ok(!(await say(room, clock + 3)), 'kp: and back in the first room it is still revoked')
+    r.revoke(V.pub, in2)
+    ok(!(await say(in2, clock + 4)), 'kp: revoked in the second as well')
+    const all = new KeyProofs(() => clock)
+    all.revoke(V.pub); await all.accept('v', in2, V.pub, await kpBy(V, in2, 'v', V.pub, clock))
+    ok(!all.proven('v', V.pub) && all.isRevoked(V.pub, in2), 'kp: a revocation that names no room counts in every one')
+  }
+  // a new document forgets revocations
   k.reset()
   ok(!k.isRevoked(V.pub) && await beat(k, clock + 2), 'kp: reset (another document) forgets the revocation')
 }

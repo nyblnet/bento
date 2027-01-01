@@ -2082,16 +2082,16 @@ export class SyncSession {
   /**
    * Has `actor` proven, in this session, that it holds the key `pub`? True only
    * while that actor is present, its latest beat named `pub` with a valid, fresh
-   * key proof, and no revocation of `pub` has been seen. The presence `pub` and
+   * key proof, and no revocation of `pub` has been seen in that room. The presence `pub` and
    * `role` fields alone never make this true.
    */
   keyProven(actor: string, pub: string): boolean {
     return this.peersMap.has(actor) && this.proofs.proven(actor, pub)
   }
 
-  /** A revocation of `pub` was seen (the relay's note, or this copy's own). */
-  noteRevoked(pub: string) {
-    this.proofs.revoke(pub)
+  /** A revocation of `pub` was seen in `room` (the relay's note, or this copy's own). */
+  noteRevoked(pub: string, room = roomIdOf(this.store.doc.collab?.room)) {
+    this.proofs.revoke(pub, room)
     this.emitPeers()
   }
 

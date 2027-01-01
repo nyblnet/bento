@@ -712,6 +712,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-sync-proofs.ts
 
+    - name: Sync — whose key it is, room by room
+      # Slides' and spaces' session over the real relay code, in one process: a
+      # device is removed, "Reset access" makes a new room, and whoever is let in
+      # there reads as verified; what is still said of the old room stays there.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-keyproof-room.ts
+
     - name: bento/id roster chain
       # kernel/src/roster.ts against kernel/fixtures/roster-v2.json: the option G
       # roster (ros.) and the directory's ripening countersign (rip.). A change is

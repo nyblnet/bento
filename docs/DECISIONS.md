@@ -25997,3 +25997,14 @@ network it could sit out up to 30 s before its next try. It listens for the `onl
 - **Known:** a line that is dead but not closed yet counts as connected: it is found out by the next sign of life that is not answered (25 to 50 s), as before.
 
 Guarded by `scripts/test-dash-net-back.ts` and, on the built file, `scripts/test-dash-net-back-browser.mjs`.
+
+## 2027-01-01 — after Reset access, a device that is let in again reads as verified at once
+
+A device was removed, access was reset, and the same device got a new copy. In slides and spaces its row went on reading "Claimed key" until the file was opened again; it reads
+"Key-verified identity" now, as soon as it has proven its key in the new room.
+
+- **A removal counts for the room it was made in** (`kernel/src/sync/keyproof.ts` `revoke(pub, room)`), and there for as long as the file is open. "Reset access" makes a new room, and its owner decides who is let in.
+- **A note says of which room it is** (`SyncSession.noteRevoked`): of the connection it came over, not of the document as it is by then.
+- **A removal that names no room counts in every one.** Dash's session calls it so and starts anew with each room; nothing changes there.
+
+Guarded by `scripts/test-keyproof-room.ts` (slides' and spaces' session over the relay's code), `scripts/test-sync-proofs.ts` and `scripts/test-slides-people-keyproof-browser.mjs` (the panel).

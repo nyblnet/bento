@@ -12,10 +12,13 @@
 //              remove control, a hint pointing at "Reset access…";
 //   a typed name with a tick of its own: shown without it at the selection, on
 //              the avatar, in the list and in "joined";
+//   a device that was removed and, after "Reset access", let in again: verified,
+//              with the deck still open;
 //   a legacy room (no v:2) shows no key wording and no per-key remove at all.
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { relayWorld } from './lib/relay-route.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -33,6 +36,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH,
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true })
   await ctx.route(/^https?:/, (r) => r.abort())
+  await relayWorld().attach(ctx, 'owner') // the relay's own code, in this process: a removal goes through it
   const p = await ctx.newPage()
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
@@ -191,6 +195,22 @@ try {
   // ("left" is said by the same line, after a long grace: see test-slides-presence-toasts.ts)
   const toasts = await p.evaluate(() => window.__toasts)
   ok(toasts.includes('Cy joined') && !/\u2713/.test(toasts.join()), `nor where it says who joined (${toasts.join(' | ')})`)
+
+  // removed, then "Reset access", and let in again: with the deck still open (over the relay: test-keyproof-room.ts)
+  {
+    const room = () => p.evaluate(() => window.bento.doc.collab.room), label = async (n) => (await rows()).find((x) => x.name === n)?.who.split(' \u00B7 ')[0]
+    const both = async () => { await p.evaluate(async () => { await window.__peer.beat('rig-again', 'Again', window.__k2.pub, window.__k2.key); await window.__peer.beat('rig-stays', 'Stays', window.__k.pub, window.__k.key) }); await p.waitForTimeout(400); await ensureOpen() }
+    await p.evaluate(async () => { window.__k2 = await window.__peer.key() }); await both()
+    const first = await label('Again')
+    p.removeAllListeners('dialog'); p.on('dialog', (d) => void d.accept())
+    await p.evaluate(() => [...document.querySelectorAll('.ed-share-peers .ed-share-peer')].find((r) => r.querySelector('.who').textContent === 'Again').querySelector('.kick').click())
+    await p.waitForTimeout(500); await both()
+    ok(first === 'Key-verified identity' && await label('Again') === 'Claimed key' && await label('Stays') === 'Key-verified identity', `a device that was removed reads "Claimed key", the other as before (${first}, ${await label('Again')}, ${await label('Stays')})`)
+    const was = await room()
+    await ensureOpen(); await p.getByRole('button', { name: /^Reset access/ }).click(); await p.waitForFunction((r) => window.bento.doc.collab.room !== r, was, { timeout: 5000 }); await p.waitForTimeout(300)
+    await both()
+    ok(await label('Again') === 'Key-verified identity', `after "Reset access" the same device, let in again, reads "Key-verified identity" (${await label('Again')})`)
+  }
 
   // legacy room: no v:2 -> no key wording, no per-key remove
   await closePanel()
