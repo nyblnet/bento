@@ -1880,7 +1880,7 @@ export class Editor {
   private renderSharePanel() {
     const panel = this.shareWrap.querySelector<HTMLElement>('.ed-share-pop')!
     // "Your name", the panel's one field, stays in the page while it is typed in: taken out, its caret and an input
-    // method's word are lost, and the next keys reach the deck
+    // method's word are lost, and so are the next keys
     const typing = [...panel.children].find((e) => e.matches('.ed-share-name') && e.contains(document.activeElement))
     for (const e of [...panel.children]) if (e !== typing) e.remove()
     const note = (txt: string, cls = 'ed-share-note') => {

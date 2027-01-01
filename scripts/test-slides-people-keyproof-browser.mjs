@@ -145,7 +145,7 @@ try {
   }
   await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(300)
 
-  // "Your name" while somebody beats: real keys, at both widths (on the deck ⌘A and Backspace would empty the slide)
+  // "Your name" while somebody beats: real keys, at both widths
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     await closePanel(); await p.setViewportSize({ width, height }); await p.waitForTimeout(400)
     await p.evaluate(() => { localStorage.removeItem('bento-author') })
@@ -159,7 +159,7 @@ try {
     ok(f.value === 'Alma' && f.focus && f.caret === '2,2', `${width} wide: a name being typed goes on where the caret was, whoever beats (${JSON.stringify(f)})`)
     ok((await rows()).some((x) => x.name === 'Proven B'), 'and the list beneath is painted meanwhile')
     for (const k of ['Backspace', 'Delete', 'ControlOrMeta+a', 'Backspace', 't', 'r']) { await beat(`Proven ${k.length}`); await p.keyboard.press(k) }
-    f = await field(); const same = await deck() === was; ok(f.value === 'tr' && same, `no key reaches the deck, Backspace and letters included (${JSON.stringify(f)}, deck ${same ? 'as it was' : 'changed'})`)
+    f = await field(); const same = await deck() === was; ok(f.value === 'tr' && same, `every key goes to the field, Backspace and letters included (${JSON.stringify(f)}, deck ${same ? 'as it was' : 'changed'})`)
     // a word an input method is at work on
     const ime = await ctx.newCDPSession(p); await p.keyboard.press('ControlOrMeta+a')
     await p.evaluate(() => { window.__ends = 0; document.querySelector('.ed-share-name input').addEventListener('compositionend', () => window.__ends++) })
