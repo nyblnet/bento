@@ -89,11 +89,18 @@ export class Person {
     this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
     this.honest()
   }
-  /** What this page has is what it has sent or been sent: nothing is in the document that no edit says, and nothing of what the engine keeps
-   *  for a page that is deleted was written in by the page itself. */
+  /** What this page has is what it has sent or been sent: nothing is in the document that no edit says, and what it writes
+   *  itself in what the engine keeps of a deleted page it has said as well. */
   private honest(): void {
-    const s = this.session, mend = s.putBack?.bind(s), kept = (): string => JSON.stringify(s.state.limbo)
-    if (mend) s.putBack = () => { const was = kept(); const out = mend(); if (kept() !== was) this.unsent.push('its own mending wrote in what is kept of a deleted page'); return out }
+    const s = this.session, mend = s.putBack?.bind(s), cast = s.broadcast.bind(s), kept = (): Map<string, string> => new Map(Object.entries(s.state.limbo).map(([k, v]) => [k, JSON.stringify(v)]))
+    let said = ''
+    s.broadcast = (m: any) => { if (m.t === 'ops') said += JSON.stringify(m.ops); return cast(m) }
+    if (mend) s.putBack = () => {
+      const was = kept(); said = ''
+      const out = mend()
+      for (const [k, v] of kept()) if (was.has(k) && was.get(k) !== v && !said.includes(JSON.stringify(k).slice(1, -1))) this.unsent.push('its own mending wrote in what is kept of a deleted page, and no edit says so')
+      return out
+    }
   }
   unsent: string[] = []
   /** (asked where nothing typed is still waiting to be sent) */

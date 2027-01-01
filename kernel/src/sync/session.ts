@@ -1038,9 +1038,8 @@ export class SyncSession {
   /** Look after what this person writes from here on, and what `note` says they wrote before. */
   private lookAfter(note?: { marks?: unknown; letters?: unknown; by?: unknown }) {
     const here = note && thisBrowser(this.store.doc.docId), other = !!note && (!here || note.by !== here)
-    const there = (n: string, parked?: boolean): boolean => !!parked || !(n in this.state.limbo)
     this.own = this.host.words && new OwnWords(this.host.words, {
-      item: (n, parked) => (there(n, parked) ? this.state.nodeAt(this.store.doc as never, n) : undefined),
+      item: (n) => this.state.nodeAt(this.store.doc as never, n),
       held: (n, k) => this.state.heldAt(n, k),
       names: () => this.ownLetters?.all() ?? [],
       said: (n, k) => { const r = this.state.regs[`${n} ${k}`], h = this.state.heldAt(n, k); 
@@ -1049,7 +1048,7 @@ export class SyncSession {
     })
     this.ownLetters = this.host.words && new OwnLetters({
       toks: (id) => this.state.txt[id]?.toks,
-      text: (id, parked) => (there(id, parked) ? this.state.textAt(this.store.doc as never, id)?.html : undefined),
+      text: (id) => this.state.textAt(this.store.doc as never, id)?.html,
       born: (id) => ({ line: String(this.state.births[id]), letters: String(this.state.txt[id]?.sd ?? '') }),
       put: (id, html) => this.state.putText(this.store.doc as never, id, html),
       rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
@@ -1388,7 +1387,7 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v) => this.own?.nameParts(n, k, was, v), back: (n, item) => this.own?.putBack(n, item) ?? [], going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, parked: this.parked.splice(0), lost: this.lost, names: (n, k, was, v) => this.own?.nameParts(n, k, was, v), back: (n, item) => this.own?.putBack(n, item) ?? [], going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()
@@ -1419,13 +1418,6 @@ export class SyncSession {
     this.logChanges++
     this.broadcast({ t: 'ops', a: this.actor, ops })
     if (this.showCfg) this.projectToAudience(ops)
-    // (and what was kept for it meanwhile may lack words of mine)
-    if (reborn.length) this.lookAgain()
-  }
-  private lookAgain(): void {
-    const was = this.logChanges, view = this.host.captureView?.()
-    this.applying = true
-    try { this.putBack(); if (this.logChanges !== was) this.afterRemoteChange(false, view) } finally { this.applying = false }
   }
 
   private restoreReborn(ids: string[]) {
@@ -1634,6 +1626,7 @@ export class SyncSession {
    * What came lacks something this person wrote, and nobody meant it to (ownwords.ts): it goes in again, as an edit of this
    * copy's own, before anybody is told that the document changed. So the page is drawn once, and undo knows of nothing.
    */
+  private parked: Array<[node: string, was: string]> = []
   private putBack(): void {
     if (!this.own || this.store.readOnly) return
     try {
@@ -1645,6 +1638,8 @@ export class SyncSession {
       for (const p of lines?.later ?? []) setTimeout(() => { this.flush(); if (!this.store.readOnly && p()) { this.flush(); this.store.setDirty(true); for (const ev of this.host.changeEvents) this.quietly(() => this.store.emit(ev)) } }, turn * 1500)
       if (put.length) {
         this.shadow = JSON.stringify(this.store.doc)
+        // what is kept of a deleted page is in no document: what goes in again there is said from here
+        this.parked = Object.entries(this.state.limbo).map(([id, el]) => [id, JSON.stringify(el)])
         for (const p of put) p()
         this.applying = false
         try { this.flush() } finally { this.applying = true }

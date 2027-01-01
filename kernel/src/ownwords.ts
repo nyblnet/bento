@@ -369,7 +369,7 @@ export interface LostWords extends Clash { node: string; k: string }
 
 interface Kept { node: string; k: string; watch: Watch; last: Reg; links: Map<string, Reg | null>; at: number }
 const NAME = (r: Reg): string => `${r[0]} ${r[1]}`
-const MOST_LINKS = 2000, MOST_KEPT = 4000, SAVE_SIZE = 64_000, KEEP_MS = 365 * 86_400_000
+const MOST_LINKS = 2000, MOST_KEPT = 4000, SAVE_SIZE = 256_000, KEEP_MS = 365 * 86_400_000
 
 /** Had the writer of what stands under `from` seen this one, of mine, or (where its writer is not among `me`) of somebody else's? */
 export function knewOf(from: Reg, mine: Reg, link: (r: Reg) => Reg | null | undefined, me: readonly string[] = [], mark?: true): Knew {
@@ -400,9 +400,8 @@ export function thisBrowser(docId: string, draw = false): string | undefined {
 
 /** The document this looks at, as the session has it. */
 export interface WordsView {
-  /** the document or a node by its key; undefined: it is not there. `parked`: also one the engine keeps while its page is deleted. That one is in
-   *  no document, and nothing that is written in it goes out */
-  item(node: string, parked?: boolean): Record<string, unknown> | undefined
+  /** the document or a node by its key; undefined: it is not there */
+  item(node: string): Record<string, unknown> | undefined
   /** the stamp of the value a node has under `k` */
   held(node: string, k: string): Reg
   /** the names this person wrote under, in the windows this file had, the present one last */
@@ -576,9 +575,9 @@ export class OwnWords {
   }
   /** For this person's own file: stamps and hashes, no words. The newest that fit. */
   save(now = Date.now()): unknown[] {
-    const kept = [...this.kept.values()].reverse().filter((w) => !w.watch.idle && now - w.at <= KEEP_MS && this.view.item(w.node, true)), out = new Map<Kept, unknown[]>()
+    const kept = [...this.kept.values()].reverse().filter((w) => !w.watch.idle && now - w.at <= KEEP_MS && this.view.item(w.node)), out = new Map<Kept, unknown[]>()
     let size = 0, back = 0
-    // all the words first; what was taken back has what they leave of half the room, and a little in any case, the newest first
+    // all the words first; what was taken back has what they leave of 32,000, and a little in any case, the newest first
     // (a value whose note is too large by itself has as much of it as there is room for, once the others have theirs)
     const note = (w: Kept, slips: boolean, most?: number): unknown[] => [w.node, w.k, w.at, [w.last[0], w.last[1]], w.watch.save(slips, most), ...(this.back(w) ?? [])], cut = new Set<Kept>()
     for (const slips of [false, true]) for (const w of slips ? [...kept.filter((x) => !out.has(x)), ...kept] : kept) {
@@ -590,7 +589,7 @@ export class OwnWords {
         continue
       }
       const one = note(w, slips), n = J(one).length, had = out.get(w), more = n - (had ? J(had).length : 0)
-      if (size + more > SAVE_SIZE || (slips && (!more || (size + more > SAVE_SIZE / 2 && back + more > SAVE_SIZE / 16)))) continue
+      if (size + more > SAVE_SIZE || (slips && (!more || (size + more > 32_000 && back + more > 4_000)))) continue
       if (slips) back += more
       size += more; out.set(w, one)
     }
@@ -601,7 +600,7 @@ export class OwnWords {
     if (!Array.isArray(saved) || J(saved).length > SAVE_SIZE * 2) return
     for (const s of saved) {
       if (!Array.isArray(s) || typeof s[0] !== 'string' || typeof s[1] !== 'string') continue
-      const [node, k, at] = s as [string, string, unknown], last = stamp(s[3]), item = this.view.item(node, true)
+      const [node, k, at] = s as [string, string, unknown], last = stamp(s[3]), item = this.view.item(node)
       if (!last || !item || typeof at !== 'number' || !(now - at < KEEP_MS) || !same(last, this.view.held(node, k))) continue
       const make = this.host.watch(k, item, node), value = copy(item[k]), watch = make?.(value, last, this.view.said(node, k)?.[3])
       let fits = false
