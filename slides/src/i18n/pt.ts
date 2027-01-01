@@ -1501,4 +1501,5 @@ export const pt: Catalog = {
   "Auto-advance waits while the show’s window is covered or minimised.": "O avanço automático espera enquanto a janela da apresentação está coberta ou minimizada.",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Esta imagem não está nesta cópia. Ela aparecerá quando alguém que a tenha também abrir o documento.",
   "Nothing here confirms this address. It is only what their copy says.": "Nada aqui confirma este endereço. É apenas o que a cópia dessa pessoa informa.",
+  "This view can’t connect to anyone. To work together, open the file itself.": "Esta visualização não consegue se conectar a ninguém. Para trabalhar em conjunto, abra o próprio arquivo.",
 }

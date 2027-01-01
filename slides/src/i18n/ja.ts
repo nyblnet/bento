@@ -1503,4 +1503,5 @@ export const ja: Catalog = {
   "Auto-advance waits while the show’s window is covered or minimised.": "スライドショーのウィンドウが隠れているか最小化されている間、自動再生は待機します。",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "この画像はこのコピーに含まれていません。画像を持っている人が文書を開くと表示されます。",
   "Nothing here confirms this address. It is only what their copy says.": "このアドレスを確認するものはここにはありません。相手のコピーがそう伝えているだけです。",
+  "This view can’t connect to anyone. To work together, open the file itself.": "この表示では誰にも接続できません。一緒に作業するには、ファイル自体を開いてください。",
 }

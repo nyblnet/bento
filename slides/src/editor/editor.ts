@@ -70,7 +70,7 @@ import { injectFonts } from '../fonts'
 import { mountStatusChips, slideStatusRows, statusCommands, type StatusHost } from './slidestatus'
 import { stripWorkflow } from '../slidestatus'
 import { appConfig } from '../../../kernel/src/app.ts'
-import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, settleShare, shareState, sharingOn, startSharing, stopSharing } from '../sync/online'
+import { DEFAULT_SYNC_HOST, disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, settleShare, shareState, sharingOn, startSharing, stopSharing } from '../sync/online'
 import { ShowStartError } from '../sync/session'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
@@ -1969,13 +1969,16 @@ export class Editor {
           const kick = document.createElement('span')
           kick.className = 'kick'
           kick.textContent = '✕'
-          kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: peer.name })
+          // who the ROW names, and the key: a typed name is the other person's to choose
+          const named = () => `${(who.querySelector('.vouch-name')?.textContent ?? peer.name).replace(/ ✏️$/, '')} (${fp(peer.pub)})`
+          kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: named() })
           kick.addEventListener('click', async (ev) => {
             ev.stopPropagation()
-            if (!confirm(t('Remove {name} from this deck? Their copy drops to read-only.', { name: peer.name }))) return
+            const name = named()
+            if (!confirm(t('Remove {name} from this deck? Their copy drops to read-only.', { name }))) return
             const tr = onlineTransport()
             const ok = tr && (await tr.revokeKey(peer.pub!, cme!.owner!, cme!.ownerPriv!))
-            this.toast(ok ? t('{name} was removed', { name: peer.name }) : t('Couldn’t reach the live session'))
+            this.toast(ok ? t('{name} was removed', { name }) : t('Couldn’t reach the live session'))
           })
           row.appendChild(kick)
         }
@@ -2038,6 +2041,10 @@ export class Editor {
       }
     }
 
+    // an embedded view that reaches no relay of this deck: no status to wait for, and only the copies that go nowhere live
+    const shut = !this.canConnect()
+    if (shut) { status.remove(); note(t('This view can’t connect to anyone. To work together, open the file itself.')) }
+
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and
     // turns the live session on. Labels stay short; the tooltips explain.
     const canWrite = !!cme && canWriteDeck(cme)
@@ -2045,26 +2052,26 @@ export class Editor {
       const label = div('ed-share-label')
       label.textContent = t('Share a copy')
       panel.appendChild(label)
-      action(ICONS.share, t('Invite to edit…'), () => void this.inviteToEdit(),
+      if (!shut) action(ICONS.share, t('Invite to edit…'), () => void this.inviteToEdit(),
         t('Saves a copy to send. Whoever opens it edits this deck live with you (end-to-end encrypted); you stay the owner and can remove them from the People list.'))
-      action(ICONS.eye, t('View-only copy…'), () => void this.saveReaderCopy(),
+      if (!shut) action(ICONS.eye, t('View-only copy…'), () => void this.saveReaderCopy(),
         t('A live viewer: follows every edit as it happens but can never change the deck — the relay enforces it.'))
       action(ICONS.slideshow, t('Present-only file…'), () => void this.savePresentationPackage(),
         t('A sealed hand-out that opens straight into the show — no editor, no live connection.') + ' ' + t('The file holds your speaker notes and hidden slides, but no comments.'))
-      action(ICONS.broadcast, t('Audience copy…'), () => void this.saveAudienceCopy(),
+      if (!shut) action(ICONS.broadcast, t('Audience copy…'), () => void this.saveAudienceCopy(),
         t('A hand-out for a live show: opens into the presentation and follows your slides while you are live. Never carries your speaker notes or comments.'))
-      if (this.store.doc.collab?.audience) {
+      if (!shut && this.store.doc.collab?.audience) {
         action(ICONS.broadcast, t('Issue new tickets…'), () => void this.issueNewTickets(),
           t('Replaces the audience tickets: every audience copy saved so far stops working.'))
       }
       action(ICONS.template, t('Template…'), () => void this.saveAsTemplate(),
         t('A reusable starter: everyone who opens it gets their own fresh, independent deck.'))
-    } else {
+    } else if (!shut) {
       note(t('This is a view-only copy — it follows the live session but can’t change the deck.'))
     }
 
     // advanced session controls, deliberately quiet at the bottom
-    if (canWrite) {
+    if (canWrite && !shut) {
       panel.appendChild(div('ed-share-sep'))
       if (on) {
         action(ICONS.stop, t('Stop sharing'), () => {
@@ -2089,10 +2096,16 @@ export class Editor {
     }
   }
 
+  /** Is there a way from here to this deck's relay? (A deck never shared has the suite's.) */
+  private canConnect(): boolean {
+    return relayReachable(this.store.doc.collab?.room ?? DEFAULT_SYNC_HOST)
+  }
+
   /** Turn the live session on (idempotent). Sharing a copy calls this first, so
    *  "share" is one action for users — no separate start-a-session step. */
   private async goLive(): Promise<void> {
     if (!this.session || this.session.staysOff(true)) return
+    if (!this.canConnect()) return // the panel says so, and offers nothing that goes live
     // offline: nothing goes live, but a copy made now has the keys the deck keeps
     if (offlineEnabled()) { if (this.shareBusy) await startSharing(this.session, this.store); return }
     // An audience copy holds the SHOW key, not the room key, and must never

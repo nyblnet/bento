@@ -142,6 +142,10 @@ try {
     ok(!!fr && st?.sandboxed === true && st.collab && sockets === 0 && others === 0,
       `[${k}] ${what}: the deck opens no socket (relay ${sockets}, elsewhere ${others}; sandboxed ${st?.sandboxed})`)
     ok(!!st && !st.transports.includes('online'), `[${k}] the editor starts no relay transport (transports ${st?.transports})`)
+    await fr.evaluate(() => document.querySelector('.ed-btn-share').click()); await sleep(300)
+    const says = await fr.evaluate(() => document.querySelector('.ed-share-pop').innerText)
+    ok(/This view can\u2019t connect to anyone/.test(says) && !/Go live|Connecting|Invite to edit|View-only copy|Audience copy|Reset access/.test(says) && /Present-only file/.test(says) && /Template/.test(says),
+      `[${k}] the Share panel says so, and offers only what needs no session (${says.replace(/\s+/g, ' ').slice(0, 220)})`)
     await page.close()
   }
   for (const [deck, what] of [['starter', 'a deck nobody has shared or saved'], ['off', 'a deck with its session off']]) {

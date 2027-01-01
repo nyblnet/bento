@@ -1503,4 +1503,5 @@ export const de: Catalog = {
   "Auto-advance waits while the show’s window is covered or minimised.": "Auto-Weiter wartet, solange das Fenster der Präsentation verdeckt oder minimiert ist.",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Dieses Bild ist nicht in dieser Kopie. Es erscheint, sobald jemand, der es hat, das Dokument auch öffnet.",
   "Nothing here confirms this address. It is only what their copy says.": "Nichts hier bestätigt diese Adresse. Sie ist nur das, was die Kopie dieser Person angibt.",
+  "This view can’t connect to anyone. To work together, open the file itself.": "Diese Ansicht kann sich mit niemandem verbinden. Zum gemeinsamen Arbeiten öffne die Datei selbst.",
 }

@@ -1503,4 +1503,5 @@ export const zhHans: Catalog = {
   "Auto-advance waits while the show’s window is covered or minimised.": "放映窗口被遮挡或最小化时，自动播放会等待。",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中没有这张图片。当拥有该图片的人也打开此文档时，它就会显示。",
   "Nothing here confirms this address. It is only what their copy says.": "此处没有任何信息可以确认该地址，它只是对方的副本所声明的。",
+  "This view can’t connect to anyone. To work together, open the file itself.": "此视图无法连接到任何人。要一起协作，请直接打开文件。",
 }
