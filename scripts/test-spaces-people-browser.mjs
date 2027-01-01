@@ -23,6 +23,11 @@
 //      list), not the author of a comment, which still asks, not who put a page
 //      in the Trash, not in the file, the copies or what the browser keeps.
 //   4. without an agent: no mark, and nobody is asked.
+//   5. at 1440 and at 390 wide: ✕, "?" and "!" are there without a mouse, each a
+//      button that Tab reaches and that has a name; "?" and "!" pressed say their
+//      words in the panel; a typed name is cleaned wherever it is shown (joined,
+//      left, the page tree, "is presenting", following); a tag stays whole; the
+//      bar's message covers no button.
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -71,8 +76,8 @@ const PEER_INIT = () => {
     },
   }
 }
-const people = (p) => p.evaluate(() => [...document.querySelectorAll('.sp-plist .sp-pitem')].map((r) => ({
-  name: r.querySelector('.sp-pname')?.textContent ?? '', title: r.title, kick: !!r.querySelector('.sp-pkick'), hint: r.querySelector('.sp-pclaimed')?.title ?? '',
+const people = (p) => p.evaluate(() => [...document.querySelectorAll('.sp-plist .sp-prow')].map((r) => ({
+  name: r.querySelector('.sp-pname')?.textContent ?? '', title: r.querySelector('.sp-pitem').title, kick: !!r.querySelector('.sp-pkick'), hint: r.querySelector('.sp-pclaimed')?.title ?? '',
 })))
 /** A host's agent, as the host must define it. It answers by the key asked about (`__answers`) and signs with its own. */
 const AGENT_INIT = () => {
@@ -96,8 +101,8 @@ const row = (p, sel) => p.evaluate((sel) => { const r = document.querySelector(s
 const until = async (f, ms = 8000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await f(); if (v) return v; await new Promise((d) => setTimeout(d, 100)) } return v }
 
 /** An open, shared space; the People panel opens and closes by its button. */
-async function open({ agent = false, gate = false, viewport = { width: 1440, height: 900 }, live = true } = {}) {
-  const ctx = await browser.newContext({ viewport, locale: 'en-US' })
+async function open({ touch = false, agent = false, gate = false, viewport = { width: 1440, height: 900 }, live = true } = {}) {
+  const ctx = await browser.newContext({ viewport, hasTouch: touch, locale: 'en-US' })
   if (gate) await ctx.addInitScript(() => { window.__gate = new Promise((r) => { window.__open = r }) })
   if (agent) await ctx.addInitScript(AGENT_INIT)
   await ctx.route(/^https?:/, (r) => r.abort())
@@ -132,26 +137,26 @@ try {
     ok(/^Key-verified identity · /.test(pro?.title) && pro.kick && !pro.hint, `control: who proved the key reads "Key-verified identity" and can be removed (${JSON.stringify(pro)})`)
     ok(/^Claimed key · /.test(cl?.title) && !cl.kick && /only claimed, so it cannot be removed here.*Reset access/.test(cl.hint), `who only names the same key reads "Claimed key", cannot be removed by it, and the "?" says what to use (${JSON.stringify(cl)})`)
     // the panel stands open while the proof comes, and while it goes
-    await p.evaluate(() => { document.querySelector('.sp-pitem[data-actor="rig-claimed"]').focus(); return window.__peer.beat('rig-claimed', 'Claimed', window.__k.pub, window.__k.key) })
+    await p.evaluate(() => { document.querySelector('[data-actor="rig-claimed"] .sp-pitem').focus(); return window.__peer.beat('rig-claimed', 'Claimed', window.__k.pub, window.__k.key) })
     await p.waitForTimeout(500); r = await people(p)
-    ok(/^Key-verified/.test(r.find((x) => x.name === 'Claimed')?.title) && await p.evaluate(() => document.activeElement?.dataset.actor) === 'rig-claimed', 'the open panel follows once the key is proven, and the row in hand keeps the focus')
+    ok(/^Key-verified/.test(r.find((x) => x.name === 'Claimed')?.title) && await p.evaluate(() => document.activeElement?.closest('.sp-prow')?.dataset.actor) === 'rig-claimed', 'the open panel follows once the key is proven, and the row in hand keeps the focus')
     await p.evaluate(() => window.__peer.beat('rig-claimed', 'Claimed', window.__k.pub, null))
     await p.waitForTimeout(500); r = await people(p)
     ok(/^Claimed key/.test(r.find((x) => x.name === 'Claimed')?.title) && !r.find((x) => x.name === 'Claimed').kick, 'and a beat without a proof takes it back')
     // ✕: the question names the row's name and the key, and it is that key that goes
     const asked = []; p.on('dialog', (d) => { asked.push(d.message()); void d.dismiss() })
-    await p.evaluate(() => { const k = document.querySelector('[data-actor="rig-proven"] .sp-pkick'); window.__fp = k.closest('.sp-pitem').title.split(' · ')[1]; k.click() })
+    await p.evaluate(() => { const k = document.querySelector('[data-actor="rig-proven"] .sp-pkick'); window.__fp = k.closest('.sp-prow').querySelector('.sp-pitem').title.split(' · ')[1]; k.click() })
     ok(asked.length === 1 && asked[0].includes(`Remove Proven (${await p.evaluate(() => window.__fp)}) from this space?`), `\u2715 asks with the name and the key of the row (${asked})`)
     // a list longer than its box, and somebody beats
     await p.evaluate(async () => { for (let i = 0; i < 20; i++) await window.__peer.beat(`rig-n${String(i).padStart(2, '0')}`, `N${i}`, null, null) }); await p.waitForTimeout(600)
     const top = (v) => p.evaluate((v) => { const l = document.querySelector('.sp-plist'); if (v !== undefined) l.scrollTop = v; return Math.round(l.scrollTop) }, v)
     const at = await top(150); await p.evaluate(() => { window.__row = document.querySelector('[data-actor="rig-n01"]'); return window.__peer.beat('rig-n03', 'N3', null, null) }); await p.waitForTimeout(300)
     ok(at > 100 && await top() === at && await p.evaluate(() => window.__row.isConnected), `a beat that changes nothing paints nothing: the list stays where it was (${at} -> ${await top()})`)
-    await p.evaluate(() => { document.querySelector('[data-actor="rig-n00"]').focus({ preventScroll: true }); return window.__peer.beat('rig-n03', 'N three', null, null) }); await p.waitForTimeout(300)
-    ok(await top() === at && await p.evaluate(() => !window.__row.isConnected && document.activeElement?.dataset.actor === 'rig-n00' && /N three/.test(document.querySelector('.sp-plist').textContent)), `one that changes a name paints it, and neither list nor focus moves (${await top()})`)
+    await p.evaluate(() => { document.querySelector('[data-actor="rig-n00"] .sp-pitem').focus({ preventScroll: true }); return window.__peer.beat('rig-n03', 'N three', null, null) }); await p.waitForTimeout(300)
+    ok(await top() === at && await p.evaluate(() => !window.__row.isConnected && document.activeElement?.closest('.sp-prow')?.dataset.actor === 'rig-n00' && /N three/.test(document.querySelector('.sp-plist').textContent)), `one that changes a name paints it, and neither list nor focus moves (${await top()})`)
     ok(/^● Live|Connecting/.test(await p.evaluate(() => document.querySelector('.sp-pstatus').textContent)), 'and the line beneath says what holds now')
     // the hand is on a row while somebody's name changes
-    const b = await p.evaluate(() => { const l = document.querySelector('.sp-plist').getBoundingClientRect(), r = [...document.querySelectorAll('.sp-pitem[data-actor]')].map((x) => x.getBoundingClientRect()).find((x) => x.top > l.top + 30); return [r.left + 60, r.top + r.height / 2] })
+    const b = await p.evaluate(() => { const l = document.querySelector('.sp-plist').getBoundingClientRect(), r = [...document.querySelectorAll('.sp-prow .sp-pitem')].map((x) => x.getBoundingClientRect()).find((x) => x.top > l.top + 30); return [r.left + 60, r.top + r.height / 2] })
     await p.mouse.move(...b); await p.mouse.down(); await p.evaluate(() => window.__peer.beat('rig-n03', 'N 3', null, null)); await p.waitForTimeout(300)
     const during = await p.evaluate(() => /N three/.test(document.querySelector('.sp-plist').textContent)); await p.mouse.up(); await p.waitForTimeout(200)
     ok(during && !(await p.evaluate(() => !!document.querySelector('.sp-people'))), 'a press on a person while that happens still goes to them')
@@ -196,7 +201,6 @@ try {
     box = await cut()
     ok(box.length === 0 && (await row(p, '[data-actor="rig-ann"]'))?.state === 'verified', `and on a phone, 390 wide (${box})`)
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '-390.png' })
-    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '-1440.png', clip: { x: 1000, y: 0, width: 440, height: 560 } })
     await p.evaluate(() => { window.__refuse = 'declined'; const d = Date.now; Date.now = () => d() + 40_000 })
     me = await until(async () => { const r = await row(p, '.sp-pme'); return r?.state === 'unproven' && r.name.startsWith('Guest') && r }, 12000)
     ok(me?.name === 'Guest (you)' && me.mark === 'not verified' && await p.evaluate(() => !window.__sent.proof && window.__sent.name === 'Guest'), `the host signs no more: "not verified", no address, in the open panel and in what is sent (${JSON.stringify(me)})`)
@@ -282,6 +286,89 @@ try {
     await p.evaluate(async () => { window.__a = await window.__peer.idKey(); await window.__peer.beat('rig-ann', 'Ann', null, null, { id: window.__a }) })
     await ensureOpen(); await p.waitForTimeout(500)
     ok(await p.evaluate(() => document.querySelectorAll('.vouch, .vouched').length) === 0 && (await row(p, '[data-actor="rig-ann"]'))?.where.startsWith('Editor') && (await row(p, '.sp-pme'))?.name === 'Guest (you)', 'the list is as ever: no mark, no address')
+    ok(errors.length === 0, `no page errors ${errors.join('|')}`)
+    await ctx.close()
+  }
+
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    console.log(`\n5. without a mouse, ${width} wide`)
+    const phone = width < 600
+    const { ctx, p, errors, ensureOpen, closePanel } = await open({ agent: true, touch: phone, viewport: { width, height } })
+    await p.evaluate(() => {
+      window.__said = []; const st = document.querySelector('.sp-status'); new MutationObserver(() => { if (st.textContent) window.__said.push(st.textContent) }).observe(st, { childList: true, characterData: true, subtree: true })
+    })
+    await p.evaluate(async () => {
+      window.__a = await window.__peer.idKey(); window.__b = await window.__peer.idKey(); window.__m = await window.__peer.key()
+      window.__answers[window.__a.pub] = window.__answer('ann@example.com', { unconfirmedSince: new Date(2026, 8, 19).getTime() }); window.__answers[window.__b.pub] = window.__answer('ben@example.com', { revoked: 'incident' })
+      await window.__peer.beat('rig-ann', 'Ann', window.__m.pub, null, { id: window.__a }); await window.__peer.beat('rig-ben', 'Ben', window.__m.pub, window.__m.key, { id: window.__b })
+    })
+    await p.waitForTimeout(500)
+    await p.evaluate(() => window.__peer.beat('rig-cy', 'Cy \u2713', null, null))
+    await until(() => p.evaluate(() => window.__said.some((x) => /Cy/.test(x))))
+    // (at 390 it lies between the icons and the bar's edge: over no icon, and nowhere on Save, which is a filled box)
+    const over = () => p.evaluate(() => {
+      const st = document.querySelector('.sp-status'), a = st.getBoundingClientRect(), hit = (e) => { const r = e.getBoundingClientRect(); return r.width && r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top }
+      const save = [...document.querySelectorAll('.sp-bar button')].find((b) => /^Save/.test(b.title))
+      return { text: st.textContent, save: save ? !!hit(save) : 'none', icons: [...document.querySelectorAll('.sp-bar button svg')].filter(hit).length }
+    })
+    let o = await over(); ok(/joined/.test(o.text) && o.save === false && o.icons === 0, `the bar's message is not on Save, nor on an icon (${JSON.stringify(o)})`)
+    await p.evaluate(() => window.__peer.beat('rig-long', 'Somebody With A Rather Long Name Indeed', null, null)); await until(() => p.evaluate(() => /Somebody/.test(document.querySelector('.sp-status').textContent)))
+    o = await over(); ok(/Somebody/.test(o.text) && o.save === false && o.icons === 0, `nor is one with a long name (${JSON.stringify(o)})`)
+    ok(await p.evaluate(() => window.__said.includes('Cy joined')), `"joined" says the name without a tick of its own (${await p.evaluate(() => window.__said.join(' | '))})`)
+    const dots = await p.evaluate(() => [...document.querySelectorAll('.sp-presence .sp-dot')].map((d) => d.title).filter(Boolean))
+    ok(dots.includes('Cy') && !dots.some((x) => /\u2713/.test(x)), `nor does the page tree (${dots})`)
+
+    await ensureOpen(); await until(async () => (await row(p, '[data-actor="rig-ben"]'))?.state === 'revoked' && (await row(p, '[data-actor="rig-ann"]'))?.state === 'verified')
+    await p.mouse.move(5, height - 5); await p.waitForTimeout(450)
+    const ctl = await p.evaluate(() => ['rig-ben .sp-pkick', 'rig-ben .vouch-flag', 'rig-ann .sp-pclaimed'].map((s) => {
+      const [a, c] = s.split(' '), e = document.querySelector(`[data-actor="${a}"] ${c}`), r = e.getBoundingClientRect(); let o = 1
+      for (let x = e; x; x = x.parentElement) o *= Number(getComputedStyle(x).opacity)
+      return { c, tag: e.tagName, inButton: !!e.parentElement.closest('button'), seen: o > 0.9 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), name: e.getAttribute('aria-label') ?? '', w: Math.round(r.width), h: Math.round(r.height) }
+    }))
+    ok(ctl.every((c) => c.tag === 'BUTTON' && !c.inButton && c.seen && c.name.length > 10), `\u2715, "!" and "?" are seen with no mouse near, each a button with a name (${JSON.stringify(ctl)})`)
+    ok(ctl.every((c) => phone ? c.w >= 44 && c.h >= 44 : c.w >= 24 && c.h >= 24), `and large enough for ${phone ? 'a finger' : 'a pointer'}`)
+    await p.evaluate(() => document.querySelector('[data-actor="rig-ann"] .sp-pitem')?.focus()); const tabbed = []
+    for (let i = 0; i < 5; i++) { tabbed.push(await p.evaluate(() => `${document.activeElement?.closest('[data-actor]')?.dataset.actor}:${document.activeElement?.className}`)); await p.keyboard.press('Tab') }
+    ok(tabbed.join() === 'rig-ann:sp-pitem,rig-ann:sp-pclaimed,rig-ben:sp-pitem,rig-ben:vouch-flag,rig-ben:sp-pkick kick', `Tab goes through them in the order they stand (${tabbed})`)
+    const says = () => p.evaluate(() => document.querySelector('.sp-psays')?.textContent ?? ''), whole = () => p.evaluate(() => { const e = document.querySelector('.sp-psays'), r = e?.getBoundingClientRect(); return !!e && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) && e.scrollWidth <= e.clientWidth + 1 })
+    await p.click('[data-actor="rig-ann"] .sp-pclaimed').catch(() => {}); await p.waitForTimeout(150)
+    ok(/only claimed, so it cannot be removed here/.test(await says()) && await whole(), `"?" pressed says its words in the panel (${await says()})`)
+    await p.evaluate(() => window.__peer.beat('rig-cy', 'Cyd \u2713', null, null)); await p.waitForTimeout(300)
+    ok(/only claimed/.test(await says()) && /Cyd/.test((await row(p, '[data-actor="rig-cy"]')).name), 'and they stay while the list is painted anew')
+    await p.keyboard.press('Enter'); await p.waitForTimeout(150)
+    ok(await says() === '', 'pressed again, by key, they go')
+    await p.click('[data-actor="rig-ben"] .vouch-flag'); await p.waitForTimeout(150)
+    ok(/revoked after a security incident.*remove this device with \u2715/.test(await says()) && await whole(), `"!" pressed says what happened (${(await says()).slice(0, 60)}\u2026)`)
+    const asked = [], dlg = (d) => { asked.push(d.message()); void d.dismiss() }; p.on('dialog', dlg)
+    await p.focus('[data-actor="rig-ben"] .sp-pkick'); await p.keyboard.press('Enter'); await p.waitForTimeout(150); p.off('dialog', dlg)
+    ok(asked.length === 1 && /^Remove Ben \(.+\) from this space\?/.test(asked[0]), `\u2715 by key asks, and does not go to the person (${asked})`)
+    if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-5-${width}.png` })
+    if (phone) {
+      // a finger on ✕ while somebody who stands before them arrives: the click comes after the finger has left
+      await p.locator('[data-actor="rig-ben"] .sp-pkick').scrollIntoViewIfNeeded()
+      const c = await ctx.newCDPSession(p), at = await p.evaluate(() => { const r = document.querySelector('[data-actor="rig-ben"] .sp-pkick').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+      await p.evaluate(() => { window.__went = []; window.confirm = (m) => { window.__went.push(m); return false } })
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+      await p.evaluate(() => Promise.all([0, 1, 2].map((i) => window.__peer.beat(`rig-a${i}`, `A${i}`, window.__m.pub, window.__m.key)))); await p.waitForTimeout(150)
+      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(700)
+      const went = await p.evaluate(() => [window.__went, !!document.querySelector('[data-actor="rig-a0"]')])
+      ok(went[0].length === 1 && /^Remove Ben /.test(went[0][0]) && went[1], `a finger on \u2715 while others arrive reaches the one it was put on, and they are listed after (${JSON.stringify(went)})`)
+    }
+    const tags = await p.evaluate(() => [...document.querySelectorAll('.sp-people .vouch-tag')].map((e) => [e.textContent, new Set([...(() => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects() })()].map((r) => Math.round(r.top))).size]))
+    const box = await p.evaluate(() => { const r = document.querySelector('.sp-people').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.width)] })
+    ok(tags.some(([x]) => /^unconfirmed since Sep 19, 2026/.test(x)) && tags.every(([, n]) => n === 1), `every tag stands on one line (${JSON.stringify(tags)})`)
+    ok(box[0] >= 0 && box[1] <= width && (phone || box[2] <= 340), `and the panel inside the window (${box})`)
+    await closePanel()
+    // somebody gives a show
+    await p.evaluate(() => { const ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`); ch.postMessage({ pv: window.__pv, t: 'p', a: 'rig-cy', p: { name: 'Cy \u2713', color: '#8FA3BF', slide: window.bento.doc.pages[0].id, sel: ['\u0001present:0/1'], role: 'editor' } }) })
+    const inv = await until(() => p.evaluate(() => document.querySelector('.sp-pres-invite-txt')?.textContent), 3000)
+    ok(inv === 'Cy is presenting', `"is presenting" says it without a tick too (${inv})`)
+    await p.click('.sp-pres-invite-go').catch(() => {})
+    const fol = await until(() => p.evaluate(() => /Following [^\n]*/.exec(document.body.innerText)?.[0]), 3000)
+    ok(/^Following Cy(?! ?\u2713)/.test(fol), `so does following (${fol})`)
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300)
+    await p.evaluate(() => { const ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`); ch.postMessage({ pv: window.__pv, t: 'bye', a: 'rig-cy' }) })
+    ok(await until(() => p.evaluate(() => window.__said.includes('Cy left'))), 'and so does "left"')
     ok(errors.length === 0, `no page errors ${errors.join('|')}`)
     await ctx.close()
   }

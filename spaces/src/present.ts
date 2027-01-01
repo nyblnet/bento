@@ -32,6 +32,7 @@ import { renderPage } from './render'
 import { applyDesign, resolvePageDesign } from './designs.ts'
 import { ICONS } from './icons'
 import { keys } from './menus.ts'
+import { shownName } from '../../kernel/src/ui/vouchstate.ts'
 import { offlineEnabled } from '../../kernel/src/net.ts'
 import { planSlides, type PresentSlide } from './presentplan.ts'
 import { setPresenting, readPresentMark } from './presentmark.ts'
@@ -249,7 +250,7 @@ export class Presenter {
     for (const p of peers) {
       const mark = readPresentMark(p.sel)
       if (!mark || !s.index.page.has(p.slide)) continue
-      const found = { actor: p.actor, name: String(p.name || '').slice(0, 60) || t('Guest'), pageId: p.slide, index: mark.index, step: mark.step }
+      const found = { actor: p.actor, name: shownName(p.name, t('Guest')), pageId: p.slide, index: mark.index, step: mark.step }
       if (!actor || p.actor === actor) return found
       first ??= found
     }
