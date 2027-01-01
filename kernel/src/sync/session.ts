@@ -51,6 +51,7 @@ import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
 import { OwnWords, thisBrowser, type LostWords, type PlaceNow, type WordsHost } from '../ownwords.ts'
 import { OwnLetters, type Missing } from '../ownletters.ts'
+import { wordsOf, type Since } from '../unseen.ts'
 
 /**
  * The store the session drives, reduced to what it actually touches.
@@ -1603,6 +1604,28 @@ export class SyncSession {
     if (this.state.gapKey && this.isNew(this.state.gapKey)) {
       this.send({ t: 'need', a: this.actor, ...this.have })
     }
+  }
+
+  /** The engine's clock now: a letter written later has a later one. */
+  clock(): number { return this.state.lamport }
+  /** The lines these writers wrote in from their clocks on, by blockKey: the
+   *  words, place by place, or null where the line as a whole is theirs. */
+  wroteSince(list: readonly Since[]): Map<string, string[] | null> {
+    const out = new Map<string, string[] | null>()
+    const said = this.host.words?.said ?? new Set<string>(), SEP = '\u001f'
+    const after = (l: number, a: string): boolean => list.some((s) => s.a === a && l > s.c)
+    if (!list.some((s) => s.a !== this.actor || s.c < this.state.lamport)) return out
+    for (const [k, r] of Object.entries(this.state.births)) if (k.includes(SEP) && after(r[0], r[1])) out.set(k, null)
+    for (const [k, r] of Object.entries(this.state.regs)) {
+      const cut = k.lastIndexOf(' '), key = k.slice(0, cut)
+      if (said.has(k.slice(cut + 1)) && key.includes(SEP) && after(r[0], r[1])) out.set(key, null)
+    }
+    for (const [k, x] of Object.entries(this.state.txt)) {
+      if (!k.includes(SEP) || out.has(k)) continue
+      const words = wordsOf(x.toks.filter((l) => !l.d).map((l) => { const [c, a] = l.id.split('.'); return { t: l.t, mine: !!a && after(Number(c), a) } }))
+      if (words.length) out.set(k, words)
+    }
+    return out
   }
 
   private own: OwnWords | undefined

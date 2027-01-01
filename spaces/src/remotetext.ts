@@ -8,8 +8,8 @@
 // the DOM an editable host shows (whose chips carry their source text, tags.ts
 // readInline).
 
-import { matchTokens, wroteOn } from '../../kernel/src/wordsin.ts'
-export { matchTokens }
+import { wroteOn } from '../../kernel/src/wordsin.ts'
+export { matchTokens, rebaseText } from '../../kernel/src/wordsin.ts'
 import { nameGrid, namesOf, type Grid } from '../../kernel/src/gridwords.ts'
 import { tokenize } from '../../kernel/src/sync/crdt.ts'
 
@@ -92,35 +92,6 @@ export function unitAfter(toks: readonly Letter[], id: string): number | null {
     if (x.id === id) return n
   }
   return null
-}
-
-/**
- * Make the change `before` → `after` in `mine`, a third version of the same
- * text. Used on an undo step: `mine` is the text as the step will put it back,
- * and what somebody else did to it since has to be done to it too. What they
- * deleted goes; what they typed goes after the last letter before it that this
- * version still has; everything else of `mine` stays where it is.
- */
-export function rebaseText(before: string, after: string, mine: string): string {
-  if (mine === before) return after
-  if (before === after) return mine
-  const b = tokenize(before), a = tokenize(after), m = tokenize(mine)
-  const inAfter = matchTokens(b, a), inMine = matchTokens(b, m)
-  const gone = new Set<number>()
-  inAfter.forEach((to, i) => { if (to < 0 && inMine[i] >= 0) gone.add(inMine[i]) })
-  const old = new Map<number, number>()
-  inAfter.forEach((to, i) => { if (to >= 0) old.set(to, i) })
-  // what they typed, by the token of `mine` it follows (-1: the start)
-  const typed = new Map<number, string>()
-  let last = -1, seen = 0
-  a.forEach((tok, j) => {
-    const i = old.get(j)
-    if (i === undefined) { typed.set(last, (typed.get(last) ?? '') + tok); return }
-    for (; seen <= i; seen++) if (inMine[seen] >= 0) last = inMine[seen]
-  })
-  let out = typed.get(-1) ?? ''
-  m.forEach((tok, k) => { if (!gone.has(k)) out += tok; out += typed.get(k) ?? '' })
-  return out
 }
 
 // ---- values that are one -----------------------------------------------------

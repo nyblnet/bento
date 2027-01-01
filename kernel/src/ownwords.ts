@@ -330,6 +330,8 @@ export const byId = (inner?: string, flags: readonly string[] = []): Parts => ({
 export interface WordsHost {
   /** the names of the values it may want to watch */
   readonly keys: ReadonlySet<string>
+  /** what somebody writes in a node of a node, besides its text: a change of one of these is words (`wroteSince`) */
+  readonly said: ReadonlySet<string>
   /** A value somebody writes words in: how to watch it. `item`: the document, or the node that has it. */
   watch(k: string, item: Record<string, unknown>, node: string): ((value: unknown, r: Reg, names?: string[]) => Watch) | undefined
   /** What the parts of a value are called that has no names in it, from what they were called before (gridwords.ts). */

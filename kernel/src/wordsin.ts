@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 // IS ONE TEXT A PART OF ANOTHER? As people read it: a "5" is in no "15", and an "ok" in no "book". No DOM. (Which file does
-// what: ownwords.ts.) `holds`: anywhere; `wroteOn`: at the start or the end; `matchTokens`: which letters of one are still in the other.
+// what: ownwords.ts.) `holds`: anywhere; `wroteOn`: at the start or the end; `matchTokens`: which letters of one are still in the other;
+// `rebaseText`: a change of one text made in another.
+
+import { tokenize } from './sync/crdt.ts'
 
 /** A letter of a word. Not in a script that puts no space between words: there a letter stands by itself. */
 export const inWord = (c: string | undefined): boolean => !!c && /^[\p{L}\p{M}\p{N}_'’]$/u.test(c) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(c)
@@ -56,4 +59,33 @@ export function matchTokens(a: readonly string[], b: readonly string[]): Int32Ar
     else j++
   }
   return map
+}
+
+/**
+ * Make the change `before` → `after` in `mine`, a third version of the same
+ * text. Used on an undo step: `mine` is the text as the step will put it back,
+ * and what somebody else did to it since has to be done to it too. What they
+ * deleted goes; what they typed goes after the last letter before it that this
+ * version still has; everything else of `mine` stays where it is.
+ */
+export function rebaseText(before: string, after: string, mine: string): string {
+  if (mine === before) return after
+  if (before === after) return mine
+  const b = tokenize(before), a = tokenize(after), m = tokenize(mine)
+  const inAfter = matchTokens(b, a), inMine = matchTokens(b, m)
+  const gone = new Set<number>()
+  inAfter.forEach((to, i) => { if (to < 0 && inMine[i] >= 0) gone.add(inMine[i]) })
+  const old = new Map<number, number>()
+  inAfter.forEach((to, i) => { if (to >= 0) old.set(to, i) })
+  // what they typed, by the token of `mine` it follows (-1: the start)
+  const typed = new Map<number, string>()
+  let last = -1, seen = 0
+  a.forEach((tok, j) => {
+    const i = old.get(j)
+    if (i === undefined) { typed.set(last, (typed.get(last) ?? '') + tok); return }
+    for (; seen <= i; seen++) if (inMine[seen] >= 0) last = inMine[seen]
+  })
+  let out = typed.get(-1) ?? ''
+  m.forEach((tok, k) => { if (!gone.has(k)) out += tok; out += typed.get(k) ?? '' })
+  return out
 }
