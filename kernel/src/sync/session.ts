@@ -45,7 +45,7 @@ export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
 import { mintCollab, keepKeys, keptKeys, wasReset, noteReset, hasOldKeys, ownCopy, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
-import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
+import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, ID_RESEND_WINDOW_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
 import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
@@ -211,6 +211,13 @@ export interface Peer extends PresenceInfo {
   actor: string
   at: number
 }
+
+/**
+ * The identity this copy carries now (`SyncSession.ownIdentity`): its key and proof, and what its beats carry with it.
+ * `proven`: a possession proof the others still accept. `lapsed`: the host did not sign for the last one.
+ * `waiting`: none was asked for yet.
+ */
+export interface OwnIdentity { pub: string; proof: IdentityProof; beats: 'proven' | 'lapsed' | 'waiting' }
 
 /** identity in presence (idproof.ts): top-level, never inside `p` */
 interface IdFrameFields { idk?: string; idh?: string; ik?: IdKeyProof; idp?: IdentityProof }
@@ -1820,6 +1827,18 @@ export class SyncSession {
     }
     this.pushPresence()
     return me
+  }
+
+  /**
+   * This copy's own identity, as the others judge it, or null without one. It reads what is held and asks nobody: to the
+   * host a whoami answered null is final for the open, so a question asked only to show something could end the identity.
+   * What counts is the possession proof the beats carry: for this proof, and not older than others accept.
+   */
+  ownIdentity(): OwnIdentity | null {
+    const me = this.idSelf, ik = this.idIk
+    if (!me) return null
+    const proven = !!ik && ik.hash === me.hash && Date.now() - ik.t <= ID_RESEND_WINDOW_MS
+    return { pub: me.pub, proof: me.proof, beats: proven ? 'proven' : ik || this.idRetryAt ? 'lapsed' : 'waiting' }
   }
 
   private clearIdentity(bump = true) {

@@ -96,8 +96,7 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
-import { ID_RESEND_WINDOW_MS } from '../../../kernel/src/sync/idproof.ts'
-import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, type OwnIdentity } from './vouch'
+import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
 import { SlideSorter, type SorterHost } from './sorter'
 import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
 import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'
@@ -445,19 +444,6 @@ export class Editor {
         if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       }
     })
-  }
-
-  /**
-   * The identity this copy carries now, for this person's own row: read from the session, which renews it after
-   * "Confirm it's you" and drops it when consent is withdrawn. What counts is the possession proof its beats carry, as
-   * the others judge it: for this proof, and not older than they accept. `idRetryAt` only tells "refused" from "not
-   * asked yet". (The session has no door for this yet; reading is all that is done here.)
-   */
-  private ownIdentity(): OwnIdentity | null {
-    const s = this.session, me = s?.['idSelf'], ik = s?.['idIk']
-    if (!me) return null
-    const proven = !!ik && ik.hash === me.hash && Date.now() - ik.t <= ID_RESEND_WINDOW_MS
-    return { pub: me.pub, proof: me.proof, beats: proven ? 'proven' : ik || s!['idRetryAt'] ? 'lapsed' : 'waiting' }
   }
 
   private wireOnlineStatus() {
@@ -2031,7 +2017,7 @@ export class Editor {
     }
     // what the others see of this person, once they chose to use their bento/id here
     if (ownRow && vouchAgent && this.session && identityHere) {
-      decorateSelf(ownRow.who, ownRow.name, () => this.ownIdentity(), { t, locale: locale() })
+      decorateSelf(ownRow.who, ownRow.name, () => this.session?.ownIdentity() ?? null, { t, locale: locale() })
     }
 
     if (offlineEnabled()) {

@@ -276,11 +276,11 @@ console.log('\ncontract only: nothing calls it yet, except the People panel (age
   ok(base.length === 0, `no runtime module imports identity.ts except the gated ${GATED} and ${CONST_ONLY}'s two pure bindings (${base.join('; ') || 'none'})`)
 
   const V = GATED, E = 'slides/src/editor/editor.ts', C = CONST_ONLY
-  const EDIT_ANCHOR = "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, type OwnIdentity } from './vouch'"
+  const EDIT_ANCHOR = "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'"
   const MUTANTS: [string, [string, string, string][]][] = [
     ['an ungated call', [[V, 'return vouchEnabled() ? identityAgent() : null', 'return identityAgent()']]],
     ['a re-export used from editor.ts', [[V, "export type { VouchState } from './vouchstate'", "export type { VouchState } from './vouchstate'\nexport { identityAgent }"],
-      [E, EDIT_ANCHOR, "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, type OwnIdentity, identityAgent as rawAgent } from './vouch'\nexport const __leak = () => rawAgent()"]]],
+      [E, EDIT_ANCHOR, "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, identityAgent as rawAgent } from './vouch'\nexport const __leak = () => rawAgent()"]]],
     ['an aliased second call', [[V, 'const TTL_OK_MS = 30_000', 'const ia = identityAgent\nexport const anyAgent = () => ia()\nconst TTL_OK_MS = 30_000']]],
     ['the kill switch read moved into a comment', [[V, "try { return lsGet('bento-people-vouch') !== 'off' } catch { return false }", "return true // was: lsGet('bento-people-vouch') !== 'off'"]]],
     ['the kill switch ignored', [[V, "lsGet('bento-people-vouch') !== 'off' }", "lsGet('bento-people-vouch') !== 'off' || true }"]]],

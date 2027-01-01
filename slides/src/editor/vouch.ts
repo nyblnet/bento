@@ -69,6 +69,7 @@
 // shows "couldn't check", never a ✓ it cannot back.
 import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../../../kernel/src/identity.ts'
 import { lsGet } from '../../../kernel/src/storage.ts'
+import type { OwnIdentity } from '../../../kernel/src/sync/session.ts'
 import { claimedName, stateFromResolve, type VouchState } from './vouchstate'
 
 export type { VouchState } from './vouchstate'
@@ -320,12 +321,6 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
 
 /** No actor's name begins so: our own answers are kept under it and our key. */
 const SELF = 'self '
-
-/**
- * The identity this copy carries now: its key and proof, and what its beats carry with it. `proven`: a possession proof
- * the others still accept. `lapsed`: the host did not sign for the last one. `waiting`: none was asked for yet.
- */
-export interface OwnIdentity { pub: string; proof: IdentityProof; beats: 'proven' | 'lapsed' | 'waiting' }
 
 /** How often an open panel looks whether its own row still says what is so. */
 const SELF_LOOK_MS = 500
