@@ -400,6 +400,11 @@ jobs:
         # and A can follow B by avatar until A moves. Nothing reaches the doc;
         # a hostile frame draws text and no box.
         run: node scripts/test-dash-presence-browser.mjs
+      - name: The People list in Chromium (dash)
+        # As the owner of a shared workbook: a key in somebody's presence reads
+        # "Key-verified identity", and can be removed by it, only once the
+        # session has seen them prove it. An open panel stays still under the hand.
+        run: node scripts/test-dash-people-browser.mjs
       - name: Adding, deleting and reordering sheets converges between two copies
         # Two pages open one file and meet on the BroadcastChannel. A sheet
         # added through the tab strip's ＋ menu lands in the same place on

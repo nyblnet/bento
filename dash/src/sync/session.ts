@@ -26,7 +26,7 @@ import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, takesBack, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 import { Clashes, text, type Clash } from './clash.ts'
-import { collabOf, copyCanWrite, mintCollab, switchOff, type CollabBlock } from './online.ts'
+import { collabOf, copyCanWrite, importSignKey, mintCollab, switchOff, type CollabBlock } from './online.ts'
 import { offlineEnabled } from '../../../kernel/src/net.ts'
 import { cameFrom, hasOldKeys, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, ownCopy, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
 import { contentHash, readState, sameContent, sheetHash, type SavedSync } from './origin.ts'
@@ -34,7 +34,9 @@ import { foldRows } from './runs.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
 import { stampFits } from '../sheetfilter.ts'
-import { lsGet, lsJson, lsSetJson } from '../../../kernel/src/storage.ts'
+import { lsJson, lsSetJson } from '../../../kernel/src/storage.ts'
+import { typedName } from '../../../kernel/src/author.ts'
+import { KeyProofs, roomIdOf, signProof, type KeyProof } from '../../../kernel/src/sync/keyproof.ts'
 import { presenceName, actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
 export interface PresenceInfo {
@@ -42,10 +44,13 @@ export interface PresenceInfo {
   color: string
   /** the sheet this person is looking at */
   sheet: string
-  /** v2 fine-grained: the key this copy signs with — key-bound identity */
+  /** v2 fine-grained: the key this copy signs with, as received: ask
+   *  SyncSession.keyProven(actor, pub) before treating it as this peer's key. */
   pub?: string
   /** capability of this copy, derived locally from its collab material */
   role?: 'owner' | 'editor' | 'viewer'
+  /** `name` is this person's address, for want of a typed name (kernel PresenceInfo): shown, never offered where a person is picked */
+  unnamed?: true
   /** OPTIONAL, additive: where on `sheet` this person's cursor and range are
    *  (presence.ts). Older peers send none and ignore one. View state — it never
    *  enters the document or the CRDT. */
@@ -57,11 +62,12 @@ export interface Peer extends PresenceInfo {
   at: number
 }
 
-interface HelloFrame { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo }
+interface HelloFrame { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo; kp?: KeyProof }
 /** `alone`: between windows of one computer, from one that is in no room: a live one beside it passes that on */
 interface OpsFrame { t: 'ops'; a: string; ops: Op[]; alone?: true }
 interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: string[]; has?: Record<string, string> }
-interface PresFrame { t: 'p'; a: string; p: PresenceInfo }
+/** `kp`: the sender holds the key that `p.pub` names (kernel keyproof.ts). Older versions ignore it */
+interface PresFrame { t: 'p'; a: string; p: PresenceInfo; kp?: KeyProof }
 interface ByeFrame { t: 'bye'; a: string }
 interface SnapFrame { t: 'snap'; a: string; doc: DashDoc; state: SyncStateJSON }
 
@@ -583,6 +589,7 @@ export class SyncSession {
       this.transports = []
       replace(next)
       this.actor = tabActor()
+      this.proofs = new KeyProofs()
       this.onActor?.(this.actor)
       this.attach()
     }
@@ -662,6 +669,7 @@ export class SyncSession {
     const tr = mk(this.docId, (f) => this.onRelayFrame(f))
     this.transports.push(tr)
     this.broadcast({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.proveAfterHello()
     return tr
   }
 
@@ -1071,10 +1079,10 @@ export class SyncSession {
         // (somebody else is here, who may have what nobody had)
         if (!this.peersMap.has(f.a) && this.state.lacking.length) this.askLater(LEND_AFTER_MS * (1 + Math.random()), true)
         if (!this.peersMap.has(f.a)) { this.gapAsks = 0; this.want(true) }
-        this.touchPeer(f.a, f.p)
+        this.notePresence(f.a, f.p, f.kp)
         // answer so the newcomer learns us, catch them up from our log, AND
         // tell them our vv so ops they minted before connecting flow back
-        this.send({ t: 'p', a: this.actor, p: this.presence() })
+        this.pushPresence()
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
         // someone who joined over the relay was sent what it holds before they asked
         const missing = this.state.missingFor(this.log, f.vv).filter((o) => !relay || !this.isStored(o))
@@ -1105,7 +1113,7 @@ export class SyncSession {
       case 'want': if (copyCanWrite(collabOf(this.store.doc))) this.give(f.list); break
       case 'give': this.receive(f.list); break
       case 'p':
-        this.touchPeer(f.a, f.p)
+        this.notePresence(f.a, f.p, f.kp)
         break
       case 'snap':
         this.applySnapshot(f.doc, f.state)
@@ -1114,10 +1122,12 @@ export class SyncSession {
         if (!this.held && this.state.lacking.length) this.ask()
         if (!this.held) this.want()
         break
-      case 'bye':
-        this.peersMap.delete(f.a)
-        this.emitPeers()
+      case 'bye': {
+        // behind the beats that came before it and are still being checked
+        const who = f.a
+        void this.proofs.queue(who, () => { this.proofs.drop(who); this.peersMap.delete(who); this.emitPeers() })
         break
+      }
     }
   }
 
@@ -1188,10 +1198,8 @@ export class SyncSession {
   // --- presence -------------------------------------------------------------
 
   private presence(): PresenceInfo {
-    let name = 'Guest'
-    try {
-      name = lsGet('bento-author') || 'Guest'
-    } catch { /* storage unavailable */ }
+    // what was typed, and nothing else: an edit that puts a version back says this name (`ver`), and so it is in the file
+    const name = typedName() || 'Guest'
     // key-bound identity (v2): which key this copy signs with + its capability
     const c = collabOf(this.store.doc)
     let pub: string | undefined
@@ -1237,8 +1245,81 @@ export class SyncSession {
     this.pushSel()
   }
 
+  /**
+   * Say where this person is, with a proof that this copy holds the key its
+   * presence names. Signing takes a moment: what is sent is how it stands once
+   * the signature is made, so a hand that moves on meanwhile makes one frame,
+   * not a queue of them. A copy with nothing to prove says it at once.
+   */
   private pushPresence() {
-    this.send({ t: 'p', a: this.actor, p: this.presence() })
+    if (!this.proofSigner()) { this.send({ t: 'p', a: this.actor, p: this.presence() }); return }
+    this.presDue = true
+    if (!this.presBusy) void this.sayPresence()
+  }
+  private presDue = false
+  private presBusy = false
+  /** the last proof's timestamp; strictly increasing, whatever the clock does */
+  private lastProofT = 0
+  private signKeys = new Map<string, Promise<CryptoKey | null>>()
+
+  private async sayPresence() {
+    this.presBusy = true
+    try {
+      while (this.presDue) {
+        this.presDue = false
+        const a = this.actor, s = this.proofSigner(), room = roomIdOf(collabOf(this.store.doc)?.room)
+        let kp: KeyProof | undefined
+        if (s && room) {
+          try {
+            let key = this.signKeys.get(s.priv)
+            if (!key) this.signKeys.set(s.priv, key = importSignKey(s.priv).catch(() => null))
+            const k = await key
+            if (k) kp = await signProof(k, room, a, s.pub, this.lastProofT = Math.max(Date.now(), this.lastProofT + 1))
+          } catch { /* unsigned: still presence, only not proven */ }
+        }
+        // another workbook or other keys came meanwhile: that one speaks for itself
+        if (a !== this.actor || room !== roomIdOf(collabOf(this.store.doc)?.room)) { this.presDue = true; continue }
+        const p = this.presence()
+        this.send({ t: 'p', a, p, ...(kp && p.pub === s!.pub ? { kp } : {}) })
+      }
+    } finally { this.presBusy = false }
+  }
+
+  /** The key this copy can prove, when its presence names one. */
+  private proofSigner(): { pub: string; priv: string } | null {
+    const c = collabOf(this.store.doc)
+    if (!c || !copyCanWrite(c)) return null
+    if (c.v === 2 && c.owner && c.ownerPriv) return { pub: c.owner, priv: c.ownerPriv }
+    if (c.v === 2 && c.invite) {
+      const m = lsJson<{ pub?: string; priv?: string } | null>(`bento-member-${this.store.doc.docId}`, null)
+      return m?.pub && m.priv ? { pub: m.pub, priv: m.priv } : null
+    }
+    return c.writerPub && c.writerPriv ? { pub: c.writerPub, priv: c.writerPriv } : null
+  }
+
+  // --- whose key it is (kernel/src/sync/keyproof.ts) --------------------------
+
+  private proofs = new KeyProofs()
+
+  /** A beat: judged for its key proof, then recorded, in the order they came. */
+  private notePresence(actor: string, p: unknown, kp: unknown) {
+    const proofs = this.proofs, pub = p && typeof p === 'object' ? (p as { pub?: unknown }).pub : undefined
+    void proofs.accept(actor, roomIdOf(collabOf(this.store.doc)?.room), pub, kp, () => { if (proofs === this.proofs) this.touchPeer(actor, p) })
+  }
+
+  /**
+   * Has `actor` proven, in this session, that it holds the key `pub`? Only
+   * while it is here, its last beat named `pub` with a valid, fresh proof, and
+   * no removal of `pub` was seen. What a beat says alone never makes it true.
+   */
+  keyProven(actor: string, pub: string): boolean {
+    return this.peersMap.has(actor) && this.proofs.proven(actor, pub)
+  }
+
+  /** `pub` was removed (the relay says so, or this copy did it). */
+  noteRevoked(pub: string) {
+    this.proofs.revoke(pub)
+    this.emitPeers()
   }
 
   /**
@@ -1260,6 +1341,7 @@ export class SyncSession {
     for (const [a, p] of this.peersMap) {
       if (p.at < cut) {
         this.peersMap.delete(a)
+        this.proofs.drop(a)
         changed = true
       }
     }
@@ -1493,7 +1575,10 @@ export class SyncSession {
   /** re-announce (an online transport connected or reconnected) */
   hello() {
     this.broadcast({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.proveAfterHello()
   }
+  /** A hello goes at once, as it asks for what is missing, and so it is not signed: a beat with the proof follows. */
+  private proveAfterHello() { if (this.proofSigner()) this.pushPresence() }
 
   private replaying = false
   private replayHas: Record<string, number> = {}

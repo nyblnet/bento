@@ -25896,3 +25896,18 @@ Guarded by `scripts/test-sync-proofs.ts`, `scripts/test-identity.ts`, `scripts/t
 - **The names of people who typed none** are not offered in the @ list or for a person property.
 
 Guarded by `scripts/test-spaces-people-browser.mjs` and `scripts/test-id-local-e2e.mjs --app spaces`.
+
+## 2027-01-01 — dash: a person's key is verified once it is proven; the check mark comes with the relay in bento/home
+
+- **A beat carries a proof of the key it names** (the kernel's `keyproof.ts`, the field slides and spaces send), signed when it goes out:
+  a hand that moves on meanwhile makes one frame, not a queue. The greeting goes at once and unsigned, as it asks for what is missing.
+- **"Key-verified identity", and removing a device by its key, only once the session has seen the key proven,** as in slides and spaces; before
+  that "Claimed key" and a "?". The question before a removal names the key. Older versions ignore the proof and are "claimed".
+- **dash takes the kernel's pieces and keeps its own session.**
+- **No check mark for a bento/id yet.** Only bento/home hands a document an identity, and dash is never live there: its socket does not ask for
+  the host's relay. Both come together.
+- **A name typed where nothing can be stored lives for that open** (`author.ts`). An edit that puts a version back says the typed name or "Guest",
+  never an address; a comment's @ list leaves out a name that only stands in for one (`unnamed`).
+- **An open People list is painted when something it shows has changed,** in its own part of the panel, and never under a press.
+
+Guarded by `scripts/test-dash-presence.ts` and `scripts/test-dash-people-browser.mjs`.

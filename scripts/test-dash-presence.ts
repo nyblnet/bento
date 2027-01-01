@@ -20,7 +20,12 @@
 //      transport the app uses): A's selection reaches B, A's sheet change drops
 //      A's old selection, hostile frames on the channel are cleaned — and
 //      neither workbook nor either CRDT moves by one byte: presence is never
-//      in the document.
+//      in the document;
+//   5. THE KEY a beat names is proven only by a beat signed with it, for this
+//      actor and room (kernel keyproof.ts): an owner's and an invited device's
+//      own beats are, a claim, a copied proof and a stale one are not; a later
+//      beat without one, a removal and a leave take it back; an older peer
+//      without proofs stays a peer.
 
 import { registerHooks } from 'node:module'
 registerHooks({
@@ -192,6 +197,44 @@ console.log('\n4. two live sessions over the same-machine channel')
   const own = (A as unknown as { presence(): Record<string, unknown> }).presence()
   ok(!('sel' in sa.doc) && !JSON.stringify(sa.doc).includes('"sel"'), 'no `sel` anywhere in the document')
   ok(own.sheet === 'sh', 'control: the presence A sends does carry its sheet')
+}
+
+console.log('\n5. the key a beat names, and the key it proves')
+{
+  const mem = new Map<string, string>() // a device's own member key is kept in this browser
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) } })
+  const { parseDoc } = await import('../dash/src/model.ts'), { Store } = await import('../dash/src/store.ts'), { SyncSession } = await import('../dash/src/sync/session.ts')
+  const { SYNC_V } = await import('../dash/src/sync/crdt.ts'), { mintCollab, mintInvite, deviceIdentity } = await import('../dash/src/sync/online.ts')
+  const docId = `proof-rig-${process.pid}-${Date.now()}`, owner = { ...(await mintCollab()), on: true, shared: undefined }
+  const invite = await mintInvite(owner.ownerPriv), member = await deviceIdentity(docId)
+  const open = (collab: Record<string, unknown>) => { const r = parseDoc(JSON.stringify({ format: 'bento/dash', version: 1, policy: 'bento-dash-1', docId, title: 'Book', collab, sheets: [{ id: 'cv', kind: 'canvas', name: 'Scratch', cells: {} }] })); if (!r.ok) throw new Error(r.err); return new SyncSession(new Store(r.doc)) }
+  const heard: Array<Record<string, any>> = [], ch = new BroadcastChannel(`bento-sync-${docId}`); ch.onmessage = (e: MessageEvent) => { heard.push(e.data as Record<string, any>) }
+  const O = open(owner), M = open({ room: owner.room, key: owner.key, on: true, v: 2, owner: owner.owner, invite, role: 'writer' })
+  const until = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await sleep(30); return f() }
+  ok(await until(() => M.keyProven(O.actor, owner.owner) && O.keyProven(M.actor, member.pub)), 'an owner proves the owner key, an invited device its own')
+  ok(heard.some((f) => f.t === 'hello' && !f.kp) && heard.some((f) => f.t === 'p' && f.a === O.actor && f.kp), 'the greeting goes at once, unsigned, and a beat with the proof follows')
+  const good = heard.filter((f) => f.t === 'p' && f.a === M.actor && f.kp).at(-1)!
+  const say = async (a: string, p: Record<string, unknown>, kp?: unknown) => { ch.postMessage({ t: 'p', a, pv: SYNC_V, p: { name: 'X', sheet: 'cv', ...p }, ...(kp ? { kp } : {}) }); await sleep(80) }
+  await say('claims1', { pub: member.pub, role: 'editor' })
+  ok(O.peers().some((p) => p.actor === 'claims1' && p.pub === member.pub) && !O.keyProven('claims1', member.pub), "somebody who only names that device's key is here, and has proven nothing")
+  await say('copies1', { pub: member.pub }, good.kp)
+  ok(!O.keyProven('copies1', member.pub), "nor does a copy of that device's own proof count for somebody else")
+  await say(M.actor, { pub: member.pub }, good.kp)
+  ok(!O.keyProven(M.actor, member.pub), 'nor the same proof a second time')
+  M.setSelection('cv', { k: 'cv', r: 1, c: 1, r0: 1, c0: 1, r1: 1, c1: 1 })
+  ok(await until(() => O.keyProven(M.actor, member.pub)), 'its own next beat proves it again')
+  for (let i = 2; i < 40; i++) M.setSelection('cv', { k: 'cv', r: i, c: 1, r0: i, c0: 1, r1: i, c1: 1 })
+  ok(await until(() => (O.peers().find((p) => p.actor === M.actor)?.sel as { r?: number })?.r === 39), 'and the last move of a burst is what the others hold')
+  O.noteRevoked(member.pub); M.hello()
+  await sleep(300)
+  ok(!O.keyProven(M.actor, member.pub) && O.peers().some((p) => p.actor === M.actor), 'a removed key is never proven again in this session')
+  ok(M.keyProven(O.actor, owner.owner), 'control: the other key still is')
+  ch.postMessage({ t: 'bye', a: O.actor, pv: SYNC_V })
+  ok(await until(() => !M.peers().some((p) => p.actor === O.actor)) && !M.keyProven(O.actor, owner.owner), 'who leaves is gone, and so is what they had proven')
+  await say('bare1', { name: 'bare@example.com', unnamed: true }); await say('bare2', { name: 'y', unnamed: 'yes' })
+  ok(O.peers().find((p) => p.actor === 'bare1')?.unnamed === true && O.peers().find((p) => p.actor === 'bare2')?.unnamed === undefined, 'the mark of an address that stands in for a name is true or nothing')
+  ok(!JSON.stringify((O as unknown as { store: { doc: unknown } }).store.doc).includes('"kp"'), 'nothing of it is in the workbook')
+  ch.close(); delete (globalThis as { localStorage?: unknown }).localStorage
 }
 
 console.log(`\ndash presence: ${checks - failures}/${checks} checks passed`)

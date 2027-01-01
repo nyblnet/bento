@@ -55,6 +55,7 @@ export interface CleanPresence {
   sheet: string
   pub?: string
   role?: 'owner' | 'editor' | 'viewer'
+  unnamed?: true
   sel?: PresenceSel
 }
 
@@ -124,6 +125,7 @@ export function cleanPresence(actor: string, v: unknown): CleanPresence | null {
   }
   if (typeof o.pub === 'string' && o.pub.length <= MAX_PUB && /^[A-Za-z0-9_\-+/=]+$/.test(o.pub)) out.pub = o.pub
   if (o.role === 'owner' || o.role === 'editor' || o.role === 'viewer') out.role = o.role
+  if (o.unnamed === true) out.unnamed = true
   const sel = cleanSel(o.sel)
   if (sel) out.sel = sel
   return out

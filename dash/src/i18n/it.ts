@@ -1935,4 +1935,6 @@ export const it: Catalog = {
   "These cells": "Queste celle",
   "This column": "Questa colonna",
   "Time": "Ora",
+  "Claimed key": "Chiave dichiarata",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "Questa chiave è solo dichiarata, quindi non può essere rimossa da qui. Per escludere un dispositivo che non puoi confermare, usa «Reimposta accesso…».",
 }

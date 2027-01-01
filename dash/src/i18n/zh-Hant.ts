@@ -1935,4 +1935,6 @@ export const zhHant: Catalog = {
   "These cells": "這些儲存格",
   "This column": "此欄",
   "Time": "時間",
+  "Claimed key": "聲明的金鑰",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "此金鑰僅為聲明，無法在此移除。若要切斷無法確認的裝置，請使用「重設存取權限…」。",
 }

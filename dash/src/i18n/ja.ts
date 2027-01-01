@@ -1935,4 +1935,6 @@ export const ja: Catalog = {
   "These cells": "これらのセル",
   "This column": "この列",
   "Time": "時刻",
+  "Claimed key": "申告された鍵",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "この鍵は申告されたものにすぎないため、ここでは削除できません。確認できない端末を遮断するには「アクセスをリセット…」を使ってください。",
 }

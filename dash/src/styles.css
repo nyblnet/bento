@@ -864,6 +864,9 @@ button.dx-pitem:hover { background: var(--hover); }
 }
 .dx-pkick { margin-inline-start: 4px; padding: 0 4px; border-radius: 4px; color: var(--muted); cursor: pointer; }
 .dx-pkick:hover { color: var(--err-ink); background: var(--err-bg); }
+.dx-pclaimed { margin-inline-start: 4px; padding: 0 4px; color: var(--muted); cursor: help; }
+/* the People part is painted by itself; its rows stand in the panel's own column */
+.dx-pgroup { display: contents; }
 .dx-plist { display: flex; flex-direction: column; gap: 1px; }
 .dx-pnote { font-size: 12px; line-height: 1.45; color: var(--muted); }
 .dx-pstatus { font-size: 12.5px; font-weight: 600; color: var(--warn-ink); }

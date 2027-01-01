@@ -33,7 +33,8 @@ import { sharingOn, neverShared, onlineTransport, resetHere, joinFromDoc, startS
 import { ownCopy } from './sync/keys.ts'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
-import { lsGet, lsSet } from '../../kernel/src/storage.ts'
+import { lsGet } from '../../kernel/src/storage.ts'
+import { setTypedName, typedName } from '../../kernel/src/author.ts'
 import { safeColor } from './color.ts'
 import { PresenceToasts } from './sync/presence.ts'
 
@@ -167,7 +168,7 @@ export class ShareUi {
    */
   onPeersChanged(): void {
     this.sync()
-    if (this.wrap.classList.contains('open')) this.render()
+    if (this.wrap.classList.contains('open')) this.refresh()
     this.announcer.update(this.peers())
   }
 
@@ -191,6 +192,118 @@ export class ShareUi {
     return r === 'owner' ? t('Owner') : r === 'editor' ? t('Editor') : r === 'viewer' ? t('Viewer') : ''
   }
 
+  /** what stands in the open panel now: the People part, all it says as one text, and the line beneath */
+  private shown: { people: HTMLElement; key: string; state: ShareState; status: HTMLElement | null } | null = null
+  /** a row is being pressed: nothing is painted under the hand */
+  private held = false
+
+  private liveText(): string {
+    return `● ${t('Live')} — ${t('{n} connected', { n: String(this.peers().length + 1) })}`
+  }
+
+  /** All that the People part shows, as one text: the same text, nothing to paint. */
+  private peopleKey(): string {
+    const { session, store } = this.host
+    return JSON.stringify([this.me(), collabOf(store.doc)?.v, typedName(), this.peers().map((p) =>
+      [p.actor, p.name, p.color, p.role, p.pub, !!p.pub && session.keyProven(p.actor, p.pub), store.doc.sheets.find((x) => x.id === p.sheet)?.name])])
+  }
+
+  /**
+   * Somebody's presence changed while the panel is open. Most beats change
+   * nothing that is shown; what does is painted in the People part alone, so a
+   * name being typed, the list's place and the row in hand stay as they are.
+   */
+  private refresh(): void {
+    const s = this.shown
+    if (!s || !s.people.isConnected || s.state !== this.state()) { if (this.wrap.classList.contains('open')) this.render(); return }
+    if (s.status) s.status.textContent = this.liveText()
+    const key = this.peopleKey()
+    if (this.held || key === s.key) return
+    s.key = key
+    const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.dx-pitem')?.dataset.actor
+    const top = this.pop.scrollTop
+    this.paintPeople(s.people)
+    if (at) s.people.querySelector<HTMLElement>(`.dx-pitem[data-actor="${CSS.escape(at)}"]`)?.focus({ preventScroll: true })
+    this.pop.scrollTop = top
+  }
+
+  /** The People part of the panel: this person, then who else is here. */
+  private paintPeople(into: HTMLElement): void {
+    const doc = this.host.store.doc
+    const peers = this.peers()
+    const mine = this.me()
+    const iAmOwner = isOwner(doc)
+    into.textContent = ''
+    if (mine.role || peers.length) into.append(el('div', 'dx-share-label', t('People')))
+    if (mine.role) {
+      const meRow = el('div', 'dx-pitem dx-pme')
+      meRow.append(el('span', 'dx-pname', `${typedName() || t('Guest')} (${t('you')})`))
+      meRow.append(el('span', 'dx-pwhere', [this.roleLabel(mine.role), fingerprint(mine.pub)].filter(Boolean).join(' · ')))
+      meRow.title = mine.pub
+        ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fingerprint(mine.pub) })
+        : t('View-only copy — it holds no signing key.')
+      into.append(meRow)
+    }
+    if (!peers.length) return
+    const list = el('div', 'dx-plist')
+    for (const p of peers) {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'dx-pitem'
+      item.dataset.actor = p.actor
+      const d = el('span', 'dx-pdot', initial(p.name))
+      // a peer's presence colour arrives over the wire: a colour or nothing
+      d.style.background = safeColor(p.color) ?? ''
+      item.append(d, el('span', 'dx-pname', p.name))
+      const sheet = doc.sheets.find((s) => s.id === p.sheet)
+      const where = [this.roleLabel(p.role), sheet ? sheet.name : ''].filter(Boolean).join(' · ')
+      if (where) item.append(el('span', 'dx-pwhere', where))
+      // The key a person's presence names is verified once the session has seen
+      // them prove it; until then it is what they say. A room without keys of
+      // its own per person (not v2) has nothing to say about either.
+      const c = collabOf(doc)
+      const keyed = !!p.pub && c?.v === 2
+      const proven = keyed && this.host.session.keyProven(p.actor, p.pub!)
+      if (keyed) item.title = `${proven ? t('Key-verified identity') : t('Claimed key')} · ${fingerprint(p.pub)}`
+      item.addEventListener('click', () => {
+        this.close()
+        if (this.host.follow) this.host.follow(p.actor)
+        else if (sheet) this.host.goToSheet(sheet.id)
+      })
+      // Remove is the OWNER's: a signed revocation of ONE device key, offered
+      // once that key is proven; before that a "?" says what to use instead.
+      if (iAmOwner && keyed && p.pub !== c?.owner) {
+        if (proven) item.append(this.kick(p))
+        else {
+          const q = el('span', 'dx-pclaimed', '?')
+          q.title = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
+          item.append(q)
+        }
+      }
+      list.append(item)
+    }
+    into.append(list)
+  }
+
+  /** Remove one device. The question names the key too: a name is the other person's to choose. */
+  private kick(p: Peer): HTMLElement {
+    const kick = el('span', 'dx-pkick', '✕')
+    const name = `${p.name} (${fingerprint(p.pub)})`
+    kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name })
+    kick.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      if (!confirm(t('Remove {name} from this workbook? Their copy drops to read-only.', { name }))) return
+      this.close()
+      const tr = onlineTransport(), c = collabOf(this.host.store.doc)
+      void Promise.resolve(tr && c?.owner && c.ownerPriv ? tr.revokeKey(p.pub!, c.owner, c.ownerPriv) : false)
+        .then((done) => {
+          if (done) this.host.session.noteRevoked(p.pub!)
+          this.host.toast(done ? t('{name} was removed', { name }) : t('Couldn’t reach the live session'))
+        })
+    })
+    return kick
+  }
+
   /** Build the panel. Rebuilt on every open, because everything in it is live state. */
   render(): void {
     const pop = this.pop
@@ -198,8 +311,6 @@ export class ShareUi {
     const { store } = this.host
     const doc = store.doc
     const st = this.state()
-    const peers = this.peers()
-    const mine = this.me()
     const iAmOwner = isOwner(doc)
 
     // YOUR NAME, first: it is what shows up on everyone else's screen.
@@ -208,65 +319,22 @@ export class ShareUi {
     const name = document.createElement('input')
     name.type = 'text'
     name.className = 'dx-share-in'
-    name.value = lsGet('bento-author') || ''
+    name.value = typedName()
     name.placeholder = t('Guest')
     name.title = t('Shown next to your cursor and in the People list — stored only in this browser.')
-    name.addEventListener('input', () => lsSet('bento-author', name.value))
+    name.addEventListener('input', () => setTypedName(name.value))
     name.addEventListener('change', () => this.host.session.hello())
     row.append(name)
     pop.append(row)
 
-    if (mine.role || peers.length) pop.append(el('div', 'dx-share-label', t('People')))
-    if (mine.role) {
-      const meRow = el('div', 'dx-pitem dx-pme')
-      const myName = lsGet('bento-author') || t('Guest')
-      meRow.append(el('span', 'dx-pname', `${myName} (${t('you')})`))
-      meRow.append(el('span', 'dx-pwhere', [this.roleLabel(mine.role), fingerprint(mine.pub)].filter(Boolean).join(' · ')))
-      meRow.title = mine.pub
-        ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fingerprint(mine.pub) })
-        : t('View-only copy — it holds no signing key.')
-      pop.append(meRow)
-    }
-    if (peers.length) {
-      const list = el('div', 'dx-plist')
-      for (const p of peers) {
-        const item = document.createElement('button')
-        item.type = 'button'
-        item.className = 'dx-pitem'
-        const d = el('span', 'dx-pdot', initial(p.name))
-        // a peer's presence colour arrives over the wire: a colour or nothing
-        d.style.background = safeColor(p.color) ?? ''
-        item.append(d, el('span', 'dx-pname', p.name))
-        const sheet = doc.sheets.find((s) => s.id === p.sheet)
-        const where = [this.roleLabel(p.role), sheet ? sheet.name : ''].filter(Boolean).join(' · ')
-        if (where) item.append(el('span', 'dx-pwhere', where))
-        if (p.pub) item.title = `${t('Key-verified identity')} · ${fingerprint(p.pub)}`
-        item.addEventListener('click', () => {
-          this.close()
-          if (this.host.follow) this.host.follow(p.actor)
-          else if (sheet) this.host.goToSheet(sheet.id)
-        })
-        // Remove is the OWNER's: a signed revocation of ONE device key.
-        const c = collabOf(doc)
-        if (iAmOwner && p.pub && p.pub !== c?.owner) {
-          const kick = el('span', 'dx-pkick', '✕')
-          kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: p.name })
-          kick.addEventListener('click', (ev) => {
-            ev.stopPropagation()
-            if (!confirm(t('Remove {name} from this workbook? Their copy drops to read-only.', { name: p.name }))) return
-            this.close()
-            const tr = onlineTransport()
-            void Promise.resolve(tr && c?.owner && c.ownerPriv ? tr.revokeKey(p.pub!, c.owner, c.ownerPriv) : false)
-              .then((done) => this.host.toast(done
-                ? t('{name} was removed', { name: p.name })
-                : t('Couldn’t reach the live session')))
-          })
-          item.append(kick)
-        }
-        list.append(item)
-      }
-      pop.append(list)
-    }
+    const people = el('div', 'dx-pgroup')
+    this.paintPeople(people)
+    pop.append(people)
+    this.shown = { people, key: this.peopleKey(), state: st, status: null }
+    const hold = (): void => { this.held = true }
+    const release = (): void => { if (this.held) setTimeout(() => { this.held = false; this.refresh() }) } // after the click it ends in
+    people.addEventListener('pointerdown', () => { hold(); for (const e of ['pointerup', 'pointercancel']) addEventListener(e, release, { once: true }) })
+    people.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { hold(); addEventListener('keyup', release, { once: true }) } })
 
     // The one export every copy can make — it hands over no capability, so
     // even an offline or view-only copy may make it.
@@ -284,7 +352,8 @@ export class ShareUi {
     status.dataset.state = st
     if (st === 'live') {
       status.classList.add('ok')
-      status.textContent = `● ${t('Live')} — ${t('{n} connected', { n: String(peers.length + 1) })}`
+      status.textContent = this.liveText()
+      this.shown.status = status
     } else if (st === 'connecting') {
       status.textContent = `◐ ${t('Connecting…')}`
     } else if (st === 'viewer') {

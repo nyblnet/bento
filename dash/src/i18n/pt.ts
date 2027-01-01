@@ -1948,4 +1948,6 @@ export const pt: Catalog = {
   "These cells": "Estas células",
   "This column": "Esta coluna",
   "Time": "Hora",
+  "Claimed key": "Chave declarada",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "Esta chave é apenas declarada, por isso não pode ser removida aqui. Para cortar um dispositivo que você não consegue confirmar, use “Redefinir acesso…”.",
 }
