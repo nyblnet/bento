@@ -17,7 +17,9 @@
 //     proven leaves the actor unproven until a later beat proves it afresh;
 //   · t must be within PROOF_SKEW_MS of this clock and strictly greater than
 //     the last accepted t for that actor;
-//   · a key this session has seen revoked is never proven again this session;
+//   · a key this session has seen revoked in a room is never proven again in
+//     that room; "Reset access" makes a new room, and whoever is let in there
+//     proves their key anew;
 //   · the beat's `role` plays no part.
 // A client that sends no proof keeps working; its key is simply never proven.
 
@@ -95,6 +97,8 @@ export async function verifyProof(kp: unknown, roomId: string, actor: string, pu
 interface ActorState {
   /** the key this actor's last beat named */
   pub?: string
+  /** …and the room it was sent in */
+  room?: string | null
   /** that key is proven: the latest beat for it carried a valid, fresh proof */
   proven: boolean
   /** the last ACCEPTED proof timestamp; never moves back */
@@ -104,6 +108,7 @@ interface ActorState {
 /** Per-actor proof state for one session. Beats are judged in arrival order. */
 export class KeyProofs {
   private actors = new Map<string, ActorState>()
+  /** `<room> <pub>`; no room: in every one */
   private revoked = new Set<string>()
   private queues = new Map<string, Promise<void>>()
 
@@ -126,6 +131,7 @@ export class KeyProofs {
       this.actors.set(actor, st)
       st.proven = false
       st.pub = typeof pub === 'string' && pub ? pub : undefined
+      st.room = roomId
       after?.()
       return Promise.resolve()
     }
@@ -136,12 +142,13 @@ export class KeyProofs {
       st.proven = false // until THIS beat proves it
       if (typeof pub !== 'string' || !pub) { st.pub = undefined; return }
       st.pub = pub
-      if (!roomId || this.revoked.has(pub) || !kp) return
+      st.room = roomId
+      if (!roomId || this.isRevoked(pub, roomId) || !kp) return
       const t = (kp as { t?: unknown }).t
       if (typeof t !== 'number' || t <= st.lastT || Math.abs(this.now() - t) > PROOF_SKEW_MS) return
       if (!(await verifyProof(kp, roomId, actor, pub))) return
       // re-check after the await: a revocation or a newer beat may have landed
-      if (this.revoked.has(pub) || st.pub !== pub || t <= st.lastT) return
+      if (this.isRevoked(pub, roomId) || st.pub !== pub || t <= st.lastT) return
       st.lastT = t
       st.proven = true
     }).catch(() => { /* a verdict that throws is simply unproven */ }).then(() => { after?.() })
@@ -164,18 +171,18 @@ export class KeyProofs {
     if (st) st.proven = false
   }
 
-  /** A revocation for `pub` was seen: never proven again this session. */
-  revoke(pub: string) {
+  /** A revocation for `pub` was seen in `room` (none: in any): never proven again there. */
+  revoke(pub: string, room?: string | null) {
     if (typeof pub !== 'string' || !pub) return
-    this.revoked.add(pub)
-    for (const st of this.actors.values()) if (st.pub === pub) st.proven = false
+    this.revoked.add(`${room ?? ''} ${pub}`)
+    for (const st of this.actors.values()) if (st.pub === pub && (!room || st.room === room)) st.proven = false
   }
 
-  isRevoked(pub: string): boolean { return this.revoked.has(pub) }
+  isRevoked(pub: string, room?: string | null): boolean { return this.revoked.has(` ${pub}`) || this.revoked.has(`${room ?? ''} ${pub}`) }
 
   proven(actor: string, pub: string): boolean {
     const st = this.actors.get(actor)
-    return !!st && st.proven && typeof pub === 'string' && st.pub === pub && !this.revoked.has(pub)
+    return !!st && st.proven && typeof pub === 'string' && st.pub === pub && !this.isRevoked(pub, st.room)
   }
 
   /** A different document (another room): forget every actor and every revocation. */

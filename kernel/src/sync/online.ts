@@ -1616,7 +1616,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onShowCount: (n) => session.showCount(n),
       onShowClosed: (code) => session.showClosed(code),
       onLost: (heard) => session.showLost(heard),
-      onRevoked: (pub) => session.noteRevoked(pub),
+      onRevoked: (pub) => session.noteRevoked(pub, roomIdOf(collab.room)), // (this connection's room: the document may have another by then)
       onOldKeys: () => session.staysOff(),
     }, auth)
     return active
