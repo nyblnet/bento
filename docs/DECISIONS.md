@@ -25912,5 +25912,6 @@ Guarded by `scripts/test-spaces-people-browser.mjs` and `scripts/test-id-local-e
 - **A name typed where nothing can be stored lives for that open** (`author.ts`). An edit that puts a version back says the typed name or "Guest",
   never an address; a comment's @ list leaves out a name that only stands in for one (`unnamed`).
 - **An open People list is painted when something it shows has changed,** in its own part of the panel, and never under a press.
+- **A key counts as removed in dash once the relay says so,** not when the request is sent: one lost on the way can be made again. New keys begin with nothing proven and nothing removed.
 
-Guarded by `scripts/test-dash-presence.ts` and `scripts/test-dash-people-browser.mjs`.
+Guarded by `scripts/test-dash-presence.ts`, `scripts/test-dash-keyproof-room.ts` and `scripts/test-dash-people-browser.mjs`.

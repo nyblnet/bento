@@ -41,7 +41,7 @@ const PEER_INIT = () => {
   }
 }
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true, locale: 'en-US' })
   await ctx.route(/^https?:/, (r) => r.abort()); await ctx.routeWebSocket(/.*/, (ws) => ws.close())
   const p = await ctx.newPage(), errors = [], asked = []
   p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => { asked.push(d.message()); void d.dismiss() })
@@ -75,6 +75,22 @@ try {
   ok(await p.evaluate(() => window.__row.isConnected), 'a beat that changes nothing paints nothing')
   const b = await p.locator('.dx-pitem[data-actor="rig-claimed"]').boundingBox(); await p.mouse.move(b.x + 50, b.y + b.height / 2); await p.mouse.down(); await p.evaluate(() => window.__beat('rig-claimed', 'Cleopatra', window.__k.pub, null)); await p.waitForTimeout(300); await p.mouse.up(); await p.waitForTimeout(200)
   ok(!(await isOpen()), 'a press on a person while their name changes still goes to them')
+  // a finger on \u2715 while somebody who stands before them arrives: the click comes after the finger has left
+  await p.evaluate(() => window.__beat('rig-proven', 'Proven', window.__k.pub, window.__k.key)); await p.waitForTimeout(300); await ensureOpen(); await p.waitForTimeout(200)
+  {
+    const c = await ctx.newCDPSession(p), at = await p.evaluate(() => { const r = document.querySelector('[data-actor="rig-proven"] .dx-pkick').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }); asked.length = 0
+    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+    await p.evaluate(() => Promise.all([0, 1, 2].map((i) => window.__beat(`rig-a${i}`, `A${i}`, window.__k.pub, window.__k.key)))); await p.waitForTimeout(150)
+    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(700)
+    ok(asked.length === 1 && /^Remove Proven /.test(asked[0]), `a finger on \u2715 while others arrive reaches the one it was put on (${asked})`)
+    await ensureOpen(); ok((await rows()).some((x) => x.name === 'A0'), 'and they are listed after')
+  }
+  // the line goes while a row is pressed
+  { const b = await p.locator('.dx-pitem[data-actor="rig-claimed"]').boundingBox(); await p.mouse.move(b.x + 50, b.y + b.height / 2); await p.mouse.down() }
+  await p.evaluate(() => { window.__row = document.querySelector('.dx-pitem[data-actor="rig-claimed"]'); window.bento.doc.collab.on = false; return window.__beat('rig-a0', 'A zero', null, null) }); await p.waitForTimeout(300)
+  const stood = await p.evaluate(() => window.__row.isConnected); await p.mouse.up(); await p.waitForTimeout(300)
+  await p.evaluate(() => { window.bento.doc.collab.on = true }); ok(stood && !(await isOpen()), 'a change of state waits for the hand as well')
+  await p.evaluate(() => { const ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`); for (const i of [0, 1, 2]) ch.postMessage({ pv: window.__pv, t: 'bye', a: `rig-a${i}` }) })
   // a name that is an address's place-holder is not offered where a person is picked
   await p.evaluate(async () => { await window.__beat('rig-typed', 'Tina Typed', null, null); await window.__beat('rig-bare', 'bare@example.com', null, null, { unnamed: true }); await window.__beat('rig-proven', 'Proven', window.__k.pub, window.__k.key) }); await p.waitForTimeout(300)
   await ensureOpen(); ok((await rows()).some((x) => x.name === 'bare@example.com'), 'control: the address is shown among the people'); await closePanel()

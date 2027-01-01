@@ -193,9 +193,16 @@ export class ShareUi {
   }
 
   /** what stands in the open panel now: the People part, all it says as one text, and the line beneath */
-  private shown: { people: HTMLElement; key: string; state: ShareState; status: HTMLElement | null } | null = null
+  private shown: { people: HTMLElement; doc: string; key: string; state: ShareState; status: HTMLElement | null } | null = null
   /** a row is being pressed: nothing is painted under the hand */
   private held = false
+  private letGo = 0
+
+  /** which workbook the panel is about, and which room */
+  private docKey(): string {
+    const doc = this.host.store.doc
+    return JSON.stringify([doc.docId, collabOf(doc)?.room])
+  }
 
   private liveText(): string {
     return `● ${t('Live')} — ${t('{n} connected', { n: String(this.peers().length + 1) })}`
@@ -215,10 +222,11 @@ export class ShareUi {
    */
   private refresh(): void {
     const s = this.shown
-    if (!s || !s.people.isConnected || s.state !== this.state()) { if (this.wrap.classList.contains('open')) this.render(); return }
+    if (this.held && s?.people.isConnected) return // `release` comes here again
+    if (!s || !s.people.isConnected || s.doc !== this.docKey() || s.state !== this.state()) { if (this.wrap.classList.contains('open')) this.render(); return }
     if (s.status) s.status.textContent = this.liveText()
     const key = this.peopleKey()
-    if (this.held || key === s.key) return
+    if (key === s.key) return
     s.key = key
     const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.dx-pitem')?.dataset.actor
     const top = this.pop.scrollTop
@@ -297,7 +305,7 @@ export class ShareUi {
       const tr = onlineTransport(), c = collabOf(this.host.store.doc)
       void Promise.resolve(tr && c?.owner && c.ownerPriv ? tr.revokeKey(p.pub!, c.owner, c.ownerPriv) : false)
         .then((done) => {
-          if (done) this.host.session.noteRevoked(p.pub!)
+          // (the relay says so to everyone here, and only then is the key gone: lost on the way, it can be removed again)
           this.host.toast(done ? t('{name} was removed', { name }) : t('Couldn’t reach the live session'))
         })
     })
@@ -330,11 +338,18 @@ export class ShareUi {
     const people = el('div', 'dx-pgroup')
     this.paintPeople(people)
     pop.append(people)
-    this.shown = { people, key: this.peopleKey(), state: st, status: null }
-    const hold = (): void => { this.held = true }
-    const release = (): void => { if (this.held) setTimeout(() => { this.held = false; this.refresh() }) } // after the click it ends in
-    people.addEventListener('pointerdown', () => { hold(); for (const e of ['pointerup', 'pointercancel']) addEventListener(e, release, { once: true }) })
-    people.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { hold(); addEventListener('keyup', release, { once: true }) } })
+    this.shown = { people, doc: this.docKey(), key: this.peopleKey(), state: st, status: null }
+    this.held = false
+    const hold = (): void => { clearTimeout(this.letGo); this.held = true }
+    const release = (ms = 0): void => { clearTimeout(this.letGo); if (this.held) this.letGo = window.setTimeout(() => { this.held = false; this.refresh() }, ms) }
+    // A press ends in its click. After a finger that comes a while later and is aimed anew, so the list waits for it.
+    people.addEventListener('pointerdown', () => {
+      hold()
+      addEventListener('pointerup', () => release(400), { once: true })
+      addEventListener('pointercancel', () => release(), { once: true })
+    })
+    people.addEventListener('click', () => release())
+    people.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { hold(); addEventListener('keyup', () => release(), { once: true }) } })
 
     // The one export every copy can make — it hands over no capability, so
     // even an offline or view-only copy may make it.

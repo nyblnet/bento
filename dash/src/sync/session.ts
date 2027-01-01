@@ -1634,6 +1634,7 @@ export class SyncSession {
   forgetRoom() {
     this.stored.clear()
     this.roomHas = {}
+    this.proofs = new KeyProofs() // who was removed there is not removed here
   }
 
   /**
