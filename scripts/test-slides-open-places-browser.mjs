@@ -78,6 +78,15 @@ const CASES = [
     const during = (await told(p)).length; await key(p, 'Escape'); await wait(300); if (await p.locator('.reveal').count()) await key(p, 'Escape'); await wait(1800)
     return !during && (await told(p)).length === 1 && 'not over the show, and there again after it'
   }],
+  ['a text box he writes anew, a word of hers in it', async (p) => { await box('t')(p); await type(p, ' ANNA') }, bob(`({ on }) => { on('t').html = 'good morning' }`), leave, (d) => on(d, 't').html === 'good morning ANNA'],
+  ['a text box, written in and left, open again, he deletes the slide', async (p) => { await box('t')(p); await type(p, ' ONE'); await leave(p); await wait(300); await box('t')(p); await type(p, ' TWO') }, bob(`({ d }) => { d.slides.shift() }`), leave, (d, t) => /ONE/.test(t) && /TWO/.test(t), async (p) => { await back(p); return on(await doc(p), 't')?.html === 'line ONE TWO' && !(await told(p)).length && 'and back, with one press' }],
+  ['the notes, he deletes the slide and takes it back, she types on', async (p) => { await notes(p); await type(p, 'ANNA'); await wait(300) }, async (B) => { await B.locator('.ed-thumb').first().click(); await key(B, 'Delete') }, async (p, B) => { await wait(500); await type(p, ' MORE'); await key(B, 'ControlOrMeta+z'); await wait(900); await type(p, '!') }, (d, t) => d.slides[0].notes === 'notes ANNA MORE!' && !t],
+  ['a number of a chart, he sets it while she types', async (p) => { await field('.ed-chart-grid tr:nth-child(2) td:nth-child(2) input', 'ch')(p); await key(p, 'ControlOrMeta+a'); await type(p, '12'); await wait(300) }, bob(`({ chart }) => chart((o) => { o.series[0].data[0] = 9 })`), async (p) => { await type(p, '345'); await key(p, 'Tab') }, (d, t) => on(d, 'ch').option.series[0].data[0] === 9 && /12345/.test(t), async (p) => { await back(p); return on(await doc(p), 'ch').option.series[0].data[0] === 12345 && 'and back' }],
+  ['a chart as JSON, he puts a series in', async (p) => { const f = '.ed-chart-json'; await field(f, 'ch')(p); await p.locator(f).fill((await value(p, f)).replace('"one"', '"ANNA"')) }, bob(`({ chart }) => chart((o) => { o.series.push({ type: 'bar', name: 'BOB', data: [5, 6] }) })`), (p) => p.evaluate(() => document.activeElement.blur()), (d, t) => on(d, 'ch').option.series.map((s) => s.name).join() === 'ANNA,BOB' && !t],
+  // nobody else does anything: as if this were not there
+  ['alone: a row put in with Tab, and written in', async (p) => { await cell(8)(p); await key(p, 'Tab'); await wait(500); await type(p, 'n1'); await key(p, 'Tab'); await wait(400); await type(p, 'n2'); await key(p, 'Tab'); await type(p, 'n3') }, async () => {}, leave, (d, t) => J(rows(d)) === J(['x|y|z', '1|2|3', '4|5|6', 'n1|n2|n3']) && !t],
+  ['alone: a chart as JSON, twice', async (p) => { const f = '.ed-chart-json'; for (const [a, b] of [['one', 'AA'], ['AA', 'BBBB']]) { await field(f, a === 'one' ? 'ch' : undefined)(p); await p.locator(f).fill((await value(p, f)).replace(`"${a}"`, `"${b}"`)); await field('.ed-series-name')(p); await wait(300) } }, async () => {}, () => {}, (d, t) => on(d, 'ch').option.series[0].name === 'BBBB' && !t],
+  ['alone: the notes, another slide, one undo', async (p) => { await notes(p); await type(p, 'ANNA'); await wait(300); await p.locator('.ed-thumb').nth(1).click(); await wait(300) }, async () => {}, (p) => key(p, 'ControlOrMeta+z'), (d) => d.slides[0].notes === 'notes '],
 ]
 const maker = await person('maker', 'Zoe', put(null)), base = await maker.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc))); await maker.context().close()
 const text = (id, y, html) => ({ id, type: 'text', x: 100, y, w: 800, h: 70, rotation: 0, opacity: 1, html, fontSize: 32, color: '#111111', align: 'left', valign: 'top' })
@@ -93,7 +102,7 @@ async function play([name, ann, his, end, want, after]) {
   const url = put(d), A = await person(`a${tag}`, 'Ann', url), B = await person(`b${tag}`, 'Bob', url)
   try {
     await wait(9500) // both have been there for a while
-    await ann(A, B); await his(B); await wait(900); await end(A); await wait(1800)
+    await ann(A, B); await his(B); await wait(900); await end(A, B); await wait(1800)
     const a = await doc(A), b = await doc(B), t = (await told(A)).join(' '), same = J([a.slides, a.title]) === J([b.slides, b.title]), fine = want(a, t)
     const more = fine && after ? await after(A) : '', now = after ? await doc(A) : a
     return { name, ok: same && fine && more !== false && !A.bad.length, say: `${same ? '' : 'NOT THE SAME; '}${more || (after && fine ? `AFTERWARDS ${J([now.slides, now.title]).slice(0, 700)}` : '')}${fine ? '' : `${J([a.slides.map((s) => [s.notes, ...s.elements.map((e) => e.html ?? e.content ?? e.rows?.map((r) => r.cells.map((c) => c.html).join('|')) ?? e.option)]), a.title])} shown: ${t}`}${A.bad.join()}` }

@@ -10,7 +10,7 @@ import { CHART_PRESETS } from '../../charts'
 import { color } from './color'
 import { SCRUB, unitHandle, numeric } from './controls'
 import { liveField, tell } from '../openfield'
-import { mergeJson } from '../../openplaces'
+import { leftOut, mergeJson, openAt, typedIn } from '../../openplaces'
 
 /** Edit the live chart option in place; final=false while typing. */
 export function editOption(p: PropsPanel, id: string, fn: (o: Record<string, any>) => void, final = true) {
@@ -81,17 +81,24 @@ export function buildChartProps(p: PropsPanel, el: ChartElement) {
   ta.rows = 12
   ta.spellcheck = false
   ta.value = JSON.stringify(el.option, null, 2)
-  const opened = ta.value
+  const slide = p.store.slide.id, text = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v) ?? '')
+  const here = () => { const e = p.store.slideById(slide)?.elements.find((e) => e.id === el.id); return e?.type === 'chart' ? e : undefined }
+  let opened = ta.value, was = openAt(p.store.doc, slide, el.id)
+  ta.dataset.held = ''
+  ta.addEventListener('focus', () => { const c = here(); was = openAt(p.store.doc, slide, el.id) ?? was; if (c && ta.value === opened) opened = ta.value = JSON.stringify(c.option, null, 2) })
   ta.addEventListener('change', () => {
-    try {
-      const parsed = JSON.parse(ta.value), lost: Array<{ path: Array<string | number>; mine: unknown }> = []
-      ta.classList.remove('ed-invalid')
-      // (the chart may have other numbers by now: only what was changed in here goes in)
-      p.mutate(el.id, (e) => { const c = e as ChartElement; c.option = mergeJson(JSON.parse(opened), parsed, c.option, lost) as typeof c.option }, true)
-      const node = `${p.store.slide.id}\u001f${el.id}`, get = (path: Array<string | number>) => path.reduce((o: any, k) => o?.[k], p.store.element(el.id) && (p.store.element(el.id) as ChartElement).option)
-      const text = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v) ?? '')
-      for (const { path, mine } of lost) tell.held({ node, k: 'title', part: `open ${path.join('.')}`, mine: text(mine), theirs: text(get(path)), now: () => text(get(path)), back: () => p.mutate(el.id, () => { const o = get(path.slice(0, -1)); if (o) o[path.at(-1)!] = mine }, true) })
-    } catch { ta.classList.add('ed-invalid') }
+    let parsed: unknown
+    try { parsed = JSON.parse(ta.value) } catch { /* said below */ }
+    const c = here(), lost: Array<{ path: Array<string | number>; mine: unknown }> = []
+    ta.classList.toggle('ed-invalid', parsed === undefined)
+    if (!c) { if (was) tell.gone(leftOut(p.store.doc, was, [{ k: 'title', v: typedIn(opened, ta.value).join(' ') }], (x) => { if (parsed) x.option = parsed })); return }
+    if (parsed === undefined) return
+    // (the chart may have other numbers by now: only what was changed in here goes in)
+    p.edit(() => { c.option = mergeJson(JSON.parse(opened), parsed, c.option, lost) as typeof c.option }, true)
+    opened = ta.value = JSON.stringify(c.option, null, 2)
+    const get = (path: Array<string | number>) => path.reduce((o: any, k) => o?.[k], here()?.option)
+    for (const { path, mine } of lost) tell.held({ node: `${slide}\u001f${el.id}`, k: 'title', part: `open ${path.join('.')}`, mine: text(mine), theirs: text(get(path)), now: () => (here() ? text(get(path)) : undefined),
+      back: () => p.store.commit(() => { const o = path.length ? get(path.slice(0, -1)) : undefined; if (o) o[path.at(-1)!] = mine; else if (here()) here()!.option = mine as ChartElement['option'] }) })
   })
   p.host.appendChild(ta)
 }

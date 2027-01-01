@@ -1186,7 +1186,8 @@ export class SyncSession {
   // --- local mutations → ops ----------------------------------------------
 
   private onLocalChange() {
-    if (this.applying) return
+    // (a view may write while it is told of what came: a text that was open there, left for it. That is this person's, and goes out)
+    if (this.applying && !(this.store as { announcingLocal?: boolean }).announcingLocal) return
     this.newCollab()
     if (this.store.doc.docId !== this.docId) {
       // replaceDoc / loadDoc swapped in a different document — re-key

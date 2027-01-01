@@ -25911,6 +25911,10 @@ that somebody had deleted it was dropped. Nobody was told. That is with everybod
 - **The speaker notes take in what comes, under the caret,** which stays where it was. Not while an input method is at work on a word: it goes in when that is done.
 - **Gone is told,** by the notice there is for it, and what comes back has what was typed in it. In a cell whose row is gone the words come back in a text box.
 - **Theirs stands, not the later one.** What the others see is not changed by somebody leaving a field, and who is told is who is there to read it.
+- **Where both replaced one value and she is still typing, nothing is mixed or shown under her caret:** it is settled when she leaves the field.
+- **What a view writes while it is told of what came is this person's and goes out** (`SyncSession.onLocalChange`, `Store.announcingLocal`): a text that is left because its panel is built anew.
+  It was not sent until the next edit.
+- **A chart as JSON** goes in key by key, series by their names. Where both changed one value the notice shows that value as it is stored.
 - **Undo takes back one's own step alone:** a change that comes in the middle of a burst of typing ends the step.
 - **Not taken in:** the answer to "who has this slide" (a choice out of a list, the later one stands), links, and the names of brand colours and modes.
 - **The notice, mended with it:** it is empty only once the words are back; a box whose slide is gone by then comes onto the slide on the screen; slides come before their states

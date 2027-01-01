@@ -364,7 +364,7 @@ export class Editor {
     // (typed in a box or a field that was open while somebody else wrote there)
     tell.gone = (l) => { if (l.length) words.went(l) }
     tell.held = (l) => words.clashed([l])
-    tell.parts = (node, k) => session.partsOf(node, k)
+    tell.parts = (node, k) => { session.flush(); return session.partsOf(node, k) } // (a row that was just put in has its name when it is sent)
     // (a text box that is back without letters of theirs)
     session.onLettersLost = (l) => words.went(lettersGone(this.store.doc, l, session.fromElsewhere))
     this.store.on('doc', () => words.soon())

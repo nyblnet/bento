@@ -91,6 +91,7 @@ export class Store {
   private seen: Index
   /** >0 while a local change is being announced (commit, touch, replaceDoc) */
   private local = 0
+  private mutating = false
   /** set while undo/redo announce: their change is already in the other stack */
   private restoring = false
   /** A LOCAL change is being announced (commit, touch, replaceDoc) — not a
@@ -203,6 +204,7 @@ export class Store {
   /** checkpoint() + mutate + notify, in one call. */
   commit(mutate: () => void, event: StoreEvent = 'doc') {
     if (this.readOnly) return // live viewer — user edits are inert
+    if (this.mutating) { mutate(); return } // one inside another is a part of it
     this.local++
     try { this.commitLocal(mutate, event) } finally { this.local-- }
   }
@@ -211,7 +213,8 @@ export class Store {
     const view = this.captureView()
     this.checkpoint()
     const fields = textFields(this.doc)
-    mutate()
+    this.mutating = true
+    try { mutate() } finally { this.mutating = false }
     carryTextFields(fields, this.doc)
     const { currentChanged, selectionChanged } = this.reconcileView(view)
     this.touch(event)

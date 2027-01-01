@@ -128,7 +128,7 @@ function inOrder<T extends { node: string; item: unknown }>(l: readonly T[]): T[
  *  (`sayAgain`). `here`: the slide for a box whose own is gone as well. Called inside an edit. The slide of the first. */
 export function bringBack(doc: BentoDoc, l: readonly GonePlace[], here?: string): string | undefined {
   let first: string | undefined
-  for (const g of inOrder(l)) for (const p of nodeOf(doc, g.node) ? inOrder(missing(doc, g)) : [g]) {
+  for (const g of inOrder(l)) for (const p of (function* () { if (!nodeOf(doc, g.node)) yield g; yield* inOrder(missing(doc, g)) })()) {
     const { slide, after } = p.where as { slide: string; after: string[] }
     const put = <T extends { id: string }>(list: T[], x: T): void => { const n = after.map((id) => list.findIndex((y) => y.id === id)).find((i) => i >= 0) ?? -1; list.splice(n + 1, 0, x) }
     if (!nodeOf(doc, p.node)) {

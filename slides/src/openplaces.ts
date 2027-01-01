@@ -24,13 +24,13 @@ const number = (v: string): boolean => /^[\s\p{Sc}]*[-+]?[\d.,\s]*\d[\s%\p{Sc}]*
 const writtenOn = (was: string, now: string): boolean => (was.length > 2 && (now.startsWith(was) || now.endsWith(was))) || holds(was, now)
 /**
  * `opened` became `typed` here and `now` elsewhere: the text with both changes. null: both put something else in its place. `sep`: a
- * longer text, of which nothing goes: two that have nothing in common stand one after the other, with this between them.
+ * longer text, of which nothing goes: where hardly anything of it is left, what was typed stands after the new one, with this between them.
  */
 export function mergeHeld(opened: string, typed: string, now: string, sep?: string): string | null {
   if (typed === opened || typed === now) return now
   if (now === opened) return typed
   const o = tokenize(opened), left = kept(o, now)
-  if (sep !== undefined) return left || !typed || !now ? rebaseText(opened, typed, now) : `${now}${sep}${typed}`
+  if (sep !== undefined) return left * 2 > o.length ? rebaseText(opened, typed, now) : [now, ...typedIn(opened, typed)].map((x) => x.trim()).filter(Boolean).join(sep)
   if (!opened || number(opened) || number(now) || number(typed)) return typed && now ? null : typed || now
   return writtenOn(opened, now) || (writtenOn(opened, typed) && o.length > 8 && left * 2 > o.length) ? rebaseText(opened, typed, now) : null
 }
@@ -39,6 +39,12 @@ export function mergeJson(opened: unknown, typed: unknown, now: unknown, lost: A
   const J = JSON.stringify, obj = (v: unknown): v is Rec => !!v && typeof v === 'object'
   if (J(typed) === J(opened) || J(typed) === J(now)) return now
   if (J(now) === J(opened)) return typed
+  // (series, slices: by what they are called, whatever was put in between)
+  const names = (v: unknown): string[] | undefined => { const l = Array.isArray(v) ? v.map((x) => (obj(x) ? x.name : undefined)) : []; return l.length && l.every((x) => typeof x === 'string') && new Set(l).size === l.length ? l as string[] : undefined }
+  if (Array.isArray(opened) && Array.isArray(typed) && Array.isArray(now) && opened.length === typed.length && opened.length !== now.length) {
+    const a = names(opened), b = names(now)
+    if (a && b && a.every((x, i) => b.includes(x) || J(typed[i]) === J(opened[i]))) return now.map((x, k) => { const i = a.indexOf(b[k]); return i < 0 ? x : mergeJson(opened[i], typed[i], x, lost, [...path, k]) })
+  }
   if (obj(opened) && obj(typed) && obj(now) && [opened, typed, now].every((v) => Array.isArray(v) === Array.isArray(now)) && (!Array.isArray(now) || [opened, typed].every((v) => v.length === now.length))) {
     const out = (Array.isArray(now) ? [] : {}) as Rec
     for (const k of new Set([...Object.keys(now), ...Object.keys(typed)])) { const v = mergeJson(opened[k], typed[k], now[k], lost, [...path, Array.isArray(now) ? +k : k]); if (v !== undefined) out[k] = v }
@@ -70,7 +76,7 @@ export function openAt(doc: BentoDoc, slide: string, el?: string): Open | undefi
   return s && (!el || s.elements.some((e) => e.id === el)) ? { node, slide: copy(s), at: whereIn(doc, slide), ...(el && { on: whereIn(doc, node) }) } : undefined
 }
 /** It is gone, with what was typed in it: as it was, with that (`put`), for the notice. */
-export function leftOut(doc: BentoDoc, o: Open, wrote: Said[], put: (item: Rec) => void): GonePlace[] {
+export function leftOut(doc: BentoDoc, o: Open, wrote: Said[], put: (item: Rec) => void): Array<GonePlace & { typed: true }> {
   const words = wrote.flatMap((w) => asText(w.k, w.v)), el = o.node.split(SEP)[1]
   if (!words.length) return []
   const slide = copy(o.slide), item = (el ? slide.elements.find((e) => e.id === el) : slide) as unknown as Rec | undefined, all = deckTexts(doc)
@@ -78,7 +84,7 @@ export function leftOut(doc: BentoDoc, o: Open, wrote: Said[], put: (item: Rec) 
   put(item)
   const there = doc.slides.some((s) => s.id === slide.id && (!el || s.elements.some((e) => e.id === el))) // (a row of it is gone, or what it was)
   const part: GonePart = { node: o.node, item, where: { ...(el ? o.on : o.at) as object, ...(there && { there }) }, words, need: words.map((w) => times(w, all) + 1), wrote }
-  return [el && !doc.slides.some((s) => s.id === slide.id) ? { node: slide.id, item: slide as unknown as Rec, where: o.at, words, parts: [part] } : { ...part, parts: [part] }]
+  return [el && !doc.slides.some((s) => s.id === slide.id) ? { node: slide.id, item: slide as unknown as Rec, where: o.at, words, parts: [part], typed: true } : { ...part, parts: [part], typed: true }]
 }
 
 /** Typed in a place that says something else by now, and theirs stands: told as two who wrote at once (ownwords.ts). */
@@ -93,7 +99,7 @@ export class OpenTable {
   constructor(grid: Grid, nm: string[] | undefined) { this.grid = grid; this.names = namesOf(grid, nm) }
   /** It says this now; `nm`: the names that came with it, if it said any. */
   is(grid: Grid, nm: string[] | undefined): void {
-    if (grid === this.grid) return
+    if (JSON.stringify(grid) === JSON.stringify(this.grid)) return
     const said = namesOf(grid, nm), known = said.given && said.r.some((x) => this.names.r.includes(x)) && said.c.some((x) => this.names.c.includes(x))
     this.names = known ? said : namesOf(grid, nameGrid(this.grid, packNames(this.names), grid, [], ''))
     this.grid = grid

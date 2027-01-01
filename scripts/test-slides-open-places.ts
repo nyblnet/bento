@@ -26,8 +26,8 @@ for (const [opened, typed, now, want] of [
 
 console.log('\na longer text: nothing that either wrote goes\n')
 for (const [opened, typed, now, want] of [
-  ['one', 'one ANN', 'BOB one', 'BOB one ANN'], ['one', 'ANN', 'BOB', 'BOB ANN'], ['', 'ANN', 'BOB', 'BOB ANN'], ['one', '', 'one BOB', ' BOB'],
-  ['<b>one</b> two', '<b>one</b> two ANN', '<b>one BOB</b> two', '<b>one BOB</b> two ANN'],
+  ['one', 'one ANN', 'BOB one', 'BOB one ANN'], ['one', 'ANN', 'BOB', 'BOB ANN'], ['', 'ANN', 'BOB', 'BOB ANN'], ['one', '', 'one BOB', ' BOB'], ['one', 'on', 'BOB', 'BOB'],
+  ['Hello world', 'Hello world ANN', 'Good morning', 'Good morning ANN'], ['<b>one</b> two', '<b>one</b> two ANN', '<b>one BOB</b> two', '<b>one BOB</b> two ANN'],
 ] as Array<[string, string, string, string]>) ok(mergeHeld(opened, typed, now, ' ') === want, `${J(opened)} became ${J(typed)} here and ${J(now)} there: ${J(mergeHeld(opened, typed, now, ' '))}`)
 {
   let bad = ''
@@ -71,6 +71,8 @@ console.log('\na chart as JSON\n')
   ok(out.series[0].name === 'ANN' && out.series[0].data[1] === 9 && out.legend && !lost.length, `her name, his number and his legend: ${J(out)}`)
   const both = C(was); both.title.text = 'BOB'; mine.title.text = 'ANNA'
   ok(mergeJson(was, mine, both, lost).title.text === 'BOB' && J(lost) === J([{ path: ['title', 'text'], mine: 'ANNA' }]), `both named it: his stands, hers is told (${J(lost)})`)
+  const more = C(was), named = C(was); more.series.unshift({ name: 'BOB', data: [0] }); named.series[1].name = 'ANN'
+  ok(mergeJson(was, named, more, []).series.map((s: any) => s.name).join() === 'BOB,a,ANN', 'he put a series in, she named one: both')
   const less = C(was) as any; delete less.title; ok(!('title' in mergeJson(was, less, now, [])), 'what she took out is out')
 }
 

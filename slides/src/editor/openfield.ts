@@ -39,21 +39,28 @@ export function openText(h: Held, opened: string): (typed: string) => string | u
   const was = h.slide ? openAt(h.store.doc, h.slide, h.el) : undefined
   return (typed) => settle(h, opened, typed, was)
 }
-/** A field that writes with every key. `read`: as it is now; `write`: also where nothing was typed but what came goes in. */
+/** A field that writes with every key. */
 export function liveField(input: HTMLInputElement, h: Held & { live(v: string, final: boolean): void }): void {
-  let agreed = input.value
+  // what the deck said, and how the field shows that: it may be a value a field has no words for
+  let agreed = h.read() ?? '', shown = input.value
   const go = (final: boolean): void => {
-    const now = h.read(), v = now === undefined ? undefined : mergeHeld(agreed, input.value, now)
+    const now = h.read(), typed = input.value, was = h.slide ? openAt(h.store.doc, h.slide, h.el) : undefined
     if (now === undefined) { // (the place is gone: what was in it before that is looked after, ownwords.ts)
-      const was = openAt(h.store.doc, h.slide!, h.el)
-      if (final && was && input.value !== agreed) tell.gone(leftOut(h.store.doc, was, [{ k: h.k, v: input.value }], () => {}))
+      if (final && was && typed !== shown) tell.gone(leftOut(h.store.doc, was, [{ k: h.k, v: typed }], () => {}))
       return
     }
-    if (v === null) { settle(h, agreed, input.value, h.slide ? openAt(h.store.doc, h.slide, h.el) : undefined); agreed = input.value = now; return }
-    const typed = input.value, at = input.selectionStart
-    h.live(v!, final)
-    agreed = h.read() ?? v! // (a number field that is empty for a moment is 0 there)
-    if (typed !== v) { input.value = v!; if (at !== null) { const to = caretIn(typed, v!, at); input.setSelectionRange(to, to) } }
+    const v = typed === shown ? now : now === agreed ? typed : mergeHeld(agreed, typed, now)
+    if (v === null) { // both another: nothing of theirs is mixed with what is still being typed
+      if (!final) return
+      settle(h, agreed, typed, was)
+      agreed = now; shown = input.value = now
+      return
+    }
+    const at = input.selectionStart
+    if (v !== now || final) h.live(v, final)
+    agreed = h.read() ?? v // (a number field that is empty for a moment is 0 there)
+    if (typed !== v && typed !== shown) { input.value = v; if (at !== null) { const to = caretIn(typed, v, at); input.setSelectionRange(to, to) } }
+    shown = input.value
   }
   input.addEventListener('input', (e) => { if (!(e as InputEvent).isComposing) go(false) })
   input.addEventListener('compositionend', () => go(false))
@@ -61,9 +68,10 @@ export function liveField(input: HTMLInputElement, h: Held & { live(v: string, f
 }
 /** A field that writes when it is left. */
 export function holdField(input: HTMLInputElement, h: Held): void {
-  let opened = h.read() ?? '', was: Open | undefined
+  let opened = h.read() ?? '', shown = input.value, was: Open | undefined
   let off: (() => void) | undefined
-  const see = (): void => { was = (h.slide && openAt(h.store.doc, h.slide, h.el)) || was }, open = (): void => { opened = h.read() ?? ''; see() }
+  const see = (): void => { was = (h.slide && openAt(h.store.doc, h.slide, h.el)) || was }
+  const open = (): void => { const now = h.read() ?? ''; if (now !== opened) input.value = now; opened = now; shown = input.value; see() } // (it may show what was there when the panel was built)
   input.dataset.held = '' // (the panel is built anew: this one is left first, panels.ts)
   input.addEventListener('focus', () => {
     open(); off?.()
@@ -71,8 +79,8 @@ export function holdField(input: HTMLInputElement, h: Held): void {
   })
   input.addEventListener('blur', () => off?.())
   input.addEventListener('change', () => {
-    const v = settle(h, opened, input.value, was)
+    const v = input.value === shown ? undefined : settle(h, opened, input.value, was)
     if (v !== undefined) h.write(v)
-    if (h.read() !== undefined) { input.value = h.read()!; open() }
+    if (h.read() !== undefined) { opened = ''; input.value = h.read()!; open() }
   })
 }

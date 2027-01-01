@@ -133,11 +133,11 @@ export function mountNotesPane(store: Store, into: HTMLElement, cluster: HTMLEle
 
   // The slide the caret is on, fixed until it leaves. What is in the field goes into what the deck has now: another may have written
   // there since. `agreed`: what both said last; `gone`: somebody deleted that slide under the caret, and it said `agreed` then.
-  let on: string | null = null, burst = false, agreed = '', was: Open | undefined, gone = false, composing = false
-  const hold = () => { on = store.slide?.id ?? null; was = on ? openAt(store.doc, on) : undefined; burst = gone = false }
+  let on: string | null = null, burst = false, agreed = '', was: Open | undefined, gone = false, stay = false, composing = false
+  const hold = () => { on = store.slide?.id ?? null; was = on ? openAt(store.doc, on) : undefined; burst = gone = stay = false }
   const leave = () => {
     if (gone && was) tell.gone(leftOut(store.doc, was, [{ k: 'notes', v: typedIn(agreed, area.value).join('\n') }], (x) => { x.notes = area.value }))
-    on = null; was = undefined; burst = gone = false
+    on = null; was = undefined; burst = gone = stay = false
   }
   const write = (final: boolean) => {
     if (store.readOnly || composing) return // (a word an input method is at work on goes in when it is done)
@@ -146,7 +146,7 @@ export function mountNotesPane(store: Store, into: HTMLElement, cluster: HTMLEle
     if (slide && !gone) {
       const now = slide.notes ?? '', next = mergeHeld(agreed, area.value, now, '\n') ?? area.value
       // (what came is not in this step: undo takes back theirs alone)
-      if (!burst || now !== agreed) { burst = true; store.checkpoint() }
+      if (next !== now && (!burst || now !== agreed)) { burst = true; store.checkpoint() }
       agreed = next
       if (next !== now) { slide.notes = next; store.touch() }
       show(next)
@@ -179,10 +179,11 @@ export function mountNotesPane(store: Store, into: HTMLElement, cluster: HTMLEle
       hint()
     }
     if (composing) return
-    if (on && !store.slideById(on)) { gone = true; return } // told when they leave it
-    if (on && on !== store.slide?.id) hold()
+    if (on && !store.slideById(on)) { gone = stay = true; return } // told when they leave it
+    if (gone) { gone = false; write(false) } // it is back: what was typed meanwhile goes in, and the field stays with it until it is left
+    if (on && on !== store.slide?.id && !stay) hold()
     else if (on && !store.announcingLocal) was = openAt(store.doc, on)
-    const v = store.slide?.notes ?? ''
+    const v = (on ? store.slideById(on) : store.slide)?.notes ?? ''
     if (v !== agreed) burst = false
     show(v)
   }
