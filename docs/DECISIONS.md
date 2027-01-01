@@ -25841,7 +25841,8 @@ everything after each act, that was so in 6% and 24% of 4,000 random lives with 
   only if they had seen what I wrote over. "a", then Cem's "open", then "a" again by me: whoever never heard of "open" has the first "a", and mine was gone without a word.
 - **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
   mine, and may have taken in what a third person wrote.
-- **What the engine keeps of a deleted page is in no document, so what is put back there is said by an edit** (`DiffOpts.parked`), as anywhere else. Words and letters went into it, no edit said so, and two copies stayed different
+- **What the engine keeps of a deleted page is in no document, so what is put back there is said by an edit** (`DiffOpts.parked`), as anywhere else. All that goes in again goes through one place
+  (`SyncSession.putIn`): at once, when letters of an earlier window have their turn, and when the file is saved. Words and letters went into it, no edit said so, and two copies stayed different
   under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that is there said by an edit? "Put mine back" waits until the page is there again.
 - **A mark is this person's own whatever name it was made under.** The file keeps the names of 60 windows and marks for a year.
 - **In the note of a table each stamp stands once.** Where a table has more than there is room for, its words come first, then what was cleared, the newest of each; it was all or nothing.
