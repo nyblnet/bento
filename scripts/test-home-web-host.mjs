@@ -442,7 +442,8 @@ try {
     // so the worker sees its fetches. A listed path is the control.
     fs.writeFileSync(path.join(A.out, 'library', 'rig-probe.html'), '<!doctype html><title>probe</title>')
     const bySw = new Map()
-    const onResp = (r) => { try { const u = new URL(r.url()); if (u.origin === A.library) bySw.set(u.pathname, r.fromServiceWorker()) } catch {} }
+    // a listed path has two responses: the page's, from the worker, and the worker's own from the server, in either order. The page's counts
+    const onResp = (r) => { try { const u = new URL(r.url()); if (u.origin === A.library && !r.request().serviceWorker()) bySw.set(u.pathname, r.fromServiceWorker()) } catch {} }
     ctx.on('response', onResp)
     const nav = await ctx.newPage()
     await nav.goto(A.library + '/rig-probe.html').catch(() => {})
@@ -452,7 +453,7 @@ try {
       listed: await fetch('/icon-192.png', { cache: 'no-store' }).then((r) => r.status, () => 'error'),
       unlisted: await fetch('/rig-unlisted-path', { cache: 'no-store' }).then((r) => r.status, () => 'error'),
     })).catch((e) => ({ error: String(e.message) }))
-    await sleep(300)
+    if (HAS.swSource) await until(async () => bySw.has('/icon-192.png') && bySw.has('/rig-unlisted-path'), 10000)
     ctx.off('response', onResp)
     await nav.close()
     const atServer = A.seen.slice(mark).filter((r) => r.url === A.library + '/rig-unlisted-path').length
