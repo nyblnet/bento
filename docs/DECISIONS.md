@@ -25863,3 +25863,19 @@ everything after each act, that was so in 6% and 24% of 4,000 random lives with 
 Guarded by `scripts/test-ownwords.ts` (the lives in which everybody hears everything: nobody undoes what was just done, nobody is told, nothing is
 missing; lives with pages deleted and put back, and with more than 60 windows; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
 `scripts/test-spaces-typed-stands-browser.mjs`.
+
+## 2027-01-01 — a name for people who typed none, and one check mark for every app
+
+- **In a live session, who typed no name is shown by their bento/id address** (`SyncSession.myName`), only while they use their bento/id in
+  this document and the host signs for them; else "Guest". bento/home's question says that everybody in the session will see the address.
+  The typed name wins. A beat decides after the host has answered, so none that carries no proof for want of a signature carries the address.
+- **The address is shown, never kept as a name.** It is not stored as "your name", not written into the document, and not offered where a
+  person is picked for the document: presence marks it (`unnamed`), and such lists leave it out. It gets into a document when its owner types
+  it. A first comment still asks for the name. An older version ignores the mark and would offer the address in such a list.
+- **Where a document can store nothing** (bento/home's frame), a typed name is kept in memory for that open (`kernel/src/author.ts`).
+- **What a session carries of this person's own identity is asked of the session** (`ownIdentity`), which asks nobody.
+- **The check mark is one module,** `kernel/src/ui/vouch.ts` and `vouchstate.ts`, moved from slides as it was. It stays the one file that may
+  ask the host for an agent, now held over the source of every app. bento/talk keeps its own adapted copy, which asks for none.
+
+Guarded by `scripts/test-sync-proofs.ts`, `scripts/test-identity.ts`, `scripts/test-slides-people-tiers-browser.mjs` and
+`scripts/test-id-local-e2e.mjs`.
