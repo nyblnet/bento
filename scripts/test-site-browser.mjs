@@ -54,6 +54,7 @@ const LOOK = (whole) => {
     list.push([said, lines, e])
     if ((r.left < -.5 || r.right > innerWidth + .5) && !clip(e)) bad.push(`cut at the side: “${said}” ${Math.round(r.left)} to ${Math.round(r.right)}`)
     if (inFilm && !whole && (r.top < -.5 || r.bottom > innerHeight + .5)) bad.push(`cut below or above: “${said}” ${Math.round(r.top)} to ${Math.round(r.bottom)}`)
+    const card = e.closest('.name'); if (card && r.right > card.getBoundingClientRect().right + .5) bad.push(`wider than its card: “${said}” by ${Math.round(r.right - card.getBoundingClientRect().right)}`)
     if (o < .55) bad.push(`half gone: “${said}” ${o.toFixed(2)}`)
   }
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -65,8 +66,9 @@ const LOOK = (whole) => {
   return { bad, n: list.length }
 }
 
-// (the last three: a phone on its side, a page zoomed to 200 %, and one to 400 %)
-const SIZES = [[360, 640], [390, 844], [430, 932], [600, 960], [768, 1024], [820, 1180], [900, 700], [1024, 768], [1180, 820], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [844, 390], [640, 400], [320, 256]]
+// (the first four: between a phone and a tablet, where three files still stand side by side, the narrowest
+// phone, and a low window; the last three: a phone on its side, a page zoomed to 200 %, and one to 400 %)
+const SIZES = [[610, 900], [700, 1000], [320, 640], [1280, 570], [360, 640], [390, 844], [430, 932], [600, 960], [768, 1024], [820, 1180], [900, 700], [1024, 768], [1180, 820], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [844, 390], [640, 400], [320, 256]]
 await run('[fit] every size', async () => {
   for (const p of PAGES) {
     const bad = []; let n = 0
