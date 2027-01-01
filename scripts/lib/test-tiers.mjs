@@ -399,6 +399,8 @@ export const ENTRIES = [
   { rig: 'test-spaces-date-mentions.ts', tier: 'fast', why: '@-mention tokens, parsing and labels: 0.3 s per timezone, six timezones (2 s)' },
   { rig: 'test-spaces-mentions-browser.mjs', tier: 'full', why: '6 s: the built spaces shell in Chromium, typing @-mentions and running a mocked clock to a reminder' },
   { rig: 'test-dash-people-browser.mjs', tier: 'full', why: 'the built dash shell in Chromium, people joining on the same-machine channel' },
+  { rig: 'test-dash-net-back-browser.mjs', tier: 'full', why: 'two contexts on the built dash shell and the real relay code, one offline until its pause is long (about 15 s, most of it waiting)' },
+  { rig: 'test-dash-net-back.ts', tier: 'fast', why: 'dash sessions and the real relay code in one node process, a lost line and the browser saying it is back (about 4 s)' },
   { rig: 'test-dash-keyproof-room.ts', tier: 'fast', why: 'two dash sessions and the real relay code in one node process (about 3 s)' },
   { rig: 'test-spaces-people-browser.mjs', tier: 'full', why: 'the built spaces shell in Chromium, people joining on the same-machine channel' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },

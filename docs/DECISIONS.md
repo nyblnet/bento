@@ -25987,6 +25987,17 @@ Guarded by `scripts/test-slides-open-places.ts` (the rules) and `scripts/test-sl
 
 Guarded by `scripts/test-dash-presence.ts`, `scripts/test-dash-keyproof-room.ts` and `scripts/test-dash-people-browser.mjs`.
 
+## 2027-01-01 — dash: connected again at once when the browser says the network is back
+
+dash has a connection of its own (`dash/src/sync/online.ts`), which the kernel's change of 2026-12-31 did not reach: after a while without a
+network it could sit out up to 30 s before its next try. It listens for the `online` event now, too.
+
+- **Only a pause that is running is cut short** (`retryTimer`). Connected, connecting, closed, offline mode on, access reset: the event does nothing. So it does not go ahead of the
+  other windows' answer either, which a browser that stores nothing waits for before its first try (was access reset?).
+- **Known:** a line that is dead but not closed yet counts as connected: it is found out by the next sign of life that is not answered (25 to 50 s), as before.
+
+Guarded by `scripts/test-dash-net-back.ts` and, on the built file, `scripts/test-dash-net-back-browser.mjs`.
+
 ## 2027-01-01 — after Reset access, a device that is let in again reads as verified at once
 
 A device was removed, access was reset, and the same device got a new copy. In slides and spaces its row went on reading "Claimed key" until the file was opened again; it reads
