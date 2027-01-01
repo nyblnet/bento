@@ -25742,3 +25742,71 @@ Guarded by `scripts/lib/dash-typed.ts` in the count, the short sequences and the
 - **Where a deleted row and a deleted column cross,** and two people each put one of them back, the value from the file is said once both are there, not before.
 
 Guarded by `scripts/test-dash-put-away.ts`, `scripts/test-dash-doors.ts`, `scripts/test-dash-alone.ts` and `scripts/test-dash-short-steps.ts` (also with `GONE=1` and `PEOPLE=3`).
+
+## 2026-12-31 · dash: a step is tried on a copy that shares nothing it can change
+
+A step of several edits is first made on a copy of the workbook (`crdt.ts` `local`). The copy had its own sheets, and shared `measures` and
+`views` with the open workbook: the trial took them out there first, and the undo had nothing to bring back. They are its own now
+(`ownLists`). These two were the only ones: every other field at the top is replaced as a whole, and of a sheet `light` copies what an
+edit changes in place. `scripts/test-dash-undo-lists.ts` tries every edit the store knows on every field at the top of a workbook, and
+fails for a new edit or a new field that it does not know.
+
+## 2026-12-31 · How a new user begins, and one top bar (slides, spaces, dash)
+
+- **The untouched example says that it is one:** “This is an example to play with.”, with Start empty and Keep it (`startline.ts` in each
+  app). Known at boot: the file's own `#bento-doc` is empty, so the app made the document. A document that cannot be read is no example. Nothing is written into it. The line goes with
+  the first change, with sharing and with a save, and an agent's `bento.loadDoc` is a change like any other.
+- **At the bottom, in the layout.** It covers nothing. At the top, everything would have moved up by its height at the first letter typed
+  or the first cell entered, and the next click would have met another row.
+- **Start empty is one command under one name:** one blank slide, one empty page with the caret in its title, one blank spreadsheet (no
+  dataset). Content only: name, theme, keys and live session stay; only the example's own name gives way to “Untitled”. It asks nothing while the example is untouched; in somebody's document
+  it asks, as Start from scratch did. One ⌘Z. It is where each app has its document commands: slides' File menu (Save ▾ there is for
+  saving only), Save ▾ in spaces and dash.
+- **Share and Save keep their words while there is room,** under every tier of the bar; at 700 px and below, always the signs. Tried last, after the tiers, so nothing gives way
+  for them. This replaces dash's rule that Save has its word at every width: at 390 px it cut the title to “Untitle”.
+- **The list under Share, in this order:** Invite to edit…, View-only copy…, Save a reading copy… (spaces, dash), Present-only file…,
+  Audience copy…, Template… (slides), a rule, Go live or Stop sharing, Reset access…, which is there only once the file has been shared.
+  The signs are slides'.
+- **Share is called Share, live or not.** That it is live is said by the sign and its colour, and the tooltip (its description for a screen reader).
+  dash had the word “Live” there.
+- **Under “Not live”, one text:** what sending the file as it is does, and that nothing leaves it until it is shared; only while nobody has shared it.
+- **On a phone the title comes before the panel's button** (slides): it is under ⋯, so that Save, ⋯ and 80 px of the title fit at 390.
+- **After Keep it the keyboard is where the work is:** on the slide, in the page's title (not on a touch screen, where its keyboard would
+  come up), in the sheet.
+- **One name each, in all three:** “Set a password…” and “Save as new deck… / space… / workbook…”, in the menu, the dialog and the command
+  search. slides had Save with password… and Duplicate as new deck…, spaces Encrypt with password… and Duplicate as new space…; the
+  search still finds them by those. dash's two are in its search now, and press the menu's own rows.
+
+Guarded by `scripts/test-start-share-browser.mjs`.
+
+## 2026-12-31 — what others had seen of my words is still known after a file was opened again
+
+A copy looks after what its person wrote (2026-12-30, `kernel/src/ownwords.ts`) by asking of each value that takes its place: had its writer
+seen mine? After a page or a table was deleted and put back, or the file was closed and opened again, it often could not say, and took them for somebody
+who had not. So a cell emptied or a row deleted on purpose came back, or its writer was told that somebody had written over it. Where everybody hears
+everything after each act, that was so in 6% and 24% of 4,000 random lives with many files opened again and pages put back; in none now.
+
+- **Whoever puts a node back says what its values stand on:** what they had there when they deleted it (`OwnWords.putBack`, `SyncEngine.sayAgain`). It goes
+  out as an edit with the same value behind the insert, as the names of a table did already, now also for remarks, titles, captions and properties, and with
+  `pr` in it. No new form. Only if the value says what it said then; else nothing is claimed.
+- **The note in the file has two stamps more for each value** (`collab.own.marks`): what its last writer says they stand on, and my newest one behind that. A note without
+  them is read as before, and an earlier build ignores them.
+- **Somebody else has the same: that counts only where it cannot be from before** (`Mine.alike`). A word that had not stood there: yes. One that had, or something I took out:
+  only if they had seen what I wrote over. "a", then Cem's "open", then "a" again by me: whoever never heard of "open" has the first "a", and mine was gone without a word.
+- **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
+  mine, and may have taken in what a third person wrote.
+- **What the engine keeps of a deleted page is in no document,** so nothing is put back there; it is looked at when the page is back. Words and letters went into it, no edit said so, and two copies stayed different
+  under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that the document has said by an edit?
+- **A mark is this person's own whatever name it was made under.** The file keeps the names of 60 windows and marks for a year.
+- **In the note of a table each stamp stands once.** Where a table has more than there is room for, its words come first, then what was cleared, the newest of each; it was all or nothing.
+- **Tried and taken out:** "whoever has a value has all that stands in it, and lacks on purpose what does not" (a row somebody never heard of came back for good), and
+  "whoever had seen it once has seen it later as well" (a word lost in one of 400 lives).
+- **Tried and taken out as well:** where a copy cannot say whether somebody has a text from before or from its person, it says the value once more on what stands. At once or three seconds later: it can cross with what
+  another puts in again, and then a word goes without a notice. So, **known:** "Open", then "Done" by Ann, then "Open" again by Cem, while Bob was away and wrote more often in another cell: if somebody then types
+  "Done" once more in that cell with everybody there, Cem's copy can put "Open" back, or Cem is told for nothing. The next write stands.
+- **Known, as before:** the same few values going back and forth between people who are away (one of 150 lives); and an undo that reaches past a page that was put back in between can
+  double letters in a line, or take somebody else's out (about one of 700 lives in which pages are put back all the time and everybody greets everybody after each act).
+
+Guarded by `scripts/test-ownwords.ts` (the lives in which everybody hears everything: nobody undoes what was just done, nobody is told, nothing is
+missing; lives with pages deleted and put back, and with more than 60 windows; in the others, what was taken out and is there again is counted), `scripts/test-ownwords-file.ts` (who had seen what, step by step) and
+`scripts/test-spaces-typed-stands-browser.mjs`.

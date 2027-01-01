@@ -150,6 +150,7 @@ export function installTopbar(host: TopbarHost): Topbar {
   const fit = (): void => {
     if (!bar.isConnected) return
     if (window.innerWidth <= PHONE_W) {
+      bar.classList.remove('dx-bar-words')
       bar.classList.add(...TIERS)
       applyPhone(true)
       mo?.takeRecords()
@@ -166,7 +167,7 @@ export function installTopbar(host: TopbarHost): Topbar {
     // anything overflows: step down while it is squeezed badly, too.
     const title = bar.querySelector<HTMLElement>('.dx-title')
     const cramped = () => overflow() || (!!title && title.getBoundingClientRect().width < 120)
-    bar.classList.remove(...TIERS)
+    bar.classList.remove(...TIERS, 'dx-bar-words')
     applyPhone(false)
     if (cramped()) bar.classList.add('dx-bar-compact')
     if (cramped()) bar.classList.add('dx-bar-tight')
@@ -174,6 +175,11 @@ export function installTopbar(host: TopbarHost): Topbar {
       bar.classList.add('dx-bar-fold')
       applyPhone(true)
     }
+    // Share and Save keep their WORDS for as long as there is room for them and
+    // the title: they are the two that a new user looks for by name. Tried last,
+    // so nothing else gives way for them.
+    bar.classList.add('dx-bar-words')
+    if (cramped()) bar.classList.remove('dx-bar-words')
     // the class flips and reparenting queued records of their own; drop them,
     // or the observer re-runs this forever
     mo?.takeRecords()

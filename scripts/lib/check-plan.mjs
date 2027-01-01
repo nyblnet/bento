@@ -424,6 +424,7 @@ export const ARTIFACTS = [
   { rig: 'test-sharing-tabs-browser.mjs', builds: LIVE_APPS, why: 'the same table; read as opening no shell, it was left out of every app\'s release check' },
   { rig: 'test-reset-stays-off-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps that have “Reset access”' },
   { rig: 'test-recovery-notice-browser.mjs', builds: () => ['slides', 'spaces', 'type', 'draw', 'talk', 'form', 'dash'], why: 'its apps come from a table, by a path the scan cannot read' },
+  { rig: 'test-start-share-browser.mjs', builds: () => ['slides', 'spaces', 'dash'], why: 'its apps come from a table, by a path the scan cannot read' },
   { rig: 'test-share-opt-in-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps with a Share panel in its table' },
   { rig: 'test-same-as-alone-browser.mjs', builds: (s) => [/--app[= ](\w+)/.exec(s.run)?.[1] ?? 'spaces'], why: 'drives the one app its --app names, by a path the scan cannot read' },
   { rig: 'test-site.mjs', builds: () => [], why: 'build-site.mjs can measure a built shell, but the rig hands it stand-ins; reads no shell' },

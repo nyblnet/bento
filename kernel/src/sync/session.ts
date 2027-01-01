@@ -1039,8 +1039,9 @@ export class SyncSession {
   /** Look after what this person writes from here on, and what `note` says they wrote before. */
   private lookAfter(note?: { marks?: unknown; letters?: unknown; by?: unknown }) {
     const here = note && thisBrowser(this.store.doc.docId), other = !!note && (!here || note.by !== here)
+    const there = (n: string, parked?: boolean): boolean => !!parked || !(n in this.state.limbo)
     this.own = this.host.words && new OwnWords(this.host.words, {
-      item: (n) => this.state.nodeAt(this.store.doc as never, n),
+      item: (n, parked) => (there(n, parked) ? this.state.nodeAt(this.store.doc as never, n) : undefined),
       held: (n, k) => this.state.heldAt(n, k),
       names: () => this.ownLetters?.all() ?? [],
       said: (n, k) => { const r = this.state.regs[`${n} ${k}`], h = this.state.heldAt(n, k); 
@@ -1049,7 +1050,7 @@ export class SyncSession {
     })
     this.ownLetters = this.host.words && new OwnLetters({
       toks: (id) => this.state.txt[id]?.toks,
-      text: (id) => this.state.textAt(this.store.doc as never, id)?.html,
+      text: (id, parked) => (there(id, parked) ? this.state.textAt(this.store.doc as never, id)?.html : undefined),
       born: (id) => ({ line: String(this.state.births[id]), letters: String(this.state.txt[id]?.sd ?? '') }),
       put: (id, html) => this.state.putText(this.store.doc as never, id, html),
       rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
@@ -1388,7 +1389,7 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v, back) => this.own?.nameParts(n, k, was, v, back), going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, lost: this.lost, names: (n, k, was, v) => this.own?.nameParts(n, k, was, v), back: (n, item) => this.own?.putBack(n, item) ?? [], going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()
@@ -1419,6 +1420,13 @@ export class SyncSession {
     this.logChanges++
     this.broadcast({ t: 'ops', a: this.actor, ops })
     if (this.showCfg) this.projectToAudience(ops)
+    // (and what was kept for it meanwhile may lack words of mine)
+    if (reborn.length) this.lookAgain()
+  }
+  private lookAgain(): void {
+    const was = this.logChanges, view = this.host.captureView?.()
+    this.applying = true
+    try { this.putBack(); if (this.logChanges !== was) this.afterRemoteChange(false, view) } finally { this.applying = false }
   }
 
   private restoreReborn(ids: string[]) {

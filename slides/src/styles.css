@@ -2861,6 +2861,8 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
 .ed-title { flex: 0 1 220px; min-width: 48px; }
 .ed-topbar.ed-bar-compact .ed-btn > span { display: none; } /* icons + tooltips take over */
 .ed-topbar.ed-bar-compact .ed-btn.ed-btn-update > span { display: inline; } /* version chip is signal */
+/* …but Share and Save keep their words while there is room (fitTopbar) */
+.ed-topbar.ed-bar-words .ed-btn-share > span, .ed-topbar.ed-bar-words .ed-split > .ed-btn > span { display: inline; }
 /* the Save caret's ▾ is its only content, not a label — hiding it left an
    empty 16px button */
 .ed-topbar.ed-bar-compact .ed-btn > span.ed-caret { display: inline; }
@@ -4400,6 +4402,11 @@ body.ed-morph-previewing .ed-morph-ghost { visibility: hidden !important; }
    share it let undo/redo slide UNDER the right group (390px, measured). Past
    the fold's floor the bar scrolls instead (CLAUDE.md, the topbar note). */
 .ed-topbar.ed-bar-fold .ed-zone-doc { min-width: max-content; }
+/* …and of that content the title is what gives way: a field's own width (some
+   230px) counted in full, and on a 390px phone Save and ⋯ began off the screen */
+.ed-topbar.ed-bar-fold .ed-title { width: 80px; min-width: 80px; }
+/* what the fold has emptied takes no gap either */
+.ed-topbar.ed-bar-fold :is(.ed-insert, .ed-app, .ed-avatars):empty { display: none; }
 
 /* The command menus — Save ▾, File, Help — share one row and one width rule:
    as wide as their longest row (German and Portuguese run longest), never
@@ -4533,3 +4540,20 @@ body.ed-row-resizing .ed-notespane-text, body.ed-row-resizing .ed-notespane { tr
    a warning tint when even the smallest size leaves text past the box */
 .ed-props .ed-autofit-status { margin: 2px 0 6px; padding: 6px 10px; }
 .ed-props .ed-autofit-over { color: #B4532A; background: rgba(214, 120, 60, 0.12); }
+
+/* "This is an example to play with." (startline.ts): the last row of the
+   window's own column, so it covers nothing and nothing moves when it goes */
+.ed-startline {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px;
+  padding: 4px 12px max(4px, env(safe-area-inset-bottom), var(--tray-safe-bottom, 0px));
+  border-top: 1px solid var(--line); background: var(--chrome); color: var(--ink); font-size: 13px;
+}
+.ed-startline > span { margin-inline-end: 4px; }
+.ed-startline > .ed-btn { border: 1px solid var(--line); background: var(--field); }
+/* a phone: one row, the words beside the buttons on two lines if they must */
+@media (max-width: 700px) {
+  .ed-startline { flex-wrap: nowrap; }
+  .ed-startline > span { flex: 0 1 auto; min-width: 0; text-wrap: balance; }
+  .ed-startline > .ed-btn { min-height: 44px; flex: none; }
+}
+@media print { .ed-startline { display: none; } }

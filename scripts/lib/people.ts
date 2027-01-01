@@ -7,12 +7,14 @@ import { memory } from '../../kernel/src/gridwords.ts'
 const g = globalThis as Record<string, any>
 /** what the app draws by lot, by a seed as well: the names of the copies decide which of two values stands */
 let lot = 1
-export const lots = (seed: number): void => { timers = []; later.length = 0; lot = (seed * 48271 + 7) & 0x7fffffff }
+export const lots = (seed: number): void => { timers = []; beats = []; later.length = 0; lot = (seed * 48271 + 7) & 0x7fffffff }
 Math.random = () => { lot = (Math.imul(lot, 1103515245) + 12345) & 0x7fffffff; return (lot >>> 4) / 2 ** 27 }
 crypto.getRandomValues = ((a: Uint8Array) => { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); return a }) as typeof crypto.getRandomValues
 crypto.randomUUID = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)) as ReturnType<typeof crypto.randomUUID>
 /** time in here passes when `pass` says so, and what waits for a time runs then */
 let clock = Date.now(), timers: Array<{ at: number; f: () => void; id: number; who: Map<string, string[]> }> = [], ids = 0
+/** …and what an app does every few seconds, where it is asked for (`App.beats`, `Net.live`) */
+let beats: Array<{ ms: number; at: number; f: () => void; id: number; who: Map<string, string[]> }> = []
 Date.now = () => clock
 g.setTimeout = (f: () => void, ms = 0) => { timers.push({ at: clock + ms, f, id: ++ids, who: memory.stood }); return ids }
 g.clearTimeout = (id: number) => { timers = timers.filter((t) => t.id !== id) }
@@ -23,7 +25,7 @@ export function pass(ms: number): void {
     timers = timers.filter((x) => x !== t); clock = Math.max(clock, t.at); memory.stood = t.who; t.f(); soon()
   }
 }
-g.window ??= { setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: () => 0, clearInterval() {}, addEventListener() {} }
+g.window ??= { setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: (f: () => void, ms: number) => { if (app.beats) beats.push({ ms, at: clock + ms, f, id: ++ids, who: memory.stood }); return ids }, clearInterval: (id: number) => { beats = beats.filter((b) => b.id !== id) }, addEventListener() {} }
 g.document ??= { hidden: false, addEventListener() {} }
 g.BroadcastChannel = class { onmessage = null; postMessage() {} close() {} addEventListener() {} }
 /** what the app leaves for a moment later: done after each frame and each act */
@@ -47,6 +49,8 @@ export interface App {
   typed(key: string): boolean
   /** the texts that merge letter by letter, by id */
   lines(doc: any): Array<[id: string, text: string]>
+  /** time goes on between the acts, and who is there gives a sign every few seconds: it matters who was there when */
+  beats?: boolean
   /** what is being typed is an edit now */
   endRun(store: any): void
   /** the same of an earlier release, for whoever has that (`Person.old`) */
@@ -73,8 +77,10 @@ const TENS = ['7', '8', '9'], MORE = TENS.flatMap((a) => ['17', ...TENS].map((b)
 const plain = new Set(PLAIN)
 /** those words in a text: whole ones */
 export const find = (text: string): string[] => (text.match(/⟨\d+⟩|Not decided(?![A-Za-zÄÖÜäöüß0-9])|[A-Za-zÄÖÜäöüß0-9]+/g) ?? []).filter((w) => w[0] === '⟨' || plain.has(w)).concat(signs.size ? [...text].filter((c) => signs.has(c)) : [])
+/** …and in what a person is told, or in what stands there: it may be a value as it is stored */
+export const read = (mine: unknown): string[] => find(app.told?.({ mine: mine ?? '' }) ?? String(mine ?? ''))
 /** …and in letters somebody is shown: of "⟨11⟩⟨1⟩" beside a "⟨1⟩" they may be "11⟩⟨1", whose signs are whose nobody can say */
-const seen = (text: string): string[] => [...new Set([...find(text), ...(text.match(/\d+/g) ?? []).map((n) => `⟨${n}⟩`)])]
+export const seen = (text: string): string[] => [...new Set([...find(text), ...(text.match(/\d+/g) ?? []).map((n) => `⟨${n}⟩`)])]
 /** a life's words, in an order of its own; `alone`: those between signs. `of`: one that `of` is a part of, or that is a part of `of`,
  *  if one is left: what is there when somebody types a letter more, or takes one away */
 export function words(alone: boolean, rnd: (n: number) => number): (of?: string, longer?: boolean) => string {
@@ -102,10 +108,12 @@ export class Person {
   old = false
   store: any; session: any; name: string; net: Net; away = false; told: any[] = []; gone = new Set<string>(); send: ((f: any) => void) | null = null
   constructor(net: Net, name: string, file: any, old = false) { this.net = net; this.name = name; this.old = old && !!app.old; this.open(file) }
-  private stood = new Map<string, string[]>()
+  stood = new Map<string, string[]>()
   /** what their browser keeps */
   kept = new Map<string, string>()
   /** what the app does now it does on this person's page: what a page remembers is theirs */
+  /** is that place there? */
+  has(node: string): boolean { return this.nodes().has(node.split('\u001f').pop()!) }
   me(): this { memory.stood = this.stood; if (g.ownStores) held = this.kept; return this }
   open(file: any): void {
     this.stood = new Map(); this.me()
@@ -116,7 +124,17 @@ export class Person {
     this.session.onLettersLost = (l: any[]) => { for (const m of l) this.told.push({ mine: seen(app.wordsOf(m.letters).join(' ')).filter((w) => !find(this.nodes().get(m.node.split('\u001f')[1]) ?? '').includes(w)).join(' ') }) }
     this.session.addTransport((_: string, on: (f: any) => void) => { this.send = on; return { kind: 'line', send: (f: any) => this.net.post(this, f), close() {} } })
     app.hook?.(this)
+    if (!this.old) this.honest()
   }
+  /** What this page has is what it has sent or been sent: nothing is in the document that no edit says, and nothing of what the engine keeps
+   *  for a page that is deleted was written in by the page itself. */
+  private honest(): void {
+    const s = this.session, mend = s.putBack?.bind(s), kept = (): string => JSON.stringify(s.state.limbo)
+    if (mend) s.putBack = () => { const was = kept(); const out = mend(); if (kept() !== was) this.unsent.push('its own mending wrote in what is kept of a deleted page'); return out }
+  }
+  unsent: string[] = []
+  /** (asked where nothing typed is still waiting to be sent) */
+  check(when: string): void { const says = (j: string): string => { const { collab: _c, modified: _m, ...rest } = JSON.parse(j); return JSON.stringify(rest) }; if (says(this.session.shadow) !== says(JSON.stringify(this.store.doc))) this.unsent.push(`the document has something no edit says, ${when}`) }
   nodes(): Map<string, string> { return app.nodes(this.doc) }
   /** as saved now */
   file(): any { this.me(); app.endRun(this.store); const d = this.store.doc; this.session.stampInto(d); return C(d) }
@@ -137,29 +155,44 @@ export class Net {
   post(from: Person, f: any): void {
     if (from.away || !this.people.includes(from)) return
     if (f.t === 'ops') for (const o of f.ops) this.sent.add(`${o.a} ${o.s}`)
-    for (const p of this.people) if (p !== from && !p.away) { const k = `${this.relay ? '' : this.people.indexOf(from)}>${this.people.indexOf(p)}`; if (!this.q.has(k)) this.q.set(k, []); this.q.get(k)!.push(C(f)) }
+    for (const p of this.people) if (p !== from && !p.away) { const k = `${this.relay ? '' : this.people.indexOf(from)}>${this.people.indexOf(p)}`; if (!this.q.has(k)) this.q.set(k, []); const x = C(f); this.sentAt.set(x, clock); this.q.get(k)!.push(x) }
+  }
+  private sentAt = new WeakMap<object, number>()
+  /** So much time goes by. Who is there gives signs of life, and hears what was sent `lag` ms before. */
+  live(ms: number, pick: (n: number) => number = () => 0, lag = 1500): void {
+    if (!app.beats) { pass(ms); return }
+    for (let t = 0; t < ms; t += 1000) {
+      pass(1000)
+      for (const b of beats.filter((x) => x.at <= clock)) { b.at = clock + b.ms; const p = this.people.find((x) => x.stood === b.who); if (p && !p.away) { p.me(); b.f(); soon() } }
+      while (this.step(pick, lag));
+    }
   }
   get waiting(): boolean { return [...this.q.values()].some((v) => v.length) }
   drop(p: Person): void { const i = this.people.indexOf(p); for (const k of [...this.q.keys()]) if (k.startsWith(`${i}>`) || k.endsWith(`>${i}`)) this.q.delete(k) }
   leave(p: Person): void { p.away = true; this.drop(p) }
-  back(p: Person): void { p.away = false; pass(60_000); for (const x of this.people) if (!x.away) x.me().session.hello() }
-  /** One frame arrives, of a line chosen by `pick`. */
-  step(pick: (n: number) => number): boolean {
-    const l = [...this.q].filter(([, v]) => v.length)
+  back(p: Person): void { if (app.beats) this.live(20_000); p.away = false; if (!app.beats) pass(60_000); for (const x of this.people) if (!x.away) x.me().session.hello() }
+  /** One frame arrives, of a line chosen by `pick`. `lag`: only one that was sent so long ago. */
+  step(pick: (n: number) => number, lag = -1): boolean {
+    const l = [...this.q].filter(([, v]) => v.length && (lag < 0 || clock - (this.sentAt.get(v[0]) ?? 0) >= lag))
     if (!l.length) return false
     const [k, v] = l[pick(l.length)], p = this.people[Number(k.split('>')[1])], f = v.shift()
     const nodes = p.nodes()
-    p.me().send?.(f); soon(); pass(5)
+    p.me().send?.(f); soon(); if (!p.old && (f.t === 'ops' || f.t === 'snap')) p.check(`after ${f.t}`); pass(5)
     // a line or a page that goes is told of by the page itself, with the words in it (test-spaces-lost-words-browser.mjs)
     const left = p.nodes()
     for (const [id, says] of nodes) if (!left.has(id)) for (const w of find(says)) p.gone.add(w)
     return true
   }
+  /** All that was sent arrives, and what follows from it. */
+  hear(pick: (n: number) => number): void {
+    for (const p of this.people) { app.endRun(p.me().store); p.session.flush(); soon(); }
+    do { while (this.step(pick)); if (app.beats) this.live(12_000, pick, 0); else pass(7000) } while (this.waiting) // (letters go in again after a turn of 1.5 s for each window)
+  }
   /** Everybody is there and hears everything. How many frames that took; -1: it does not end. */
   settle(pick: (n: number) => number, most = 6000): number {
     let n = 0
     for (let r = 0; r < 3; r++) {
-      pass(60_000)
+      if (app.beats) this.live(20_000, pick); else pass(60_000)
       for (const p of this.people) if (!p.away) { app.endRun(p.me().store); p.session.flush(); soon(); p.session.hello() }
       do { while (this.step(pick)) if (++n > most) return -1; pass(3000) } while (this.waiting)
     }
@@ -183,6 +216,20 @@ const homeOf = (doc: any, w: string): string => { for (const [id, says] of app.n
  * The rule, told without a word of the app's: what somebody wrote is there in the end, once. Or it was taken out by somebody
  * who had it before them. Or its writer was told. Anything else is a loss.
  */
+/** A file as it was saved before its note said what others had seen of it (kernel/src/ownwords.ts). */
+export const earlier = (f: any): any => {
+  for (const m of f.collab?.own?.marks ?? []) {
+    m.length = 5
+    if (m[1] === 'rows') {
+      const [cells, rows, cols, out, all = []] = m[4], long = (l: any[], ...at: number[]): void => { for (const i of at) if (typeof l[i] === 'number') l[i] = all[l[i] - 1] ?? 0 }
+      for (const c of cells) { long(c, 5, 9, 10); c.splice(11); if (c.length > 6) { while (c.length < 9) c.push(0); if (!c[9]) c[9] = c[5]; if (!c[10]) c.length = 10 } }
+      for (const l of [...rows, ...cols]) long(l, 1)
+      for (const l of out) long(l, 2)
+      m[4].length = 4
+    } else for (const s of m[4]) { s.splice(10); if (s.length > 5) { while (s.length < 8) s.push(0); if (!s[8]) s[8] = s[4]; if (!s[9]) s.length = 9 } }
+  }
+  return f
+}
 export class Record {
   private by = new Map<string, string>()
   private out = new Map<string, Set<string>>()
@@ -225,22 +272,23 @@ export class Record {
       if (!this.out.has(w)) this.out.set(w, new Set()); this.out.get(w)!.add(p.name); this.ever.add(`${w} ${p.name}`)
     }
   }
-  /** `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
-  end(people: Person[]): { lost: string[]; again: string[]; split: string[]; twice: string[]; told: number; idle: number; with: number } {
+  /** `idle`: told of one that is there; `needless`: of one that somebody took out who had it before them. `back`: taken out so, and there. `with`: gone together with its line, which somebody deleted; the page says so (test-spaces-lost-words-browser.mjs) */
+  end(people: Person[]): { lost: string[]; again: string[]; split: string[]; twice: string[]; told: number; idle: number; needless: number; back: number; with: number } {
     const doc = wordsIn(people[0].doc), said = new Map<string, Set<string>>()
-    for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => find(app.told?.(l) ?? String(l.mine)))]))
+    for (const p of people) said.set(p.name, new Set([...(said.get(p.name) ?? []), ...p.told.flatMap((l) => read(l.mine))]))
     // whoever wrote on in it, with the word before them, is told of the whole
     const told2 = new Set([...said.values()].flatMap((x) => [...x]))
     // `again`: taken out by somebody who had it before them, put back by their undo, and gone after all (docs/DECISIONS.md, known)
     const lost: string[] = [], again: string[] = [], split: string[] = [], twice: string[] = [], was = new Set([...this.ever].map((x) => x.slice(0, x.lastIndexOf(' '))))
-    let told = 0, idle = 0, gone = 0
+    let told = 0, idle = 0, needless = 0, back = 0, gone = 0
     const there = app.nodes(people[0].doc)
     for (const [w, by] of this.by) {
       const n = doc.get(w) ?? 0
+      if (n && this.out.has(w)) back++
       if (n > 1 && !this.joined.has(w)) twice.push(w)
-      if (said.get(by)!.has(w)) { told++; if (n) idle++ }
+      if (said.get(by)!.has(w)) { told++; if (n) idle++; else if (this.takenOut(w, by)) needless++ }
       if (!n && !this.out.has(w) && !told2.has(w) && !(app.pageTells && people.some((p) => p.gone.has(w)))) { const h = this.home.get(w)!; if (app.pageTells && h && !there.has(h)) gone++; else (this.split(w, people[0].doc) ? split : was.has(w) ? again : lost).push(`${w} of ${by}`) }
     }
-    return { lost, again, split, twice, told, idle, with: gone }
+    return { lost, again, split, twice, told, idle, needless, back, with: gone }
   }
 }

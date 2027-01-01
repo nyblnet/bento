@@ -80,6 +80,7 @@ import { askExport, importStrip, showImport, type Listed } from './excellist.ts'
 import { openPageSetup } from './pagesetupui.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
+import { isEncryptionActive } from '../../kernel/src/save.ts'
 import { installSaveMenu, adoptOpenedDoc, saveFresh, toast, writeExport } from './saveui.ts'
 import { installNameBox } from './namebox.ts'
 import { copyLanding, fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
@@ -96,7 +97,7 @@ import {
 // because a rig can import it with no DOM — main.ts boots on evaluation, so it
 // can never be imported at all. See the block above `ACTIONS` for the rest.
 import {
-  ACTIONS, ACTION_IDS, actionReason, mintSheetId, mintSheetName, blankSheet, type ActionId,
+  ACTIONS, ACTION_IDS, actionReason, mintSheetId, mintSheetName, blankSpreadsheet, type ActionId,
   type SheetViews,
 } from './tabs.ts'
 // The bridge between the two kinds of sheet — pure, and tested with no DOM in
@@ -116,6 +117,7 @@ import { installMenuKeys } from './menukeys.ts'
 import { installGrowth } from './growthui.ts'
 import { runAt } from './outline.ts'
 import { starterDoc } from './starter.ts'
+import { startLine } from './startline.ts'
 import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { validateDoc } from './validate.ts'
 import { mountHelp } from './help.ts'
@@ -281,7 +283,7 @@ if (envelope) {
   // A TEMPLATE is a tyre-kicker's document, not an owner's: it mints a fresh
   // docId on open, so it is not a file anybody has saved yet.
   if (res.ok) boot(res.doc, res.repairs, res.frozen, !res.doc.template, embedded ?? undefined)
-  else if (res.err === 'empty') boot(starterDoc(), [], undefined)   // starter: never checks
+  else if (res.err === 'empty') boot(starterDoc(), [], undefined, false, undefined, true)   // starter: never checks
   else refuse(res)
 }
 
@@ -432,7 +434,7 @@ function tabTitle(title: string): string {
   return isBodySealed() ? appConfig().appName : `${title} — ${appConfig().appName}`
 }
 
-function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'version' | 'shared', saved = false, json?: string): void {
+function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'version' | 'shared', saved = false, json?: string, example = false): void {
   document.title = tabTitle(doc.title)
   dismissSplash()
 
@@ -543,7 +545,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     // (maintainer ruling D1). It keeps its word at every width — it is the
     // control the user names when it is missing.
     // The unsaved dot badges its corner rather than floating loose in the bar.
-    `<button class="dx-btn dx-btn-save" data-act="save" title="${esc(t('Save this workbook (⌘S)'))}">` +
+    `<button class="dx-btn dx-btn-save" data-act="save" title="${esc(canWriteInPlace() ? t('Save — rewrite this file in place (⌘S)') : t('Save — download an updated copy (⌘S). This browser can’t rewrite the open file.'))}">` +
     `${ICON.save}<span class="dx-save-lab">${esc(t('Save'))}</span><span class="dx-dirty" hidden></span>` +
     // The write-back tag. INSIDE the button because `.dx-btn-save` is the
     // positioned box, and the tag must be absolutely positioned: appearing
@@ -2007,8 +2009,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // What every write that reached the open file owes the screen. `clean` is
   // called only when the bytes written are the revision on screen — see
   // saving.ts; clearing on resolve is the race this replaced.
+  let exampleGone = (): void => {}
   const ack: Acknowledge = {
-    adopt: (d) => writeBack.adopt(d),
+    adopt: (d) => { exampleGone(); writeBack.adopt(d) },
     clean: () => {
       dirty = false; dirtyEl.hidden = true; dirtyEl.title = ''
       // Saved and closed before the timer, the backup was of the work BEFORE this
@@ -2400,8 +2403,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
 
   // --- actions
   app.querySelector('[data-act="save"]')!.addEventListener('click', () => { void doSave() })
-  // "Start from scratch…" — slides' item with dash's nouns: every sheet goes
-  // and ONE blank sheet takes their place. CONTENT ONLY: the docId, the title,
+  // "Start empty" — slides' item with dash's nouns: every sheet goes and ONE
+  // blank SPREADSHEET takes their place, as ＋ makes one: nobody who begins with
+  // nothing expects a dataset. CONTENT ONLY: the docId, the title,
   // the theme and the live session stay ("Save as new workbook…" is the action
   // that changes identity). One commit, so ⌘Z brings the whole workbook back.
   //
@@ -2411,19 +2415,31 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // existing sheet is doomed and the new one does not exist yet. Replacing the
   // showing sheet IN PLACE means the grid never points at nothing, on the way
   // in or on the ⌘Z back out.
-  const startFromScratch = (): void => {
+  const startEmpty = (): void => {
     if (store.readOnly) return
-    const doc = store.doc
-    if (!window.confirm(t('Replace all {n} sheets with one blank sheet? ⌘Z undoes this.', { n: String(doc.sheets.length) }))) return
+    // what is being typed is somebody's: entered, or (it cannot be) a reason to ask
+    const open = typing(), doc = store.doc
+    // no question while it is still our own example: nobody's work is in it
+    if ((!example || open) && !window.confirm(t('Replace all {n} sheets with one blank sheet? ⌘Z undoes this.', { n: String(doc.sheets.length) }))) return
     const cur = grid.showingId()
     const keepId = doc.sheets.some((s) => s.id === cur) ? cur : mintSheetId(doc)
-    const patches: Patch[] = [{ op: 'setSheet', id: keepId, sheet: blankSheet(keepId, t('Sheet'), new Date().toISOString()) }]
+    const patches: Patch[] = [{ op: 'setSheet', id: keepId, sheet: blankSpreadsheet(keepId, t('Sheet{n}', { n: '1' })) }]
     for (const s of doc.sheets) if (s.id !== keepId) patches.push({ op: 'setSheet', id: s.id, sheet: undefined })
     for (const name of Object.keys(doc.measures ?? {})) patches.push({ op: 'setMeasure', name, measure: undefined })
     const drop = ['story', 'chart', 'names', 'views'].filter((k) => k in doc)
     if (drop.length) patches.push({ op: 'setDocProps', props: {}, drop })
     store.commit(patches)
     grid.setSheet(keepId)
+    grid.revealCell(0, 0, { focus: true })
+  }
+  // The line under the untouched example (startline.ts). Changed, shared or
+  // saved, it is somebody's workbook.
+  if (example) {
+    const line = startLine(startEmpty, () => { line.remove(); grid.focusGrid() })
+    exampleGone = () => { example = false; line.remove() }
+    app.append(line)
+    store.on('doc', exampleGone)
+    store.on('unsaved', exampleGone)
   }
   const saveMenu = installSaveMenu({
     button: app.querySelector<HTMLElement>('[data-act="save"]')!,
@@ -2431,7 +2447,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     save: doSave,
     ack,
     about: aboutHooks,
-    startFromScratch: () => startFromScratch(),
+    startEmpty: () => startEmpty(),
   })
   // THE BAR'S FIT, its phone fold and the 🌐 menu (topbar.ts). Installed LAST,
   // once Share, Save's split and ? are all in the bar: the fold captures the
@@ -2481,7 +2497,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     hooks: {
       settings: () => openSettings(aboutHooks),
       versionHistory: () => openVersionHistory(aboutHooks),
-      startFromScratch: () => startFromScratch(),
+      startEmpty: () => startEmpty(),
+      saveNew: () => saveMenu.press('save-new'),
+      setPassword: () => saveMenu.press('set-password'),
       newDataset: () => palNewSheet('table'),
       newSpreadsheet: () => palNewSheet('canvas'),
       // the panel's "Freeze to here" toggle, and the filter menu's unfreeze
@@ -2502,6 +2520,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       freeze: () => (palCol() ? '' : t('This action needs a dataset sheet, and the sheet on screen is not one.')),
       unfreeze: () => { const c = palCol(); return c && readFrozen(c.sheet).cols > 0 ? '' : t('No columns are frozen.') },
       goLive: () => share.goLiveRefusal(),
+      // (a file that has one offers Remove password… in Save ▾ instead)
+      setPassword: () => (isEncryptionActive() ? null : ''),
     },
   })
   // Insert ▸ Checkbox (checkcell.ts): pressed twice, it takes them away again.
