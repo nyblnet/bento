@@ -945,6 +945,21 @@ H('session: the name the others see (myName)')
     await X.useIdentity(a.agent); m = mark(); await drive(X, 1)
     ok(names(X, m).every((n) => n === G), `name: ${what}: Guest`)
   }
+  // the address never goes without its proof, whatever changes between the two
+  const bare = (X2: Session, k: number) => [...beats(X2, k), ...sent(X2, k, 'hello')].filter((f) => JSON.stringify(f.p).includes('@') && !f.ik).length
+  const Q = await start2('A'); Q.ag.st.who = 'C'; Q.ag.st.signer = 'C'; await drive(Q.X, 1, windowStep)
+  const qd = (Q.X as unknown as { store: { doc: { collab: { room: string } } } }).store.doc, q0 = mark()
+  ok(Q.X.ownIdentity()?.beats === 'proven', 'name control: confirmed again, proven')
+  qd.collab = { ...qd.collab, room: qd.collab.room.replace(/[^/]+$/, 'rig-other-room') } // a copy: the rig's documents share the block
+  ok(Q.X.ownIdentity()?.beats !== 'proven', 'name: another room: the proof for the one before counts for nothing')
+  await drive(Q.X, 3)
+  ok(bare(Q.X, q0) === 0 && beats(Q.X, q0).at(-1)?.ik !== undefined && Q.X.ownIdentity()?.beats === 'proven', `name: in the new room it signs at once, also right after "Confirm it's you" (${names(Q.X, q0).join(', ')})`)
+  const W1 = await freshSender(), wa = mkAgent('A'), wb = mkAgent('B'), wg = gate(); wb.st.signer = null
+  await W1.useIdentity(wa.agent); await drive(W1, 1); wa.st.signGate = wg.p; const w0 = mark(), ws = wa.st.sign
+  NOW += windowStep; W1.setEditing('w'); ok(await until(() => wa.st.sign > ws), 'name control: a signature is out'); const wu = W1.useIdentity(wb.agent); await wu; wg.open(); await idle([W1]); await drive(W1, 2)
+  ok(bare(W1, w0) === 0 && !JSON.stringify(beats(W1, w0)).includes('bob@'), `name: another identity while a signature was out, and its host refuses: no address without a proof (${names(W1, w0).join(', ')})`)
+  const N1 = await start2('A'), nd = (N1.X as unknown as { store: { doc: { collab?: unknown } } }).store.doc; delete nd.collab; const n9 = mark(); await drive(N1.X, 2)
+  ok(bare(N1.X, n9) === 0, `name: no room, so no proof: no address (${names(N1.X, n9).join(', ')})`)
   // nothing of it in the document, nor in what a file keeps of the session
   const D = await start2('A'); D.X.hello(); await idle([D.X])
   const st = (D.X as unknown as { store: { doc: unknown } }).store.doc

@@ -25868,9 +25868,10 @@ missing; lives with pages deleted and put back, and with more than 60 windows; i
 
 - **In a live session, who typed no name is shown by their bento/id address** (`SyncSession.myName`), only while they use their bento/id in
   this document and the host signs for them; else "Guest". bento/home's question says that everybody in the session will see the address.
-  The typed name wins. A beat decides after the host has answered, so none that carries no proof for want of a signature carries the address.
+  The typed name wins. The address goes out only on a beat that carries the proof of it.
 - **The address is shown, never kept as a name.** It is not stored as "your name", not written into the document, and not offered where a
-  person is picked for the document: presence marks it (`unnamed`), and such lists leave it out. It gets into a document when its owner types
+  person is picked for the document: presence marks it (`unnamed`), and slides' list of assignees leaves it out. An app that starts to use
+  an identity does the same in its own lists (spaces' @-list, dash's comments). It gets into a document when its owner types
   it. A first comment still asks for the name. An older version ignores the mark and would offer the address in such a list.
 - **Where a document can store nothing** (bento/home's frame), a typed name is kept in memory for that open (`kernel/src/author.ts`).
 - **What a session carries of this person's own identity is asked of the session** (`ownIdentity`), which asks nobody.

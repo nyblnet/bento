@@ -19,7 +19,7 @@ const KEY = 'bento-author'
 let held = ''
 
 /** The typed name, or '' where there is none. */
-export const typedName = (): string => lsGet(KEY) || held
+export const typedName = (): string => held || lsGet(KEY) || ''
 
 /** Keep what was typed ('' forgets it). */
 export function setTypedName(name: string): void {

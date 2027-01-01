@@ -1720,7 +1720,7 @@ export class SyncSession {
     }
     const where = this.host.presence()
     return {
-      ...this.nameFields(),
+      ...this.nameFields(false), // sendPresence puts the address in, beside its proof
       color: actorColor(this.actor),
       // `slide` is the WIRE name and is frozen — deployed clients and the
       // relay both read it. It means "where this person is", which for a word
@@ -1741,7 +1741,7 @@ export class SyncSession {
    */
   addressAsName(): string | null {
     const me = this.idSelf
-    return me && !(this.idIk === null && this.idRetryAt) ? me.address : null
+    return me && !(this.idIk === null && this.idRetryAt) && me.address || null
   }
 
   /** The name the others see: the typed one, else the address (addressAsName), else 'Guest'. */
@@ -1749,8 +1749,10 @@ export class SyncSession {
     return typedName() || this.addressAsName() || 'Guest'
   }
 
-  private nameFields(): { name: string; unnamed?: true } {
-    return { name: this.myName(), ...(!typedName() && this.addressAsName() ? { unnamed: true as const } : {}) }
+  /** The name of one outgoing frame. The address goes only with the proof of it: on a frame that carries one. */
+  private nameFields(proven: boolean): { name: string; unnamed?: true } {
+    const typed = typedName(), address = proven && !typed ? this.addressAsName() : null
+    return address ? { name: address, unnamed: true } : { name: typed || 'Guest' }
   }
 
   /** canvas hooks this while a text element is being edited (M3 presence) */
@@ -1808,9 +1810,7 @@ export class SyncSession {
       } catch { /* unsigned: still presence, just not proven */ }
       if (identity) {
         try { out = { ...out, ...(await this.identityFields(room!, frame.t === 'hello')) } } catch { /* no identity this beat */ }
-        // what the host just answered decides whether the address may still stand for the name
-        const { unnamed: _u, ...p } = out.p
-        out = { ...out, p: { ...p, ...this.nameFields() } }
+        out = { ...out, p: { ...out.p, ...this.nameFields(!!out.ik) } }
       }
       if (gen === this.proofGen) this.send(out)
     }).finally(() => { this.presPending-- })
@@ -1855,12 +1855,12 @@ export class SyncSession {
   /**
    * This copy's own identity, as the others judge it, or null without one. It reads what is held and asks nobody: to the
    * host a whoami answered null is final for the open, so a question asked only to show something could end the identity.
-   * What counts is the possession proof the beats carry: for this proof, and not older than others accept.
+   * What counts is the possession proof the beats carry: for this proof and room, and not older than others accept.
    */
   ownIdentity(): OwnIdentity | null {
     const me = this.idSelf, ik = this.idIk
     if (!me) return null
-    const proven = !!ik && ik.hash === me.hash && Date.now() - ik.t <= ID_RESEND_WINDOW_MS
+    const proven = !!ik && ik.hash === me.hash && ik.room === roomIdOf(this.store.doc.collab?.room) && Date.now() - ik.t <= ID_RESEND_WINDOW_MS
     return { pub: me.pub, proof: me.proof, beats: proven ? 'proven' : ik || this.idRetryAt ? 'lapsed' : 'waiting' }
   }
 
@@ -1902,6 +1902,7 @@ export class SyncSession {
       if (!got) { this.idIk = null; this.idRetryAt = Date.now() + SyncSession.ID_REFRESH_MS; return {} }
       ik = got
       this.idIk = ik
+      this.idRetryAt = 0 // it signed: nothing to wait for, in another room either
     }
     const out: IdFrameFields = { idk: me.pub, idh: me.hash, ik: { t: ik.t, g: ik.g } }
     if (hello || this.idSendFull) { out.idp = me.proof; this.idSendFull = false }

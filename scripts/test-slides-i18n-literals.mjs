@@ -11,7 +11,7 @@
 // Neither notices a string the code asks for that NO catalog has: t() falls
 // back to English, so the interface ships an English word in every language
 // and every gate stays green. This one looks the other way: every
-// `t('literal')` call in slides/src must be a key in all eight core catalogs.
+// `t('literal')` call in slides/src and kernel/src must be a key in all eight core catalogs.
 //
 // Only literal first arguments are checked. A label passed through a variable
 // or built at run time is out of reach here; setLocale('x-pseudo') in a
@@ -61,6 +61,7 @@ const walk = (dir) => {
   }
 }
 walk(src)
+walk(join(root, 'kernel/src')) // what slides shows from the kernel (the check mark in People) asks with slides' own t
 
 const keysOf = (locale) => {
   const file = join(coreDir, `${locale}.ts`)

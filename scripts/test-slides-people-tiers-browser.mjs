@@ -686,6 +686,13 @@ try {
     w = await watch(38_000); o = await own(s)
     ok(w.wrong === 0 && o?.state === 'unproven' && o.name === 'Guest (you)', `"Stop using it" in the host, the panel left open: "not verified" once no beat carries it, as for everybody (${JSON.stringify(w)})`)
     await s.p.evaluate(() => { window.__reauth = false }); o = await later(() => {}, 'verified')
+    // the computer slept with the panel open, and then the host refuses: the row follows in both steps, the name too
+    await s.ensureOpen(); await s.p.waitForTimeout(300)
+    await s.p.evaluate(() => { window.__reauth = 'declined'; const d = Date.now; Date.now = () => d() + 60_000; window.__steps = []; window.__st = setInterval(() => { const r = document.querySelector('.ed-share-me .who'); const x = `${r?.querySelector('.vouch-name')?.textContent} ${r?.querySelector('.vouch')?.textContent}`; if (window.__steps.at(-1) !== x) window.__steps.push(x) }, 50) })
+    await s.p.waitForTimeout(8000)
+    const steps = await s.p.evaluate(() => { clearInterval(window.__st); return window.__steps })
+    ok(steps.at(-1) === 'Guest (you) not verified' && steps.includes(`${me} (you) not verified`), `after a sleep, and then a refusal, the open panel ends at "Guest" (${steps.join(' | ')})`)
+    await s.p.evaluate(() => { window.__reauth = false }); o = await later(() => {}, 'verified')
     const files = await s.p.evaluate(async () => { const b = window.bento; return [await b.serialize(), JSON.stringify(b.doc)] })
     ok(files.every((f) => typeof f === 'string' && f.length > 500 && !f.includes('me@example.com')), 'the address is nowhere in the document or in a saved file')
     // the two files that leave this copy by hand: a save, and "Invite to edit…"

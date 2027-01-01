@@ -57,7 +57,7 @@
 // rebuilt inside that window (by the same beat's member-key verdict) still sees
 // a peer who keeps proving as proven.
 //
-// OUR OWN IDENTITY goes out through `session.useIdentity(agent)` (editor.ts),
+// OUR OWN IDENTITY goes out through `session.useIdentity(agent)` (slides' editor.ts),
 // once per open, only while the deck is live: whoami is the host's consent.
 // The host resolves peers only after that consent in this open (ruling R3:
 // before it, every answer is null), so until whoami has answered an identity
@@ -352,7 +352,9 @@ export function decorateSelf(who: HTMLElement, claimed: () => string, mine: () =
     const me = mine()
     if (!me) { if (shown) { shown = ''; who.classList.remove('vouched'); who.textContent = `${claimed()} (${o.t('you')})` } return }
     if (me.beats !== 'proven') {
-      if (shown !== me.beats) paint(me.beats, { kind: me.beats === 'lapsed' ? 'unproven' : 'checking' })
+      // the name too: an old proof keeps the address, a refusal takes it away
+      const id = `${me.beats} ${claimed()}`
+      if (shown !== id) paint(id, { kind: me.beats === 'lapsed' ? 'unproven' : 'checking' })
       return
     }
     const key = SELF + me.pub, hit = cachedState(op, key)
