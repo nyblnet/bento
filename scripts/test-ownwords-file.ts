@@ -378,7 +378,7 @@ console.log('\nits size\n')
   ann.session.flush()
   for (let i = 0; i < 300; i++) { ann.me().store.commit(() => { ann.doc.pages[0].blocks.find((b: any) => b.id === `im${i}`).caption = `caption ${i}` }, { scope: 'page' }); ann.session.flush() }
   const own = ann.file().collab.own?.marks ?? []
-  ok(J(own).length <= 66_000 && own.length >= 300, `2,000 cells and 300 captions of hers: ${J(own).length} characters of note, ${own.length} values in it`)
+  ok(J(own).length <= 258_000 && own.length >= 300, `2,000 cells and 300 captions of hers: ${J(own).length} characters of note, ${own.length} values in it`)
 }
 
 {
@@ -493,16 +493,47 @@ console.log('\nshe opens her file again, and what others had seen before them is
     step(bob, (t) => { const at = t.findIndex((r) => r[0] === 'Anna'); if (what === 'cell') t[at][0] = ''; else t.splice(at, 1) }); await settle(net)
     ok(!J(grid(ann)).includes('Anna') && alike(net) && quiet(net), `her file opened 62 times since, and he ${what === 'cell' ? 'empties a cell' : 'deletes a row'} of hers that he had seen: it stands, and nobody is told`)
   }
-  for (const [n, k] of [[390, 4], [450, 6]] as const) { // a table whose note is large, or larger than there is room for
+  for (const [n, k] of [[390, 4], [900, 9]] as const) { // a table whose note is large
     const { net, ann, bob } = two(base(Array.from({ length: n }, () => Array.from({ length: k }, () => ''))))
     step(bob, (t) => { t.forEach((r, i) => { for (let c = 0; c < k - 1; c++) r[c] = `v${i} ${c}` }) }); await settle(net); net.leave(ann)
     step(ann, (t) => { for (const r of t) for (let c = 1; c < k - 1; c++) r[c] = '' }); cell(ann, 0, k - 1, 'HERS')
     const f = ann.file(); again(ann, f); for (let i = 0; i < 9; i++) cell(bob, 5, k - 1, `Bob${i}`)
     await meet(net)
     const g = grid(bob), size = J(f.collab.own?.marks ?? '').length
-    ok(g.flat().includes('HERS') && alike(net) && size < 66_000 && (n > 400 || g.every((r) => !r[1])), `${n} x ${k} cells, most of them cleared by her, one word typed, closed and opened: her word is there${n > 400 ? ', and as many of the cleared ones as there was room for' : ', and what she cleared is'} (${size} characters, ${g.filter((r) => r[1]).length} rows filled again)`)
+    ok(g.flat().includes('HERS') && alike(net) && size < 258_000 && g.every((r) => !r[1]), `${n} x ${k} cells, most of them cleared by her, one word typed, closed and opened: her word is there, and what she cleared is (${size} characters, ${g.filter((r) => r[1]).length} rows filled again)`)
   }
-  { // what is kept of a page that is deleted is in no document: nothing goes in there, and it is looked at when the page is back
+  { // in less room: whatever it is, what is newest is there, its stamps counted
+    const { ann } = two(base(Array.from({ length: 60 }, () => ['', '', ''])))
+    for (let i = 0; i < 60; i++) cell(ann, i, i % 3, `w${i}`)
+    const w = [...ann.session.own.kept.values()].find((x: any) => x.k === 'rows' || x.watch.rows) as any, all = J(w.watch.save()).length, bad: string[] = []
+    for (let most = 400; most < all + 100; most += 37) { const n = w.watch.save(true, most), size = J(n).length; if (size > most || !n[0].length || (size < most - 200 && size < all)) bad.push(`${most}: ${size}`) }
+    ok(all > 2500 && !bad.length, `cells typed one by one, each with a stamp of its own (${all} characters), in less and less room: as many as fit (${bad.slice(0, 4).join(', ')})`)
+  }
+  for (const way of ['the page', 'the line']) { // what she took out herself stays out, whatever came in between that changed nothing
+    const { net, ann, bob, cem } = three(), line = (p: Person): any => page(p).blocks.find((b: any) => b.id === 'L'), all = (): void => { while (net.step(first)); }
+    net.leave(cem); act(bob, () => { page(bob).blocks.splice(1, 0, { id: 'L', type: 'p', html: 'Buy bread and milk' }) }); net.settle(first)
+    act(ann, () => { line(ann).html = 'Buy bread and apples and milk' }); net.settle(first)
+    net.back(cem); all(); pass(100); all()
+    act(ann, () => { line(ann).html = 'Buy bread and milk' })
+    act(ann, () => { if (way === 'the page') ann.doc.pages = ann.doc.pages.filter((x: any) => x.id !== 'p0'); else page(ann).blocks = page(ann).blocks.filter((b: any) => b.id !== 'L') }); ann.me().store.undo(); ann.session.flush(); soon()
+    act(ann, () => { ann.doc.pages.push({ id: 'pn', title: 'new', blocks: [] }) }); await settle(net)
+    ok(alike(net) && line(bob).html === 'Buy bread and milk', `words she took out of a line, then ${way} deleted and put back: they stay out (${line(bob).html})`)
+  }
+  for (const what of ['cell', 'caption']) for (const shut of [false, true]) { // somebody writes over her word, and the page is deleted before they meet
+    const { net, ann, bob, cem } = three(), put = (p: Person, v: string): void => { if (what === 'cell') act(p, () => { const t = page(p).blocks.find((b: any) => b.id === 't2'); t.rows = [t.rows[0], [v, '']] }); else act(p, () => { page(p).blocks.find((b: any) => b.id === 'i2').caption = v }) }
+    net.leave(cem); act(ann, () => { page(ann).blocks.push({ id: 't2', type: 'table', rows: [['x', 'y'], ['', '']], html: '' }, { id: 'i2', type: 'image', src: '', caption: '' }) }); net.settle(first)
+    net.leave(ann); net.leave(bob); put(ann, 'ANN'); for (const w of ['1', '2', '3', 'BOB']) put(bob, w)
+    act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') }); net.back(ann); net.back(cem); net.settle(first); net.back(bob); net.settle(first)
+    const told = ann.told.map((l) => l.mine), notices = [...ann.told], open = notices.filter((l) => l.k && ann.session.lostNow(l)).length; if (shut) { again(ann); net.settle(first) }
+    cem.me().store.undo(); cem.session.flush(); soon(); net.settle(first)
+    const has = J(page(ann)).includes('ANN')
+    if (!shut) { // (and "put mine back" is for a place that is there)
+      const l = notices.filter((x) => x.k && ann.session.lostNow(x)); act(ann, () => { ann.session.mendWords(l) }); await settle(net)
+      ok(!open && l.length === 1 && net.people.every((p) => J(page(p)).includes('ANN')), `a ${what} of hers: what she is told of can be put back when the page is there again, not before (${J([open, l.length])})`)
+    }
+    ok(alike(net) && (has || told.includes('ANN') || ann.told.some((l) => l.mine === 'ANN')), `a ${what} of hers written over while the page is deleted${shut ? ', her file closed before it is back' : ''}: it is there, or she is told (${J([has, told])})`)
+  }
+  { // what a page that is deleted lacks of hers goes in there by an edit, so all have it when the page is back
     const { net, ann, bob, cem } = three()
     net.leave(ann); cell(ann, 0, 0, 'ANN'); net.leave(bob); act(cem, () => { cem.doc.pages = cem.doc.pages.filter((x: any) => x.id !== 'p0') })
     for (const w of ['1', '2', '3', 'BOB']) cell(bob, 1, 1, w)

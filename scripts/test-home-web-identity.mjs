@@ -330,7 +330,7 @@ async function ceremony(st, { approve = true, during } = {}) {
   await pop.waitForLoadState().catch(() => {})
   const ps = await until(async () => { const s = await popState(pop); return ['consent', 'refused', 'no-account'].includes(s) && s })
   let label = null
-  if (ps === 'consent') label = await pop.locator('#label').innerText()
+  if (ps === 'consent') label = await pop.locator('#label').textContent()
   if (during) await during(pop)
   else if (approve && ps === 'consent') await pop.click('#approve')
   const b = await settled(st)
@@ -577,6 +577,43 @@ const ROWS = {
     return out
   },
 
+  async 'from the setup page (#id): the sign-in stands first, in its own words, and the address is clean'(dist) {
+    const st = await session(dist)
+    const look = () => st.page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return { above: y('#id-box') < y('.lede'), text: document.getElementById('id-text').textContent, hash: location.href, dark: [...document.querySelectorAll('main button, main .drop strong')].filter((b) => b.checkVisibility() && getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)').map((b) => b.textContent).join() } })
+    const plain = await look()
+    const visit = async (h) => { await st.page.goto('about:blank'); await st.page.goto(HOME + '/' + h); await settled(st); return look() }
+    const from = await visit('#id'), other = await visit('#id=alice%40example.com')
+    await visit('#id'); await st.page.keyboard.press('Tab')
+    const tab = await st.page.evaluate(() => document.activeElement.id), dom = await st.page.evaluate(() => document.querySelector('main h1').nextElementSibling.id)
+    const c = await ceremony(st), signed = await look()
+    const last = await st.page.evaluate(() => !!(document.querySelector('.drop').compareDocumentPosition(document.getElementById('id-box')) & Node.DOCUMENT_POSITION_FOLLOWING))
+    const back = await visit('#id')
+    await close(st)
+    return [
+      [!plain.above && /this browser is not signed in/.test(plain.text), `without it, as ever (${plain.text})`],
+      [from.above && from.text === 'One more step: sign in this browser with your bento/id.' && from.hash === HOME + '/', `with it: first on the page, and gone from the address (${from.text}, ${from.hash})`],
+      [tab === 'id-act' && dom === 'id-box' && last, `first for the keyboard and in the document too (${tab}, ${dom}), and back in its place when it is done`],
+      [from.dark === 'Sign in' && plain.dark === 'Choose a file' && signed.dark === 'Choose a file', `one filled button at a time: "${from.dark}" while the step is open, else "${plain.dark}"`],
+      [!other.above && other.text === plain.text, `only that one word counts: anything else changes nothing (${other.text})`],
+      [c.ps === 'consent' && !signed.above && signed.text.includes(ADDRESS), `signing in from there works as ever (${signed.text})`],
+      [!back.above && back.text === signed.text && back.hash === HOME + '/', 'somebody signed in already sees no step to do'],
+    ]
+  },
+
+  async 'signed in from another tab while this one waits for its window: this tab says so'(dist) {
+    const st = await session(dist)
+    const other = await st.ctx.newPage(); await other.goto(HOME + '/'); await other.waitForFunction(() => document.getElementById('id-box')?.dataset.ready === '1')
+    const c = await ceremony(st, { during: async (pop) => {
+      const [p2] = await Promise.all([st.ctx.waitForEvent('page'), other.click('#id-act')]); await st.auth.get(p2)
+      await until(async () => (await popState(p2)) === 'consent'); await p2.click('#approve')
+      await other.waitForFunction(() => document.getElementById('id-box').dataset.state === 'signed-in')
+      await pop.close()
+    } })
+    const text = await st.page.locator('#id-text').textContent()
+    await close(st)
+    return [[c.box.state === 'signed-in' && text.includes(ADDRESS) && !/did not finish|not signed in/.test(text), `closing its window: ${text}`]]
+  },
+
   async 'W and kx are non-extractable'(dist) {
     const st = await session(dist)
     await ceremony(st)
@@ -668,9 +705,12 @@ const ROWS = {
     await st.setTime(cer + CEREMONY_CAP_MS + HOUR)
     const b = await reload(st)
     const refusedCap = st.dir.log.filter((x) => x.k === 'checkin').length >= 2
+    await st.page.goto('about:blank'); await st.page.goto(HOME + '/#id'); await settled(st)
+    const card = await st.page.evaluate(() => document.querySelector('main h1').nextElementSibling.id === 'id-box' && getComputedStyle(document.getElementById('id-act')).backgroundColor !== 'rgba(0, 0, 0, 0)')
     await close(st)
     return [
       [b.state === 'ended' && b.why === 'expired' && b.act === 'Confirm it’s you', `ended, offering "Confirm it's you": "${b.text}"`],
+      [card, 'and whoever comes from the setup page (#id) meets it first, as a step to do'],
       [refusedCap, 'the check-in was tried and the directory refused it past the cap'],
     ]
   },
@@ -1826,7 +1866,9 @@ Object.assign(ROWS, {
       return { inert: f.inert, covered: top !== f && !!top?.closest('#id-consent'), focus: document.activeElement?.id || document.activeElement?.className || '',
         opaque: !!cs && alpha(cs.backgroundColor) === 1 && cs.opacity === '1', bg: cs?.backgroundColor,
         file: document.getElementById('idc-file')?.textContent ?? '', sentences: [...card.querySelectorAll('h2, p:not(#idc-file)')].map((x) => x.textContent).join(' | '),
-        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '' }
+        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '', may: document.getElementById('idc-may')?.textContent ?? '',
+        seen: Object.fromEntries(['caveat', 'learns', 'may'].map((k) => [k, document.getElementById(`idc-${k}`)?.checkVisibility() === true && !document.getElementById(`idc-${k}`).closest('details')])),
+        closed: document.getElementById('idc-more')?.open === false, more: document.getElementById('idc-more')?.textContent ?? '' }
     })
     const early = await settledWithin(p, 1200)
     // a fake dialog the document paints, clicked where it drew it: it is under the library's layer
@@ -1849,8 +1891,10 @@ Object.assign(ROWS, {
       [view.opaque, `the layer is opaque: nothing of the document shows through (${view.bg})`],
       [view.file === name && !view.sentences.includes(name) && !view.sentences.includes('Trustworthy'),
         `it names the file by the library's name, on its own line and in no sentence, never the document's title ("${view.file}")`],
-      [/light tier/.test(view.caveat) && /this browser keeps your key/.test(view.caveat), 'the light tier\'s caveat is in the dialog'],
-      [view.learns.includes(ADDRESS) && /when this account was set up/.test(view.learns) && /passkeys were added or removed/.test(view.learns),
+      [/This browser keeps your key, not a device’s secure hardware/.test(view.caveat) && view.seen.caveat && view.seen.learns, 'the light tier\'s caveat is in the dialog, in view'],
+      [view.may === 'Until you close it, it can sign its own changes as you do here.' && view.seen.may, 'the one power it is given is said in view'],
+      [view.closed && /light tier/.test(view.more) && !/sign its own/.test(view.more), 'the tier\'s name stands behind "More about this", closed at first'],
+      [view.learns.includes(ADDRESS) && /when your account and its passkeys were set up or changed/.test(view.learns),
         `it says what the proof shows: the address, when the account was set up, its passkey changes ("${view.learns}")`],
       [!early, 'whoami waits for the person: no answer while the dialog is up'],
       [fake === 0 && stillUp, `a click on a dialog the document painted reaches neither it nor the library's buttons (${fake}, still up ${stillUp})`],
@@ -1909,6 +1953,26 @@ Object.assign(ROWS, {
       [rearmed === 'waiting' && !afterRefocus, `after a focus change the dialog waits again and a click at once is ignored (${rearmed})`],
       [revis === 'waiting' && !afterVis, `after a visibility change too (${revis})`],
       [!!me, 'a click once it is live answers'],
+    ]
+  },
+
+  async '[W5] consent: opening "More about this" moves the buttons, so it starts the wait again'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await live(st)
+    await st.page.click('#idc-more summary')
+    const again = await until(async () => (await consentState(st)) === 'waiting', 500)
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
+    const early = await settledWithin(p, 300)
+    const shown = await st.page.evaluate(() => document.querySelector('#idc-more p').checkVisibility())
+    await answer(st, true)
+    const me = await p
+    await close(st)
+    return [
+      [again === true && !early, `a click right after it opened is ignored (waiting ${again}, answered ${early})`],
+      [shown && !!me, 'the text is shown, and once live again "Use here" answers'],
     ]
   },
 
@@ -2336,8 +2400,8 @@ Object.assign(ROWS, {
     await p
     await close(st)
     return [
-      [trail.every((x) => x === 'idc-no' || x === 'idc-yes'), `focus stays on the dialog's buttons (${trail.join(' ')})`],
-      [trail.includes('idc-no') && trail.includes('idc-yes'), 'and reaches both'],
+      [trail.every((x) => ['idc-no', 'idc-yes', 'SUMMARY'].includes(x)), `focus stays on the dialog's own controls (${trail.join(' ')})`],
+      [trail.slice(0, 6).join() === 'idc-no,idc-yes,SUMMARY,idc-no,idc-yes,SUMMARY' && trail.slice(6).join() === 'SUMMARY,idc-yes,idc-no,SUMMARY', 'and reaches each in turn, both ways'],
     ]
   },
 

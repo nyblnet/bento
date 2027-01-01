@@ -384,12 +384,18 @@ export class GridWatch implements Watch {
   }
 
   save(slips = true, most = Infinity): unknown {
-    // each stamp once, and its number (from 1) where it stands: many cells have the same
-    const at = new Map<string, number>(), all: unknown[] = [], short = (x: unknown): unknown => { if (!Array.isArray(x) || typeof x[0] !== 'number' || typeof x[1] !== 'string') return x; const k = J(x); if (!at.has(k)) { all.push(x); at.set(k, all.length) } return at.get(k) }
-    const own = (l: Array<{ own?: Line }>): unknown[] => l.flatMap((x, i) => (x.own ? [[i, short(x.own.r)]] : []))
-    const lines = [own(this.rows), own(this.cols), this.out.slice(-20).map((o) => [o.id, [...o.was].map(([k, w]) => [k, [...w].slice(0, 6)]), short(o.own.r)])]
     const cells = this.rows.flatMap((r, i) => r.cells.flatMap((c, k) => (c.own && (slips || !c.own.slip) ? [[i, k, c.own] as const] : [])))
-    return [fitting(cells, Math.max(0, most - J(lines).length - 200), ([, , m]) => m, ([i, k, m]) => [i, k, ...m.save().map(short)]), ...lines, all]
+    const note = (room: number): unknown[] => {
+      // each stamp once, and its number (from 1) where it stands: many cells have the same
+      const at = new Map<string, number>(), all: unknown[] = [], short = (x: unknown): unknown => { if (!Array.isArray(x) || typeof x[0] !== 'number' || typeof x[1] !== 'string') return x; const k = J(x); if (!at.has(k)) { all.push(x); at.set(k, all.length) } return at.get(k) }
+      const own = (l: Array<{ own?: Line }>): unknown[] => l.flatMap((x, i) => (x.own ? [[i, short(x.own.r)]] : []))
+      const lines = [own(this.rows), own(this.cols), this.out.slice(-20).map((o) => [o.id, [...o.was].map(([k, w]) => [k, [...w].slice(0, 6)]), short(o.own.r)])]
+      return [fitting(cells, room, ([, , m]) => m, ([i, k, m]) => [i, k, ...m.save().map(short)]), ...lines, all]
+    }
+    let out = note(most)
+    // (the lines and the stamps want room as well: as much less for the cells as the whole is too large)
+    for (let n = J(out).length, k = 0; n > most && k < 12; k++) { out = note(Math.floor(J(out[0]).length * Math.max(0, most - 50) / n)); n = J(out).length }
+    return out
   }
   /** (the names are those this was made with) */
   load(_: Grid, saved: unknown, other = false): boolean {

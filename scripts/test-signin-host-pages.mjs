@@ -212,6 +212,15 @@ await ctx.route(`${DIR}/**`, async (route) => {
     if (twist === 'error') return route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: '{"error":"internal"}' })
     return twist === 'lost' ? route.abort() : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '<html>' })
   }
+  if (twist?.startsWith('ros:') && u.pathname === '/v1/roster/setup') { // the directory acts, and its answer is not one to this setup
+    const res = await W.handler(new Request(r.url(), { method: 'POST', headers: { origin, 'content-type': 'text/plain' }, body: r.postData() || '' }))
+    const f = String((await res.json()).ros).split('.'), how = twist.slice(4)
+    if (how === 'address') f[1] = Buffer.from('mallory@example.com').toString('base64url')
+    if (how === 'nonce') f[5] = 'A'.repeat(54)
+    if (how === 'seq') { f[2] = '1'; f[3] = 'A'.repeat(43) }
+    if (how === 'two') f[4] += `,pk~${'B'.repeat(87)}`
+    return route.fulfill({ status: res.status, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify(how === 'none' ? {} : { ros: f.join('.') }) })
+  }
   if (twist === 'incident' && u.pathname === '/v1/roster/request') {
     return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'incident' }) })
   }
@@ -291,7 +300,6 @@ const token = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toSt
 async function setUp(p, email) {
   await p.goto(await mailedLink('setup', email)); await settled(p)
   await click(p, '#make', ['loading', 'ready', 'working'])
-  await click(p, '#confirm', ['loading', 'confirm', 'working'])
   return state(p)
 }
 
@@ -310,7 +318,9 @@ try {
   ok(r.reqs === 0, `opening it sends nothing to the directory (${r.reqs} requests)`)
   ok(r.href === `${S}/setup`, `the token is out of the address bar and the history entry (${r.href})`)
   ok(r.text.includes(r.email) && r.st === null, 'the address is shown, and nothing is stored')
-  ok(r.text.includes('Documents shared with you are opened by keys kept in this browser.'), 'X3: the setup page states what a browser-only account loses')
+  await r.p.click('[data-for=ready] summary')
+  const more = await r.p.locator('[data-for=ready] details').innerText()
+  ok(/reset by email/.test(more) && !/Bento app|recovery|opened by keys/i.test(await r.p.locator('body').textContent()), 'behind "More about this": the reset, and nothing that does not exist yet')
   ok(r.text.includes(`You are making a passkey for ${r.email}. Only continue if that is your email address and you asked for this link just now.`), 'the address is the decision: continue only if it is yours (account fixation)')
   ok(!/recovery code:|write (this|it) down|\b[A-Z0-9]{4}(-[A-Z0-9]{4}){3,}\b/i.test(r.text), 'X7: the page shows no code')
   r = await openLink(null, undefined, '/reset')
@@ -417,6 +427,15 @@ try {
   }
   let a = await acct(null, null)
   ok(a.s[0] === 'signed-out' && (await a.p.locator('#signout-ask').isVisible()) === false, `with no account here: sign-in, setup and reset; no sign-out (${a.s})`)
+  const first = async () => a.p.evaluate(() => { const v = [...document.querySelectorAll('[data-for=signed-out] :is(h1, h2, summary, button)')].filter((e) => e.checkVisibility()); return v.map((e) => `${e.tagName === 'BUTTON' ? (e.classList.contains('primary') ? '[[' : '[') : ''}${e.textContent.trim()}`).join(' | ') })
+  const closed = await first()
+  await a.p.fill('#setup-email', addr('here')); await click(a.p, '#setup-start', ['signed-out', 'working', 'loading'])
+  const mailed = await a.p.locator('[data-for=mailed]').innerText()
+  await a.p.click('#mailed-back'); await a.p.click('#lost > summary')
+  await a.p.fill('#reset-email', addr('here')); await click(a.p, '#reset-start', ['signed-out', 'working', 'loading'])
+  ok(/already, no setup link is sent: go back and sign in/.test(mailed) && !/no setup link/.test(await a.p.locator('[data-for=mailed]').innerText()), 'a setup link asked for: what it means when none comes; not said of a reset')
+  await a.p.goto(`${S}/account`); await settled(a.p); await a.p.click('#lost > summary')
+  ok(closed === 'New to bento/id? | [[Email me a setup link | I have a bento/id | [Sign in with passkey | Lost every passkey?' && await first() === `${closed} | [Email me a reset link` && await a.p.locator('#reset-email').isVisible(), `new people first, the lost passkey a line that opens (${closed})`)
   a = await acct(null, 'alice@example.com', '#account=mallory%40example.com&t=signout')
   ok(a.s[0] === 'signed-in' && a.shown === 'alice@example.com', `the stored account is shown, and the URL changes nothing (${a.s}, ${a.shown})`)
   a = await acct(null, '<b>x</b>@example.com')
@@ -440,7 +459,7 @@ try {
 
   if (PASSKEYS) {
     // ---- 1. setup, through the real directory ----------------------------------------
-    console.log('\n1   a mailed setup link completed with a new passkey, then confirmed by a sign-in')
+    console.log('\n1   a mailed setup link completed with a new passkey, and nothing asked twice')
     await reset()
     let p = await fresh(); let auth = auths.get(p)
     const alice = addr('alice')
@@ -449,15 +468,15 @@ try {
     let st = await W.store(alice)
     let creds = await auth.creds()
     const head = st && st.get('head')
-    ok(s[0] === 'confirm' && !!head && head.seq === 0 && head.members.length === 1 && creds.length === 1, `the directory set the account up with the new passkey (${s}, ${head?.members.length} member, ${creds.length} credential)`)
+    ok(s[0] === 'done' && !!head && head.seq === 0 && head.members.length === 1 && creds.length === 1, `the directory set the account up with the new passkey (${s}, ${head?.members.length} member, ${creds.length} credential)`)
     ok(creds[0] && st.get(`cid:${Buffer.from(creds[0].credentialId, 'base64').toString('base64url')}`) === head.members[0].pub, 'its one member is the credential this browser just made')
     const uh = creds[0] ? Buffer.from(creds[0].userHandle, 'base64') : Buffer.alloc(0)
     ok(uh.length === 48 && hex(uh.subarray(0, 32)) === (await storageName(alice)), `the passkey's user handle is the account's storage name plus 16 random bytes (${uh.length} bytes)`)
-    ok((await stored(p)) === null, 'nothing is stored before the sign-in confirms it')
-    s = await click(p, '#confirm', ['loading', 'confirm', 'working'])
-    ok(s[0] === 'done' && (await stored(p)) === alice && (await p.locator('#done-account').textContent()) === alice, `confirmed: the account the directory named is stored (${s}, ${await stored(p)})`)
+    ok((await stored(p)) === alice && (await p.locator('#done-account').textContent()) === alice && !(await p.locator('#not-kept').isVisible()), `ready: the account the directory named is remembered (${await stored(p)})`)
     let c = await calls(p)
-    ok(c.create === 1 && c.get === 1, `one create and one get (${JSON.stringify(c)})`)
+    const onward = p.locator('[data-for=done] a:visible')
+    ok(await onward.count() === 1 && (await onward.getAttribute('href')) === 'https://home.bento.page/#id' && (await p.locator('[data-for=done] button').count()) === 0, `it leads on to bento/home, with one word and nothing of the account in the address (${await onward.getAttribute('href')})`)
+    ok(c.create === 1 && c.get === 0, `one create and no second prompt (${JSON.stringify(c)})`)
     ok(W.mails.some((m) => m.to === alice && /set up/i.test(m.subject || '')), 'the directory mailed its setup notice')
 
     console.log('\n1   a link the directory refuses stores nothing')
@@ -471,17 +490,32 @@ try {
     r = await refused()
     ok(r.s[0] === 'failed' && r.s[1] === 'link-used' && r.st === null && !r.head, `a wrong token: not set up, nothing stored (${r.s}, ${r.st})`)
 
-    console.log('\n1   the confirmation must name the link\'s address')
-    const other = async (variant) => {
-      await reset(variant); const p = await fresh(); const e = addr('carol')
-      await p.goto(await mailedLink('setup', e)); await settled(p)
-      await click(p, '#make', ['loading', 'ready', 'working'])
-      twist = 'other-address'
-      const s = await click(p, '#confirm', ['loading', 'confirm', 'working'])
-      return { s, st: await stored(p) }
+    console.log('\n1   what is remembered comes from the directory\'s answer to this setup, never from the link')
+    const answered = async (how, { store = true, planted = null } = {}) => {
+      await reset(); const p = await fresh(); const e = addr('carol')
+      await p.goto(await mailedLink('setup', e)); await settled(p); await plant(p, planted)
+      if (!store) await p.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('no', 'SecurityError') } })
+      twist = how
+      const s = await click(p, '#make', ['loading', 'ready', 'working']); twist = null
+      const seen = { s, e, st: await stored(p), acted: !!(await W.store(e))?.get('head'), text: (await p.locator(`[data-for=${s[0]}]`).innerText()).replace(/\s+/g, ' '), kept: await p.locator('#not-kept').isVisible() }
+      return seen
     }
-    r = await other()
-    ok(r.s[0] === 'unconfirmed' && r.s[1] === 'other-account' && r.st === null, `a directory answer naming another account: nothing stored (${r.s}, ${r.st})`)
+    for (const [how, what] of [['ros:address', 'another account'], ['ros:nonce', 'another request'], ['ros:seq', 'a later head'], ['ros:two', 'two passkeys'], ['ros:none', 'no account']]) {
+      r = await answered(how)
+      ok(r.acted && r.s[0] === 'failed' && r.s[1] === 'no-answer' && r.st === null && /your account and sign in with the passkey you just made/.test(r.text), `an answer that names ${what}: nothing remembered, and the page says what to do (${r.s}, ${r.st})`)
+    }
+    r = await answered('error', { planted: 'before@example.com' })
+    ok(r.acted && r.s[1] === 'no-answer' && r.st === 'before@example.com', `an answer that is lost: nothing new remembered (${r.s}, ${r.st})`)
+    r = await answered(null, { planted: 'before@example.com' })
+    ok(r.s[0] === 'done' && r.st === r.e, `control: an answer to this setup is remembered, in place of the account before (${r.s}, ${r.st})`)
+    r = await answered(null, { store: false })
+    ok(r.s[0] === 'done' && r.st === null && r.kept && /keeps nothing for this site/.test(r.text), `a browser that keeps nothing here: the account is ready, and the page says that signing in needs that (${r.s})`)
+    {
+      const p = await fresh(), e = addr('stop'); await p.goto(await mailedLink('setup', e)); await settled(p)
+      await p.evaluate(() => { navigator.credentials.create = () => Promise.reject(new DOMException('closed', 'NotAllowedError')) })
+      const s = await click(p, '#make', ['loading', 'ready', 'working'])
+      ok(s[0] === 'failed' && (await stored(p)) === null && !(await W.store(e))?.get('head'), `the passkey prompt closed half way: no account, nothing remembered (${s})`)
+    }
 
     // ---- 2. sign in on the host ---------------------------------------------------------
     console.log('\n2   sign in on this host with a discoverable passkey')
@@ -739,6 +773,11 @@ try {
     await act(x.p, '#pk-dates-go', ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
     ok((await flat(x.p, '#pk-list')).includes('When it was added is not known.'), 'a passkey the directory has no date for says so')
 
+    await reopen(x); twist = 'other-address'
+    await act(x.p, '#pk-dates-go', ['passkeys']); s = await act(x.p, '#prove-go', ['prove', 'working']); twist = null
+    ok(s[0] === 'failed' && s[1] === 'other-account' && (await stored(x.p)) === x.e, `a directory answer naming another account: not taken, and the account here stays (${s}, ${await stored(x.p)})`)
+    await reopen(x); await act(x.p, '#pk-dates-go', ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
+
     console.log('\n7   the last passkey cannot be removed, whatever the page is made to ask')
     const force = await x.p.evaluate(async (e) => {
       const m = await import('/account-client.js')
@@ -905,7 +944,7 @@ try {
     W.env.BACKUPS.down = true // the directory cannot save safely (backup.js): it refuses by itself
     s = await act(x.p, '#add-approve', ['add-approve', 'working'])
     ok(s[0] === 'failed' && s[1] === 'backup' && /cannot save changes safely right now, so it refused this one. Nothing changed/.test(await flat(x.p, '#failed-text')) && await x.p.locator('#failed-unused').isVisible() && (await snap(x.e)) === b0, `the backup cannot be reached: refused in words, the new passkey is unused, nothing changed (${s})`)
-    for (const [kind, page, done] of [['setup', '/setup', 'confirm'], ['reset', '/reset', 'waiting']]) {
+    for (const [kind, page, done] of [['setup', '/setup', 'done'], ['reset', '/reset', 'waiting']]) {
       const q = await fresh(), qe = addr(`bak${kind}`)
       if (kind === 'reset') { W.env.BACKUPS.down = false; await setUp(await fresh(), qe); W.env.BACKUPS.down = true }
       await q.goto(await mailedLink(kind, qe)); await settled(q); await click(q, '#make', ['loading', 'ready', 'working'])

@@ -13,11 +13,11 @@
 //   token and a plausible address, with no query string beside it.
 // - Opening the link sends nothing. Only the person's button press asks the
 //   directory for a challenge and makes the passkey.
-// - A setup writes the account only through signInHere(), after a sign-in
-//   with the passkey it just made, and only if the directory names the same
-//   address. A reset writes nothing.
+// - A completed setup is remembered by completeLink(), with the address the
+//   directory's own answer to it names, which must be the link's. A setup that
+//   failed or was stopped half way, and a reset, write nothing.
 
-import { Refused, completeLink, isAddress, signInHere, when } from './account-client.js'
+import { Refused, completeLink, isAddress, when } from './account-client.js'
 
 const KIND = document.body.dataset.link === 'reset' ? 'reset' : 'setup'
 const $ = (id) => document.getElementById(id)
@@ -48,7 +48,6 @@ function readLink() {
 
 const link = readLink()
 let busy = false
-let made = null
 
 const SETUP_FAIL = { 409: 'exists', 429: 'busy' }
 const RESET_FAIL = { 404: 'no-account', 409: 'pending', 429: 'busy', 503: 'mail' }
@@ -67,8 +66,9 @@ async function makePasskey() {
     const r = await completeLink(KIND, link.address, link.token)
     if (KIND === 'setup') {
       if (r.status !== 200) throw new Refused(why(r, SETUP_FAIL))
-      made = r.credId
-      show('confirm')
+      $('done-account').textContent = r.account
+      $('not-kept').hidden = r.kept
+      show('done')
     } else {
       if (r.status !== 202 || !Number.isSafeInteger(r.body.ripensAt)) throw new Refused(why(r, RESET_FAIL))
       $('ripens').textContent = when(r.body.ripensAt)
@@ -76,21 +76,6 @@ async function makePasskey() {
     }
   } catch (e) {
     show('failed', reasonOf(e))
-  } finally {
-    busy = false
-  }
-}
-
-async function confirm() {
-  if (busy || !made) return
-  busy = true
-  show('working')
-  try {
-    const address = await signInHere({ allow: made, expect: link.address })
-    $('done-account').textContent = address
-    show('done')
-  } catch (e) {
-    show('unconfirmed', reasonOf(e))
   } finally {
     busy = false
   }
@@ -109,7 +94,6 @@ function start() {
   for (const el of document.querySelectorAll('[data-address]')) el.textContent = link.address
   $('make').addEventListener('click', makePasskey)
   $('retry').addEventListener('click', () => { if (!busy) show('ready') })
-  for (const b of document.querySelectorAll('[data-confirm]')) b.addEventListener('click', confirm)
   show('ready')
 }
 

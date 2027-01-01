@@ -18,35 +18,38 @@
 
   <div data-for="signed-out" hidden>
     <section>
-      <h1>Sign in to bento/id</h1>
-      <p>Sign in on this site with your bento/id passkey. Then bento/home can ask this site to sign it in.</p>
-      <div class="actions">
-        <button id="signin" type="button" class="primary">Sign in with passkey</button>
-      </div>
-    </section>
-    <section>
-      <h2>New to bento/id?</h2>
+      <h1>New to bento/id?</h1>
       <label for="setup-email">Your email address</label>
       <input id="setup-email" type="email" autocomplete="email" spellcheck="false">
       <p class="note">We email you a link. Open it on the device where you want your passkey.</p>
       <div class="actions">
-        <button id="setup-start" type="button">Email me a setup link</button>
+        <button id="setup-start" type="button" class="primary">Email me a setup link</button>
       </div>
     </section>
     <section>
-      <h2>Lost every passkey?</h2>
-      <label for="reset-email">Your account’s email address</label>
-      <input id="reset-email" type="email" autocomplete="email" spellcheck="false">
-      <p class="note">We email you a link to make a new passkey. The reset takes effect 72 hours later.</p>
+      <h2>I have a bento/id</h2>
+      <p>Sign in on this site with your bento/id passkey.</p>
       <div class="actions">
-        <button id="reset-start" type="button">Email me a reset link</button>
+        <button id="signin" type="button">Sign in with passkey</button>
       </div>
+    </section>
+    <section>
+      <details id="lost">
+        <summary>Lost every passkey?</summary>
+        <label for="reset-email">Your account’s email address</label>
+        <input id="reset-email" type="email" autocomplete="email" spellcheck="false">
+        <p class="note">We email you a link to make a new passkey. The reset takes effect 72 hours later.</p>
+        <div class="actions">
+          <button id="reset-start" type="button">Email me a reset link</button>
+        </div>
+      </details>
     </section>
   </div>
 
   <section data-for="signed-in" hidden>
     <h1>Signed in</h1>
-    <p>This site is signed in to bento/id as <strong id="account"></strong>.</p>
+    <p>This site is signed in to bento/id as <strong id="account"></strong>. Use it in your documents in <a href="https://home.bento.page/#id">bento/home</a>.</p>
+    <p class="note">If bento/home opened this window, close it and press “Sign in” there again.</p>
     <div class="actions">
       <button id="passkeys-ask" type="button">Your passkeys…</button>
       <button id="signout-ask" type="button">Sign out every browser…</button>
@@ -207,6 +210,7 @@
   <section data-for="mailed" hidden>
     <h1>Check your email</h1>
     <p>If <strong id="mailed-to"></strong> can use it, a link is on its way. Open it on the device where you want your passkey, and never paste it into a page.</p>
+    <p class="note" id="mailed-none" hidden>No email after a few minutes? If this address has a bento/id already, no setup link is sent: go back and sign in with your passkey.</p>
     <button id="mailed-back" type="button">Back</button>
   </section>
 

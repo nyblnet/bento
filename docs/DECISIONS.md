@@ -25779,6 +25779,35 @@ fails for a new edit or a new field that it does not know.
 
 Guarded by `scripts/test-start-share-browser.mjs`.
 
+## 2026-12-31 — bento/id: a shorter way from "Get your bento/id" to the check mark
+
+- **The setup leads on to bento/home.** Its last page was a dead end. The link is `https://home.bento.page/#id`: one constant word that puts
+  the sign-in first on that page and changes its sentence, nothing else. bento/home reads no other word from its address and takes this one
+  out. Nothing of the account travels in it. The sign-in window without an account leads on to the account page.
+- **The approval stays,** with its passkey: bento/home makes fresh keys inside the person's click, and that window answers one request.
+- **What has to be read to decide is in view, the rest stands behind "More about this".** On the approval: who asks, for which account, and
+  "approve only if you just asked". In the library's own question (ID3, A10): the file, what is shown to whom, that the
+  document can sign its own changes until it is closed (the one power given), and that this browser and not a device's hardware keeps the key. Opening the rest moves the buttons, so it starts the dialog's quiet time again; Tab goes through it too.
+- **The account page speaks to new people first.** The website's "Get your bento/id" leads there. A browser with no account here sees
+  "New to bento/id?" with the one filled button, "I have a bento/id" under it, and the lost passkey as a line that opens.
+- **The open step in bento/home is a card with the page's only filled button,** "Sign in"; "Choose a file" is outlined until it is done.
+- **The setup asks for the new passkey once** (maintainer, 2026-12-31). It goes from "made" to "Your bento/id is ready". This replaces, in the
+  entry of 2026-11-12 "the sign-in host's own pages", "A setup link is completed with a new passkey and then confirmed by one sign-in with that
+  passkey". Why: a third prompt that looked like a repeat, at the moment people give up. What the host remembers still comes only from the
+  directory's own answer, now to the setup itself: the first head of the link's account, with one passkey, over the challenge of that very
+  request. A setup that failed, was stopped half way or got another answer remembers nothing.
+  What is lost is the early sign that a passkey was not kept. It shows a minute later, at the approval bento/home asks for; that window then
+  says that the passkey may be on another device, and leads to the reset. The way back is the same as before: the account exists by then, so
+  no new setup link is mailed, and a reset takes 72 hours.
+- **The paragraph about keys kept in this browser is gone** (maintainer, 2026-12-31) until the app and the recovery code exist. This
+  replaces "The setup page says what a browser-only account loses" of 2026-11-12. Why: no document is opened by such a key today, and it told
+  people to install and make things that are not there. No page mentions a recovery code now.
+- **A bento/home tab that waits for its window reads the sign-in again** when the window ends without one: the person may have finished in
+  another tab.
+- **bento/home says where documents are:** files on the person's own disk; and where to make a first one.
+
+Guarded by `scripts/test-signin-host.mjs`, `-pages.mjs` and `-browser.mjs`, `scripts/test-home-web-identity.mjs` and `scripts/test-id-local-e2e.mjs`.
+
 ## 2026-12-31 — what others had seen of my words is still known after a file was opened again
 
 A copy looks after what its person wrote (2026-12-30, `kernel/src/ownwords.ts`) by asking of each value that takes its place: had its writer
@@ -25790,20 +25819,26 @@ everything after each act, that was so in 6% and 24% of 4,000 random lives with 
   out as an edit with the same value behind the insert, as the names of a table did already, now also for remarks, titles, captions and properties, and with
   `pr` in it. No new form. Only if the value says what it said then; else nothing is claimed.
 - **The note in the file has two stamps more for each value** (`collab.own.marks`): what its last writer says they stand on, and my newest one behind that. A note without
-  them is read as before, and an earlier build ignores them.
+  them is read as before; an earlier build ignores them, but not the new form of a table's note, whose marks it loses. No such build is out. From the first release on the form is fixed.
 - **Somebody else has the same: that counts only where it cannot be from before** (`Mine.alike`). A word that had not stood there: yes. One that had, or something I took out:
   only if they had seen what I wrote over. "a", then Cem's "open", then "a" again by me: whoever never heard of "open" has the first "a", and mine was gone without a word.
 - **Of my own stamps every later one counts, of somebody else's only that very value,** or what they wrote right on from it. They look after their words, not after
   mine, and may have taken in what a third person wrote.
-- **What the engine keeps of a deleted page is in no document,** so nothing is put back there; it is looked at when the page is back. Words and letters went into it, no edit said so, and two copies stayed different
-  under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that the document has said by an edit?
+- **What the engine keeps of a deleted page is in no document, so what is put back there is said by an edit** (`DiffOpts.parked`), as anywhere else. Words and letters went into it, no edit said so, and two copies stayed different
+  under one stamp (11 of 8,000 lives in which pages are deleted and put back all the time; on 1539bd132 and before). The rig now asks after everything that arrives and every act: is all that is there said by an edit? "Put mine back" waits until the page is there again.
 - **A mark is this person's own whatever name it was made under.** The file keeps the names of 60 windows and marks for a year.
 - **In the note of a table each stamp stands once.** Where a table has more than there is room for, its words come first, then what was cleared, the newest of each; it was all or nothing.
+- **The note may be 256,000 characters, not 64,000.** It is in one's own file only, and only as large as what one wrote: 1,170 cells typed one by one are 64,000. Full (4,680 cells, a
+  document of 1.25 MB) it is 192,000 more than before (46,000 packed), about 10 ms more at a save and 20 ms at opening. What was taken back has no more room than before (32,000).
+- **Tried and taken out:** nothing put back while the page is deleted, all looked at again when it is there. Words somebody had taken out themselves came back, and who closed the file before the page was there was not told.
 - **Tried and taken out:** "whoever has a value has all that stands in it, and lacks on purpose what does not" (a row somebody never heard of came back for good), and
   "whoever had seen it once has seen it later as well" (a word lost in one of 400 lives).
 - **Tried and taken out as well:** where a copy cannot say whether somebody has a text from before or from its person, it says the value once more on what stands. At once or three seconds later: it can cross with what
   another puts in again, and then a word goes without a notice. So, **known:** "Open", then "Done" by Ann, then "Open" again by Cem, while Bob was away and wrote more often in another cell: if somebody then types
-  "Done" once more in that cell with everybody there, Cem's copy can put "Open" back, or Cem is told for nothing. The next write stands.
+  "Done" once more in that cell with everybody there, Cem's copy can put "Open" back, or Cem is told for nothing. The next write stands. Of 2,400 lives in which the same
+  few values go back and forth, 10 end with something undone or told for nothing; 7 on 1539bd132.
+- **Known, as before:** a page everybody knew is deleted while two wrote in the same place, and who wrote the word that lost closes the file before the page is put back: the engine keeps nothing
+  of such a page and the note no mark for it, so nobody tells them. With the file open they are told.
 - **Known, as before:** the same few values going back and forth between people who are away (one of 150 lives); and an undo that reaches past a page that was put back in between can
   double letters in a line, or take somebody else's out (about one of 700 lives in which pages are put back all the time and everybody greets everybody after each act).
 

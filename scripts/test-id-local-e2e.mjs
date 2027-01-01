@@ -362,7 +362,7 @@ const state = (page) => page.evaluate(() => document.body.dataset.state).catch((
 const settledState = (page, not) => until(async () => { const s = await state(page); return !not.includes(s) && s })
 async function click(page, sel, not) { await page.click(sel, { timeout: 8000 }); return settledState(page, not) }
 
-/** Ask for a setup link on the sign-in host, open the mailed link, make the passkey and confirm. */
+/** Ask for a setup link on the sign-in host, open the mailed link and make the passkey: nothing more is asked. */
 async function setUp(p) {
   const email = PEOPLE[p.who]
   const page = await newPage(p, `${S}/account`)
@@ -376,10 +376,9 @@ async function setUp(p) {
   await page.goto(link)
   await settledState(page, ['loading'])
   const s2 = await click(page, '#make', ['loading', 'ready', 'working'])
-  const s3 = await click(page, '#confirm', ['loading', 'confirm', 'working'])
   await syncCreds(p)
   const stored = await page.evaluate(() => localStorage.getItem('bento-id-account'))
-  ok(s3 === 'done' && stored === email, `[${p.name}] the passkey was made and confirmed: the sign-in host is signed in as ${stored} (${s2} -> ${s3})`)
+  ok(s2 === 'done' && stored === email, `[${p.name}] the passkey was made: the sign-in host remembers ${stored} (${s2})`)
   ok(creds[p.who].size === 1, `[${p.name}] the virtual authenticator holds one passkey for rp id.bento.page (${creds[p.who].size})`)
   await page.close()
   return true

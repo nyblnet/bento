@@ -386,7 +386,7 @@ export const elKey = (sl: string, el: string): string => sl + SEP + el
 export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
 /** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
 /** `places`: see diffText. */
-interface DiffOpts { text?: boolean; places?: boolean; prev?: boolean; names?: (node: string, k: string, before: unknown, after: unknown) => string[] | undefined; /** a node I put back: its values that are said once more, with what they stand on (ownwords.ts `putBack`) */ back?: (node: string, item: Record<string, unknown>) => Array<{ k: string; on?: Reg; nm?: string[] }>; lost?: Map<string, Lost>; /** a node I delete, just before its letters go */ going?: (id: string) => void }
+interface DiffOpts { text?: boolean; places?: boolean; prev?: boolean; names?: (node: string, k: string, before: unknown, after: unknown) => string[] | undefined; /** a node I put back: its values that are said once more, with what they stand on (ownwords.ts `putBack`) */ back?: (node: string, item: Record<string, unknown>) => Array<{ k: string; on?: Reg; nm?: string[] }>; /** what is kept of a deleted page, as it was before I wrote in it */ parked?: ReadonlyArray<readonly [node: string, was: string]>; lost?: Map<string, Lost>; /** a node I delete, just before its letters go */ going?: (id: string) => void }
 
 /** The most characters the relay takes in one frame (its MAX_FRAME). */
 export const RELAY_FRAME = 1_900_000
@@ -1226,6 +1226,23 @@ export class SyncEngine {
       delete this.limbo[id]
       delete this.txt[id]
     }
+    /** what is another in one element */
+    const inside = (id: string, sl: string, bp: Record<string, unknown>, ap: Record<string, unknown>): void => {
+      if (JSON.stringify(bp) === JSON.stringify(ap)) return
+      for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
+        if (k === 'id') continue
+        if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
+        if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
+          const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string, opts.places)
+          if (t) {
+            t.forEach(push)
+            continue
+          }
+        }
+        push(this.put({ sl, el: id }, k, ap[k], bp[k], opts))
+        if (k === this.S.text) delete this.txt[id] // LWW reset wins over RGA state
+      }
+    }
     for (const [id, { sl, el }] of aEls) {
       const prev = bEls.get(id)
       if (!prev || apart.has(id)) {
@@ -1243,26 +1260,11 @@ export class SyncEngine {
         if (this.tombs[id]) this.sayAgain(id, sl, el as unknown as Record<string, unknown>, opts, push)
         continue
       }
-      if (prev.el !== el || JSON.stringify(prev.el) !== JSON.stringify(el)) {
-        const bp = prev.el as unknown as Record<string, unknown>
-        const ap = el as unknown as Record<string, unknown>
-        for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
-          if (k === 'id') continue
-          if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
-          if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
-            const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string, opts.places)
-            if (t) {
-              t.forEach(push)
-              continue
-            }
-          }
-          push(this.put({ sl, el: id }, k, ap[k], bp[k], opts))
-          if (k === this.S.text) delete this.txt[id] // LWW reset wins over RGA state
-        }
-      }
+      if (prev.el !== el) inside(id, sl, prev.el as unknown as Record<string, unknown>, el as unknown as Record<string, unknown>)
       // no cross-slide move branch: the composite key IS (slide, id), so a
       // moved element always lands in the delete/insert passes above
     }
+    for (const [id, was] of opts.parked ?? []) if (this.limbo[id]) inside(id, keySlide(id), JSON.parse(was), this.limbo[id] as unknown as Record<string, unknown>)
     // element order within each surviving slide (all ids — see slide pass)
     for (const [id, sl] of aSlides) {
       if (!bSlides.has(id)) continue

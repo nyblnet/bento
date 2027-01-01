@@ -114,6 +114,7 @@ try {
     ok((await state(p))[0] === 'waiting' && (await page.evaluate(() => HM.msgs)).some((m) => m[0] === S && m[1] === 'ready'), 'bento/home opens the host and receives its ready')
     let s = await sendAndSettle(p, enrol(await keys()))
     ok(s[0] === 'consent', `a valid request shows the consent screen (${s})`)
+    await p.click('[data-for=consent] summary') // the disclaimer stands behind "More about this"
     const consentText = await p.locator('[data-for=consent]').innerText()
     ok(consentHonest(consentText), 'it carries the disclaimer and claims nothing about this browser or device')
 
@@ -126,7 +127,7 @@ try {
         await page.evaluate(([x, y]) => HM.pair(x, y), [enrol(a, 'one'), enrol(b, 'two')])
         await sleep(300)
         const s = await settle(p, ['loading', 'waiting'])
-        const k = s[0] === 'consent' ? `consent ${await p.locator('#label').innerText()}` : s.join(' ')
+        const k = s[0] === 'consent' ? `consent ${await p.locator('#label').textContent()}` : s.join(' ')
         tally[k] = (tally[k] || 0) + 1
       }
       return tally
@@ -169,7 +170,7 @@ try {
     console.log('C2  labels')
     for (const label of GOOD) {
       const p = await open(); s = await sendAndSettle(p, enrol(await keys(), label))
-      ok(s[0] === 'consent' && (await p.locator('#label').innerText()) === label, `shown exactly: ${JSON.stringify(label)}`)
+      ok(s[0] === 'consent' && (await p.locator('#label').textContent()) === label, `shown exactly: ${JSON.stringify(label)}`)
     }
     for (const [what, label] of [...BAD, ['empty', ''], ['41 characters', 'x'.repeat(41)]]) {
       const p = await open(); s = await sendAndSettle(p, enrol(await keys(), label))
