@@ -25,6 +25,7 @@
 //   · Copies for other people are built in share.ts through the kernel's copy
 //     table, never from `store.doc` whole.
 
+import { shownName } from '../../kernel/src/ui/vouchstate.ts'
 import { t } from './i18n.ts'
 import { ICONS, menuLabel } from './icons.ts'
 import type { Store } from './store.ts'
@@ -95,11 +96,11 @@ export class ShareUi {
       for (const dd of document.querySelectorAll('.dx-dd.open')) {
         if (dd !== this.wrap && !dd.contains(this.wrap)) dd.classList.remove('open')
       }
-      if (opening) this.render()
+      if (opening) { this.said = null; this.render() }
       this.wrap.classList.toggle('open', opening)
     })
     this.announcer = new PresenceToasts({
-      toast: (kind, name) => host.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
+      toast: (kind, name) => host.toast(kind === 'joined' ? t('{name} joined', { name: shownName(name, t('Guest')) }) : t('{name} left', { name: shownName(name, t('Guest')) })),
     })
     host.session.onPeers(() => this.onPeersChanged())
     // another workbook on screen: join ITS room if it arrived shared, as on opening
@@ -196,6 +197,8 @@ export class ShareUi {
   private shown: { people: HTMLElement; doc: string; key: string; state: ShareState; status: HTMLElement | null } | null = null
   /** a row is being pressed: nothing is painted under the hand */
   private held = false
+  /** whose "?" is being explained in the open panel */
+  private said: string | null = null
   private letGo = 0
 
   /** which workbook the panel is about, and which room */
@@ -211,7 +214,7 @@ export class ShareUi {
   /** All that the People part shows, as one text: the same text, nothing to paint. */
   private peopleKey(): string {
     const { session, store } = this.host
-    return JSON.stringify([this.me(), collabOf(store.doc)?.v, typedName(), this.peers().map((p) =>
+    return JSON.stringify([this.me(), this.said, collabOf(store.doc)?.v, typedName(), this.peers().map((p) =>
       [p.actor, p.name, p.color, p.role, p.pub, !!p.pub && session.keyProven(p.actor, p.pub), store.doc.sheets.find((x) => x.id === p.sheet)?.name])])
   }
 
@@ -228,10 +231,14 @@ export class ShareUi {
     const key = this.peopleKey()
     if (key === s.key) return
     s.key = key
-    const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.dx-pitem')?.dataset.actor
+    const on = document.activeElement as HTMLElement | null, at = on?.closest<HTMLElement>('.dx-prow')?.dataset.actor
+    const part = on?.classList.contains('dx-pitem') ? '.dx-pitem' : '.dx-pkick, .dx-pclaimed'
     const top = this.pop.scrollTop
     this.paintPeople(s.people)
-    if (at) s.people.querySelector<HTMLElement>(`.dx-pitem[data-actor="${CSS.escape(at)}"]`)?.focus({ preventScroll: true })
+    if (at) {
+      const row = s.people.querySelector<HTMLElement>(`.dx-prow[data-actor="${CSS.escape(at)}"]`)
+      ;(row?.querySelector<HTMLElement>(part) ?? row?.querySelector<HTMLElement>('.dx-pitem'))?.focus({ preventScroll: true })
+    }
     this.pop.scrollTop = top
   }
 
@@ -255,14 +262,19 @@ export class ShareUi {
     if (!peers.length) return
     const list = el('div', 'dx-plist')
     for (const p of peers) {
+      let says: HTMLElement | null = null
+      // the row, and in it two controls: the person, who one goes to, and what can be done with the device
+      const row = el('div', 'dx-prow')
+      row.dataset.actor = p.actor
       const item = document.createElement('button')
       item.type = 'button'
       item.className = 'dx-pitem'
-      item.dataset.actor = p.actor
-      const d = el('span', 'dx-pdot', initial(p.name))
+      const shown = shownName(p.name, t('Guest'))
+      const d = el('span', 'dx-pdot', initial(shown))
       // a peer's presence colour arrives over the wire: a colour or nothing
       d.style.background = safeColor(p.color) ?? ''
-      item.append(d, el('span', 'dx-pname', p.name))
+      item.append(d, el('span', 'dx-pname', shown))
+      row.append(item)
       const sheet = doc.sheets.find((s) => s.id === p.sheet)
       const where = [this.roleLabel(p.role), sheet ? sheet.name : ''].filter(Boolean).join(' · ')
       if (where) item.append(el('span', 'dx-pwhere', where))
@@ -281,25 +293,37 @@ export class ShareUi {
       // Remove is the OWNER's: a signed revocation of ONE device key, offered
       // once that key is proven; before that a "?" says what to use instead.
       if (iAmOwner && keyed && p.pub !== c?.owner) {
-        if (proven) item.append(this.kick(p))
+        if (proven) row.append(this.kick(p, shown))
         else {
-          const q = el('span', 'dx-pclaimed', '?')
+          const q = document.createElement('button'), open = this.said === p.actor
+          q.type = 'button'
+          q.className = 'dx-pclaimed'
+          q.textContent = '?'
           q.title = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
-          item.append(q)
+          q.setAttribute('aria-label', q.title)
+          q.setAttribute('aria-expanded', String(open))
+          q.addEventListener('click', () => { this.said = open ? null : p.actor; this.refresh() })
+          row.append(q)
+          // its words in the panel itself: a tooltip is not there on a phone
+          if (open) { says = el('div', 'dx-pnote dx-psays', q.title); says.setAttribute('role', 'status') }
         }
       }
-      list.append(item)
+      list.append(row)
+      if (says) list.append(says)
     }
     into.append(list)
   }
 
   /** Remove one device. The question names the key too: a name is the other person's to choose. */
-  private kick(p: Peer): HTMLElement {
-    const kick = el('span', 'dx-pkick', '✕')
-    const name = `${p.name} (${fingerprint(p.pub)})`
+  private kick(p: Peer, shown: string): HTMLElement {
+    const kick = document.createElement('button')
+    kick.type = 'button'
+    kick.className = 'dx-pkick'
+    kick.textContent = '✕'
+    const name = `${shown} (${fingerprint(p.pub)})`
     kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name })
-    kick.addEventListener('click', (ev) => {
-      ev.stopPropagation()
+    kick.setAttribute('aria-label', kick.title)
+    kick.addEventListener('click', () => {
       if (!confirm(t('Remove {name} from this workbook? Their copy drops to read-only.', { name }))) return
       this.close()
       const tr = onlineTransport(), c = collabOf(this.host.store.doc)
