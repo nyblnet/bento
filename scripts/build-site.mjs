@@ -36,7 +36,7 @@
 //   {{say:today}}                   a sentence that depends on what is out
 //   <!--#if dash=out--> … <!--#else--> … <!--#end-->
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -245,7 +245,7 @@ export async function buildSite({ out, preview = false, slides = preview, only =
   }
   for (const f of COPIES) cpSync(join(SRC, f), join(out, f))
   // A page opened from the disk may not fetch, so the three documents lie ready in their apps.
-  if (preview) for (const k of SHOWN) { mkdirSync(join(out, 'try'), { recursive: true }); writeFileSync(join(out, `try/${k}.html`), shells[k] ? splice(shells[k].html, read(`assets/docs/${k}.json`)) : `<!doctype html><title>${k}</title><p style="font:18px/1.5 system-ui;padding:40px">bento/${k} is not built here. Run <code>npm ci && npm run build:single</code> in ${APPS[k].dir}/, then build this folder again.`) }
+  if (preview) for (const k of SHOWN) { mkdirSync(join(out, 'try'), { recursive: true }); writeFileSync(join(out, `try/${k}.html`), shells[k] ? splice(shells[k].html, JSON.stringify({ ...JSON.parse(read(`assets/docs/${k}.json`)), docId: randomUUID() })) : `<!doctype html><title>${k}</title><p style="font:18px/1.5 system-ui;padding:40px">bento/${k} is not built here. Run <code>npm ci && npm run build:single</code> in ${APPS[k].dir}/, then build this folder again.`) }
   return built
 }
 

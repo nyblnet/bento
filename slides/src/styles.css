@@ -1399,6 +1399,10 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   max-width: min(92vw, 560px);
 }
 .ed-recover .ed-btn { padding: 5px 12px; }
+/* what somebody wrote and does not stand (wordsbar.ts): a long sentence and up to three buttons, which go below it where it is narrow */
+.ed-words { flex-wrap: wrap; justify-content: flex-end; width: max-content; }
+.ed-words > span { flex: 1 1 200px; overflow-wrap: anywhere; }
+.ed-words > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* The notice is dark in both themes, so its buttons have colours of their own and not the
    chrome's: --ink-2 on it was 1.5:1 in light. At rest, hovered, pressed: over 6:1. */
 .ed-recover .ed-btn:not(.ed-btn-primary) { color: #f2f0ea; }

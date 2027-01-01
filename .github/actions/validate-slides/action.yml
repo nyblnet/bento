@@ -967,3 +967,20 @@ runs:
       # gate [0, 3600], JSON Schema parity, compact round-trip, and CRDT sync.
       shell: bento-step {0}
       run: node scripts/test-slides-autoadvance.ts
+    - name: What somebody wrote in a deck stands, or they are told (short)
+      # Two to four people at random (scripts/lib/people.ts, own-deck.ts), away
+      # and back, files closed and opened. A record outside the app says of each
+      # word who wrote it and who took it out.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-slides-ownwords.ts --lives 60
+    - name: What somebody wrote in a deck stands, or they are told (long)
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-slides-ownwords.ts --lives 2000 --from 1000
+    - name: The note of what a person wrote in a deck, and what is brought back
+      # Which copies have it; a box or a slide deleted with words of somebody
+      # else's in it.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-slides-ownwords-file.ts
+    - name: What is typed in an open place goes into what stands there by then
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-slides-open-places.ts
