@@ -146,6 +146,11 @@ jobs:
         # a chip in reading view opens it and edits nothing; a file left open
         # past midnight relabels its chips.
         run: node scripts/test-spaces-mentions-browser.mjs
+      - name: The People list in Chromium (spaces)
+        # On the built shell, as the owner of a shared space: a key in
+        # somebody's presence reads "Key-verified identity", and can be removed
+        # by it, only once the session has seen them prove it.
+        run: node scripts/test-spaces-people-browser.mjs
       - name: Two pages side by side in Chromium (spaces)
         # Trusted input on the built shell: Ctrl-click a link opens it in a
         # second pane to the right (getBoundingClientRect), the divider drag

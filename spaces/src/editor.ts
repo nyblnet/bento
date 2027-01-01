@@ -97,6 +97,7 @@ import {
 } from './collectionsui.ts'
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
+import { typedName } from '../../kernel/src/author.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
 import { neverShared, settleShare, shareState, sharingOn, startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
@@ -1522,8 +1523,9 @@ export class Editor {
       openJournal: (iso) => this.openJournal(iso),
       goTo: (pageId, blockId) => this.followAnchor(pageId, `#p/${pageId}` + (blockId ? '/' + blockId : '')),
       notice: (msg) => this.notice(msg),
-      peers: () => (this.collab?.peers() ?? []).map((p) => ({ name: p.name, color: p.color })),
-      me: () => { try { return localStorage.getItem('bento-author') || '' } catch { return '' } },
+      // an address that only stands in for a name is not offered: it gets into a space when its owner types it
+      peers: () => (this.collab?.peers() ?? []).filter((p) => !p.unnamed).map((p) => ({ name: p.name, color: p.color })),
+      me: () => typedName(),
     }
   }
 
@@ -1564,7 +1566,7 @@ export class Editor {
       dialog: (title, build) => { this.openOverlay(title, build) },
       notice: (msg) => this.notice(msg),
       repaint: () => this.repaint(),
-      sharing: () => !!this.collab && this.collab.state() !== 'off' && this.collab.state() !== 'offline',
+      sharing: () => !!this.collab && !['off', 'offline', 'shut'].includes(this.collab.state()),
       pageIcon: (icon) => pageIcon(icon),
     }
   }
@@ -7651,6 +7653,7 @@ export class Editor {
   /** Turn the live session on (idempotent). Sharing a copy calls this first. */
   async goLive(): Promise<void> {
     if (this.noSharing) { this.notice(this.noSharing(), { hold: true }); return }
+    if (this.collab && !this.collab.canConnect()) return // the panel says so, and offers nothing that goes live
     if (!this.session || this.session.staysOff(true) || offlineEnabled()) return
     this.session.enableSharing()
     await startSharing(this.session, this.store)

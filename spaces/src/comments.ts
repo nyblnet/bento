@@ -30,7 +30,7 @@
 import { uid, commentsOn, type Comment, type CommentAt } from './model.ts'
 import type { Store } from './store.ts'
 import { t } from './i18n.ts'
-import { lsGet, lsSet } from '../../kernel/src/storage.ts'
+import { setTypedName, typedName } from '../../kernel/src/author.ts'
 
 /** Hooks the editor provides, so this module stays out of editor internals. */
 export interface CommentsHost {
@@ -52,20 +52,20 @@ export interface CommentsHost {
  * itself about who you are.
  */
 export function commentAuthor(): string | null {
-  let name = lsGet('bento-author')
+  let name = typedName()
   if (!name) {
     name = window.prompt(t('Your name (shown on comments):'))?.trim() || ''
     if (!name) return null
-    lsSet('bento-author', name)
+    setTypedName(name)
   }
   return name
 }
 
 /** Re-ask for the name; existing threads keep the author they were written by. */
 export function changeCommentAuthor(): string | null {
-  const next = window.prompt(t('Your name (shown on new comments):'), lsGet('bento-author') ?? '')?.trim()
+  const next = window.prompt(t('Your name (shown on new comments):'), typedName())?.trim()
   if (!next) return null
-  lsSet('bento-author', next)
+  setTypedName(next)
   return next
 }
 
@@ -203,7 +203,7 @@ export class CommentsUi {
         const me = document.createElement('button')
         me.type = 'button'
         me.className = 'sp-cm-me'
-        me.textContent = t('you: {name} ✎', { name: lsGet('bento-author') ?? '—' })
+        me.textContent = t('you: {name} ✎', { name: typedName() || '—' })
         me.title = t('Change the name used for your new comments and replies')
         me.addEventListener('click', () => {
           const next = changeCommentAuthor()

@@ -44,10 +44,11 @@ import {
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
 import { mintCollab, keepKeys, keptKeys, wasReset, noteReset, hasOldKeys, ownCopy, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { typedName } from '../author.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
-import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
+import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, ID_RESEND_WINDOW_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
-import { lsGet, lsJson } from '../storage.ts'
+import { lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
 import { OwnWords, thisBrowser, type LostWords, type PlaceNow, type WordsHost } from '../ownwords.ts'
 import { OwnLetters, type Missing } from '../ownletters.ts'
@@ -177,6 +178,9 @@ export interface SyncHost {
 
 export interface PresenceInfo {
   name: string
+  /** this person typed no name, and `name` is their bento/id address (myName). Show it, but never offer it where a
+   *  person is picked for the document: it gets in there only when its owner types it. Older versions ignore it. */
+  unnamed?: true
   color: string
   /**
    * WHERE THIS PERSON IS — a slide id in bento/slides, a page id in
@@ -211,6 +215,16 @@ export interface Peer extends PresenceInfo {
   actor: string
   at: number
 }
+
+/** whoami's address as a name: text, and no longer than a name may be. */
+const addressOf = (me: PublicIdentity): string => (typeof me.email === 'string' ? me.email.slice(0, 254) : '')
+
+/**
+ * The identity this copy carries now (`SyncSession.ownIdentity`): its key and proof, and what its beats carry with it.
+ * `proven`: a possession proof the others still accept. `lapsed`: the host did not sign for the last one.
+ * `waiting`: none was asked for yet.
+ */
+export interface OwnIdentity { pub: string; proof: IdentityProof; beats: 'proven' | 'lapsed' | 'waiting' }
 
 /** identity in presence (idproof.ts): top-level, never inside `p` */
 interface IdFrameFields { idk?: string; idh?: string; ik?: IdKeyProof; idp?: IdentityProof }
@@ -502,7 +516,7 @@ export class SyncSession {
   /** identity proofs peers carry in presence: per-actor verification state (idproof.ts) */
   private ids = new IdProofs()
   /** this copy's own identity, set only from whoami in THIS open (useIdentity) */
-  private idSelf: { agent: IdentityAgent; pub: string; proof: IdentityProof; hash: string; account: string } | null = null
+  private idSelf: { agent: IdentityAgent; pub: string; proof: IdentityProof; hash: string; account: string; address: string } | null = null
   /** bumped whenever idSelf is set or cleared, so a stale whoami or signature is discarded */
   private idGen = 0
   /** the current possession proof for idSelf */
@@ -1688,12 +1702,6 @@ export class SyncSession {
   // --- presence -------------------------------------------------------------
 
   private presence(): PresenceInfo {
-    let name = 'Guest'
-    try {
-      name = lsGet('bento-author') || 'Guest'
-    } catch {
-      /* storage unavailable */
-    }
     // key-bound identity (v2): which key this copy signs with + its capability.
     // The device key is minted by the transport on first connect; until then a
     // member's pub is simply absent from presence (it fills in on reconnect).
@@ -1712,7 +1720,7 @@ export class SyncSession {
     }
     const where = this.host.presence()
     return {
-      name,
+      ...this.nameFields(false), // sendPresence puts the address in, beside its proof
       color: actorColor(this.actor),
       // `slide` is the WIRE name and is frozen — deployed clients and the
       // relay both read it. It means "where this person is", which for a word
@@ -1724,6 +1732,27 @@ export class SyncSession {
       ...(role ? { role } : {}),
       ...(typeof document !== 'undefined' && document.hidden ? { away: true } : {}),
     }
+  }
+
+  /**
+   * The address that stands in for a name nobody typed: this person's bento/id, and only while they use it here. Not
+   * before whoami answered, not once it is withdrawn, and not while the host refuses to sign for them. For showing
+   * only: it is never stored as their name and never written into the document.
+   */
+  addressAsName(): string | null {
+    const me = this.idSelf
+    return me && !(this.idIk === null && this.idRetryAt) && me.address || null
+  }
+
+  /** The name the others see: the typed one, else the address (addressAsName), else 'Guest'. */
+  myName(): string {
+    return typedName() || this.addressAsName() || 'Guest'
+  }
+
+  /** The name of one outgoing frame. The address goes only with the proof of it: on a frame that carries one. */
+  private nameFields(proven: boolean): { name: string; unnamed?: true } {
+    const typed = typedName(), address = proven && !typed ? this.addressAsName() : null
+    return address ? { name: address, unnamed: true } : { name: typed || 'Guest' }
   }
 
   /** canvas hooks this while a text element is being edited (M3 presence) */
@@ -1781,6 +1810,7 @@ export class SyncSession {
       } catch { /* unsigned: still presence, just not proven */ }
       if (identity) {
         try { out = { ...out, ...(await this.identityFields(room!, frame.t === 'hello')) } } catch { /* no identity this beat */ }
+        out = { ...out, p: { ...out.p, ...this.nameFields(!!out.ik) } }
       }
       if (gen === this.proofGen) this.send(out)
     }).finally(() => { this.presPending-- })
@@ -1815,11 +1845,23 @@ export class SyncSession {
     const hash = me && typeof me.devicePub === 'string' && me.proof ? await proofHash(me.proof) : null
     if (gen !== this.idGen) return me
     if (me && hash) {
-      this.idSelf = { agent, pub: me.devicePub, proof: me.proof!, hash, account: me.accountPub }
+      this.idSelf = { agent, pub: me.devicePub, proof: me.proof!, hash, account: me.accountPub, address: addressOf(me) }
       this.idSendFull = true
     }
     this.pushPresence()
     return me
+  }
+
+  /**
+   * This copy's own identity, as the others judge it, or null without one. It reads what is held and asks nobody: to the
+   * host a whoami answered null is final for the open, so a question asked only to show something could end the identity.
+   * What counts is the possession proof the beats carry: for this proof and room, and not older than others accept.
+   */
+  ownIdentity(): OwnIdentity | null {
+    const me = this.idSelf, ik = this.idIk
+    if (!me) return null
+    const proven = !!ik && ik.hash === me.hash && ik.room === roomIdOf(this.store.doc.collab?.room) && Date.now() - ik.t <= ID_RESEND_WINDOW_MS
+    return { pub: me.pub, proof: me.proof, beats: proven ? 'proven' : ik || this.idRetryAt ? 'lapsed' : 'waiting' }
   }
 
   private clearIdentity(bump = true) {
@@ -1860,6 +1902,7 @@ export class SyncSession {
       if (!got) { this.idIk = null; this.idRetryAt = Date.now() + SyncSession.ID_REFRESH_MS; return {} }
       ik = got
       this.idIk = ik
+      this.idRetryAt = 0 // it signed: nothing to wait for, in another room either
     }
     const out: IdFrameFields = { idk: me.pub, idh: me.hash, ik: { t: ik.t, g: ik.g } }
     if (hello || this.idSendFull) { out.idp = me.proof; this.idSendFull = false }
@@ -1888,7 +1931,7 @@ export class SyncSession {
     if (!who || !hash || typeof who.accountPub !== 'string' || who.accountPub !== me.account) { this.clearIdentity(); return null }
     if (who.devicePub === me.pub && hash === me.hash) return null
     this.idGen++
-    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash, account: me.account }
+    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash, account: me.account, address: addressOf(who) }
     this.idIk = null
     this.idSendFull = true
     return this.idSelf
@@ -1993,10 +2036,10 @@ export class SyncSession {
     // a key proof belongs on the frame, never in the peer record an app reads
     const { kp: _kp, idk: _k, idh: _h, ik: _i, idp: _p, ...rest } = p as PresenceInfo & { kp?: unknown; idk?: unknown; idh?: unknown; ik?: unknown; idp?: unknown }
     // the views read these as they are: one wrong-typed field must not make them throw
-    const { name, color, slide, sel, editing, pub, role } = rest
+    const { name, color, slide, sel, editing, pub, role, unnamed } = rest
     const str = <T>(x: T) => (typeof x === 'string' ? x : undefined)
     this.peersMap.set(actor, { ...rest, name: str(name) ?? '', color: str(color) ?? '', slide: str(slide) ?? '',
-      sel: Array.isArray(sel) ? sel : [], editing: str(editing), pub: str(pub), role: str(role), actor, at: Date.now() })
+      sel: Array.isArray(sel) ? sel : [], editing: str(editing), pub: str(pub), role: str(role), unnamed: unnamed === true ? true : undefined, actor, at: Date.now() })
     this.emitPeers()
   }
 

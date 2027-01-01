@@ -5,6 +5,11 @@
 // option-G tiers). What may be said is decided in vouchstate.ts; this file asks
 // the identity agent and paints the answer.
 //
+// SHARED BY THE APPS (moved here from slides). It paints into elements the app's
+// own panel made, with the class names `vouched`, `vouch-name`, `vouch`, `vouch-tag`
+// and `vouch-flag`, which the app styles; the words come through the app's `t`. It
+// is the one file that may ask the host for an agent (scripts/test-identity.ts).
+//
 // The panel never verifies anything itself. It asks the agent the host provides
 // (kernel/src/identity.ts `resolve`) and shows the answer in one of these
 // states, all honest about what is and is not known:
@@ -52,7 +57,7 @@
 // rebuilt inside that window (by the same beat's member-key verdict) still sees
 // a peer who keeps proving as proven.
 //
-// OUR OWN IDENTITY goes out through `session.useIdentity(agent)` (editor.ts),
+// OUR OWN IDENTITY goes out through `session.useIdentity(agent)` (slides' editor.ts),
 // once per open, only while the deck is live: whoami is the host's consent.
 // The host resolves peers only after that consent in this open (ruling R3:
 // before it, every answer is null), so until whoami has answered an identity
@@ -67,11 +72,12 @@
 // kill switch. Where an agent IS present, a ✓ still needs an answer carrying
 // the completeness marker (vouchstate.ts), so a host whose relay drops fields
 // shows "couldn't check", never a ✓ it cannot back.
-import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../../../kernel/src/identity.ts'
-import { lsGet } from '../../../kernel/src/storage.ts'
-import { claimedName, stateFromResolve, type VouchState } from './vouchstate'
+import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../identity.ts'
+import { lsGet } from '../storage.ts'
+import type { OwnIdentity } from '../sync/session.ts'
+import { claimedName, stateFromResolve, type VouchState } from './vouchstate.ts'
 
-export type { VouchState } from './vouchstate'
+export type { VouchState } from './vouchstate.ts'
 
 /** How long the agent gets to answer before the row says it could not check. */
 export const RESOLVE_TIMEOUT_MS = 5000
@@ -200,6 +206,12 @@ export interface PaintOpts {
   editing?: boolean
   /** this person's own row */
   self?: boolean
+  /** the name is their address, not one they typed (presence `unnamed`) */
+  unnamed?: () => boolean
+  /** the flag is a control of its own: pressed, the app says its sentence (the row must not be a button itself) */
+  onFlag?: () => void
+  /** the flag's sentence after an incident, where the document is no deck */
+  incident?: string
   /** the row to flag for the room owner after an incident; null when the
    *  viewer is not the owner */
   ownerRow?: HTMLElement | null
@@ -224,6 +236,8 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
   }
   const label = (txt: string) => { mark.textContent = txt }
   const tips: string[] = []
+  // an address nobody confirmed is not what they typed, but it is no more than what their copy says
+  const bare = o.unnamed?.() ? t('Nothing here confirms this address. It is only what their copy says.') : null
   const shown = (state.kind === 'verified' || state.kind === 'changed') ? state.name : claimed
   // The name sits in its own direction-isolated span that alone takes the
   // ellipsis, so no name (long, right-to-left, or one that reads like a voucher)
@@ -263,15 +277,15 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
       break
     case 'revoked':
       label(state.deleted ? t('account deleted') : t('this sign-in was revoked'))
-      tips.push(t('This sign-in was revoked, so their name is only what they typed.'))
+      tips.push(bare ?? t('This sign-in was revoked, so their name is only what they typed.'))
       break
     case 'unverified':
       label(t('not verified'))
-      tips.push(t('Nothing vouches for this person’s name — it is only what they typed.'))
+      tips.push(bare ?? t('Nothing vouches for this person’s name — it is only what they typed.'))
       break
     case 'unproven':
       label(t('not verified'))
-      tips.push(t('This person’s key can’t be checked yet, so their name is only what they typed.'))
+      tips.push(bare ?? t('This person’s key can’t be checked yet, so their name is only what they typed.'))
       break
     case 'failed':
       label(t('couldn’t check'))
@@ -290,10 +304,11 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
   if (row) {
     row.querySelector(':scope > .vouch-flag')?.remove()
     if (state.kind === 'revoked' && state.incident) {
-      const flag = document.createElement('span')
+      const flag = document.createElement(o.onFlag ? 'button' : 'span')
       flag.className = 'vouch-flag'
       flag.textContent = '!'
-      flag.title = t('This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.')
+      flag.title = o.incident ?? t('This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.')
+      if (o.onFlag) { (flag as HTMLButtonElement).type = 'button'; flag.setAttribute('aria-label', flag.title); flag.addEventListener('click', o.onFlag) }
       const kick = row.querySelector(':scope > .kick')
       if (kick) row.insertBefore(flag, kick)
       else row.appendChild(flag)
@@ -321,12 +336,6 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
 /** No actor's name begins so: our own answers are kept under it and our key. */
 const SELF = 'self '
 
-/**
- * The identity this copy carries now: its key and proof, and what its beats carry with it. `proven`: a possession proof
- * the others still accept. `lapsed`: the host did not sign for the last one. `waiting`: none was asked for yet.
- */
-export interface OwnIdentity { pub: string; proof: IdentityProof; beats: 'proven' | 'lapsed' | 'waiting' }
-
 /** How often an open panel looks whether its own row still says what is so. */
 const SELF_LOOK_MS = 500
 
@@ -342,17 +351,19 @@ const SELF_LOOK_MS = 500
  *
  * Nobody else's beat repaints the panel when this person is alone, so the row looks again by itself while it is shown.
  */
-export function decorateSelf(who: HTMLElement, claimed: string, mine: () => OwnIdentity | null, o: PaintOpts): void {
+export function decorateSelf(who: HTMLElement, claimed: () => string, mine: () => OwnIdentity | null, o: PaintOpts): void {
   const op = open
   if (!op || !op.own) return
-  const name = claimedName(claimed), own = { ...o, self: true }, plain = who.textContent
+  const own = { ...o, self: true }
   let shown = ''
-  const paint = (id: string, state: VouchState) => { shown = id; paintVouch(who, name, state, own) }
+  const paint = (id: string, state: VouchState) => { shown = id; paintVouch(who, claimedName(claimed()), state, own) }
   const look = () => {
     const me = mine()
-    if (!me) { if (shown) { shown = ''; who.classList.remove('vouched'); who.textContent = plain } return }
+    if (!me) { if (shown) { shown = ''; who.classList.remove('vouched'); who.textContent = `${claimed()} (${o.t('you')})` } return }
     if (me.beats !== 'proven') {
-      if (shown !== me.beats) paint(me.beats, { kind: me.beats === 'lapsed' ? 'unproven' : 'checking' })
+      // the name too: an old proof keeps the address, a refusal takes it away
+      const id = `${me.beats} ${claimed()}`
+      if (shown !== id) paint(id, { kind: me.beats === 'lapsed' ? 'unproven' : 'checking' })
       return
     }
     const key = SELF + me.pub, hit = cachedState(op, key)

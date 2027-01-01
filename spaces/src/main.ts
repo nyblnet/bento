@@ -48,7 +48,8 @@ import { buildSpacePreview } from './preview'
 import { Store } from './store'
 import { Editor } from './editor'
 import { SyncSession } from './sync/session.ts'
-import { neverShared } from '../../kernel/src/sync/online.ts'
+import { neverShared, onlineTransport } from '../../kernel/src/sync/online.ts'
+import { allowHostRelay } from '../../kernel/src/net.ts'
 import { isReaderCopy, stampSync } from './share.ts'
 import { recordOnSave } from './history.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
@@ -293,6 +294,9 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
   // saved or shared) or the user opted in this session. A fresh starter space
   // and a template tire-kicker stay dormant, which is the rule this app already
   // wrote down: "A space does not phone home when it is opened".
+  // A host that bounds its embedded view's network may declare one relay (kernel net.ts hostRelay): the live session may
+  // then reach that relay, and nothing else. Without a declaration this changes nothing.
+  allowHostRelay()
   const session = new SyncSession(store)
   editor.connectSync(session)
   if (example) editor.markExample()
@@ -633,6 +637,12 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version',
     undo: () => { store.undo(); editor.repaint() },
     redo: () => { store.redo(); editor.repaint() },
     updates: { version: APP_VERSION },
+    /** The live session, to read. `online()`: 'off', 'connecting', 'open' (a host shows its own line by it). */
+    sync: {
+      get actor() { return session.actor },
+      peers: () => session.peers(),
+      online: () => onlineTransport()?.status ?? 'off',
+    },
     /**
      * i18n: t/locale/setLocale/choices, as slides exposes it.
      *

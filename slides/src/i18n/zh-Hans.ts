@@ -1502,4 +1502,5 @@ export const zhHans: Catalog = {
   "Pause or resume auto-advance": "暂停或继续自动播放",
   "Auto-advance waits while the show’s window is covered or minimised.": "放映窗口被遮挡或最小化时，自动播放会等待。",
   "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中没有这张图片。当拥有该图片的人也打开此文档时，它就会显示。",
+  "Nothing here confirms this address. It is only what their copy says.": "此处没有任何信息可以确认该地址，它只是对方的副本所声明的。",
 }

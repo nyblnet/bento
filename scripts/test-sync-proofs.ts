@@ -81,6 +81,7 @@ const { mintCollab, mintInvite, deviceIdentity, OnlineTransport, joinFromDoc, di
 const { signProof, verifyProof, roomIdOf, PROOF_SKEW_MS, KeyProofs } = await import('../kernel/src/sync/keyproof.ts')
 const { IdProofs, proofHash, idNonce, idProveText, ID_RESEND_WINDOW_MS, ID_ASK_RETRY_MS, ID_MAX_PROOFS } = await import('../kernel/src/sync/idproof.ts')
 const { PROOF_MAX_BYTES } = await import('../kernel/src/identity.ts')
+const { setTypedName } = await import('../kernel/src/author.ts')
 const RB = await import('./lib/roster-build.ts')
 const { sha256b64u, signStatement, payloadMatchesPurpose } = await import('../kernel/src/statements.ts')
 const { buildDeviceCert, buildWatt } = await import('../kernel/src/devices.ts')
@@ -668,6 +669,8 @@ let beatN = 0
 async function drive(X: Session, n: number, step = 0) {
   for (let i = 0; i < n; i++) { NOW += step; X.setEditing(`e${++beatN}`); await idle([X]) }
 }
+/** A session using `who`'s bento/id, two beats on. */
+async function start2(who: Who) { const X = await freshSender(), ag = mkAgent(who); await X.useIdentity(ag.agent); await drive(X, 2); return { X, ag } }
 const REF = KS.ID_REFRESH_MS
 const windowStep = REF + 1
 
@@ -901,6 +904,71 @@ H('session: re-authentication ("Confirm it\'s you")')
     const out = beats(X, n0)
     ok(out.some((f) => f.idk === WA.pub && !!f.ik) && (await judged(X, out)).proven(X.actor, WA.pub),
       `reauth: a stale re-ask that answers null after a fresh useIdentity leaves the fresh identity standing (${out.filter((f) => f.idk === WA.pub).length})`)
+  }
+}
+
+H('session: the name the others see (myName)')
+{
+  const named = (f: Frame) => { const p = f.p as { name?: string; unnamed?: unknown }; return p.name + ('unnamed' in p ? ` ${p.unnamed}` : '') }
+  const names = (X: Session, m: number) => beats(X, m).map(named)
+  const G = 'Guest', AD = `${RB.ADDRESS} true`
+  const X = await freshSender(), ag = mkAgent('A')
+  let m = mark(); await drive(X, 2)
+  ok(names(X, m).length >= 2 && names(X, m).every((n) => n === G) && X.addressAsName() === null, 'name: nothing typed, no bento/id in use: Guest')
+  // whoami is out: nothing of it before it answers
+  const g = gate(); ag.st.whoGate = g.p
+  m = mark(); const u = X.useIdentity(ag.agent); await drive(X, 1)
+  ok(names(X, m).every((n) => n === G), 'name: while the host still asks the person: Guest')
+  g.open(); await u; m = mark(); await drive(X, 2)
+  ok(names(X, m).length >= 2 && names(X, m).every((n) => n === AD) && X.myName() === RB.ADDRESS, `name: once they use it here: the address, marked as no typed name (${names(X, m).join(', ')})`)
+  setTypedName('Alice'); m = mark(); await drive(X, 2); X.hello(); await idle([X])
+  ok(names(X, m).every((n) => n === 'Alice') && named(sent(X, m, 'hello')[0]) === 'Alice' && X.myName() === 'Alice', 'name: a typed name wins, and carries no mark')
+  setTypedName(''); m = mark(); await drive(X, 1)
+  ok(names(X, m).every((n) => n === AD), 'name: cleared again: the address')
+  // a computer that slept: the proof is old, nobody refused anything
+  NOW += 120_000
+  ok(X.ownIdentity()?.beats === 'lapsed' && X.myName() === RB.ADDRESS, 'name: after a sleep the address stands until the host is asked again')
+  // the host stops signing: the very beat that meets the refusal says Guest already
+  const C2 = await start2('A'), c0 = mark()
+  C2.ag.st.signer = null
+  await drive(C2.X, 3, windowStep)
+  ok(names(C2.X, c0).length >= 3 && names(C2.X, c0).every((n) => n === G) && C2.X.ownIdentity()?.beats === 'lapsed', `name: the host signs no more ("Stop using it"): Guest, from the first beat without a proof on (${names(C2.X, c0).join(', ')})`)
+  const R1 = await start2('A'); R1.ag.st.signer = 'reauth'; await drive(R1.X, 1, windowStep); const r0 = mark()
+  R1.ag.st.who = 'C'; R1.ag.st.signer = 'C'; await drive(R1.X, 1, windowStep)
+  ok(names(R1.X, r0).every((n) => n === AD) && R1.X.ownIdentity()?.beats === 'proven', `name: confirmed again: the address is back (${names(R1.X, r0).join(', ')})`)
+  // somebody else signed in meanwhile, and the person withdrew
+  const B1 = await start2('A'); B1.ag.st.who = 'B'; B1.ag.st.signer = 'B'; await drive(B1.X, 1, windowStep); const b0 = mark(); await drive(B1.X, 1)
+  ok(names(B1.X, b0).every((n) => n === G) && !JSON.stringify(beats(B1.X)).includes('bob@example.com'), 'name: another account signed in: Guest, and never the other address')
+  await X.useIdentity(null); m = mark(); await drive(X, 1)
+  ok(names(X, m).every((n) => n === G), 'name: withdrawn: Guest')
+  for (const [what, a] of [['whoami answered null', mkAgent(null)], ['an identity without a proof', mkAgent('A', { proof: false })]] as const) {
+    await X.useIdentity(a.agent); m = mark(); await drive(X, 1)
+    ok(names(X, m).every((n) => n === G), `name: ${what}: Guest`)
+  }
+  // the address never goes without its proof, whatever changes between the two
+  const bare = (X2: Session, k: number) => [...beats(X2, k), ...sent(X2, k, 'hello')].filter((f) => JSON.stringify(f.p).includes('@') && !f.ik).length
+  const Q = await start2('A'); Q.ag.st.who = 'C'; Q.ag.st.signer = 'C'; await drive(Q.X, 1, windowStep)
+  const qd = (Q.X as unknown as { store: { doc: { collab: { room: string } } } }).store.doc, q0 = mark()
+  ok(Q.X.ownIdentity()?.beats === 'proven', 'name control: confirmed again, proven')
+  qd.collab = { ...qd.collab, room: qd.collab.room.replace(/[^/]+$/, 'rig-other-room') } // a copy: the rig's documents share the block
+  ok(Q.X.ownIdentity()?.beats !== 'proven', 'name: another room: the proof for the one before counts for nothing')
+  await drive(Q.X, 3)
+  ok(bare(Q.X, q0) === 0 && beats(Q.X, q0).at(-1)?.ik !== undefined && Q.X.ownIdentity()?.beats === 'proven', `name: in the new room it signs at once, also right after "Confirm it's you" (${names(Q.X, q0).join(', ')})`)
+  const W1 = await freshSender(), wa = mkAgent('A'), wb = mkAgent('B'), wg = gate(); wb.st.signer = null
+  await W1.useIdentity(wa.agent); await drive(W1, 1); wa.st.signGate = wg.p; const w0 = mark(), ws = wa.st.sign
+  NOW += windowStep; W1.setEditing('w'); ok(await until(() => wa.st.sign > ws), 'name control: a signature is out'); const wu = W1.useIdentity(wb.agent); await wu; wg.open(); await idle([W1]); await drive(W1, 2)
+  ok(bare(W1, w0) === 0 && !JSON.stringify(beats(W1, w0)).includes('bob@'), `name: another identity while a signature was out, and its host refuses: no address without a proof (${names(W1, w0).join(', ')})`)
+  const N1 = await start2('A'), nd = (N1.X as unknown as { store: { doc: { collab?: unknown } } }).store.doc; delete nd.collab; const n9 = mark(); await drive(N1.X, 2)
+  ok(bare(N1.X, n9) === 0, `name: no room, so no proof: no address (${names(N1.X, n9).join(', ')})`)
+  // nothing of it in the document, nor in what a file keeps of the session
+  const D = await start2('A'); D.X.hello(); await idle([D.X])
+  const st = (D.X as unknown as { store: { doc: unknown } }).store.doc
+  D.X.stampInto(st as never)
+  ok(D.X.myName() === RB.ADDRESS && !JSON.stringify(st).includes(RB.ADDRESS) && !JSON.stringify(D.X.snapshot()).includes(RB.ADDRESS), 'name: the address is not in the document, its sync stamp or a snapshot')
+  // received: the mark is true or nothing
+  for (const [v, want] of [[true, true], ['yes', undefined], [undefined, undefined]] as const) {
+    deliver(R, { t: 'p', a: `n-${v}`, p: pres(undefined, { name: 'x@example.com', ...(v === undefined ? {} : { unnamed: v }) }) }); await idle([R])
+    ok(R.peers().find((p) => p.actor === `n-${v}`)?.unnamed === want, `name: a peer's mark ${JSON.stringify(v)} is read as ${want}`)
   }
 }
 

@@ -25,12 +25,15 @@
 // than a new toast system — it already exists, it already clears itself, and a
 // second transient-message mechanism in one app is one too many.
 
-import { t } from './i18n.ts'
+import { t, locale } from './i18n.ts'
 import { ICONS } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession } from './sync/session.ts'
-import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rotateKeys } from '../../kernel/src/sync/online.ts'
-import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
+import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rotateKeys, cachedMemberPub, DEFAULT_SYNC_HOST } from '../../kernel/src/sync/online.ts'
+import { offlineEnabled, onOfflineSwitch, relayReachable } from '../../kernel/src/net.ts'
+import { setTypedName, typedName } from '../../kernel/src/author.ts'
+import { decoratePeer, decorateSelf, vouchAgent, vouchOpen } from '../../kernel/src/ui/vouch.ts'
+import { shownName } from '../../kernel/src/ui/vouchstate.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 
 export interface Peerish {
@@ -42,13 +45,14 @@ export interface Peerish {
   /**
    * The public key this person's copy SIGNS with, when it has one.
    *
-   * A name is a claim (localStorage, typed by its owner); a `pub` is a proof —
-   * the relay verified it per socket before accepting a single op. It is also
-   * what Remove revokes, which is why the roster is keyed on it and not on the
-   * actor id: an actor is one tab, a key is one device.
+   * A name is a claim (localStorage, typed by its owner), and so is a `pub` as
+   * it arrives: ask `session.keyProven(actor, pub)` before treating it as this
+   * person's. It is what Remove revokes: an actor is one tab, a key is one device.
    */
   pub?: string
   role?: 'owner' | 'editor' | 'viewer'
+  /** `name` is their bento/id address: they typed none (kernel PresenceInfo) */
+  unnamed?: true
 }
 
 const el = (tag: string, cls = '', text = ''): HTMLElement => {
@@ -126,9 +130,9 @@ export class CollabUi {
     // Three, then a count. A page everybody happens to be on must not push the
     // page title out of a 220px sidebar.
     for (const p of here.slice(0, 3)) {
-      const d = el('span', 'sp-dot', initial(p.name))
+      const name = shownName(p.name, t('Guest')), d = el('span', 'sp-dot', initial(name))
       d.style.backgroundColor = p.color
-      d.title = p.name
+      d.title = name
       wrap.append(d)
     }
     if (here.length > 3) wrap.append(el('span', 'sp-dot sp-dot-more', `+${here.length - 3}`))
@@ -163,14 +167,21 @@ export class CollabUi {
    *   viewer     this is a view-only copy: it follows, it never sends
    *   live       connected to the relay
    *   connecting dialling, or retrying after a drop — NOT a failure yet
+   *   shut       an embedded view whose host lets it reach no relay of this space
    *   off        not shared (peers, if any, are windows on this computer)
    */
-  state(): 'offline' | 'viewer' | 'live' | 'connecting' | 'off' {
+  state(): 'offline' | 'shut' | 'viewer' | 'live' | 'connecting' | 'off' {
     if (offlineEnabled()) return 'offline'
+    if (!this.canConnect()) return 'shut'
     if (isReaderCopy(this.host.store.doc)) return 'viewer'
     const tr = onlineTransport()
     if (!tr || !sharingOn(this.host.store)) return 'off'
     return tr.status === 'open' ? 'live' : 'connecting'
+  }
+
+  /** Is there a way from here to this space's relay? (A space never shared has the suite's.) */
+  canConnect(): boolean {
+    return relayReachable(this.host.store.doc.collab?.room ?? DEFAULT_SYNC_HOST)
   }
 
   /** Offline mode turned here or in another tab: join if shared, and say what holds now.
@@ -189,6 +200,7 @@ export class CollabUi {
 
   /** Reflect connection + population onto the button. Cheap; called often. */
   sync(): void {
+    this.useIdentityHere()
     const b = this.btn
     if (!b) return
     const n = this.peers().length
@@ -211,6 +223,8 @@ export class CollabUi {
     switch (st) {
       case 'offline':
         return t('Offline mode is on — nothing leaves this computer.')
+      case 'shut':
+        return t('This view can’t connect to anyone. To work together, open the file itself.')
       case 'viewer':
         return t('View-only copy — it follows the live session but can’t change this space.')
       case 'connecting':
@@ -235,7 +249,8 @@ export class CollabUi {
   onPeersChanged(): void {
     this.sync()
     this.host.paintTree()
-    const now = new Map(this.peers().map((p) => [p.actor, p.name]))
+    this.repaintPeople?.()
+    const now = new Map(this.peers().map((p) => [p.actor, shownName(p.name, t('Guest'))]))
     if (now.size <= 8) {
       for (const [actor, name] of now) {
         if (!this.known.has(actor)) this.host.status(t('{name} joined', { name }))
@@ -265,8 +280,8 @@ export class CollabUi {
     if (isReaderCopy(doc)) return { role: 'viewer' }
     if (isOwner(doc)) return { role: 'owner', pub: c.owner }
     if (c.v === 2 && c.invite) {
-      let pub: string | undefined
-      try { pub = JSON.parse(localStorage.getItem(`bento-member-${doc.docId}`) || 'null')?.pub } catch { /* no storage */ }
+      let pub = cachedMemberPub(doc.docId)
+      if (!pub) try { pub = JSON.parse(localStorage.getItem(`bento-member-${doc.docId}`) || 'null')?.pub } catch { /* no storage */ }
       return { role: 'editor', pub }
     }
     if (c.writerPriv) return { role: 'editor', pub: c.writerPub }
@@ -277,6 +292,188 @@ export class CollabUi {
     return r === 'owner' ? t('Owner') : r === 'editor' ? t('Editor') : r === 'viewer' ? t('Viewer') : ''
   }
 
+  private repaintPeople: (() => void) | null = null
+  /** whose "?" or "!" is being explained in the open panel */
+  private said: { actor: string; what: 'claimed' | 'incident' } | null = null
+  private say(actor: string, what: 'claimed' | 'incident'): void {
+    this.said = this.said?.actor === actor && this.said.what === what ? null : { actor, what }
+    this.repaintPeople?.()
+  }
+
+  /** What the others see while this person has typed no name. */
+  private standIn(): string {
+    return this.host.session.addressAsName() ?? t('Guest')
+  }
+
+  private paintStatus(into: HTMLElement): void {
+    const st = this.state()
+    into.classList.toggle('ok', st === 'live' || st === 'viewer')
+    into.textContent = st === 'live' ? `● ${t('Live')} — ${t('{n} connected', { n: String(this.peers().length + 1) })}`
+      : st === 'connecting' ? `◐ ${t('Connecting…')}`
+      : st === 'viewer' ? `● ${t('Following — view only')}`
+      : `○ ${t('Not live — turns on when you share')}`
+  }
+
+  /**
+   * All that the People part shows, as one text: the same text, nothing to
+   * paint. Who vouches for a person can change without a beat that says so, so
+   * with an agent the rows are also asked about anew every ten seconds.
+   */
+  private peopleKey(): string {
+    const s = this.host.session, v2 = this.host.store.doc.collab?.v
+    return JSON.stringify([this.me(), typedName(), this.said, this.identityOwn, v2, vouchAgent() ? Math.floor(Date.now() / 10_000) : 0, this.peers().map((p) =>
+      [p.actor, p.name, p.color, p.role, p.pub, p.unnamed, !!p.pub && s.keyProven(p.actor, p.pub), s.peerIdentity(p.actor)?.pub, this.host.store.index.page.get(p.slide)?.title])])
+  }
+
+  /** the document this open has asked whoami for, or null */
+  private identityDoc: string | null = null
+  /** the document whose whoami answered with an identity: the host checks nobody before that consent */
+  private identityOwn: string | null = null
+
+  /**
+   * Carry this person's bento/id in presence (session.useIdentity), once per
+   * open and only while the space is live: whoami is the host's question to the
+   * person, so it is not asked of a space nobody else can see. Without an agent
+   * nothing is asked or sent. A reader carries its identity too.
+   */
+  private useIdentityHere(): void {
+    const s = this.host.session, docId = this.host.store.doc.docId
+    if (!sharingOn(this.host.store) || !onlineTransport()) {
+      if (this.identityDoc !== null) { this.identityDoc = null; this.identityOwn = null; void s.useIdentity(null) }
+      return
+    }
+    if (this.identityDoc === docId) return // another document is another open: the session cleared the old one
+    const agent = vouchAgent()
+    if (!agent) return
+    this.identityDoc = docId
+    this.identityOwn = null
+    void s.useIdentity(agent).then((me) => {
+      if (!me || this.identityDoc !== docId || this.host.store.doc.docId !== docId) return
+      this.identityOwn = docId
+      this.repaintPeople?.()
+    })
+  }
+
+  /** The People part of the panel: this person, then who else is here. */
+  private paintPeople(into: HTMLElement, close: () => void): void {
+    const store = this.host.store
+    const doc = store.doc
+    const peers = this.peers()
+    const mine = this.me()
+    // bento/id (kernel ui/vouch.ts): null unless the host has an agent
+    const agent = vouchAgent(), here = this.identityOwn === doc.docId
+    const paint = { t, locale: locale(), incident: t('This sign-in was revoked after a security incident. What this key did in this space may not have been them: keep them, or remove this device with ✕.') }
+    if (agent) vouchOpen(this.host.session, doc.docId, agent, peers.map((p) => p.actor), here)
+    const claimed = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
+    let own: { who: HTMLElement; name: () => string } | null = null
+    into.replaceChildren()
+    if (mine.role || peers.length) into.append(el('div', 'sp-share-label', t('People')))
+    if (mine.role) {
+      const meRow = el('div', 'sp-pitem sp-pme')
+      const myName = (): string => typedName() || this.standIn()
+      const who = el('span', 'sp-pname', `${myName()} (${t('you')})`)
+      own = { who, name: myName }
+      meRow.append(who)
+      meRow.append(el('span', 'sp-ppage', [this.roleLabel(mine.role), fingerprint(mine.pub)].filter(Boolean).join(' · ')))
+      meRow.title = mine.pub
+        ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fingerprint(mine.pub) })
+        : t('View-only copy — it holds no signing key.')
+      into.append(meRow)
+    }
+    const iAmOwner = isOwner(doc)
+    const list = el('div', 'sp-plist')
+    for (const p of peers) {
+      // the row, and in it two controls: the person, who one goes to, and what can be done with the device
+      const row = el('div', 'sp-prow')
+      row.dataset.actor = p.actor
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'sp-pitem'
+      const shown = shownName(p.name, t('Guest'))
+      const d = el('span', 'sp-dot', initial(shown))
+      d.style.backgroundColor = p.color
+      const who = el('span', 'sp-pname', shown)
+      item.append(d, who)
+      row.append(item)
+      const page = store.index.page.get(p.slide)
+      // The key a person's presence names is verified once the session has seen
+      // them prove it; until then it is what they say. A room without keys of
+      // its own per person (not v2) has nothing to say about either.
+      const keyed = !!p.pub && doc.collab?.v === 2
+      const proven = keyed && this.host.session.keyProven(p.actor, p.pub!)
+      if (keyed) item.title = `${proven ? t('Key-verified identity') : t('Claimed key')} · ${fingerprint(p.pub)}`
+      // A role is what their copy says of itself until that key is proven. Where
+      // a row can carry a ✓, which never vouches for a role, it says so.
+      const said = this.roleLabel(p.role)
+      const role = said && agent && !proven ? t('{role} (unconfirmed)', { role: said }) : said
+      const where = [role, page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')
+      if (where) item.append(el('span', 'sp-ppage', where))
+      // clicking a person GOES to them — the whole reason to list where
+      // they are rather than merely that they exist
+      item.addEventListener('click', () => { close(); if (page) this.host.goToPage(page.id) })
+      // Remove is the OWNER's, and it is a signed revocation of ONE device
+      // key: the relay drops that key's writes, refuses its reconnects and
+      // tells it to stand down. Nobody else is disturbed and no file is
+      // re-sent — the difference between this and Reset access. It is offered
+      // once the key is proven; before that a "?" says what to use instead.
+      if (iAmOwner && keyed && p.pub !== doc.collab!.owner) {
+        if (proven) row.append(this.kick(p, () => who.querySelector('.vouch-name')?.textContent || shown, close))
+        else {
+          const q = document.createElement('button')
+          q.type = 'button'
+          q.className = 'sp-pclaimed'
+          q.textContent = '?'
+          q.title = claimed
+          q.setAttribute('aria-label', claimed)
+          q.addEventListener('click', () => this.say(p.actor, 'claimed'))
+          row.append(q)
+        }
+      }
+      // who vouches for this person, once the row is whole (the flag stands beside ✕)
+      if (agent) decoratePeer(who, shown, p.actor, { ...paint, unnamed: () => !!p.unnamed, ownerRow: iAmOwner ? row : null, onFlag: () => this.say(p.actor, 'incident') })
+      list.append(row)
+      // what the "?" or the "!" means, in the panel itself: a tooltip is not there on a phone
+      const q = row.querySelector('.sp-pclaimed')
+      q?.setAttribute('aria-expanded', String(this.said?.actor === p.actor && this.said.what === 'claimed'))
+      // only while it holds: the key may have been proven meanwhile
+      if (this.said?.actor === p.actor && (this.said.what === 'claimed' ? q : /^(revoked|checking)$/.test(who.querySelector<HTMLElement>('.vouch')?.dataset.vouch ?? ''))) {
+        const says = el('div', 'sp-pnote sp-psays', this.said.what === 'claimed' ? claimed : paint.incident)
+        says.setAttribute('role', 'status')
+        list.append(says)
+      }
+    }
+    if (peers.length) into.append(list)
+    // what the others see of this person, once they use their bento/id here
+    if (own && agent && here) decorateSelf(own.who, own.name, () => this.host.session.ownIdentity(), { ...paint, unnamed: () => !typedName() && !!this.host.session.addressAsName() })
+  }
+
+  /** Remove one device. The question names who the ROW names, and the key: a typed name is the other person's to choose. */
+  private kick(p: Peerish, shown: () => string, close: () => void): HTMLElement {
+    const kick = document.createElement('button')
+    kick.type = 'button'
+    kick.className = 'sp-pkick kick'
+    kick.textContent = '✕'
+    const name = (): string => `${shown()} (${fingerprint(p.pub)})`
+    const label = (): void => {
+      kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: name() })
+      kick.setAttribute('aria-label', kick.title)
+    }
+    label()
+    // who vouches for them may be known only after the row was painted
+    for (const ev of ['focus', 'pointerenter']) kick.addEventListener(ev, label)
+    kick.addEventListener('click', () => {
+      const who = name()
+      if (!confirm(t('Remove {name} from this space? Their copy drops to read-only.', { name: who }))) return
+      close()
+      const c = this.host.store.doc.collab, tr = onlineTransport()
+      void Promise.resolve(tr && c ? tr.revokeKey(p.pub!, c.owner!, c.ownerPriv!) : false)
+        .then((done) => this.host.status(done
+          ? t('{name} was removed', { name: who })
+          : t('Couldn’t reach the live session')))
+    })
+    return kick
+  }
+
   private openPanel(anchor: HTMLElement): void {
     this.host.popover(anchor, (pop, close) => {
       this.closePanel = close
@@ -285,11 +482,11 @@ export class CollabUi {
       // framed buttons with the first one primary, then — set apart — the
       // session controls. It hangs from the Share button's end, as slides'.
       pop.classList.add('sp-people', 'sp-pop-end')
+      if (vouchAgent()) pop.classList.add('sp-people-wide') // the rows carry marks
+      this.said = null
       const store = this.host.store
       const doc = store.doc
       const st = this.state()
-      const peers = this.peers()
-      const mine = this.me()
       const iAmOwner = isOwner(doc)
 
       // The LIST follows who is actually here; the ACTIONS follow whether this
@@ -304,12 +501,10 @@ export class CollabUi {
       const name = document.createElement('input')
       name.type = 'text'
       name.className = 'sp-input'
-      try { name.value = localStorage.getItem('bento-author') || '' } catch { /* locked-down origin */ }
-      name.placeholder = t('Guest')
+      name.value = typedName()
+      name.placeholder = this.standIn()
       name.title = t('Shown next to your cursor and in the People list — stored only in this browser.')
-      name.addEventListener('input', () => {
-        try { localStorage.setItem('bento-author', name.value) } catch { /* no storage */ }
-      })
+      name.addEventListener('input', () => setTypedName(name.value))
       // push the new name to peers right away, or it lands on their screens
       // only at the next heartbeat
       name.addEventListener('change', () => this.host.session.hello())
@@ -320,60 +515,51 @@ export class CollabUi {
       // this panel two people can verify out of band, so it is rendered the
       // same way bento/slides renders it — a code grouped differently in each
       // app is a code they cannot compare over a call.
-      if (mine.role || peers.length) pop.append(el('div', 'sp-share-label', t('People')))
-      if (mine.role) {
-        const meRow = el('div', 'sp-pitem sp-pme')
-        let myName = t('Guest')
-        try { myName = localStorage.getItem('bento-author') || myName } catch { /* no storage */ }
-        meRow.append(el('span', 'sp-pname', `${myName} (${t('you')})`))
-        meRow.append(el('span', 'sp-ppage', [this.roleLabel(mine.role), fingerprint(mine.pub)].filter(Boolean).join(' · ')))
-        meRow.title = mine.pub
-          ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fingerprint(mine.pub) })
-          : t('View-only copy — it holds no signing key.')
-        pop.append(meRow)
-      }
-
-      if (peers.length) {
-        const list = el('div', 'sp-plist')
-        for (const p of peers) {
-          const item = document.createElement('button')
-          item.type = 'button'
-          item.className = 'sp-pitem'
-          const d = el('span', 'sp-dot', initial(p.name))
-          d.style.backgroundColor = p.color
-          item.append(d, el('span', 'sp-pname', p.name))
-          const page = store.index.page.get(p.slide)
-          const where = [this.roleLabel(p.role), page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')
-          if (where) item.append(el('span', 'sp-ppage', where))
-          // a pub-carrying peer's name is bound to a key the relay verified per
-          // socket, not merely typed into the field above
-          if (p.pub) item.title = `${t('Key-verified identity')} · ${fingerprint(p.pub)}`
-          // clicking a person GOES to them — the whole reason to list where
-          // they are rather than merely that they exist
-          item.addEventListener('click', () => { close(); if (page) this.host.goToPage(page.id) })
-          // Remove is the OWNER's, and it is a signed revocation of ONE device
-          // key: the relay drops that key's writes, refuses its reconnects and
-          // tells it to stand down. Nobody else is disturbed and no file is
-          // re-sent — the difference between this and Reset access.
-          if (iAmOwner && p.pub && p.pub !== doc.collab!.owner) {
-            const kick = el('span', 'sp-pkick', '✕')
-            kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: p.name })
-            kick.addEventListener('click', (ev) => {
-              ev.stopPropagation()
-              if (!confirm(t('Remove {name} from this space? Their copy drops to read-only.', { name: p.name }))) return
-              close()
-              const tr = onlineTransport()
-              void Promise.resolve(tr ? tr.revokeKey(p.pub!, doc.collab!.owner!, doc.collab!.ownerPriv!) : false)
-                .then((done) => this.host.status(done
-                  ? t('{name} was removed', { name: p.name })
-                  : t('Couldn’t reach the live session')))
-            })
-            item.append(kick)
-          }
-          list.append(item)
+      //
+      // A part of its own, painted again whenever somebody's presence changes:
+      // a key is proven a moment after its first beat, and a panel left open
+      // would go on saying what held when it was opened.
+      const people = el('div', 'sp-pgroup')
+      const paint = (): void => this.paintPeople(people, close)
+      paint()
+      pop.append(people)
+      let status: HTMLElement | null = null
+      // Somebody beats every few seconds, and most beats change nothing that is
+      // shown. The rows are made anew only when something did, never under a
+      // hand that is pressing one, and the list stays where it was scrolled to.
+      let shown = this.peopleKey(), held = false
+      let said: CollabUi['said'] = null
+      const refresh = (): void => {
+        if (!people.isConnected) { if (this.repaintPeople === refresh) this.repaintPeople = null; return }
+        name.placeholder = this.standIn()
+        if (status) this.paintStatus(status)
+        const key = this.peopleKey()
+        if (held || key === shown) return
+        shown = key
+        const on = document.activeElement as HTMLElement | null, at = on?.closest<HTMLElement>('.sp-prow')?.dataset.actor
+        const part = ['sp-pitem', 'vouch-flag'].find((c) => on?.classList.contains(c)) ?? 'sp-pkick, .sp-pclaimed'
+        const top = people.querySelector('.sp-plist')?.scrollTop ?? 0
+        paint()
+        const list = people.querySelector('.sp-plist')
+        if (at) {
+          const row = people.querySelector<HTMLElement>(`.sp-prow[data-actor="${CSS.escape(at)}"]`)
+          ;(row?.querySelector<HTMLElement>(`.${part}`) ?? row?.querySelector<HTMLElement>('.sp-pitem'))?.focus({ preventScroll: true })
         }
-        pop.append(list)
+        if (list) list.scrollTop = top
+        if (this.said !== said) { said = this.said; list?.querySelector('.sp-psays')?.scrollIntoView({ block: 'nearest' }) }
       }
+      this.repaintPeople = refresh
+      let letGo = 0
+      const hold = (): void => { clearTimeout(letGo); held = true }
+      const release = (ms = 0): void => { clearTimeout(letGo); if (held) letGo = window.setTimeout(() => { held = false; refresh() }, ms) }
+      // A press ends in its click. After a finger that comes a while later and is aimed anew, so the list waits for it.
+      people.addEventListener('pointerdown', () => {
+        hold()
+        addEventListener('pointerup', () => release(400), { once: true })
+        addEventListener('pointercancel', () => release(), { once: true })
+      })
+      people.addEventListener('click', () => release())
+      people.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { hold(); addEventListener('keyup', () => release(), { once: true }) } })
 
       // ONE status line, and it says which of the five states this is. A
       // "connecting" that reads as "off" sends people to fix a session that is
@@ -395,18 +581,15 @@ export class CollabUi {
         pop.append(only)
         return
       }
-      const status = el('div', 'sp-pstatus')
-      if (st === 'live') {
-        status.classList.add('ok')
-        status.textContent = `● ${t('Live')} — ${t('{n} connected', { n: String(peers.length + 1) })}`
-      } else if (st === 'connecting') {
-        status.textContent = `◐ ${t('Connecting…')}`
-      } else if (st === 'viewer') {
-        status.classList.add('ok')
-        status.textContent = `● ${t('Following — view only')}`
-      } else {
-        status.textContent = `○ ${t('Not live — turns on when you share')}`
+      if (st === 'shut') {
+        pop.append(el('div', 'sp-pnote', this.buttonTitle(st, 0)))
+        const only = el('div', 'sp-pacts')
+        only.append(el('div', 'sp-share-label', t('Share a copy')), readingAct())
+        pop.append(only)
+        return
       }
+      status = el('div', 'sp-pstatus')
+      this.paintStatus(status)
       pop.append(status)
       if (st === 'off' && neverShared(this.host.store)) {
         pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })),
@@ -525,7 +708,9 @@ export class CollabUi {
    */
   tryJoin(): void {
     const s = this.host.session
-    if (sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) {
+    // an embedded view blocks every connection: no socket and no retry loop,
+    // unless its host declared this space's relay (kernel net.ts)
+    if (this.canConnect() && sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) {
       joinFromDoc(s, this.host.store)
     }
     this.watchStatus()

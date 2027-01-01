@@ -47,7 +47,10 @@
 //      verified") so does our row, watched against the beats that go out, and it
 //      follows by itself in an open panel; whoami is never asked to paint it; a host that no longer vouches reads
 //      "not verified"; declined, or no proof to carry: "Guest (you)" as ever.
-//      The address is in no saved file and no copy for others.
+//      The address is in no saved file and no copy for others, nor in what the
+//      browser keeps. It stands in for a name nobody typed (the field's
+//      placeholder, presence), but is offered in no list a person is picked
+//      from, and a first comment still asks for the name.
 //   2. phone widths 390x844 and 320x568 (ed-bar-fold, Share inside ⋯): every
 //      mark and tag ("unconfirmed since", "(passkey sign-in)", "new account",
 //      "account changed on", "couldn't check", revoked) inside the viewport and
@@ -152,7 +155,7 @@ async function open({ flag, agent, declined, mine, hang, viewport = { width: 144
   // wire version, and a listener added after it waits for the next beat (seconds)
   await p.evaluate((docId) => {
     window.__pvch = new BroadcastChannel(`bento-sync-${docId}`)
-    window.__pvch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv; if (e.data?.t === 'p' && !window.__k?.[e.data.a]) window.__sent = { proof: !!e.data.ik, at: Date.now() } }
+    window.__pvch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv; if (e.data?.t === 'p' && !window.__k?.[e.data.a]) window.__sent = { proof: !!e.data.ik, at: Date.now(), name: e.data.p.name + (e.data.p.unnamed ? ' true' : '') } }
   }, info.docId)
 
   const panelOpen = () => p.evaluate(() => !!document.querySelector('.ed-btn-share')?.parentElement?.classList.contains('open'))
@@ -683,6 +686,13 @@ try {
     w = await watch(38_000); o = await own(s)
     ok(w.wrong === 0 && o?.state === 'unproven' && o.name === 'Guest (you)', `"Stop using it" in the host, the panel left open: "not verified" once no beat carries it, as for everybody (${JSON.stringify(w)})`)
     await s.p.evaluate(() => { window.__reauth = false }); o = await later(() => {}, 'verified')
+    // the computer slept with the panel open, and then the host refuses: the row follows in both steps, the name too
+    await s.ensureOpen(); await s.p.waitForTimeout(300)
+    await s.p.evaluate(() => { window.__reauth = 'declined'; const d = Date.now; Date.now = () => d() + 60_000; window.__steps = []; window.__st = setInterval(() => { const r = document.querySelector('.ed-share-me .who'); const x = `${r?.querySelector('.vouch-name')?.textContent} ${r?.querySelector('.vouch')?.textContent}`; if (window.__steps.at(-1) !== x) window.__steps.push(x) }, 50) })
+    await s.p.waitForTimeout(8000)
+    const steps = await s.p.evaluate(() => { clearInterval(window.__st); return window.__steps })
+    ok(steps.at(-1) === 'Guest (you) not verified' && steps.includes(`${me} (you) not verified`), `after a sleep, and then a refusal, the open panel ends at "Guest" (${steps.join(' | ')})`)
+    await s.p.evaluate(() => { window.__reauth = false }); o = await later(() => {}, 'verified')
     const files = await s.p.evaluate(async () => { const b = window.bento; return [await b.serialize(), JSON.stringify(b.doc)] })
     ok(files.every((f) => typeof f === 'string' && f.length > 500 && !f.includes('me@example.com')), 'the address is nowhere in the document or in a saved file')
     // the two files that leave this copy by hand: a save, and "Invite to edit…"
@@ -694,11 +704,44 @@ try {
     await s.p.evaluate(() => [...document.querySelectorAll('.ed-share-pop button')].find((b) => b.textContent.includes('Invite to edit'))?.click())
     await written(1)
     await s.closePanel(); await s.p.keyboard.press('Control+s')
-    const [invited, saved] = await written(2)
+    await written(2)
+    await s.ensureOpen(); await s.p.evaluate(() => [...document.querySelectorAll('.ed-share-pop button')].find((b) => b.textContent.includes('View-only copy'))?.click())
+    const [invited, saved, viewOnly] = await written(3)
     const bodyOf = (h) => { const m = /<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(h ?? ''); try { return JSON.parse(m[1]) } catch { return null } }
     const di = bodyOf(invited), ds = bodyOf(saved)
-    ok(!!di?.collab?.invite && !di.collab.ownerPriv && !!ds?.collab?.ownerPriv, 'control: the first is an invite copy and the second the saved file, both readable here')
-    ok([invited, saved].every((h) => h && !h.includes('me@example.com')), 'a saved file and an invite copy, written while the row shows the address, hold it nowhere')
+    ok(!!di?.collab?.invite && !di.collab.ownerPriv && !!ds?.collab?.ownerPriv && bodyOf(viewOnly)?.collab?.role === 'reader', 'control: the first is an invite copy, the second the saved file, the third a view-only copy, all readable here')
+    ok([invited, saved, viewOnly].every((h) => h && !h.includes('me@example.com')), 'a saved file, an invite copy and a view-only copy, written while the row shows the address, hold it nowhere')
+
+    // the address stands in for a name that was not typed: shown, never taken for one
+    await s.closePanel(); await s.ensureOpen()
+    const field = () => s.p.evaluate(() => { const i = document.querySelector('.ed-share-name input'); return [i.value, i.placeholder, localStorage.getItem('bento-author')] })
+    const beat = () => s.p.evaluate(() => window.__sent?.name)
+    ok(JSON.stringify(await field()) === JSON.stringify(['', me, null]) && await beat() === `${me} true`, `"Your name" is empty and says by what name the others see this person (${await field()}; sent: ${await beat()})`)
+    // a list a person is picked from: a typed name is in it, an address that stands in for one is not, whose ever it is
+    await s.p.evaluate(async () => {
+      for (const [a, name, unnamed] of [['rig-typed', 'Tina Typed', false], ['rig-address', 'somebody@example.com', true]]) { window.__k[a] = await window.__peer.key(); window.__n = { ...window.__n, [a]: [name, unnamed] } }
+      const ch = new BroadcastChannel(`bento-sync-${window.bento.doc.docId}`)
+      window.__names = setInterval(() => { for (const [a, [name, unnamed]] of Object.entries(window.__n)) ch.postMessage({ pv: window.__pv, t: 'p', a, p: { name, color: '#8FA3BF', slide: window.bento.doc.slides[0].id, sel: [], ...(unnamed ? { unnamed: true } : {}) } }) }, 300)
+    })
+    await s.p.waitForFunction(() => window.bento.sync.peers().length >= 2 && ['Tina Typed', 'somebody@example.com'].every((n) => window.bento.sync.peers().some((p) => p.name === n)), null, { timeout: 8000 })
+    await s.closePanel()
+    await s.p.click('.ed-thumb', { button: 'right' }); await s.p.click('.ed-ctxmenu [data-cmd="slide-assign"]'); await s.p.waitForSelector('dialog.ed-assign[open]')
+    const offered = await s.p.evaluate(() => [...document.querySelectorAll('dialog.ed-assign .ed-assign-name')].map((b) => b.textContent))
+    ok(offered.includes('Tina Typed') && !offered.some((n) => n.includes('@')), `the list of assignees offers who typed a name, and no address, neither ours nor another's (${offered.join(', ')})`)
+    await s.p.keyboard.press('Escape'); await s.p.evaluate(() => clearInterval(window.__names))
+    // a first comment asks for the name: what is written there is in the file
+    const asks = []; s.p.on('dialog', (d) => { if (d.type() !== 'prompt') return void d.accept(); asks.push([d.message(), d.defaultValue()]); void (asks.length === 1 ? d.dismiss() : d.accept('Alice')) })
+    const comment = async () => { await s.p.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^Comment — click an element/.test(b.title || b.getAttribute('aria-label') || b.dataset.tip || ''))?.click()); await s.p.waitForTimeout(200); const b = await s.p.locator('.ed-stage-scale').first().boundingBox(); await s.p.mouse.click(b.x + b.width - 30, b.y + b.height - 30); await s.p.waitForTimeout(500) }
+    await comment()
+    const none = await s.p.evaluate(() => JSON.stringify(window.bento.doc.slides.flatMap((x) => x.comments ?? [])))
+    await comment()
+    const made = await s.p.evaluate(() => window.bento.doc.slides.flatMap((x) => x.comments ?? []).map((c) => c.author))
+    ok(asks.length === 3 && asks.slice(0, 2).every(([q, d]) => /Your name/.test(q) && d === '') && asks[2][0] === 'Comment:' && none === '[]' && made.join() === 'Alice', `a first comment asks for the name and suggests no address; without an answer nothing is written (${JSON.stringify(asks)}, ${made})`)
+    await s.p.keyboard.press('Escape'); await s.ensureOpen(); await s.p.waitForTimeout(200)
+    ok((await field())[0] === 'Alice' && !(await s.p.evaluate(async () => [await window.bento.serialize(), JSON.stringify(window.bento.doc)].join())).includes(me), 'the typed name is in the field now, and the address still nowhere in the file')
+    await s.p.evaluate(() => window.bento && document.dispatchEvent(new Event('visibilitychange'))); await s.p.waitForTimeout(1500)
+    const kept = await s.p.evaluate(async () => { const out = [JSON.stringify(localStorage)]; for (const { name } of await indexedDB.databases()) { const db = await new Promise((ok) => { const q = indexedDB.open(name); q.onsuccess = () => ok(q.result) }); for (const st of db.objectStoreNames) out.push(await new Promise((ok) => { const q = db.transaction(st).objectStore(st).getAll(); q.onsuccess = () => ok(JSON.stringify(q.result)); q.onerror = () => ok('') })); db.close() } return out })
+    ok(kept.length > 1 && kept.some((x) => x.includes('Alice')) && !kept.some((x) => x.includes(me)), `what this browser keeps (the recovery copy too) holds the typed name and not the address (${kept.length} stores)`)
     await s.ctx.close()
 
     s = await open({ agent: true, mine: answer({ email: 'a-very-long-address-that-somebody-really-has.' + 'x'.repeat(30) + '@example.com' }), viewport: { width: 390, height: 844 } })
@@ -708,7 +751,7 @@ try {
     await s.ctx.close()
 
     s = await open({ agent: true, mine: 'null' }); o = await settled(s)
-    ok(o?.state === 'unverified' && o.name === 'Guest (you)', `the host vouches for us no longer: "not verified", and no address (${JSON.stringify(o)})`)
+    ok(o?.state === 'unverified' && o.name === `${me} (you)`, `the host vouches for us no longer: "not verified", beside the name the others see (${JSON.stringify(o)})`)
     await s.ctx.close()
     s = await open({ agent: true, mine: answer(), hang: true }); await s.ensureOpen()
     const seen = new Set(); for (let i = 0; i < 30; i++) { await s.p.waitForTimeout(100); await s.ensureOpen(); seen.add((await own(s))?.state) }
