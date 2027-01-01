@@ -42,10 +42,9 @@ export interface Peerish {
   /**
    * The public key this person's copy SIGNS with, when it has one.
    *
-   * A name is a claim (localStorage, typed by its owner); a `pub` is a proof —
-   * the relay verified it per socket before accepting a single op. It is also
-   * what Remove revokes, which is why the roster is keyed on it and not on the
-   * actor id: an actor is one tab, a key is one device.
+   * A name is a claim (localStorage, typed by its owner), and so is a `pub` as
+   * it arrives: ask `session.keyProven(actor, pub)` before treating it as this
+   * person's. It is what Remove revokes: an actor is one tab, a key is one device.
    */
   pub?: string
   role?: 'owner' | 'editor' | 'viewer'
@@ -235,6 +234,7 @@ export class CollabUi {
   onPeersChanged(): void {
     this.sync()
     this.host.paintTree()
+    this.repaintPeople?.()
     const now = new Map(this.peers().map((p) => [p.actor, p.name]))
     if (now.size <= 8) {
       for (const [actor, name] of now) {
@@ -277,6 +277,84 @@ export class CollabUi {
     return r === 'owner' ? t('Owner') : r === 'editor' ? t('Editor') : r === 'viewer' ? t('Viewer') : ''
   }
 
+  private repaintPeople: (() => void) | null = null
+
+  /** The People part of the panel: this person, then who else is here. */
+  private paintPeople(into: HTMLElement, close: () => void): void {
+    const store = this.host.store
+    const doc = store.doc
+    const peers = this.peers()
+    const mine = this.me()
+    into.replaceChildren()
+    if (mine.role || peers.length) into.append(el('div', 'sp-share-label', t('People')))
+    if (mine.role) {
+      const meRow = el('div', 'sp-pitem sp-pme')
+      let myName = t('Guest')
+      try { myName = localStorage.getItem('bento-author') || myName } catch { /* no storage */ }
+      meRow.append(el('span', 'sp-pname', `${myName} (${t('you')})`))
+      meRow.append(el('span', 'sp-ppage', [this.roleLabel(mine.role), fingerprint(mine.pub)].filter(Boolean).join(' · ')))
+      meRow.title = mine.pub
+        ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fingerprint(mine.pub) })
+        : t('View-only copy — it holds no signing key.')
+      into.append(meRow)
+    }
+    if (!peers.length) return
+    const iAmOwner = isOwner(doc)
+    const list = el('div', 'sp-plist')
+    for (const p of peers) {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'sp-pitem'
+      item.dataset.actor = p.actor
+      const d = el('span', 'sp-dot', initial(p.name))
+      d.style.backgroundColor = p.color
+      item.append(d, el('span', 'sp-pname', p.name))
+      const page = store.index.page.get(p.slide)
+      const where = [this.roleLabel(p.role), page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')
+      if (where) item.append(el('span', 'sp-ppage', where))
+      // The key a person's presence names is verified once the session has seen
+      // them prove it; until then it is what they say. A room without keys of
+      // its own per person (not v2) has nothing to say about either.
+      const keyed = !!p.pub && doc.collab?.v === 2
+      const proven = keyed && this.host.session.keyProven(p.actor, p.pub!)
+      if (keyed) item.title = `${proven ? t('Key-verified identity') : t('Claimed key')} · ${fingerprint(p.pub)}`
+      // clicking a person GOES to them — the whole reason to list where
+      // they are rather than merely that they exist
+      item.addEventListener('click', () => { close(); if (page) this.host.goToPage(page.id) })
+      // Remove is the OWNER's, and it is a signed revocation of ONE device
+      // key: the relay drops that key's writes, refuses its reconnects and
+      // tells it to stand down. Nobody else is disturbed and no file is
+      // re-sent — the difference between this and Reset access. It is offered
+      // once the key is proven; before that a "?" says what to use instead.
+      if (iAmOwner && keyed && p.pub !== doc.collab!.owner) {
+        if (proven) item.append(this.kick(p, close))
+        else {
+          const q = el('span', 'sp-pclaimed', '?')
+          q.title = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
+          item.append(q)
+        }
+      }
+      list.append(item)
+    }
+    into.append(list)
+  }
+
+  private kick(p: Peerish, close: () => void): HTMLElement {
+    const kick = el('span', 'sp-pkick', '✕')
+    kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: p.name })
+    kick.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      if (!confirm(t('Remove {name} from this space? Their copy drops to read-only.', { name: p.name }))) return
+      close()
+      const c = this.host.store.doc.collab, tr = onlineTransport()
+      void Promise.resolve(tr && c ? tr.revokeKey(p.pub!, c.owner!, c.ownerPriv!) : false)
+        .then((done) => this.host.status(done
+          ? t('{name} was removed', { name: p.name })
+          : t('Couldn’t reach the live session')))
+    })
+    return kick
+  }
+
   private openPanel(anchor: HTMLElement): void {
     this.host.popover(anchor, (pop, close) => {
       this.closePanel = close
@@ -289,7 +367,6 @@ export class CollabUi {
       const doc = store.doc
       const st = this.state()
       const peers = this.peers()
-      const mine = this.me()
       const iAmOwner = isOwner(doc)
 
       // The LIST follows who is actually here; the ACTIONS follow whether this
@@ -320,59 +397,19 @@ export class CollabUi {
       // this panel two people can verify out of band, so it is rendered the
       // same way bento/slides renders it — a code grouped differently in each
       // app is a code they cannot compare over a call.
-      if (mine.role || peers.length) pop.append(el('div', 'sp-share-label', t('People')))
-      if (mine.role) {
-        const meRow = el('div', 'sp-pitem sp-pme')
-        let myName = t('Guest')
-        try { myName = localStorage.getItem('bento-author') || myName } catch { /* no storage */ }
-        meRow.append(el('span', 'sp-pname', `${myName} (${t('you')})`))
-        meRow.append(el('span', 'sp-ppage', [this.roleLabel(mine.role), fingerprint(mine.pub)].filter(Boolean).join(' · ')))
-        meRow.title = mine.pub
-          ? t('Your key on THIS device: {fp}. Another device counts as a new person until the owner removes it.', { fp: fingerprint(mine.pub) })
-          : t('View-only copy — it holds no signing key.')
-        pop.append(meRow)
-      }
-
-      if (peers.length) {
-        const list = el('div', 'sp-plist')
-        for (const p of peers) {
-          const item = document.createElement('button')
-          item.type = 'button'
-          item.className = 'sp-pitem'
-          const d = el('span', 'sp-dot', initial(p.name))
-          d.style.backgroundColor = p.color
-          item.append(d, el('span', 'sp-pname', p.name))
-          const page = store.index.page.get(p.slide)
-          const where = [this.roleLabel(p.role), page ? (page.title || t('Untitled')) : ''].filter(Boolean).join(' · ')
-          if (where) item.append(el('span', 'sp-ppage', where))
-          // a pub-carrying peer's name is bound to a key the relay verified per
-          // socket, not merely typed into the field above
-          if (p.pub) item.title = `${t('Key-verified identity')} · ${fingerprint(p.pub)}`
-          // clicking a person GOES to them — the whole reason to list where
-          // they are rather than merely that they exist
-          item.addEventListener('click', () => { close(); if (page) this.host.goToPage(page.id) })
-          // Remove is the OWNER's, and it is a signed revocation of ONE device
-          // key: the relay drops that key's writes, refuses its reconnects and
-          // tells it to stand down. Nobody else is disturbed and no file is
-          // re-sent — the difference between this and Reset access.
-          if (iAmOwner && p.pub && p.pub !== doc.collab!.owner) {
-            const kick = el('span', 'sp-pkick', '✕')
-            kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: p.name })
-            kick.addEventListener('click', (ev) => {
-              ev.stopPropagation()
-              if (!confirm(t('Remove {name} from this space? Their copy drops to read-only.', { name: p.name }))) return
-              close()
-              const tr = onlineTransport()
-              void Promise.resolve(tr ? tr.revokeKey(p.pub!, doc.collab!.owner!, doc.collab!.ownerPriv!) : false)
-                .then((done) => this.host.status(done
-                  ? t('{name} was removed', { name: p.name })
-                  : t('Couldn’t reach the live session')))
-            })
-            item.append(kick)
-          }
-          list.append(item)
-        }
-        pop.append(list)
+      //
+      // A part of its own, painted again whenever somebody's presence changes:
+      // a key is proven a moment after its first beat, and a panel left open
+      // would go on saying what held when it was opened.
+      const people = el('div', 'sp-pgroup')
+      const paint = (): void => this.paintPeople(people, close)
+      paint()
+      pop.append(people)
+      this.repaintPeople = () => {
+        if (!people.isConnected) { this.repaintPeople = null; return }
+        const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.sp-pitem')?.dataset.actor
+        paint()
+        if (at) people.querySelector<HTMLElement>(`.sp-pitem[data-actor="${CSS.escape(at)}"]`)?.focus()
       }
 
       // ONE status line, and it says which of the five states this is. A

@@ -1501,4 +1501,6 @@ export const it: Catalog = {
   "(deleted)": "(eliminato)",
   "Not put back: {n}. The place is gone. The words stay in the notice.": "Non rimesso: {n}. Il punto non esiste più. Il testo resta nell’avviso.",
   "{n} damaged value(s) did not come along: {what}": "{n} valore/i danneggiato/i non sono stati ripresi: {what}",
+  "Claimed key": "Chiave dichiarata",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "Questa chiave è solo dichiarata, quindi non può essere rimossa da qui. Per escludere un dispositivo che non puoi confermare, usa «Reimposta accesso…».",
 }

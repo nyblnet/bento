@@ -1501,4 +1501,6 @@ export const zh_Hans: Catalog = {
   "(deleted)": "（已删除）",
   "Not put back: {n}. The place is gone. The words stay in the notice.": "未恢复：{n}。该位置已不存在。内容仍保留在提示中。",
   "{n} damaged value(s) did not come along: {what}": "{n} 个损坏的值未被带入：{what}",
+  "Claimed key": "声明的密钥",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "此密钥仅为声明，无法在此移除。要切断无法确认的设备，请使用“重置访问权限…”。",
 }

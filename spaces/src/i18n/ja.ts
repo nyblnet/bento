@@ -1501,4 +1501,6 @@ export const ja: Catalog = {
   "(deleted)": "（削除済み）",
   "Not put back: {n}. The place is gone. The words stay in the notice.": "戻せなかった数: {n}。場所がなくなっています。内容は通知に残っています。",
   "{n} damaged value(s) did not come along: {what}": "破損した値 {n} 個は取り込まれませんでした: {what}",
+  "Claimed key": "申告された鍵",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "この鍵は申告されたものにすぎないため、ここでは削除できません。確認できない端末を遮断するには「アクセスをリセット…」を使ってください。",
 }

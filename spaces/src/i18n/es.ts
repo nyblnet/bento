@@ -1501,4 +1501,6 @@ export const es: Catalog = {
   "(deleted)": "(eliminado)",
   "Not put back: {n}. The place is gone. The words stay in the notice.": "No se ha vuelto a poner: {n}. El sitio ya no existe. El texto sigue en el aviso.",
   "{n} damaged value(s) did not come along: {what}": "{n} valor(es) dañado(s) no se incorporaron: {what}",
+  "Claimed key": "Clave declarada",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "Esta clave solo está declarada, así que no se puede quitar desde aquí. Para cortar un dispositivo que no puedes confirmar, usa «Restablecer acceso…».",
 }

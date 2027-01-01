@@ -3021,6 +3021,8 @@ button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offse
   letter-spacing: 0.07em; color: var(--muted); margin-top: 3px;
 }
 .sp-input { width: 100%; }
+/* the People part is painted by itself; its rows stand in the panel's own column */
+.sp-pgroup { display: contents; }
 .sp-plist { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; }
 .sp-pitem {
   display: flex; align-items: center; gap: 8px; width: 100%;
@@ -3066,6 +3068,7 @@ button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offse
   color: var(--muted); font-size: 12px; line-height: 1.6; opacity: 0;
 }
 .sp-pitem:hover .sp-pkick { opacity: 1; }
+.sp-pclaimed { margin-inline-start: 6px; padding: 0 4px; color: var(--muted); font-size: 12px; line-height: 1.6; cursor: help; }
 .sp-pkick:hover { background: color-mix(in srgb, var(--c-red) 18%, transparent); color: var(--c-red); }
 
 /* The connection line, slides' `.ed-share-status`: amber until live, green
