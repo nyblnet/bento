@@ -20,6 +20,7 @@ import { AUTO_ADVANCE_MAX, AUTO_ADVANCE_MIN, isDeckAutoAdvanceEnabled } from '..
 import { ROW_TIPS } from './controls'
 import { slideLabel, syncStateFromParent } from './animate'
 import { ICONS } from '../../icons'
+import { holdField } from '../openfield'
 import { CODE_SCOPES, DEFAULT_CODE_COLORS } from '../../code'
 import { buildBrandProps } from './brand'
 import { requestThemeGallery } from '../themegallery'
@@ -286,8 +287,8 @@ export function buildSlidePanel(p: PropsPanel) {
   name.type = 'text'
   name.placeholder = t('unnamed')
   name.value = slide.name ?? ''
-  name.addEventListener('change', () =>
-     p.editSlideAttrs(slideId, (slide: Slide) => { slide.name = name.value || undefined }, true))
+  holdField(name, { store: p.store, slide: slideId, k: 'name', read: () => { const s = p.store.slideById(slideId); return s && (s.name ?? '') },
+    write: (v) => p.editSlideAttrs(slideId, (slide: Slide) => { slide.name = v || undefined }, true) })
   row(p, 'Slide name', name)
 
   const stateSel = document.createElement('select')

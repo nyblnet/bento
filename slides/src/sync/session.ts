@@ -18,6 +18,7 @@ import type { Op } from './crdt';
 import { SyncState } from './crdt';
 import { uid } from '../model';
 import type { Slide } from '../model';
+import { placesOf } from '../ownplaces';
 import type { Store, ViewSnapshot } from '../store';
 
 /** What a deck knows about itself that the session cannot work out. */
@@ -25,6 +26,7 @@ function slidesHost(store: Store): SyncHost {
   return {
     store,
     engine: SyncState,
+    words: placesOf(() => store.doc),
 
     heal(): boolean {
       // an all-slides-deleted race leaves an empty deck — heal with a blank
@@ -114,5 +116,7 @@ function carriesMedia(ops: Op[]): boolean {
 export class SyncSession extends KernelSession {
   constructor(store: Store) {
     super(slidesHost(store));
+    // an undo is sent by itself: what is typed next is not a part of what came back (kernel/src/ownletters.ts)
+    store.on('stepped', () => { this.undoing = true; try { this.flush(); } finally { this.undoing = false; } });
   }
 }

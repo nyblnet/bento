@@ -13,6 +13,7 @@ import type { Store } from '../store'
 import { t } from '../i18n'
 import { ICONS } from '../icons'
 import { openCtxMenu, type CtxItem } from './ctxmenu'
+import { openText } from './openfield'
 import { planMoveSection, sectionsOf, type Section } from '../sections'
 
 export interface SectionHost {
@@ -95,7 +96,9 @@ export function renameSection(head: HTMLElement, sec: Section, host: SectionHost
   if (host.readOnly()) return
   const label = head.querySelector<HTMLElement>('.ed-sec-name')
   if (!label) return
-  startRename(label, sec.name ?? '', (name) => { if (name !== null && name !== (sec.name ?? '')) host.rename(sec.key, name) })
+  const store = host.store, opened = sec.name ?? '', slide = sec.key || store.doc.slides[0]?.id, write = (v: string) => host.rename(sec.key, v)
+  const end = openText({ store, slide, k: 'section', write, read: () => { const s = store.slideById(slide); return s && (s.section ?? '') } }, opened)
+  startRename(label, opened, (name) => { const v = name === null ? undefined : end(name); if (v !== undefined) write(v) })
 }
 
 /**

@@ -6,6 +6,7 @@
 // (editor/exportimages.ts); the JSON is exactly what ⌘C writes (clipboard.ts).
 import { section, field, labeledSelect, opBtn } from './fields'
 import { ICONS } from '../../icons'
+import { holdField } from '../openfield'
 import { openCtxMenu } from '../ctxmenu'
 import { labelIn } from '../layerrows'
 import { t } from '../../i18n'
@@ -213,10 +214,11 @@ function accessibility(p: PropsPanel, el: SlideElement, slide: Slide) {
   // alt "" is a reviewed decision (Check accessibility ▸ Mark decorative): say so
   alt.placeholder = el.alt === '' ? t('Decorative') : t('Describe it for screen readers')
   alt.setAttribute('aria-label', t('Alternative text'))
-  alt.addEventListener('change', () => p.mutate(el.id, (e) => {
-    const v = alt.value.trim()
-    if (v) e.alt = v
-    else delete e.alt
-  }, true))
+  const on = p.store.slide.id, here = () => p.store.slideById(on)?.elements.find((e) => e.id === el.id)
+  holdField(alt, { store: p.store, slide: on, el: el.id, k: 'alt', read: () => { const e = here(); return e && (e.alt ?? '') }, write: (v) => p.edit(() => {
+    const e = here()
+    if (e && v.trim()) e.alt = v.trim()
+    else delete e?.alt
+  }, true) })
   field(p, alt)
 }

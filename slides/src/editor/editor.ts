@@ -90,6 +90,9 @@ import { openThemeGallery, setThemeGalleryOpener } from './themegallery'
 import { dressLayouts } from '../themes'
 import { paletteOf, setColor } from '../palette'
 import '../../../kernel/src/ui/dialog.css'
+import { WordsBar } from './wordsbar'
+import { holdField, tell } from './openfield'
+import { lettersGone } from '../ownplaces'
 import { PresenceToasts } from './presencetoasts'
 import { looksLikeOutline, OUTLINE_LIMITS } from '../outline'
 import { addOutlineSlides, openOutlineDialog } from './outlinedialog'
@@ -251,6 +254,8 @@ export class Editor {
   /** The slide the list last scrolled into view (highlightSidebar). */
   private thumbRevealed = -1
   private presenting = false
+  /** what somebody wrote and does not stand any more (wordsbar.ts) */
+  private words: WordsBar | undefined
   private updatesB!: HTMLElement
   private avatarsBox!: HTMLElement
   private shareB!: HTMLElement
@@ -286,7 +291,7 @@ export class Editor {
       this.dirtyDot.classList.toggle('on', store.dirty)
     })
     window.addEventListener('beforeunload', (ev) => {
-      if (store.dirty) ev.preventDefault()
+      if (store.dirty || this.words?.waiting) ev.preventDefault()
     })
     this.wireAutosave()
     this.wirePaste()
@@ -350,6 +355,21 @@ export class Editor {
       const say = () => this.toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'), undefined, STANDS)
       if (this.presenting) this.afterShow = say; else { say(); this.oldKeysSaid = { say, toast: standing() } }
     })
+    const words = this.words = new WordsBar({
+      doc: () => this.store.doc, readOnly: () => this.store.readOnly, place: (l) => session.lostNow(l), mend: (l) => session.mendWords(l),
+      commit: (f) => this.store.commit(f, 'slides'), toast: (m) => this.toast(m), busy: () => this.presenting, here: () => this.store.slide.id,
+      show: (slide, el) => { this.store.goTo(this.store.doc.slides.findIndex((s) => s.id === slide)); if (el) this.store.select([el]) },
+    })
+    session.onWordsLost = (l) => words.clashed(l)
+    session.onGone = (l) => words.went(l)
+    // (typed in a box or a field that was open while somebody else wrote there)
+    tell.gone = (l) => { if (l.length) words.went(l) }
+    tell.held = (l) => words.clashed([l])
+    tell.parts = (node, k) => { session.flush(); return session.partsOf(node, k) } // (a row that was just put in has its name when it is sent)
+    // (a text box that is back without letters of theirs)
+    session.onLettersLost = (l) => words.went(lettersGone(this.store.doc, l, session.fromElsewhere))
+    this.store.on('doc', () => words.soon())
+    this.store.on('slides', () => words.soon())
     const toasts = new PresenceToasts({
       toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name: shownName(name, t('Guest')) }) : t('{name} left', { name: shownName(name, t('Guest')) })),
     }, session.peers())
@@ -535,10 +555,10 @@ export class Editor {
     title.title = t('Deck title — shown in the tab, on {{title}} fields, and as the suggested file name')
     title.value = this.store.doc.title
     title.spellcheck = false
-    title.addEventListener('change', () => {
-      this.store.commit(() => { this.store.doc.title = title.value || 'Untitled' })
+    holdField(title, { store: this.store, k: 'title', read: () => this.store.doc.title, write: (v) => {
+      this.store.commit(() => { this.store.doc.title = v || 'Untitled' })
       this.syncWindowTitle()
-    })
+    } })
     // remote/programmatic title changes reflect live (unless being typed in)
     const offTitle = this.store.on('doc', () => {
       if (document.activeElement !== title && title.value !== this.store.doc.title) {
@@ -3360,6 +3380,7 @@ export class Editor {
     if (up && up === this.oldKeysSaid?.toast) this.afterShow = this.oldKeysSaid.say // hardly seen yet: again when the show ends
     for (const t of document.querySelectorAll('.ed-toast')) t.remove() // never drawn over the show
     this.presenting = true
+    this.words?.soon(0) // nor is a notice: it is back when the show is over
     return startPresentation(this.store.doc, at, (last) => {
       this.presenting = false
       this.store.goTo(last)
@@ -3973,6 +3994,7 @@ export class Editor {
     // offers made for the deck that went (Restore, Version history, the file
     // changed on disk) would put its content into this one
     this.closeDiskBanner()
+    this.words?.clear() // nor what somebody wrote in it and is gone there
     this.recoveryBar?.remove()
     // nor is what was said about its recovery copy true of this one (another file of the SAME
     // document has none either, which the kernel says once: the next auto-save finds the words)
@@ -4278,7 +4300,7 @@ export class Editor {
   private recoveryBar?: HTMLElement
 
   private showRecoveryBanner(snap: Snapshot, file: BentoDoc, late = false) {
-    document.querySelector('.ed-recover:not(.ed-no-copy, .ed-disk-changed)')?.remove()
+    document.querySelector('.ed-recover:not(.ed-no-copy, .ed-disk-changed, .ed-words)')?.remove()
     const bar = this.recoveryBar = div('ed-recover')
     const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     // The kernel's SIGNAL (recoveryLooksOlder): the snapshot is older than the
@@ -5651,14 +5673,14 @@ export class Editor {
     metaHint.innerHTML = t('Type <b>{{author}}</b>, <b>{{company}}</b>, <b>{{subject}}</b> or <b>{{event}}</b> in any text box and it fills in from here — everywhere at once. Handy for title slides and footers.')
     metaWrap.appendChild(metaHint)
     const ensureMeta = () => (this.store.doc.meta ??= {})
-    const metaField = (label: string, get: () => string, set: (v: string) => void) => {
+    const metaField = (label: string, read: () => string, set: (v: string) => void) => {
       const row = div('ed-about-meta')
       const l = document.createElement('label')
       l.textContent = label
       const inp = document.createElement('input')
       inp.type = 'text'
-      inp.value = get()
-      inp.addEventListener('change', () => this.store.commit(() => set(inp.value.trim())))
+      inp.value = read()
+      holdField(inp, { store: this.store, k: 'title', part: label, read, write: (v) => this.store.commit(() => set(v.trim())) })
       row.append(l, inp)
       metaWrap.appendChild(row)
     }

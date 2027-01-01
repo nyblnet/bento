@@ -4,6 +4,7 @@
 // selected, element properties otherwise. Bursts of 'input' events collapse
 // into a single undo checkpoint.
 
+import { openText } from './openfield'
 import { buildAutofit } from './inspector/autofit'
 import type { Store } from '../store'
 import { backdropFirst, uid, type Slide, type SlideElement } from '../model'
@@ -67,7 +68,8 @@ export class PropsPanel {
     // a focused input (skip + mark stale) and catch up when focus leaves.
     store.on('selection', () => this.rebuild(true))
     store.on('current', () => this.rebuild(true))
-    store.on('doc', () => this.rebuild())
+    // (a change of somebody else's is not in the step that a key held or typed here goes on with)
+    store.on('doc', () => { if (!store.announcingLocal) this.burst = false; this.rebuild() })
     const catchUp = () => setTimeout(() => {
       if (this.stale && !this.pressed && !this.host.matches(':focus-within')) this.rebuild()
     }, 0)
@@ -136,6 +138,9 @@ export class PropsPanel {
       this.stale = true // don't rip the field out from under the user; catch up on focusout or release
       return
     }
+    // (a text that is typed in a field here goes in first, or to the notice: openfield.ts)
+    const a = document.activeElement as HTMLElement | null
+    if (a?.dataset.held !== undefined && this.host.contains(a)) a.blur()
     this.stale = false
     this.burst = false
     // The same subject rebuilds in place: keep its scroll, so a control near
@@ -289,6 +294,10 @@ export class PropsPanel {
       if (name) el.name = name
       else delete el.name
     }),
+    naming: (id, opened) => {
+      const slide = this.store.slide.id, here = () => this.store.slideById(slide)?.elements.find((e) => e.id === id)
+      return openText({ store: this.store, slide, el: id, k: 'name', read: () => { const e = here(); return e && (e.name ?? opened) }, write: (v) => this.store.commit(() => { const e = here(); if (e) e.name = v }) }, opened)
+    },
     readOnly: () => this.store.readOnly,
     renameGroup: (gid, name) => this.store.commit(() => {
       for (const el of this.store.slide.elements) {

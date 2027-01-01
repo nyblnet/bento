@@ -25899,3 +25899,71 @@ Guarded by `scripts/test-sync-proofs.ts`, `scripts/test-identity.ts`, `scripts/t
 - **A list held still under a press lets go at the click,** not at the finger's leaving: on a touch screen the click comes later and is aimed anew.
 
 Guarded by `scripts/test-spaces-people-browser.mjs` and `scripts/test-id-local-e2e.mjs --app spaces`.
+
+## 2026-12-31 — slides: what somebody typed stands, or they are told
+
+Before this, of 191,888 words that two to four people typed in one deck at random, away now and then, 39,808 were gone and nobody was told; 1 of 191,797 is now.
+What spaces has since 2026-12-30 is the kernel's (`ownwords.ts`, `gridwords.ts`, `ownletters.ts`, `unseen.ts`), and slides uses it (`slides/src/ownplaces.ts`).
+
+- **What is looked after:** the cells of a table; speaker notes; the title of the deck; remarks and replies; code; alt texts; names of slides and of what is on them; charts.
+- **A chart is one value,** its numbers and its look together: one version stands, whoever wrote the other is told what their axis, series and numbers said and can put theirs back.
+  Where only the look differs nobody is told. Cell by cell inside a chart is for later.
+  A chart that a table feeds is written by every copy for itself and is not looked after.
+- **A cell's colour travels with its table.** Two who change one table at once: the words of both are in it, the looks are those of the version that stands. A row or a column keeps its look when it moves.
+- **A text box or a slide that somebody deleted stays deleted, and whoever had written in it is told,** with their words, if the one who deleted it may not have seen them (`kernel/src/gonewords.ts`).
+  *Put my words back* brings the box or the slide back as it was; a box whose slide is back without it, onto that slide; words whose box is back without them, to the end of it. Speaker notes and remarks go
+  back into the notes and the remarks, never onto the slide, where an audience would see them. A state of a slide that is gone comes as a slide of its own, and a second main of a component as a copy.
+- **Whether something is still gone goes by the words,** counted in the whole deck, not by the box: a layout moves a text into another box, and somebody may take the deletion back. Nobody is told of what they deleted themselves,
+  in this window or an earlier one, nor of a new box or table that says what every new one says.
+- **"May not have seen" is a matter of time** (`unseen.ts`): what was written in the ten seconds before is taken for unseen, so one of five who are told of a deletion had been read;
+  and when a file is opened again, what was written in it in the last two weeks, so the same deletion can be told twice if the file was not saved in between. Two mends,
+  for spaces as well: somebody's sign of life was sent before my last words had reached them (2 s), and who is back for a moment has seen no more than before.
+- **The notice stays until it is answered** (`slides/src/editor/wordsbar.ts`), waits while a show is on, and closing the window asks first. The sentences are spaces'.
+- **The connection is tried at once when the browser says that the network is back** (the `online` event), in every app; the pause before the next try could be 30 s.
+
+In a room with a copy of slides 1.4.0:
+- Nobody with a new copy loses a word. Whoever has the old one is told nothing, as before, and fewer of their words go (3,340 in 10,000 lives, 19,836 before): others' copies put nothing over them.
+- **Known:** a table written by the old copy has no names for its rows, so a row can come in twice (one of 250 such lives). No word is lost by it.
+- **Known, and in the released version:** where the old copy deleted a slide or a box and took it back while somebody's edit of it was on its way, that copy can stay different until its file is opened
+  again (four of 10,000 lives before, three now). The new copies are the same.
+
+Limits of the shared part, met in the random lives of spaces and named here so that nobody looks for them again:
+- a word typed again by hand in a line where the same word had been deleted, while that line was deleted and put back by somebody else: it can go without a notice (seed 72405607);
+- a redo after the line was put back by somebody else can double a word (seed 72303952), and an undo there can mix or drop letters (seeds 72100594, and 73201053 with `--parts`).
+
+Guarded by `scripts/test-slides-ownwords.ts` (people at random, `OLD_SLIDES` for a room with an earlier release), `scripts/test-slides-ownwords-file.ts`, `scripts/test-slides-typed-stands-browser.mjs` and
+`scripts/test-net-back.ts`.
+
+## 2027-01-01 — slides: what is typed in a place that is open goes into what stands there by then
+
+A text box, a cell, the notes, a name hold their text from the moment they are opened. On leaving them the whole of it was written over what the others had
+done meanwhile, as if its writer had seen that; a cell was found by its number, so after a row was put in above it the word landed in another one; in a box
+that somebody had deleted it was dropped. Nobody was told. That is with everybody there, no one away: the every-day case.
+
+- **Leaving a place says what was typed, not what the place says** (`slides/src/openplaces.ts` `mergeHeld`): the change from what it said when it was opened is made
+  in what it says now. In a text box, code and the notes nothing of either goes. One small thing (a cell, a title, a name, a number) that both replaced is not
+  mixed: theirs stands, and who typed is told and can put theirs back. Two numbers made of one ("12" and "13" of "1") never become a third.
+- **A cell is found by the names of its row and column** (`OpenTable`, the names that come with a table's value), a series or a row of a chart by what it is called.
+- **The speaker notes take in what comes, under the caret,** which stays where it was. Not while an input method is at work on a word: it goes in when that is done.
+- **Gone is told,** by the notice there is for it, and what comes back has what was typed in it. In a cell whose row is gone the words come back in a text box.
+- **Theirs stands, not the later one.** What the others see is not changed by somebody leaving a field, and who is told is who is there to read it.
+- **Where both replaced one value and she is still typing, nothing is mixed or shown under her caret:** it is settled when she leaves the field.
+- **What a view writes while it is told of what came is this person's and goes out** (`SyncSession.onLocalChange`, `Store.announcingLocal`): a text that is left because its panel is built anew.
+  It was not sent until the next edit.
+- **A chart as JSON** goes in key by key, series by their names. Where both changed one value the notice shows that value as it is stored.
+- **Undo takes back one's own step alone:** a change that comes in the middle of a burst of typing ends the step.
+- **Not taken in:** the answer to "who has this slide" (a choice out of a list, the later one stands), links, and the names of brand colours and modes.
+- **The notice, mended with it:** it is empty only once the words are back; a box whose slide is gone by then comes onto the slide on the screen; slides come before their states
+  and frames before what is in them; words that stand where they stood are not missing, however many boxes said the same; it goes from the page while a show is on. A chart that was
+  only coloured is nobody's words (after the file was opened again that is not known any more, and it is told), its title and the names of its axes are. The name of a section is looked after.
+- **"The ten seconds before" are ten** (`unseen.ts` `tick`, for spaces as well): the clock was looked at with each sign of life, every five seconds, and a word written between two of them
+  counted as seen after five to ten. It is looked at with every edit of one's own now. Six in a hundred more are told of something that had been read.
+- **Known:** somebody has had the word, a table written apart takes it away from them for a moment, and in that moment, before it is put back, they delete the table: the writer is not told (seed
+  74201399). They had read it.
+- **Known:** the name of a group and who has a slide are not looked after: two who write one apart, and the later stands. A frame that held nothing of theirs does not come back with their box.
+- **Known:** a text box that somebody made code (three backticks) while another wrote in it from elsewhere: the word stays in the text the box no longer shows. With the box open, they are told.
+- **Known:** somebody wrote, closed the file and opened it again, and then the line broke off twice within seconds, more than eight seconds apart, before the deletion of that place had come: two
+  moments count as one stay, whoever deleted it is taken to know the words, and nobody is told (`unseen.ts` `heard - first`). To count only an unbroken stay is no cure: a window in the
+  background gives a sign of life a minute. The greeting says which edits its sender has; that would be the answer.
+
+Guarded by `scripts/test-slides-open-places.ts` (the rules) and `scripts/test-slides-open-places-browser.mjs` (with real keys; 18 of the first 19 cases lost something before).

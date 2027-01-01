@@ -2,11 +2,12 @@
 // Copyright (c) 2026 The Bento authors
 // WHAT A PERSON WROTE, LOOKED AFTER BY THEIR OWN COPY. No DOM.
 //
-// Four files:
+// Six files:
 //   ownwords.ts    this one: the rules; one place (a title, a property) and lists by id (remarks); what the session calls; the note in the file
 //   gridwords.ts   a table: what its rows and columns are called, and the same rules cell by cell
 //   ownletters.ts  the letters of a line, which merge by themselves until the line is deleted and put back
 //   wordsin.ts     is one text a part of another? Used by all three
+//   unseen.ts      which of my words somebody may not have seen; gonewords.ts: a place that was deleted with such words in it
 // The session (sync/session.ts `putBack`) asks after each arrival: `look()` for values, `after()` for lines. What is to go in again
 // goes in as an edit of this copy; what is to be told goes to the app (spaces/src/clashui.ts). What an app has to say about its
 // document is `WordsHost` (spaces/src/ownplaces.ts).
@@ -34,6 +35,7 @@
 // short one ("yes", a number) against its hash. So it is for the person's own file only. It works wherever that file is opened;
 // but whoever opens it in another browser may be somebody else, so a mark from there says so (`other`), and the app then tells
 // what the copy had, not what "you" wrote.
+import type { GoneHost, Said } from './gonewords.ts'
 import { holds } from './wordsin.ts'
 import { lsGet, lsSet } from './storage.ts'
 import { contentHash, type Op, type Reg } from './sync/crdt.ts'
@@ -87,6 +89,8 @@ const bare = (v: string | null): string => (v && v.length > 1 && v[0] === '"' &&
 
 /** One place: what I wrote there, the stamps it went out under, and what stood there before. */
 export class Mine {
+  /** only how it looks was changed (Parts.says); not in the file, so that after opening it again it is told of */
+  look = false
   v: string | null
   /** the stamp it went out under: every later one of mine has it as well */
   r: Reg
@@ -177,6 +181,8 @@ export const stamp = (v: unknown): Reg | null => (Array.isArray(v) && Number.isS
 /** How a value is made of places, each with a name that stays with it. */
 export interface Parts {
   read(value: unknown): Map<string, string>
+  /** what of it is words: a value changed otherwise is not told of when its place is deleted (none: all of it) */
+  says?(v: string | null): string
   /** `value` with these places as given (null: not there). What has no place in it any more is named in `left`. */
   write(value: unknown, puts: Map<string, string | null>, mine: unknown): { value: unknown; left: string[] }
 }
@@ -203,7 +209,9 @@ export class NamedWatch implements Watch {
     for (const k of new Set([...a.keys(), ...b.keys()])) {
       const was = a.get(k) ?? null, v = b.get(k) ?? null
       if (was === v) continue
-      this.marks.set(k, Mine.next(this.marks.get(k), was, v, r, this.past.get(k), this.typed, k, undo, this.since.get(k) ?? this.first))
+      const had = this.marks.get(k), m = Mine.next(had, was, v, r, this.past.get(k), this.typed, k, undo, this.since.get(k) ?? this.first), { says } = this.parts
+      m.look = !!says && (!had || had.look) && says(was) === says(v)
+      this.marks.set(k, m)
       this.passed(k, was); this.since.set(k, r); this.lent.delete(k)
     }
   }
@@ -353,6 +361,10 @@ export const byId = (inner?: string, flags: readonly string[] = []): Parts => ({
 export interface WordsHost {
   /** the names of the values it may want to watch */
   readonly keys: ReadonlySet<string>
+  /** what somebody writes in a node of a node, besides its text: a change of one of these is words (`wroteSince`) */
+  readonly said: ReadonlySet<string>
+  /** a place that goes with words in it is told of by the session (gonewords.ts); spaces has its own way (spaces/src/lostwords.ts) */
+  readonly gone?: GoneHost
   /** A value somebody writes words in: how to watch it. `item`: the document, or the node that has it. */
   watch(k: string, item: Record<string, unknown>, node: string): ((value: unknown, r: Reg, names?: string[]) => Watch) | undefined
   /** What the parts of a value are called that has no names in it, from what they were called before (gridwords.ts). */
@@ -547,6 +559,16 @@ export class OwnWords {
       } catch (err) { this.kept.delete(`${w.node} ${w.k}`); console.error('[bento-sync] looking after words failed', err) }
     }
     return { put, lost }
+  }
+
+  /** What this person wrote in values, by node, where `may` says that somebody may not have seen it. */
+  since(may: (r: Reg) => boolean): Map<string, Said[]> {
+    const out = new Map<string, Said[]>()
+    for (const w of this.kept.values()) {
+      const l = w.watch.mine(() => undefined).filter((m) => m.words && !m.look && may(m.r)).map((m) => ({ k: w.k, v: m.words! }))
+      if (l.length) out.set(w.node, [...(out.get(w.node) ?? []), ...l])
+    }
+    return out
   }
 
   /** Where words of mine were replaced: what is there now? undefined: that value is gone, or not looked after any more. */
