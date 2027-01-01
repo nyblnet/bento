@@ -7,3 +7,5 @@ They expect one folder S with two worktrees, `S/rdnew` (the change) and `S/rdold
     VERS=oooo PAGES=1 SHOW=1 TALE=1 node --no-warnings limbo.mjs 200783 1
 
 Second reading, 5497f3a93: stale (N1), edge and edge2 (N2), limboclose (N3), hist (N4), half. Run as above with ROOT.
+
+Third reading, ec440d517: letterslater2 (left over), letterslater, limbosnap, limbomix, note.
