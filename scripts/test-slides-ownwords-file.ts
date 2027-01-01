@@ -174,6 +174,40 @@ ok(J([asText('notes', '[1]'), asText('rows', '{x}'), asText('option', '\0{"serie
   act(bob, () => { slide(bob, 's1').elements = slide(bob, 's1').elements.filter((e: any) => e.id !== 'b2') }); await meet(net)
   ok(ann.told.some((x) => x.gone && x.other), 'her file opened in another browser: told as something this copy had')
 }
+for (const first of ['slide', 'state']) { // a slide with a state, and words of hers in both, whichever she wrote in first
+  const d = deck(); d.slides.push({ ...d.slides[1], id: 's3', stateOf: 's2', elements: [text('b4', 'state')] })
+  const write = (p: Person, id: string): void => act(p, () => { on(p, id).html = `${on(p, id).html} ANNA` })
+  const { ann, bob, net, g } = await apart((p) => { for (const id of first === 'slide' ? ['b3', 'b4'] : ['b4', 'b3']) write(p, id) }, dropSlide('s2'), d)
+  act(ann, (x) => { bringBack(x, g) }, 'slides'); await settle(net)
+  ok(slide(bob, 's3')?.stateOf === 's2' && J(bob.doc.slides).split('ANNA').length === 3 && alike(net), `a slide and its state come back, her words in the ${first} first: it is its state again`)
+}
+{
+  const d = deck(); d.slides[1].elements = [el('f', 'shape', { shape: 'rect', fill: '#fff', layout: { dir: 'col', gap: 1, pad: [1, 1, 1, 1] } }), { ...text('in', 'in'), parentId: 'f' }]
+  const { ann, bob, net, g } = await apart((p) => { act(p, () => { on(p, 'in').html = 'in ANNA' }); act(p, () => { on(p, 'f').name = 'ANNA frame' }) }, (p) => act(p, () => { slide(p, 's2').elements = [] }), d)
+  act(ann, (x) => { bringBack(x, g) }, 'slides'); await settle(net)
+  ok(on(bob, 'in')?.parentId === 'f' && !!on(bob, 'f') && alike(net), 'a box in a frame, both gone, both with words of hers: it is in the frame again')
+}
+{
+  const { ann, bob, net, g } = await apart((p) => act(p, () => { on(p, 'b3').html = 'three ANNA' }), drop('b3'))
+  dropSlide('s2')(bob); await settle(net)
+  act(ann, (x) => { bringBack(x, g, 's1') }, 'slides'); await settle(net)
+  ok(on(bob, 'b3')?.html === 'three ANNA' && slide(bob, 's1').elements.some((e: any) => e.id === 'b3') && !isGone(ann.doc, g[0]) && alike(net), 'her box was deleted, and its slide later: it comes back onto the slide on the screen')
+  const none = deck(); none.slides.pop(); bringBack(none, g, 'no such slide'); ok(isGone(none, g[0]), '…and with no slide for it, it is still gone, and the notice stays')
+}
+for (const what of ['colour', 'name'] as const) {
+  const { g } = await apart((p) => act(p, () => { const o = JSON.parse(J(on(p, 'ch').option)); if (what === 'colour') o.color = ['#123']; else { o.color = ['#123']; o.title = { text: 'ANNA' }; o.yAxis = { name: 'ANNA axis' } } on(p, 'ch').option = o }), drop('ch'))
+  ok(what === 'colour' ? !g.length : /ANNA.*ANNA axis/.test(J(g[0]?.words)), `a chart she ${what === 'colour' ? 'only coloured, deleted: nothing to tell' : 'gave a title and an axis a name, deleted: those are words'} (${J(g[0]?.words)})`)
+}
+{
+  const d = deck(); d.slides[0].elements[0].html = 'TODO'
+  const { ann, bob, net, g } = await apart((p) => act(p, () => { on(p, 'b3').html = 'TODO' }), drop('b3'), d), told = g.length
+  drop('b1')(ann); undo(bob); await settle(net)
+  ok(told && on(ann, 'b3')?.html === 'TODO' && !isGone(ann.doc, g[0]), 'two boxes say the same; his deletion of hers is taken back and she deletes the other: nothing is gone')
+}
+{
+  const { ann, g } = await apart((p) => act(p, () => { slide(p, 's2').section = 'ANNA' }), dropSlide('s2'))
+  ok(/ANNA/.test(J(g[0]?.words)) && isGone(ann.doc, g[0]), 'the name of a section is words')
+}
 ok(!errors.length, `nothing went wrong inside${errors.length ? `: ${errors[0]}` : ''}`)
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

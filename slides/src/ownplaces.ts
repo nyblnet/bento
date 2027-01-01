@@ -22,7 +22,7 @@ const PLACES: Record<'deck' | 'slide' | 'element', Record<string, Parts>> = {
   deck: { title: single },
   slide: { notes: single, name: single, section: single, comments: byId('replies', ['resolved']) },
   // a chart is one value, its numbers and its look together: cell by cell is for later
-  element: { content: single, alt: single, name: single, option: single },
+  element: { content: single, alt: single, name: single, option: { ...single, says: (v) => asText('option', v ?? '').join('\n') } },
 }
 export const grid = (rows: unknown): string[][] => ((rows ?? []) as TableRow[]).map((r) => r.cells.map((c) => String(c?.html ?? '')))
 /** a chart that a table feeds is written by every copy for itself */
@@ -69,12 +69,12 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim(), some = (l: st
 /** What a new text box or a new table says before anybody has written in it. */
 let fresh: Set<string> | undefined
 const untouched = (): Set<string> => (fresh ??= new Set([defaultText(), defaultCode(), defaultTable()].flatMap(textsOf)))
-/** A chart: what is on its axis, then each series with its numbers. How it looks is not said, as with a table. */
+/** A chart: its title, what its axes are called and what is on them, then each series with its numbers. How it looks is not said, as with a table. */
 function chartTexts(o: unknown): string[] {
-  const { xAxis, yAxis, series } = (o ?? {}) as Record<string, unknown>, list = (v: unknown): Rec[] => (Array.isArray(v) ? v : [v]).filter((x): x is Rec => !!x && typeof x === 'object')
+  const { title, xAxis, yAxis, series } = (o ?? {}) as Record<string, unknown>, list = (v: unknown): Rec[] => (Array.isArray(v) ? v : [v]).filter((x): x is Rec => !!x && typeof x === 'object')
   const one = (v: unknown): string => (v && typeof v === 'object' && !Array.isArray(v) ? [(v as Rec).name, one((v as Rec).value)].filter((x) => x !== undefined && x !== '').join(' ') : Array.isArray(v) ? v.join('/') : String(v ?? ''))
   const row = (v: unknown): string => (Array.isArray(v) ? some(v.map(one)).join(', ') : '')
-  return some([...[...list(xAxis), ...list(yAxis)].map((a) => row(a.data)), ...list(series).map((x) => some([String(x.name ?? ''), row(x.data)]).join(': '))].map(flat))
+  return some([...list(title).flatMap((x) => [x.text, x.subtext]).map((x) => String(x ?? '')), ...[...list(xAxis), ...list(yAxis)].flatMap((a) => [String(a.name ?? ''), row(a.data)]), ...list(series).map((x) => some([String(x.name ?? ''), row(x.data)]).join(': '))].map(flat))
 }
 /** One value of a slide or of what is on it, as it reads. */
 const read = (k: string, v: unknown): string[] => (k === 'option' ? chartTexts(v) : typeof v !== 'string' ? textsOf(v) : k === 'html' ? some([plain(v)]) : TEXTS.has(k) ? some([flat(v)]) : [])
@@ -112,17 +112,27 @@ function sayAgain(doc: BentoDoc, p: GonePart): void {
   }
   if (loose.length) slide.elements.push(defaultText({ html: html(loose.join(' ')) }))
 }
-/** Is some of it still not there? */
-export const isGone = (doc: BentoDoc, g: GonePlace): boolean => stillGone(g, deckTexts(doc)).length > 0
+/** Those of its places that are still not there, or not as they were: who finds the words where they stood misses nothing, however often the deck had them. */
+export const missing = (doc: BentoDoc, g: GonePlace, all = deckTexts(doc)): GonePart[] => stillGone(g, all).filter((p) => {
+  const n = (p.where as { there?: true }).there ? undefined : nodeOf(doc, p.node), has = n && textsOf(n)
+  return !has || p.words.some((w) => !times(w, has))
+})
+export const isGone = (doc: BentoDoc, g: GonePlace): boolean => missing(doc, g).length > 0
+/** In an order in which each finds what it belongs to: a slide before its states, a frame before what is in it. */
+function inOrder<T extends { node: string; item: unknown }>(l: readonly T[]): T[] {
+  const left = [...l], out: T[] = [], up = (x: T): string | undefined => { const [s, e] = x.node.split(SEP), i = x.item as { stateOf?: string; parentId?: string }; return e ? i.parentId && `${s}${SEP}${i.parentId}` : i.stateOf }
+  while (left.length) { const i = left.findIndex((x) => !left.some((y) => y !== x && (y.node === up(x) || y.node === x.node.split(SEP)[0]))); out.push(...left.splice(Math.max(0, i), 1)) }
+  return out
+}
 /** What was deleted stands where it stood, as it was; where the slide is back without it, on that; and what is back without the words has them again
- *  (`sayAgain`). Called inside an edit. The slide of the first. */
-export function bringBack(doc: BentoDoc, l: readonly GonePlace[]): string | undefined {
+ *  (`sayAgain`). `here`: the slide for a box whose own is gone as well. Called inside an edit. The slide of the first. */
+export function bringBack(doc: BentoDoc, l: readonly GonePlace[], here?: string): string | undefined {
   let first: string | undefined
-  for (const g of l) for (const p of nodeOf(doc, g.node) ? stillGone(g, deckTexts(doc)) : [g]) {
+  for (const g of inOrder(l)) for (const p of nodeOf(doc, g.node) ? inOrder(missing(doc, g)) : [g]) {
     const { slide, after } = p.where as { slide: string; after: string[] }
     const put = <T extends { id: string }>(list: T[], x: T): void => { const n = after.map((id) => list.findIndex((y) => y.id === id)).find((i) => i >= 0) ?? -1; list.splice(n + 1, 0, x) }
     if (!nodeOf(doc, p.node)) {
-      const x = JSON.parse(JSON.stringify(p.item)) as Slide & SlideElement, on = doc.slides.find((s) => s.id === slide)
+      const x = JSON.parse(JSON.stringify(p.item)) as Slide & SlideElement, on = doc.slides.find((s) => s.id === slide) ?? doc.slides.find((s) => s.id === here)
       if (!p.node.includes(SEP)) {
         // (a state of a slide that is gone is a slide of its own)
         if (x.stateOf && !doc.slides.some((s) => s.id === x.stateOf)) delete x.stateOf
@@ -135,7 +145,7 @@ export function bringBack(doc: BentoDoc, l: readonly GonePlace[]): string | unde
       }
     }
     if ('wrote' in p) sayAgain(doc, p as GonePart)
-    first ??= slide
+    first ??= doc.slides.some((s) => s.id === slide) ? slide : here
   }
   return first
 }
@@ -143,6 +153,6 @@ export function bringBack(doc: BentoDoc, l: readonly GonePlace[]): string | unde
 export const lettersGone = (doc: BentoDoc, l: readonly Missing[], other: boolean): GonePlace[] => l.flatMap((m) => {
   const wrote = wordsOf(m.letters).map((v) => ({ v })), words = wrote.flatMap((w) => asText(undefined, w.v)), item = nodeOf(doc, m.node) as unknown as Rec | undefined
   if (!words.length || !item) return []
-  const all = deckTexts(doc), one: GonePart = { node: m.node, item: JSON.parse(JSON.stringify(item)) as Rec, where: { slide: m.node.split(SEP)[0], after: [] }, words, need: words.map((w) => times(w, all) + 1), wrote }
+  const all = deckTexts(doc), one: GonePart = { node: m.node, item: JSON.parse(JSON.stringify(item)) as Rec, where: { slide: m.node.split(SEP)[0], after: [], there: true }, words, need: words.map((w) => times(w, all) + 1), wrote }
   return [{ ...one, parts: [one], ...(other && { other: true as const }) }]
 })

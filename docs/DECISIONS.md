@@ -25913,5 +25913,13 @@ that somebody had deleted it was dropped. Nobody was told. That is with everybod
 - **Theirs stands, not the later one.** What the others see is not changed by somebody leaving a field, and who is told is who is there to read it.
 - **Undo takes back one's own step alone:** a change that comes in the middle of a burst of typing ends the step.
 - **Not taken in:** the answer to "who has this slide" (a choice out of a list, the later one stands), links, and the names of brand colours and modes.
+- **The notice, mended with it:** it is empty only once the words are back; a box whose slide is gone by then comes onto the slide on the screen; slides come before their states
+  and frames before what is in them; words that stand where they stood are not missing, however many boxes said the same; it goes from the page while a show is on. A chart that was
+  only coloured is nobody's words (after the file was opened again that is not known any more, and it is told), its title and the names of its axes are. The name of a section is looked after.
+- **Known:** the name of a group and who has a slide are not looked after: two who write one apart, and the later stands. A frame that held nothing of theirs does not come back with their box.
+- **Known:** a text box that somebody made code (three backticks) while another wrote in it from elsewhere: the word stays in the text the box no longer shows. With the box open, they are told.
+- **Known:** somebody wrote, closed the file and opened it again, and then the line broke off twice within seconds, more than eight seconds apart, before the deletion of that place had come: two
+  moments count as one stay, whoever deleted it is taken to know the words, and nobody is told (`unseen.ts` `heard - first`). To count only an unbroken stay is no cure: a window in the
+  background gives a sign of life a minute. The greeting says which edits its sender has; that would be the answer.
 
-Guarded by `scripts/test-slides-open-places.ts` (the rules) and `scripts/test-slides-open-places-browser.mjs` (20 places with real keys; 19 of them lost something before).
+Guarded by `scripts/test-slides-open-places.ts` (the rules) and `scripts/test-slides-open-places-browser.mjs` (with real keys; 18 of the first 19 cases lost something before).

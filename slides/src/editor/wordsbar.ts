@@ -8,10 +8,10 @@
 // The sentences are bento/spaces' (spaces/src/clashui.ts), so that the apps say one thing in one way.
 import { t } from '../i18n'
 import type { BentoDoc } from '../model'
-import { asText, bringBack, deckTexts, isGone, textsOf } from '../ownplaces'
+import { asText, bringBack, deckTexts, isGone, missing, textsOf } from '../ownplaces'
 import { heldNow, isHeld } from '../openplaces'
 import type { LostWords, PlaceNow } from '../../../kernel/src/ownwords.ts'
-import { stillGone, type GonePlace } from '../../../kernel/src/gonewords.ts'
+import type { GonePlace } from '../../../kernel/src/gonewords.ts'
 
 export interface WordsHost {
   doc(): BentoDoc
@@ -22,6 +22,8 @@ export interface WordsHost {
   /** what was written goes in again; those that found their place */
   mend(l: readonly LostWords[]): LostWords[]
   commit(f: () => void): void
+  /** the slide on the screen */
+  here(): string
   show(slide: string, element?: string): void
   toast(text: string): void
   /** an audience is looking: later */
@@ -65,7 +67,7 @@ export class WordsBar {
   private place(l: LostWords): PlaceNow | undefined { return isHeld(l) ? heldNow(l) : this.h.place(l) }
 
   private draw(): void {
-    if (this.waiting && this.h.busy()) { this.soon(1000); return }
+    if (this.waiting && this.h.busy()) { for (const b of Object.values(this.bars)) b?.remove(); this.bars = {}; this.soon(1000); return }
     for (const [id, l] of this.lost) { const now = this.place(l); if (now?.own || (now && now.says === l.mine)) this.lost.delete(id) }
     this.gone = this.gone.filter((g) => isGone(this.h.doc(), g))
     this.drawLost([...this.lost.values()])
@@ -101,7 +103,7 @@ export class WordsBar {
   }
   private drawGone(l: readonly GonePlace[]): void {
     const all = l.length ? deckTexts(this.h.doc()) : []
-    const words = some([...new Set(l.flatMap((g) => stillGone(g, all).flatMap((p) => p.words)))].map(quoted))
+    const words = some([...new Set(l.flatMap((g) => missing(this.h.doc(), g, all).flatMap((p) => p.words)))].map(quoted))
     this.bar('gone', !l.length ? '' : l.some((g) => g.other)
       ? t('Somebody deleted something that had been added or written in here, perhaps without having seen it: {words}', { words })
       : t('Somebody deleted something you had added or written in, perhaps without having seen it: {words}', { words }), [
@@ -109,8 +111,9 @@ export class WordsBar {
         if (this.h.readOnly()) { this.h.toast(t('This is a view-only copy — it follows the live session but can’t change the deck.')); return }
         let slide: string | undefined
         const back = this.gone
-        this.gone = []
-        this.h.commit(() => { slide = bringBack(this.h.doc(), back) })
+        this.h.commit(() => { slide = bringBack(this.h.doc(), back, this.h.here()) })
+        this.gone = back.filter((g) => isGone(this.h.doc(), g))
+        if (this.gone.length) this.h.toast(t('Not put back: {n}. The place is gone. The words stay in the notice.', { n: this.gone.length }))
         this.draw()
         if (slide) this.h.show(slide)
       }],

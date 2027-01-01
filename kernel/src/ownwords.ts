@@ -89,6 +89,8 @@ const bare = (v: string | null): string => (v && v.length > 1 && v[0] === '"' &&
 
 /** One place: what I wrote there, the stamps it went out under, and what stood there before. */
 export class Mine {
+  /** only how it looks was changed (Parts.says); not in the file, so that after opening it again it is told of */
+  look = false
   v: string | null
   /** the stamp it went out under: every later one of mine has it as well */
   r: Reg
@@ -179,6 +181,8 @@ export const stamp = (v: unknown): Reg | null => (Array.isArray(v) && Number.isS
 /** How a value is made of places, each with a name that stays with it. */
 export interface Parts {
   read(value: unknown): Map<string, string>
+  /** what of it is words: a value changed otherwise is not told of when its place is deleted (none: all of it) */
+  says?(v: string | null): string
   /** `value` with these places as given (null: not there). What has no place in it any more is named in `left`. */
   write(value: unknown, puts: Map<string, string | null>, mine: unknown): { value: unknown; left: string[] }
 }
@@ -205,7 +209,9 @@ export class NamedWatch implements Watch {
     for (const k of new Set([...a.keys(), ...b.keys()])) {
       const was = a.get(k) ?? null, v = b.get(k) ?? null
       if (was === v) continue
-      this.marks.set(k, Mine.next(this.marks.get(k), was, v, r, this.past.get(k), this.typed, k, undo, this.since.get(k) ?? this.first))
+      const had = this.marks.get(k), m = Mine.next(had, was, v, r, this.past.get(k), this.typed, k, undo, this.since.get(k) ?? this.first), { says } = this.parts
+      m.look = !!says && (!had || had.look) && says(was) === says(v)
+      this.marks.set(k, m)
       this.passed(k, was); this.since.set(k, r); this.lent.delete(k)
     }
   }
@@ -559,7 +565,7 @@ export class OwnWords {
   since(may: (r: Reg) => boolean): Map<string, Said[]> {
     const out = new Map<string, Said[]>()
     for (const w of this.kept.values()) {
-      const l = w.watch.mine(() => undefined).filter((m) => m.words && may(m.r)).map((m) => ({ k: w.k, v: m.words! }))
+      const l = w.watch.mine(() => undefined).filter((m) => m.words && !m.look && may(m.r)).map((m) => ({ k: w.k, v: m.words! }))
       if (l.length) out.set(w.node, [...(out.get(w.node) ?? []), ...l])
     }
     return out

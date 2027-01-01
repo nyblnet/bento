@@ -356,7 +356,7 @@ export class Editor {
     })
     const words = this.words = new WordsBar({
       doc: () => this.store.doc, readOnly: () => this.store.readOnly, place: (l) => session.lostNow(l), mend: (l) => session.mendWords(l),
-      commit: (f) => this.store.commit(f, 'slides'), toast: (m) => this.toast(m), busy: () => this.presenting,
+      commit: (f) => this.store.commit(f, 'slides'), toast: (m) => this.toast(m), busy: () => this.presenting, here: () => this.store.slide.id,
       show: (slide, el) => { this.store.goTo(this.store.doc.slides.findIndex((s) => s.id === slide)); if (el) this.store.select([el]) },
     })
     session.onWordsLost = (l) => words.clashed(l)
@@ -3412,6 +3412,7 @@ export class Editor {
     if (up && up === this.oldKeysSaid?.toast) this.afterShow = this.oldKeysSaid.say // hardly seen yet: again when the show ends
     for (const t of document.querySelectorAll('.ed-toast')) t.remove() // never drawn over the show
     this.presenting = true
+    this.words?.soon(0) // nor is a notice: it is back when the show is over
     return startPresentation(this.store.doc, at, (last) => {
       this.presenting = false
       this.store.goTo(last)

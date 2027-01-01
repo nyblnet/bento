@@ -76,7 +76,8 @@ export function leftOut(doc: BentoDoc, o: Open, wrote: Said[], put: (item: Rec) 
   const slide = copy(o.slide), item = (el ? slide.elements.find((e) => e.id === el) : slide) as unknown as Rec | undefined, all = deckTexts(doc)
   if (!item) return []
   put(item)
-  const part: GonePart = { node: o.node, item, where: el ? o.on : o.at, words, need: words.map((w) => times(w, all) + 1), wrote }
+  const there = doc.slides.some((s) => s.id === slide.id && (!el || s.elements.some((e) => e.id === el))) // (a row of it is gone, or what it was)
+  const part: GonePart = { node: o.node, item, where: { ...(el ? o.on : o.at) as object, ...(there && { there }) }, words, need: words.map((w) => times(w, all) + 1), wrote }
   return [el && !doc.slides.some((s) => s.id === slide.id) ? { node: slide.id, item: slide as unknown as Rec, where: o.at, words, parts: [part] } : { ...part, parts: [part] }]
 }
 

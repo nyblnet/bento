@@ -264,7 +264,7 @@ export const ENTRIES = [
   { args: /test-ownwords\.ts --lives 4000/, tier: 'full', why: 'about 9 min: 4,000 lives of two to four people at random, and as many in which everybody hears everything at once. 120 of each are in the quick check (25 s)' },
   { rig: 'test-spaces-typed-stands-browser.mjs', tier: 'full', why: 'drives a browser (about 140 s): 11 cases by hand in three orders, two people apart in each. The same cases without the screen are in test-spaces-typed-stands.ts --few (fast)' },
   { rig: 'test-slides-typed-stands-browser.mjs', tier: 'full', why: 'drives a browser (about 140 s): 12 cases by hand in three orders, two people apart in each' },
-  { rig: 'test-slides-open-places-browser.mjs', tier: 'full', why: 'drives a browser (about 110 s): 20 places held open by hand while another writes there. The rules without the screen are in test-slides-open-places.ts (fast)' },
+  { rig: 'test-slides-open-places-browser.mjs', tier: 'full', why: 'drives a browser (about 110 s): 22 cases, places held open by hand while another writes there. The rules without the screen are in test-slides-open-places.ts (fast)' },
   { rig: 'test-type-typed-stands-browser.mjs', tier: 'full', why: 'the same for type: 11 cases (about 140 s)' },
   { rig: 'test-spaces-live-random.ts', tier: 'full', why: 'about 13 s: three people write at random over the real relay code, 60 rounds for each of two seeds. The rules are in test-sync-two-places.ts (fast)' },
   { rig: 'test-recovery-notice-browser.mjs', tier: 'full', why: 'about 40 s: seven built apps, each waiting for the pause before a recovery copy eight times. The rules are in test-autosave.ts (fast)' },
