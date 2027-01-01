@@ -137,7 +137,8 @@ await run('[keys] the keyboard', async () => {
     ok(!bad.length && n > 8, `${p}: ${n} stops, each seen, named and with a ring`, bad)
     if (await page.$('[data-live]')) {
       await page.evaluate(() => { scrollTo(0, 0); window.__at?.(0) }); await page.waitForTimeout(200); await page.focus('[data-live]'); await page.keyboard.press('Enter'); await page.waitForSelector('.live iframe.on', { timeout: 15000 })
-      const inside = await page.evaluate(() => { const d = document.querySelector('.live'); return d.open && d.contains(document.activeElement) }), title = await (await page.$('.live iframe')).contentFrame().then((f) => f.evaluate(() => JSON.parse(document.getElementById('bento-doc').textContent).title))
+      const inside = await page.evaluate(() => { const d = document.querySelector('.live'); return d.open && d.contains(document.activeElement) }), { title, docId } = await (await page.$('.live iframe')).contentFrame().then((f) => f.evaluate(() => JSON.parse(document.getElementById('bento-doc').textContent)))
+      ok(/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(docId ?? ''), `${p}: the file made there has a number of its own`, [`docId: ${docId}`])
       ok(inside && !!title, `${p}: the example opens with the focus inside, holding “${title}”`)
       await page.keyboard.press('Escape'); await page.waitForTimeout(100); ok(await page.evaluate(() => !document.querySelector('.live').open && document.activeElement?.hasAttribute('data-live')), `${p}: Escape closes it and gives the focus back`)
     }
