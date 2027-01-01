@@ -142,6 +142,20 @@ try {
     ok(!!fr && st?.sandboxed === true && st.collab && sockets === 0 && others === 0,
       `[${k}] ${what}: the deck opens no socket (relay ${sockets}, elsewhere ${others}; sandboxed ${st?.sandboxed})`)
     ok(!!st && !st.transports.includes('online'), `[${k}] the editor starts no relay transport (transports ${st?.transports})`)
+    await fr.evaluate(() => document.querySelector('.ed-btn-share').click()); await sleep(300)
+    const says = await fr.evaluate(() => document.querySelector('.ed-share-pop').innerText)
+    ok(/This view can\u2019t connect to anyone/.test(says) && !/Go live|Connecting|Invite to edit|View-only copy|Audience copy|Reset access/.test(says) && /Present-only file/.test(says) && /Template/.test(says),
+      `[${k}] the Share panel says so, and offers only what needs no session (${says.replace(/\s+/g, ' ').slice(0, 220)})`)
+    await page.close()
+  }
+  {
+    // a deck nobody has shared, where nothing can connect: one thing said, and nothing starts
+    const { page, fr } = await open('none', 'starter')
+    await fr.evaluate(() => document.querySelector('.ed-btn-share').click()); await sleep(300)
+    const says = await fr.evaluate(() => document.querySelector('.ed-share-pop').innerText)
+    ok(/This view can\u2019t connect to anyone/.test(says) && !/Invite to edit|Nothing leaves this file|Go live/.test(says), `[none] a deck nobody has shared: the panel names no button that is not there (${says.replace(/\s+/g, ' ').slice(0, 200)})`)
+    const s = await fr.evaluate(async () => { const c = JSON.stringify(window.bento.doc.collab ?? null), r = window.bento.sync.share(); await new Promise((d) => setTimeout(d, 800)); return { started: r.started, same: c === JSON.stringify(window.bento.doc.collab ?? null), t: window.bento.sync.transports() } })
+    ok(s.started === false && s.same && !s.t.includes('online'), `[none] and sync.share() starts nothing and leaves the deck as it is (${JSON.stringify(s)})`)
     await page.close()
   }
   for (const [deck, what] of [['starter', 'a deck nobody has shared or saved'], ['off', 'a deck with its session off']]) {

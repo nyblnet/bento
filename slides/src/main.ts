@@ -9,7 +9,7 @@ import { anim } from './anim'
 import { configureApp } from '../../kernel/src/app.ts'
 import { deckWindowTitle } from './wintitle'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { allowHostRelay, onOfflineSwitch, startNetGuard } from '../../kernel/src/net.ts'
+import { allowHostRelay, onOfflineSwitch, relayReachable, startNetGuard } from '../../kernel/src/net.ts'
 import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, downloadFile,
   suggestedFileName, parseEnvelope, decryptEnvelope, setEncryptionPassword,
@@ -39,7 +39,7 @@ import { Store } from './store'
 import { Editor } from './editor/editor'
 import { startPresentation } from './present'
 import { SyncSession } from './sync/session'
-import { onlineTransport, startSharing, stopSharing, disconnectOnline, joinFromDoc } from './sync/online'
+import { DEFAULT_SYNC_HOST, onlineTransport, startSharing, stopSharing, disconnectOnline, joinFromDoc } from './sync/online'
 
 // Tell the kernel who this app is — must precede any kernel module use
 // (window title suffix, save-picker label, update manifest + its `app` check).
@@ -379,7 +379,8 @@ dismissSplash()
      */
     share: () => {
       // same guard as editor.goLive(): an audience copy never mints a session
-      const started = store.doc.collab?.role !== 'audience'
+      // …and a view that reaches no relay of this deck starts none
+      const started = store.doc.collab?.role !== 'audience' && relayReachable(store.doc.collab?.room ?? DEFAULT_SYNC_HOST)
       if (started) void startSharing(session, store).then(() => session.tellTabs())
       return { started, online: onlineTransport()?.status ?? 'off' }
     },

@@ -1516,4 +1516,5 @@ export const zhHans: Catalog = {
   "Somebody deleted something you had added or written in, perhaps without having seen it: {words}": "有人删除了你添加或写过的内容，可能并未看到这些内容：{words}",
   "Somebody deleted something that had been added or written in here, perhaps without having seen it: {words}": "有人删除了在此副本中添加或写过的内容，可能并未看到这些内容：{words}",
   "Nothing here confirms this address. It is only what their copy says.": "此处没有任何信息可以确认该地址，它只是对方的副本所声明的。",
+  "This view can’t connect to anyone. To work together, open the file itself.": "此视图无法连接到任何人。要一起协作，请直接打开文件。",
 }

@@ -1516,4 +1516,5 @@ export const fr: Catalog = {
   "Somebody deleted something you had added or written in, perhaps without having seen it: {words}": "Quelqu’un a supprimé un élément que vous aviez ajouté ou où vous aviez écrit, peut-être sans l’avoir vu : {words}",
   "Somebody deleted something that had been added or written in here, perhaps without having seen it: {words}": "Quelqu’un a supprimé un élément ajouté ou complété ici, peut-être sans l’avoir vu : {words}",
   "Nothing here confirms this address. It is only what their copy says.": "Rien ici ne confirme cette adresse. C’est seulement ce qu’indique sa copie.",
+  "This view can’t connect to anyone. To work together, open the file itself.": "Cette vue ne peut se connecter à personne. Pour travailler ensemble, ouvrez le fichier lui-même.",
 }
