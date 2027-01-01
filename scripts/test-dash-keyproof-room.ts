@@ -25,8 +25,10 @@ const book = await sharedBook()
 const O = new Win(book).join(); await until(() => O.tr.status === 'open', 3000); await settle(200)
 const M = new Win(await member(book)).join()
 const pub = (w: any): string => w.session.presence().pub
-const proven = (w: any = M) => O.session.keyProven(w.session.actor, pub(w))
-ok(await until(() => !!pub(M) && proven(), 4000) && await until(() => M.session.keyProven(O.session.actor, book.collab.owner), 3000), 'over the relay an owner and an invited device prove their keys to each other')
+// (a build without it answers "no" to every question here, and the rows below say so)
+const asks = (w: any, actor: string, key: string): boolean => w.session.keyProven?.(actor, key) === true
+const proven = (w: any = M) => asks(O, w.session.actor, pub(w))
+ok(await until(() => !!pub(M) && proven(), 4000) && await until(() => asks(M, O.session.actor, book.collab.owner), 3000), 'over the relay an owner and an invited device prove their keys to each other')
 
 // a removal the relay never got
 const ws = O.tr.ws, send = ws.send.bind(ws); let lost = 0
