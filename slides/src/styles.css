@@ -2722,6 +2722,20 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
   text-align: start;
   width: 100%;
 }
+/* a person's row: the person, who one goes to, and beside it what can be done with their device */
+.ed-share-peers > .ed-share-peer { cursor: default; }
+.ed-share-peers .ed-share-go {
+  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; padding: 0; margin: 0;
+  border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer;
+}
+.ed-share-peers .ed-share-peer > :is(.kick, .kick-unproven, .vouch-flag) {
+  display: inline-flex; align-items: center; justify-content: center; width: auto; height: auto; min-width: 24px; min-height: 24px; padding: 0;
+  border: 0; background: none; font-family: inherit; cursor: pointer; outline-offset: -2px;
+}
+.ed-share-peers .ed-share-peer > .kick:hover { background: rgba(160, 50, 60, 0.12); }
+.ed-share-peers .ed-share-peer > :is(.kick-unproven, .vouch-flag):hover { background: rgba(94, 118, 153, 0.16); }
+.ed-share-says { padding: 0 6px 6px 24px; }
+@media (max-width: 700px), (pointer: coarse) { .ed-share-peers .ed-share-peer > :is(.kick, .kick-unproven, .vouch-flag) { min-width: 44px; min-height: 44px; } }
 .ed-share-peer:hover { background: rgba(94, 118, 153, 0.1); }
 .ed-share-peer .dot {
   width: 10px;
@@ -2760,7 +2774,7 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
    and tags never shrink out of view and fall to the next line instead. The
    selector outranks the compact topbar's ".ed-menu button > span" display
    rule, which would otherwise make .who inline again inside the menu. */
-.ed-share-peers .ed-share-peer > span.who.vouched {
+.ed-share-peers .ed-share-go > span.who.vouched {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

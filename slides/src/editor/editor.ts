@@ -356,7 +356,7 @@ export class Editor {
     session.onPeers(() => {
       this.renderAvatars()
       this.canvas.setRemotePeers(session.peers())
-      if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+      this.repaintShare()
       toasts.update(session.peers())
     })
     // the relay refused something (too big, room full, throttled) — the user
@@ -428,7 +428,7 @@ export class Editor {
       // still this open, and the person said yes: peers can be checked now
       if (me && this.identityDoc === docId && this.store.doc.docId === docId) {
         this.identityOwn = docId
-        if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+        this.repaintShare()
       }
     })
   }
@@ -440,7 +440,7 @@ export class Editor {
     if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
       this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Share — invite people to edit, send view-only copies, see who’s here')
-      if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+      this.repaintShare()
       return
     }
     this.shareB.classList.toggle('ed-btn-live', tr.status === 'open')
@@ -448,7 +448,7 @@ export class Editor {
     this.shareB.title = tr.status === 'open'
       ? t('Live — this deck is being shared')
       : t('Connecting to the live session…')
-    if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+    this.repaintShare()
   }
 
   private renderAvatars() {
@@ -1832,17 +1832,49 @@ export class Editor {
     this.shareWrap = wrap
     this.shareB = btn(ICONS.share, t('Share'), () => {
       wrap.classList.toggle('open')
-      if (wrap.classList.contains('open')) this.renderSharePanel()
+      if (wrap.classList.contains('open')) { this.shareSaid = null; this.renderSharePanel() }
     }, t('Share — invite people to edit, send view-only copies, see who’s here'))
     // stable hook for the status dot (grey dormant / amber connecting / green live)
     this.shareB.classList.add('ed-btn-share')
     this.shareB.title = t('Share — invite people to edit, send view-only copies, see who’s here')
     const panel = div('ed-menu ed-share-pop')
     wrap.append(this.shareB, panel)
+    // A press ends in its click. After a finger that comes a while later and is aimed anew, so the panel waits for it.
+    let letGo = 0
+    const release = (ms = 0) => { clearTimeout(letGo); if (this.shareHeld) letGo = window.setTimeout(() => { this.shareHeld = false; this.repaintShare() }, ms) }
+    panel.addEventListener('pointerdown', () => {
+      clearTimeout(letGo); this.shareHeld = true
+      addEventListener('pointerup', () => release(400), { once: true })
+      addEventListener('pointercancel', () => release(), { once: true })
+    })
+    panel.addEventListener('click', () => release())
     document.addEventListener('pointerdown', (ev) => {
       if (!wrap.contains(ev.target as Node)) wrap.classList.remove('open')
     }, { signal: this.buildScope.signal })
     return wrap
+  }
+
+  /** the panel is being pressed: nothing is painted under the hand */
+  private shareHeld = false
+  /** whose "?" or "!" is being explained in the open panel, and its words */
+  private shareSaid: { actor: string; text: string } | null = null
+  private sayOf(actor: string, text: string) {
+    this.shareSaid = this.shareSaid?.actor === actor ? null : { actor, text }
+    this.repaintShare()
+  }
+
+  /** Something the open panel shows may have changed. The list and the control in hand stay where they are. */
+  private repaintShare() {
+    if (this.shareHeld || !this.shareWrap.classList.contains('open')) return
+    const list = () => this.shareWrap.querySelector<HTMLElement>('.ed-share-peers'), top = list()?.scrollTop ?? 0
+    const on = document.activeElement, at = on?.closest<HTMLElement>('.ed-share-peers > .ed-share-peer')?.dataset.actor
+    const part = ['ed-share-go', 'vouch-flag'].find((c) => on!.classList.contains(c)) ?? 'kick, .kick-unproven'
+    this.renderSharePanel()
+    if (at) {
+      const row = list()?.querySelector<HTMLElement>(`[data-actor="${CSS.escape(at)}"]`)
+      ;(row?.querySelector<HTMLElement>(`.${part}`) ?? row?.querySelector<HTMLElement>('.ed-share-go'))?.focus({ preventScroll: true })
+    }
+    if (top) list()?.scrollTo(0, top)
   }
 
   private renderSharePanel() {
@@ -1933,8 +1965,11 @@ export class Editor {
     if (peers.length) {
       const list = div('ed-share-peers')
       for (const peer of peers) {
-        const row = document.createElement('button')
-        row.className = 'ed-share-peer'
+        // the row, and in it: the person, who one goes to, and what can be done with the device
+        const row = div('ed-share-peer')
+        row.dataset.actor = peer.actor
+        const go = document.createElement('button')
+        go.className = 'ed-share-go'
         const dot = document.createElement('span')
         dot.className = 'dot'
         dot.style.background = cssColor(peer.color, '#888')
@@ -1956,29 +1991,32 @@ export class Editor {
         const role = roleLabel(peer.role)
         const roleShown = role && vouchAgent && this.session && !keyOk ? t('{role} (unconfirmed)', { role }) : role
         where.textContent = [roleShown, idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
-        row.append(dot, who, where)
-        row.title = t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
-        row.addEventListener('click', () => {
+        go.append(dot, who, where)
+        row.append(go)
+        go.title = t('{name} — on slide {n} (click to follow)', { name: shown, n: idx + 1 })
+        go.addEventListener('click', () => {
           if (idx >= 0) this.store.goTo(idx)
         })
         if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk) {
-          const unproven = document.createElement('span')
+          const unproven = document.createElement('button')
           unproven.className = 'kick-unproven'
           unproven.textContent = '?'
           unproven.title = t('This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.')
+          unproven.setAttribute('aria-label', unproven.title)
+          unproven.setAttribute('aria-expanded', String(this.shareSaid?.actor === peer.actor))
+          unproven.addEventListener('click', () => this.sayOf(peer.actor, unproven.title))
           row.appendChild(unproven)
         }
         if (iAmOwner && peer.pub && peer.pub !== cme!.owner && keyOk) {
-          const kick = document.createElement('span')
+          const kick = document.createElement('button')
           kick.className = 'kick'
           kick.textContent = '✕'
           // who the ROW names, and the key: a typed name is the other person's to choose
           const named = () => `${(who.querySelector('.vouch-name')?.textContent || shown).replace(/ ✏️$/, '')} (${fp(peer.pub)})`
-          const label = () => { kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: named() }) }
+          const label = () => { kick.title = t('Remove {name} — revokes this device’s access; everyone else is unaffected', { name: named() }); kick.setAttribute('aria-label', kick.title) }
           label()
-          kick.addEventListener('pointerenter', label) // who vouches for them stands in the row only later
-          kick.addEventListener('click', async (ev) => {
-            ev.stopPropagation()
+          for (const ev of ['pointerenter', 'focus']) kick.addEventListener(ev, label) // who vouches for them stands in the row only later
+          kick.addEventListener('click', async () => {
             const name = named()
             if (!confirm(t('Remove {name} from this deck? Their copy drops to read-only.', { name }))) return
             const tr = onlineTransport()
@@ -1994,9 +2032,18 @@ export class Editor {
         // lands beside ✕ and not ahead of the dot.
         if (vouchAgent && this.session) {
           decoratePeer(who, shown, peer.actor,
-            { t, locale: locale(), unnamed: () => !!peer.unnamed, editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
+            { t, locale: locale(), unnamed: () => !!peer.unnamed, editing: !!peer.editing, ownerRow: iAmOwner ? row : null,
+              onFlag: () => this.sayOf(peer.actor, row.querySelector<HTMLElement>('.vouch-flag')!.title) })
         }
         list.appendChild(row)
+        // what the "?" or the "!" means, in the panel itself, while it holds: a tooltip is not there on a phone
+        if (this.shareSaid?.actor === peer.actor && (this.shareSaid.text === row.querySelector<HTMLElement>('.kick-unproven')?.title
+          || /^(revoked|checking)$/.test(who.querySelector<HTMLElement>('.vouch')?.dataset.vouch ?? ''))) {
+          const says = div('ed-share-note ed-share-says')
+          says.textContent = this.shareSaid.text
+          says.setAttribute('role', 'status')
+          list.appendChild(says)
+        }
       }
       panel.appendChild(list)
     }
