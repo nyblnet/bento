@@ -21,6 +21,11 @@ pre-1.0.
   shown your words, and *Put my words back* brings it back.
   Both need this version on your side. A colleague with an older version is not
   told anything, as before.
+- **A text that is still open loses nothing any more.** While you typed in a text
+  box, a cell, the speaker notes or a name, whatever others wrote there
+  meanwhile was overwritten when you left it; in a table your word could even
+  land in another row. Now only what you typed goes in, in its own row. If the
+  place was deleted meanwhile, you are shown your words and can put them back.
 - **Back online, a shared deck connects at once** instead of up to 30 seconds
   later.
 - **Start empty.** When Bento opens with its example, a line at the foot of the

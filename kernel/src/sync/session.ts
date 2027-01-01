@@ -1675,6 +1675,8 @@ export class SyncSession {
   onLettersLost: ((lines: Missing[]) => void) | null = null
   /** Where words of this person's were replaced: what stands there now (ownwords.ts). */
   lostNow(l: LostWords): PlaceNow | undefined { return l.node in this.state.limbo ? undefined : this.own?.place(l) }
+  /** What the parts of that value are called, if its writer said (gridwords.ts). */
+  partsOf(node: string, k: string): string[] | undefined { return this.state.regs[`${node} ${k}`]?.[3] }
   /** …and theirs go in again there. Called inside an edit of the app's. */
   mendWords(l: readonly LostWords[]): LostWords[] { return this.own?.mend(l.filter((x) => !(x.node in this.state.limbo))) ?? [] }
   /** Words of this person's that somebody replaced with others, not having seen them. */

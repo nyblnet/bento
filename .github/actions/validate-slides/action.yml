@@ -981,3 +981,6 @@ runs:
       # else's in it.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-slides-ownwords-file.ts
+    - name: What is typed in an open place goes into what stands there by then
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-slides-open-places.ts

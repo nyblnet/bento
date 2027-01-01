@@ -22,6 +22,8 @@ import type { Store } from '../store'
 import { t } from '../i18n'
 import { lsGet, lsSet } from '../../../kernel/src/storage.ts'
 import { isMacOS } from '../screens'
+import { caretIn, leftOut, mergeHeld, openAt, typedIn, type Open } from '../openplaces'
+import { tell } from './openfield'
 
 export function mountNotesPane(store: Store, into: HTMLElement, cluster: HTMLElement, signal: AbortSignal) {
   const pane = document.createElement('section')
@@ -129,19 +131,45 @@ export function mountNotesPane(store: Store, into: HTMLElement, cluster: HTMLEle
   toggle.addEventListener('click', (ev) => { ev.stopPropagation(); flip() })
   toggle.addEventListener('pointerdown', (ev) => ev.stopPropagation()) // a click, not a drag
 
-  // the slide being typed into, fixed for the length of one burst
-  let editing: string | null = null
+  // The slide the caret is on, fixed until it leaves. What is in the field goes into what the deck has now: another may have written
+  // there since. `agreed`: what both said last; `gone`: somebody deleted that slide under the caret, and it said `agreed` then.
+  let on: string | null = null, burst = false, agreed = '', was: Open | undefined, gone = false, composing = false
+  const hold = () => { on = store.slide?.id ?? null; was = on ? openAt(store.doc, on) : undefined; burst = gone = false }
+  const leave = () => {
+    if (gone && was) tell.gone(leftOut(store.doc, was, [{ k: 'notes', v: typedIn(agreed, area.value).join('\n') }], (x) => { x.notes = area.value }))
+    on = null; was = undefined; burst = gone = false
+  }
   const write = (final: boolean) => {
-    if (store.readOnly) return
-    if (!editing) { editing = store.slide.id; store.checkpoint() }
-    const slide = store.slideById(editing)
-    if (slide) { slide.notes = area.value; store.touch() }
-    if (final) editing = null
+    if (store.readOnly || composing) return // (a word an input method is at work on goes in when it is done)
+    if (!on) hold()
+    const slide = on ? store.slideById(on) : undefined
+    if (slide && !gone) {
+      const now = slide.notes ?? '', next = mergeHeld(agreed, area.value, now, '\n') ?? area.value
+      // (what came is not in this step: undo takes back theirs alone)
+      if (!burst || now !== agreed) { burst = true; store.checkpoint() }
+      agreed = next
+      if (next !== now) { slide.notes = next; store.touch() }
+      show(next)
+    } else gone = true
+    if (final) burst = false
+  }
+  /** The field says `v`, and the caret is where it was. */
+  const show = (v: string) => {
+    const caret = document.activeElement === area, { value, selectionStart: a, selectionEnd: b, selectionDirection: dir, scrollTop } = area
+    agreed = v
+    if (value === v) return
+    area.value = v
+    if (!caret) return
+    area.setSelectionRange(caretIn(value, v, a), caretIn(value, v, b), dir)
+    area.scrollTop = scrollTop
   }
   area.addEventListener('input', () => write(false))
   area.addEventListener('change', () => write(true))
+  // (a field that is set while an input method composes in it loses the word)
+  area.addEventListener('compositionstart', () => { composing = true })
+  area.addEventListener('compositionend', () => { composing = false; write(false); sync() })
 
-  // Follow the slide, and remote edits — but never under a caret.
+  // Follow the slide, and what others write, under the caret as well.
   const sync = () => {
     area.readOnly = store.readOnly
     const noted = !!(store.slide?.notes ?? '').trim()
@@ -150,12 +178,16 @@ export function mountNotesPane(store: Store, into: HTMLElement, cluster: HTMLEle
       has.textContent = noted ? t('This slide has notes') : ''
       hint()
     }
-    if (document.activeElement === area) return
+    if (composing) return
+    if (on && !store.slideById(on)) { gone = true; return } // told when they leave it
+    if (on && on !== store.slide?.id) hold()
+    else if (on && !store.announcingLocal) was = openAt(store.doc, on)
     const v = store.slide?.notes ?? ''
-    if (area.value !== v) area.value = v
+    if (v !== agreed) burst = false
+    show(v)
   }
-  area.addEventListener('blur', sync) // a slide may have changed while it held the caret
-  area.addEventListener('focus', () => { area.readOnly = store.readOnly }) // reader mode may have begun after mount
+  area.addEventListener('blur', () => { composing = false; leave(); sync() })
+  area.addEventListener('focus', () => { area.readOnly = store.readOnly; hold() }) // reader mode may have begun after mount
   const offs = [store.on('current', sync), store.on('doc', sync)]
   signal.addEventListener('abort', () => offs.forEach((off) => off()), { once: true })
   sync()

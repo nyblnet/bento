@@ -8,7 +8,7 @@ import Moveable from 'moveable'
 import Selecto from 'selecto'
 import type { Store } from '../store'
 import { t } from '../i18n'
-import { defaultShape, internAsset, ratioLocked, readableInk, uid, type BentoDoc, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
+import { defaultShape, internAsset, ratioLocked, readableInk, uid, type BentoDoc, type ShapeElement, type SlideElement, type TableCell, TableElement, type TextElement } from '../model'
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
 import { cssColor, renderSlide, sanitizeHtml, slideBackground, type FieldContext } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
@@ -41,6 +41,9 @@ import { drawGradientOverlay } from './gradientoverlay'
 import { TransformHud, hudNum, mountModHint } from './hud'
 import { applyMorphPreview, morphGhost } from './morph'
 import { modalOpen } from './keyowner'
+import { leftOut, mergeHeld, openAt, OpenTable, typedIn, type Open } from '../openplaces'
+import { grid } from '../ownplaces'
+import { tell } from './openfield'
 
 /** How far a finger may travel and still count as a tap rather than a drag.
  *  10px matches what a thumb does on glass while trying to hold still. */
@@ -59,6 +62,15 @@ const FLOATING_CONTROLS = '.ed-present-fabs, .ed-zoombar, .ed-panel-toggle, .ed-
  *  translated at call time — `\\foo` is shown as typed. */
 const mathHintTitle = (what: string) =>
   t('Not rendered: {what}', { what: what === 'spaces' ? t('no space just inside the $ signs') : what })
+
+/** The text of an open box as it goes into the deck: without the zero-width caret spacers autoformat leaves behind. Typed "- " bullets
+ *  are glyphs while you type (markdown.ts says why); once the edit ends they become real list items, so a long bullet wraps under its
+ *  text rather than under the glyph (#502, editor/bullets.ts) */
+const readInner = (inner: HTMLElement): string => bulletsToLists(readCell(inner))
+const readCell = (inner: HTMLElement): string => sanitizeHtml(stripMarkerEscapes(inner.innerHTML.replace(/\u200B/g, '')))
+/** A place that is open, as it was when it was opened (or last there): what the others do to it meanwhile is not in what is typed
+ *  (openplaces.ts). `text`: how it read then, as `readInner` reads it; `said`: what the deck had */
+interface OpenEdit { doc: string; was: Open; type: string; text: string; said: string; table?: OpenTable; cell?: [row: string, column: string] }
 
 export class SlideCanvas {
   private stage: HTMLElement
@@ -98,6 +110,7 @@ export class SlideCanvas {
   private editAutoSelected = false
   /** when editing a table cell, which cell (else null → text element edit) */
   private editingCell: { r: number; c: number } | null = null
+  private open: OpenEdit | null = null
   /** tears down the selection watcher that drives the formatting bar */
   private stopSelectionWatch: (() => void) | null = null
   /** a repaint arrived (e.g. a remote collab op) while an inline edit was in
@@ -1379,7 +1392,7 @@ export class SlideCanvas {
     // steals focus and resets the caret (the #1 rough edge reported at launch).
     // Defer the repaint and catch up the instant the edit commits; a burst of
     // remote ops coalesces into a single repaint then.
-    if (this.editing) { this.pendingRender = true; return }
+    if (this.editing) { this.pendingRender = true; this.followOpen(); return }
     this.pendingRender = false
     if (this.pathEditor?.active) this.pathEditor.cancel() // doc changed under us
     if (this.cropEditor?.active) this.cropEditor.cancel()
@@ -2293,6 +2306,7 @@ export class SlideCanvas {
     this.editListeners = new AbortController()
     const signal = this.editListeners.signal
     this.editingSlideId = this.store.slide.id
+    this.openPlace(node.dataset.elId ?? '', model?.type === 'code' ? inner.innerText : readInner(inner), (model?.type === 'code' ? model.content : model?.type === 'text' ? model.html : '') ?? '')
     node.classList.add('bento-editing')
     inner.contentEditable = 'true'
     inner.focus()
@@ -2398,20 +2412,20 @@ export class SlideCanvas {
     node.classList.remove('bento-editing')
     if (!inner || !id) return
     inner.contentEditable = 'false'
+    const open = this.open
+    this.open = null
+    const el = this.store.doc.slides
+      .find((slide) => slide.id === slideId)
+      ?.elements.find((element) => element.id === id)
+    // others wrote in it, or took it away, while it was open
+    if (open && this.meanwhile(open, el, inner)) { this.flushPendingRender(); return }
     // For code, we care about the raw innerText
     const text = inner.innerText
-    // drop the zero-width caret spacers autoformat leaves behind
-    // typed "- " bullets are glyphs while you type (markdown.ts says why);
-    // once the edit ends they become real list items, so a long bullet wraps
-    // under its text rather than under the glyph (#502, editor/bullets.ts)
-    const html = bulletsToLists(sanitizeHtml(stripMarkerEscapes(inner.innerHTML.replace(/\u200B/g, ''))))
+    const html = readInner(inner)
     const cs = getComputedStyle(node)
     const chromeY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
       + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0)
     const grownH = Math.max(parseFloat(node.style.height) || 0, inner.scrollHeight + chromeY)
-    const el = this.store.doc.slides
-      .find((slide) => slide.id === slideId)
-      ?.elements.find((element) => element.id === id)
     // a closed ``` fence: the text box becomes (or splits around) a Code element
     if (el && el.type === 'text') {
       const parts = splitFences(text)
@@ -2446,6 +2460,41 @@ export class SlideCanvas {
       this.syncTargets()
     }
     this.flushPendingRender()
+  }
+
+  private openPlace(id: string, text: string, said: string, table?: OpenTable, cell?: [row: string, column: string]) {
+    const was = openAt(this.store.doc, this.store.slide.id, id)
+    this.open = was ? { doc: this.store.doc.docId, was, type: this.store.element(id)?.type ?? '', text, said, table, cell } : null
+  }
+
+  /** The deck changed under an open box or cell. */
+  private followOpen(o = this.open) {
+    if (!o) return
+    const [slide, id] = o.was.node.split('\u001f')
+    o.was = openAt(this.store.doc, slide, id) ?? o.was
+    const el = this.store.doc.slides.find((s) => s.id === slide)?.elements.find((e) => e.id === id)
+    if (el?.type === 'table') o.table?.is(grid(el.rows), tell.parts(o.was.node, 'rows'))
+  }
+
+  /**
+   * An open box is left that says something else in the deck by now, or is not there: what was typed is made in what stands, shown in
+   * `inner` and so committed like any text; with nowhere to go it is for the notice. True: then there is nothing to commit.
+   */
+  private meanwhile(o: OpenEdit, el: SlideElement | undefined, inner: HTMLElement): boolean {
+    if (o.doc !== this.store.doc.docId) return true // another deck is in this window
+    const code = o.type === 'code', now = el?.type !== o.type ? undefined : el.type === 'code' ? el.content : el.type === 'text' ? el.html : undefined
+    if (now === o.said) return false
+    const typed = code ? inner.innerText : readInner(inner)
+    if (now === undefined) {
+      const wrote = code ? [{ k: 'content', v: typedIn(o.text, typed).join('\n') }] : typedIn(o.text, typed).map((v) => ({ v }))
+      tell.gone(leftOut(this.store.doc, o.was, wrote, (x) => { x[code ? 'content' : 'html'] = typed }))
+      this.editingShowedRaw = false
+      return true
+    }
+    const next = mergeHeld(o.text, typed, now ?? '', code ? '\n' : ' ') ?? typed
+    if (code) inner.innerText = next; else inner.innerHTML = sanitizeHtml(next)
+    this.editingShowedRaw = true
+    return false
   }
 
   /** Replace a text box holding a closed ``` fence with its parts — text, code,
@@ -2574,6 +2623,11 @@ export class SlideCanvas {
     const signal = this.editListeners.signal
     this.editingSlideId = this.store.slide.id
     this.editingCell = { r, c }
+    const model = this.store.element(id)
+    if (model?.type === 'table') {
+      const table = new OpenTable(grid(model.rows), tell.parts(`${this.store.slide.id}\u001f${id}`, 'rows'))
+      this.openPlace(id, readCell(inner), model.rows[r]?.cells[c]?.html ?? '', table, table.at(r, c))
+    }
     node.classList.add('bento-editing')
     inner.contentEditable = 'true'
     inner.focus()
@@ -2622,19 +2676,41 @@ export class SlideCanvas {
       `td[data-r="${cell.r}"][data-c="${cell.c}"] .bento-cell-inner`)
     if (!inner || !id) return
     inner.contentEditable = 'false'
-    const html = sanitizeHtml(stripMarkerEscapes(inner.innerHTML.replace(/\u200B/g, '')))
-    const el = this.store.doc.slides
-      .find((slide) => slide.id === slideId)
-      ?.elements.find((element) => element.id === id)
-    if (el && el.type === 'table' && el.rows[cell.r]?.cells[cell.c] && el.rows[cell.r].cells[cell.c].html !== html) {
-      this.store.commit(() => {
-        const tb = el as TableElement
-        if (tb.rows[cell.r]?.cells[cell.c]) tb.rows[cell.r].cells[cell.c].html = html
-      })
-    } else {
-      this.syncTargets()
-    }
+    const typed = readCell(inner), open = this.open
+    this.open = null
+    const html = open ? this.cellMeanwhile(open, slideId, id, typed) : undefined, at = open && this.cellAt(open)
+    if (html !== undefined && at) this.store.commit(() => { this.cellOf(slideId, id, at)!.html = html })
+    else this.syncTargets()
     this.flushPendingRender()
+  }
+
+  private cellOf(slideId: string | null, id: string, at: { r: number; c: number } | undefined): TableCell | undefined {
+    const el = this.store.doc.slides.find((s) => s.id === slideId)?.elements.find((e) => e.id === id)
+    return el?.type === 'table' && at ? el.rows[at.r]?.cells[at.c] : undefined
+  }
+  /** Where the open cell is now: others may have put rows in above it, or moved it. */
+  private cellAt(o: OpenEdit): { r: number; c: number } | undefined {
+    this.followOpen(o)
+    return o.cell && o.table?.find(o.cell)
+  }
+
+  /** What to write in that cell, if anything. What was typed in one that is gone, or that says something of somebody else's now, is for the notice. */
+  private cellMeanwhile(o: OpenEdit, slideId: string | null, id: string, typed: string): string | undefined {
+    if (o.doc !== this.store.doc.docId) return undefined // another deck is in this window
+    const at = this.cellAt(o), cell = this.cellOf(slideId, id, at)
+    if (!cell) {
+      const old = o.was.slide.elements.find((e) => e.id === id)
+      tell.gone(leftOut(this.store.doc, o.was, typedIn(o.text, typed).map((v) => ({ k: 'rows', v })), (x) => {
+        const to = old?.type === 'table' ? (x as unknown as TableElement).rows[at?.r ?? -1]?.cells[at?.c ?? -1] : undefined
+        if (to) to.html = typed
+      }))
+      return undefined
+    }
+    const next = cell.html === o.said ? typed : mergeHeld(o.text, typed, cell.html)
+    if (next !== null) return next === cell.html ? undefined : sanitizeHtml(next)
+    const find = (): TableCell | undefined => this.cellOf(slideId, id, this.cellAt(o))
+    tell.held({ node: o.was.node, k: 'rows', part: `open ${o.cell!.join(' ')}`, mine: typed, theirs: cell.html, now: () => find()?.html, back: () => this.store.commit(() => { const c = find(); if (c) c.html = typed }) })
+    return undefined
   }
 
   /** Tab/Enter navigation between cells; Tab off the last cell appends a row. */
@@ -2646,8 +2722,10 @@ export class SlideCanvas {
     if (!el || el.type !== 'table') return
     const nCols = el.columns.length
     const nRows = el.rows.length
-    let r = cur.r
-    let c = cur.c
+    // (the table may have other rows by now than the one on the screen)
+    const at = this.open && this.cellAt(this.open)
+    if (this.open && !at) { this.commitTextEdit(); return }
+    let { r, c } = at || cur
     if (mode === 'row') {
       if (r + dir < 0 || r + dir >= nRows) { this.commitTextEdit(); return }
       r += dir

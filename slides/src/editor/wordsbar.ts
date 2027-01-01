@@ -9,6 +9,7 @@
 import { t } from '../i18n'
 import type { BentoDoc } from '../model'
 import { asText, bringBack, deckTexts, isGone, textsOf } from '../ownplaces'
+import { heldNow, isHeld } from '../openplaces'
 import type { LostWords, PlaceNow } from '../../../kernel/src/ownwords.ts'
 import { stillGone, type GonePlace } from '../../../kernel/src/gonewords.ts'
 
@@ -43,8 +44,14 @@ export class WordsBar {
 
   /** (Shown a moment later: what somebody takes back at once is right again by itself.) */
   /** Where only the look of a chart differs there is nothing to say, as with a table; nor where two ticked one remark. */
-  clashed(l: readonly LostWords[]): void { for (const x of l) if (x.mine && asText(x.k, x.mine).length && (x.k !== 'option' || asText(x.k, x.mine).join() !== asText(x.k, this.h.place(x)?.says ?? '').join())) { this.lost.delete(idOf(x)); this.lost.set(idOf(x), x) } this.soon(WAIT_MS) }
-  went(l: readonly GonePlace[]): void { this.gone.push(...l); this.soon(WAIT_MS) }
+  clashed(l: readonly LostWords[]): void { for (const x of l) if (x.mine && asText(x.k, x.mine).length && (x.k !== 'option' || asText(x.k, x.mine).join() !== asText(x.k, this.place(x)?.says ?? '').join())) { this.lost.delete(idOf(x)); this.lost.set(idOf(x), x) } this.soon(WAIT_MS) }
+  went(l: readonly GonePlace[]): void {
+    for (const g of l) { // (told of once more: as it was last)
+      const i = this.gone.findIndex((x) => x.node === g.node), had = this.gone[i]
+      if (had) this.gone[i] = { ...had, ...g, words: [...new Set([...had.words, ...g.words])], parts: [...had.parts, ...g.parts] }; else this.gone.push(g)
+    }
+    this.soon(WAIT_MS)
+  }
   /** The deck changed: theirs may be another by now, and what is there again needs no notice. */
   soon(ms = 300): void {
     if (!this.waiting) return
@@ -55,9 +62,11 @@ export class WordsBar {
   /** Another deck is in this window: these belong to the one before. */
   clear(): void { this.lost.clear(); this.gone = []; this.draw() }
 
+  private place(l: LostWords): PlaceNow | undefined { return isHeld(l) ? heldNow(l) : this.h.place(l) }
+
   private draw(): void {
     if (this.waiting && this.h.busy()) { this.soon(1000); return }
-    for (const [id, l] of this.lost) { const now = this.h.place(l); if (now?.own || (now && now.says === l.mine)) this.lost.delete(id) }
+    for (const [id, l] of this.lost) { const now = this.place(l); if (now?.own || (now && now.says === l.mine)) this.lost.delete(id) }
     this.gone = this.gone.filter((g) => isGone(this.h.doc(), g))
     this.drawLost([...this.lost.values()])
     this.drawGone(this.gone)
@@ -65,7 +74,7 @@ export class WordsBar {
   private drawLost(l: readonly LostWords[]): void {
     const says = (k: string, v: string | null | undefined): string => (v ? asText(k, v).join(' · ') : '')
     const yours = l.map((x) => quoted(says(x.k, x.mine))), theirs = l.map((x) => {
-      const now = this.h.place(x), [s, e] = x.node.split(SEP), slide = this.h.doc().slides.find((y) => y.id === s), node = e ? slide?.elements.find((y) => y.id === e) : slide
+      const now = this.place(x), [s, e] = x.node.split(SEP), slide = this.h.doc().slides.find((y) => y.id === s), node = e ? slide?.elements.find((y) => y.id === e) : slide
       // (a chart that a table feeds now is not looked after: what it says)
       return now?.says !== undefined ? quoted(says(x.k, now.says)) : !now && node ? quoted(textsOf(node).join(' · ')) : t('(deleted)')
     })
@@ -77,10 +86,12 @@ export class WordsBar {
     const at = l.map((x) => x.node.split(SEP)).find(([s]) => this.h.doc().slides.some((x) => x.id === s))
     this.bar('lost', l.length ? text : '', [
       ...(at ? [[t('Go there'), () => this.h.show(at[0], at[1])] as const] : []),
-      ...(l.some((x) => x.line || this.h.place(x)?.says !== undefined) ? [[t('Put mine back'), () => {
+      ...(l.some((x) => x.line || this.place(x)?.says !== undefined) ? [[t('Put mine back'), () => {
         if (this.h.readOnly()) { this.h.toast(t('This is a view-only copy — it follows the live session but can’t change the deck.')); return }
-        let done: LostWords[] = []
-        this.h.commit(() => { done = this.h.mend([...this.lost.values()]) })
+        const all = [...this.lost.values()], held = all.filter(isHeld).filter((x) => x.now() !== undefined), rest = all.filter((x) => !isHeld(x))
+        let done: LostWords[] = held
+        for (const x of held) x.back()
+        if (rest.length) this.h.commit(() => { done = [...held, ...this.h.mend(rest)] })
         for (const x of done) this.lost.delete(idOf(x))
         if (this.lost.size) this.h.toast(t('Not put back: {n}. The place is gone. The words stay in the notice.', { n: this.lost.size }))
         this.draw()

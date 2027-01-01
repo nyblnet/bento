@@ -20,6 +20,8 @@ export interface LayersHost {
   setOrder: (elements: SlideElement[]) => void
   /** name an element, as one undo step; '' gives it back its default name */
   rename: (id: string, name: string) => void
+  /** …whose name is being typed, from `opened`: what to write in the end, if anything (another may have named it meanwhile, openfield.ts) */
+  naming?: (id: string, opened: string) => (typed: string) => string | undefined
   /** name a group, on all its members, as one undo step */
   renameGroup: (groupId: string, name: string) => void
   /** a read-only document offers no renaming */
@@ -99,12 +101,12 @@ export class LayersUI {
    *  field; Enter or leaving it keeps the name, Escape keeps the old one, an
    *  empty name gives the default back. Double-click a row, or Rename on its
    *  right-click menu. */
-  rename(id: string, typed?: string) {
+  rename(id: string, typed?: string, settle?: (typed: string) => string | undefined) {
     if (this.host.readOnly?.()) return
     const el = this.host.slide().elements.find((e) => e.id === id)
     // a member of a folded group has no row to edit until the group opens
     if (el?.groupId && this.folded.delete(el.groupId)) this.rebuildRows()
-    this.editLabel({ id }, this.rowNode(id), el?.name, (name) => this.host.rename(id, name), typed)
+    this.editLabel({ id }, this.rowNode(id), el?.name, (name) => this.host.rename(id, name), typed, settle)
   }
 
   /** Rename a group — its row's label, named on every member. */
@@ -117,9 +119,9 @@ export class LayersUI {
   /** The rename in progress, if any: what it edits and what has been typed —
    *  so a rebuild of the rows (an undo, a collaborator's edit) can put the
    *  field back on the new row instead of throwing the typing away. */
-  private renaming: { target: { id?: string; gid?: string }; input: HTMLInputElement; drop: () => void } | null = null
+  private renaming: { target: { id?: string; gid?: string }; settle?: (typed: string) => string | undefined; input: HTMLInputElement; drop: () => void } | null = null
 
-  private editLabel(target: { id?: string; gid?: string }, row: HTMLElement | null, current: string | undefined, save: (name: string) => void, typed?: string) {
+  private editLabel(target: { id?: string; gid?: string }, row: HTMLElement | null, current: string | undefined, save: (name: string) => void, typed?: string, settle?: (typed: string) => string | undefined) {
     const label = row?.querySelector<HTMLElement>('.ed-layer-label')
     if (!row || !label) return
     const input = document.createElement('input')
@@ -131,6 +133,8 @@ export class LayersUI {
     label.replaceWith(input)
     input.focus()
     if (typed === undefined) input.select()
+    const opened = current ?? label.textContent ?? ''
+    settle ??= target.id ? this.host.naming?.(target.id, opened) : undefined
     let done = false
     const finish = (keep: boolean, refocus: boolean) => {
       if (done) return
@@ -139,13 +143,14 @@ export class LayersUI {
       const name = input.value.trim()
       input.replaceWith(label)
       row.draggable = true
-      if (keep && name !== (current ?? label.textContent)) save(name)
+      const v = !keep ? undefined : settle ? settle(name) : name !== opened ? name : undefined
+      if (v !== undefined) save(v)
       // back to the list only when the field was left with a key: a click
       // elsewhere put the focus where the author wants it — taking it back
       // sent the next Backspace to the list, which deletes the element
       if (refocus) this.list.focus({ preventScroll: true })
     }
-    this.renaming = { target, input, drop: () => { done = true; this.renaming = null } }
+    this.renaming = { target, settle, input, drop: () => { done = true; this.renaming = null } }
     input.addEventListener('keydown', (ev) => {
       ev.stopPropagation() // the list's arrows and Delete are not this field's
       if (ev.key === 'Enter') finish(true, true)
@@ -271,8 +276,9 @@ export class LayersUI {
     }
     this.list.scrollTop = scroll
     if (pending) {
-      const { target, input } = pending
-      if (target.id && this.rowNode(target.id)) this.rename(target.id, input.value)
+      const { target, input, settle } = pending
+      if (target.id && this.rowNode(target.id)) this.rename(target.id, input.value, settle)
+      else if (target.id) settle?.(input.value.trim()) // (it is gone: for the notice)
       else if (target.gid) this.renameGroup(target.gid, input.value)
       return
     }

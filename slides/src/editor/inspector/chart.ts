@@ -9,10 +9,30 @@ import { t } from '../../i18n'
 import { CHART_PRESETS } from '../../charts'
 import { color } from './color'
 import { SCRUB, unitHandle, numeric } from './controls'
+import { liveField, tell } from '../openfield'
+import { mergeJson } from '../../openplaces'
 
 /** Edit the live chart option in place; final=false while typing. */
 export function editOption(p: PropsPanel, id: string, fn: (o: Record<string, any>) => void, final = true) {
   p.mutate(id, (e) => { fn((e as ChartElement).option as Record<string, any>) }, final)
+}
+
+type Opt = Record<string, any>
+const seriesIn = (o: Opt): any[] => (Array.isArray(o.series) ? o.series : o.series ? [o.series] : [])
+const pieIn = (o: Opt): any[] => (seriesIn(o).find((s) => s?.type === 'pie') ?? seriesIn(o)[0])?.data ?? []
+const say = (v: unknown): string => String(v ?? '')
+/** Which of `l` is the one that was the `i`th of `n` and was called `name`: others may have put some in, or taken some out. */
+const which = (l: unknown[], i: number, n: number, name: string): number => {
+  if (say(l[i]) === name) return i
+  const same = l.flatMap((x, k) => (say(x) === name ? [k] : []))
+  return same.length === 1 ? same[0] : l.length === n ? i : -1
+}
+/** A text or a number of a chart, typed into a field: into what the chart has now (openfield.ts). `at`: where it is, in the option as it is now. */
+function typed(p: PropsPanel, id: string, input: HTMLInputElement, at: (o: Opt) => { get: unknown; set(v: string): void } | undefined): void {
+  const slide = p.store.slide.id, here = () => p.store.slideById(slide)?.elements.find((e) => e.id === id)
+  const now = () => { const e = here(); return e?.type === 'chart' ? at(e.option as Opt) : undefined }
+  const live = (v: string, final: boolean) => { if (now()) p.edit(() => now()!.set(v), final) }
+  liveField(input, { store: p.store, slide, el: id, k: 'title', part: id, read: () => { const x = now(); return x && say(x.get) }, live, write: (v) => p.store.commit(() => now()?.set(v)) })
 }
 
 export function buildChartProps(p: PropsPanel, el: ChartElement) {
@@ -61,11 +81,16 @@ export function buildChartProps(p: PropsPanel, el: ChartElement) {
   ta.rows = 12
   ta.spellcheck = false
   ta.value = JSON.stringify(el.option, null, 2)
+  const opened = ta.value
   ta.addEventListener('change', () => {
     try {
-      const parsed = JSON.parse(ta.value)
+      const parsed = JSON.parse(ta.value), lost: Array<{ path: Array<string | number>; mine: unknown }> = []
       ta.classList.remove('ed-invalid')
-      p.mutate(el.id, (e) => { (e as ChartElement).option = parsed }, true)
+      // (the chart may have other numbers by now: only what was changed in here goes in)
+      p.mutate(el.id, (e) => { const c = e as ChartElement; c.option = mergeJson(JSON.parse(opened), parsed, c.option, lost) as typeof c.option }, true)
+      const node = `${p.store.slide.id}\u001f${el.id}`, get = (path: Array<string | number>) => path.reduce((o: any, k) => o?.[k], p.store.element(el.id) && (p.store.element(el.id) as ChartElement).option)
+      const text = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v) ?? '')
+      for (const { path, mine } of lost) tell.held({ node, k: 'title', part: `open ${path.join('.')}`, mine: text(mine), theirs: text(get(path)), now: () => text(get(path)), back: () => p.mutate(el.id, () => { const o = get(path.slice(0, -1)); if (o) o[path.at(-1)!] = mine }, true) })
     } catch { ta.classList.add('ed-invalid') }
   })
   p.host.appendChild(ta)
@@ -111,8 +136,8 @@ export function buildChartCartesian(p: PropsPanel, el: ChartElement, opt: Record
     const name = document.createElement('input')
     name.type = 'text'; name.className = 'ed-series-name'; name.value = s?.name ?? ''
     name.placeholder = t('Series {n}', { n: i + 1 })
-    name.addEventListener('input', () => editOption(p, el.id, (o) => { o.series[i].name = name.value }, false))
-    name.addEventListener('change', () => editOption(p, el.id, (o) => { o.series[i].name = name.value }, true))
+    let was = say(s?.name)
+    typed(p, el.id, name, (o) => { const l = seriesIn(o), x = l[which(l.map((y) => y?.name), i, series.length, was)]; return x && { get: x.name, set: (v) => { x.name = was = v } } })
     const type = segmented(['bar', 'line'], s?.type === 'line' ? 'line' : 'bar',
       (v) => editOption(p, el.id, (o) => { o.series[i].type = v }), { bar: t('Bar'), line: t('Line') },
       { bar: CHART_GLYPHS.bar, line: CHART_GLYPHS.line })
@@ -199,12 +224,11 @@ export function buildChartGrid(p: PropsPanel, el: ChartElement, opt: Record<stri
   thead.appendChild(document.createElement('th'))
   table.appendChild(thead)
 
-  const cellInput = (value: string, onCommit: (v: string, final: boolean) => void, numeric: boolean) => {
+  const cellInput = (value: string, at: (o: Opt) => { get: unknown; set(v: string): void } | undefined, numeric: boolean) => {
     const inp = document.createElement('input')
     inp.type = numeric ? 'number' : 'text'
     inp.value = value
-    inp.addEventListener('input', () => onCommit(inp.value, false))
-    inp.addEventListener('change', () => onCommit(inp.value, true))
+    typed(p, el.id, inp, at)
     return inp
   }
 
@@ -212,18 +236,19 @@ export function buildChartGrid(p: PropsPanel, el: ChartElement, opt: Record<stri
   for (let r = 0; r < rowCount; r++) {
     const tr = document.createElement('tr')
     const cat = document.createElement('td')
-    cat.appendChild(cellInput(String(cats[r] ?? ''), (v, final) => editOption(p, el.id, (o) => {
+    let label = say(cats[r])
+    const rowIn = (o: Opt): number => which(o.xAxis?.data ?? [], r, cats.length, label)
+    cat.appendChild(cellInput(label, (o) => { const k = rowIn(o); return k < 0 ? undefined : { get: o.xAxis?.data?.[k], set: (v) => {
       if (!Array.isArray(o.xAxis?.data)) { o.xAxis = { ...(o.xAxis ?? { type: 'category' }), data: [] } }
-      o.xAxis.data[r] = v
-    }, final), false))
+      o.xAxis.data[k] = label = v
+    } } }, false))
     tr.appendChild(cat)
     series.forEach((s, i) => {
       const td = document.createElement('td')
-      td.appendChild(cellInput(String(s?.data?.[r] ?? ''), (v, final) => editOption(p, el.id, (o) => {
-        const arr = o.series[i].data ?? (o.series[i].data = [])
-        const n = parseFloat(v)
-        arr[r] = Number.isNaN(n) ? 0 : n
-      }, final), true))
+      td.appendChild(cellInput(say(s?.data?.[r]), (o) => { const l = seriesIn(o), k = rowIn(o), x = l[which(l.map((y) => y?.name), i, series.length, say(s?.name))]; return !x || k < 0 ? undefined : { get: x.data?.[k], set: (v) => {
+        const arr = x.data ?? (x.data = []), n = parseFloat(v)
+        arr[k] = Number.isNaN(n) ? 0 : n
+      } } }, true))
       tr.appendChild(td)
     })
     const rmTd = document.createElement('td')
@@ -264,13 +289,12 @@ export function buildChartPie(p: PropsPanel, el: ChartElement, series: any[]) {
     row.className = 'ed-series-row'
     const name = document.createElement('input')
     name.type = 'text'; name.className = 'ed-series-name'; name.value = d?.name ?? ''
-    name.addEventListener('input', () => editPieDatum(p, el.id, i, (x) => { x.name = name.value }, false))
-    name.addEventListener('change', () => editPieDatum(p, el.id, i, (x) => { x.name = name.value }, true))
+    let was = say(d?.name)
+    const slice = (o: Opt): any => { const l = pieIn(o); return l[which(l.map((y) => y?.name), i, data.length, was)] }
+    typed(p, el.id, name, (o) => { const x = slice(o); return x && { get: x.name, set: (v) => { x.name = was = v } } })
     const val = document.createElement('input')
     val.type = 'number'; val.className = 'ed-pie-val'; val.value = String(d?.value ?? 0)
-    const commitVal = (final: boolean) => editPieDatum(p, el.id, i, (x) => { const n = parseFloat(val.value); x.value = Number.isNaN(n) ? 0 : n }, final)
-    val.addEventListener('input', () => commitVal(false))
-    val.addEventListener('change', () => commitVal(true))
+    typed(p, el.id, val, (o) => { const x = slice(o); return x && { get: x.value, set: (v) => { const n = parseFloat(v); x.value = Number.isNaN(n) ? 0 : n } } })
     const swatch = color(p, (palette && palette[i]) || seriesColor({ type: 'pie' }, palette, i), (v, final) =>
       editOption(p, el.id, (o) => { if (!Array.isArray(o.color)) o.color = []; o.color[i] = v }, final))
     const rm = opBtn('✕', t('Remove'), () => editPieDatum(p, el.id, i, null, true))

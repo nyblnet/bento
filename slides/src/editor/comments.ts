@@ -6,6 +6,8 @@
 // stacked in the slide's top-left for slide-level (and orphaned) threads.
 // Clicking a marker opens the thread popover: entries, reply, resolve, delete.
 
+import { leftOut, openAt } from '../openplaces'
+import { tell } from './openfield'
 import type { Store } from '../store'
 import { uid, type Comment } from '../model'
 import { t } from '../i18n'
@@ -113,6 +115,7 @@ export class CommentsUI {
     const slide = this.store.slide
     const c = slide.comments?.find((x) => x.id === commentId)
     if (!c) return
+    const was = openAt(this.store.doc, slide.id)
 
     const pop = document.createElement('div')
     pop.className = 'ed-comment-pop'
@@ -169,10 +172,10 @@ export class CommentsUI {
         const text = reply.value.trim()
         const author = commentAuthor()
         if (!text || !author) return
-        this.store.commit(() => {
-          const live = this.store.slide.comments?.find((x) => x.id === commentId)
-          if (live) live.replies = [...(live.replies ?? []), { id: uid('cmt'), author, text, at: new Date().toISOString() }]
-        })
+        const said = { id: uid('cmt'), author, text, at: new Date().toISOString() }, thread = () => this.store.slideById(slide.id)?.comments?.find((x) => x.id === commentId)
+        if (thread()) this.store.commit(() => { const live = thread()!; live.replies = [...(live.replies ?? []), said] })
+        // (somebody deleted what it answers, or its slide)
+        else if (was) tell.gone(leftOut(this.store.doc, was, [{ k: 'comments', v: JSON.stringify(said) }], (x) => { x.comments = [...((x.comments ?? []) as unknown[]), said] }))
         pop.remove()
         this.refresh()
       }),

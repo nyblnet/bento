@@ -20,18 +20,18 @@ const SEP = '\u001f'
 /** by who has the value: the deck, a slide, something on it */
 const PLACES: Record<'deck' | 'slide' | 'element', Record<string, Parts>> = {
   deck: { title: single },
-  slide: { notes: single, name: single, comments: byId('replies', ['resolved']) },
+  slide: { notes: single, name: single, section: single, comments: byId('replies', ['resolved']) },
   // a chart is one value, its numbers and its look together: cell by cell is for later
   element: { content: single, alt: single, name: single, option: single },
 }
-const grid = (rows: unknown): string[][] => ((rows ?? []) as TableRow[]).map((r) => r.cells.map((c) => String(c?.html ?? '')))
+export const grid = (rows: unknown): string[][] => ((rows ?? []) as TableRow[]).map((r) => r.cells.map((c) => String(c?.html ?? '')))
 /** a chart that a table feeds is written by every copy for itself */
 const fed = (item: Rec, k: string): boolean => k === 'option' && !!item.source
 
 export function placesOf(doc: () => BentoDoc): WordsHost {
   return {
     keys: new Set(['rows', ...Object.values(PLACES).flatMap((p) => Object.keys(p))]),
-    said: new Set(['html', 'rows', 'content', 'alt', 'option', 'notes', 'comments', 'name']),
+    said: new Set(['html', 'rows', 'content', 'alt', 'option', 'notes', 'comments', 'name', 'section']),
     watch(k, item, node) {
       if (k === 'rows') return item.type === 'table' ? (rows, r, names) => new GridWatch(grid(rows), r, names, { id: String(item.id), read: grid }) : undefined
       const parts = PLACES[node === DOC_NODE ? 'deck' : node.includes(SEP) ? 'element' : 'slide'][k]
@@ -46,13 +46,15 @@ export function placesOf(doc: () => BentoDoc): WordsHost {
     gone: {
       text: (item, wrote) => (wrote ? wrote.flatMap((w) => asText(w.k, w.v)) : textsOf(item).filter((x) => !untouched().has(x))),
       all: () => deckTexts(doc()),
-      where(node) {
-        const [s, e] = node.split(SEP), slides = doc().slides, i = slides.findIndex((x) => x.id === s)
-        const l: Array<{ id: string }> = e ? slides[i]?.elements ?? [] : slides
-        return { slide: s, after: l.slice(0, l.findIndex((x) => x.id === (e ?? s))).map((x) => x.id).reverse() }
-      },
+      where: (node) => whereIn(doc(), node),
     },
   }
+}
+
+/** Where it stands: on which slide, and after what, the nearest first. */
+export function whereIn(doc: BentoDoc, node: string): { slide: string; after: string[] } {
+  const [s, e] = node.split(SEP), l: Array<{ id: string }> = e ? doc.slides.find((x) => x.id === s)?.elements ?? [] : doc.slides
+  return { slide: s, after: l.slice(0, l.findIndex((x) => x.id === (e ?? s))).map((x) => x.id).reverse() }
 }
 
 /** The table says this now. A cell keeps its own look wherever its row and its column went; a new column has the width of one. */
@@ -76,7 +78,7 @@ function chartTexts(o: unknown): string[] {
 }
 /** One value of a slide or of what is on it, as it reads. */
 const read = (k: string, v: unknown): string[] => (k === 'option' ? chartTexts(v) : typeof v !== 'string' ? textsOf(v) : k === 'html' ? some([plain(v)]) : TEXTS.has(k) ? some([flat(v)]) : [])
-const TEXTS = new Set(['notes', 'content', 'text', 'alt', 'name', 'title'])
+const TEXTS = new Set(['notes', 'content', 'text', 'alt', 'name', 'title', 'section'])
 /** What somebody reads in it: the deck, a slide, something on it, or one value of it. */
 export function textsOf(v: unknown): string[] {
   if (!v || typeof v !== 'object') return []

@@ -90,6 +90,7 @@ import { dressLayouts } from '../themes'
 import { paletteOf, setColor } from '../palette'
 import '../../../kernel/src/ui/dialog.css'
 import { WordsBar } from './wordsbar'
+import { holdField, tell } from './openfield'
 import { lettersGone } from '../ownplaces'
 import { PresenceToasts } from './presencetoasts'
 import { looksLikeOutline, OUTLINE_LIMITS } from '../outline'
@@ -360,6 +361,10 @@ export class Editor {
     })
     session.onWordsLost = (l) => words.clashed(l)
     session.onGone = (l) => words.went(l)
+    // (typed in a box or a field that was open while somebody else wrote there)
+    tell.gone = (l) => { if (l.length) words.went(l) }
+    tell.held = (l) => words.clashed([l])
+    tell.parts = (node, k) => session.partsOf(node, k)
     // (a text box that is back without letters of theirs)
     session.onLettersLost = (l) => words.went(lettersGone(this.store.doc, l, session.fromElsewhere))
     this.store.on('doc', () => words.soon())
@@ -576,10 +581,10 @@ export class Editor {
     title.title = t('Deck title — shown in the tab, on {{title}} fields, and as the suggested file name')
     title.value = this.store.doc.title
     title.spellcheck = false
-    title.addEventListener('change', () => {
-      this.store.commit(() => { this.store.doc.title = title.value || 'Untitled' })
+    holdField(title, { store: this.store, k: 'title', read: () => this.store.doc.title, write: (v) => {
+      this.store.commit(() => { this.store.doc.title = v || 'Untitled' })
       this.syncWindowTitle()
-    })
+    } })
     // remote/programmatic title changes reflect live (unless being typed in)
     const offTitle = this.store.on('doc', () => {
       if (document.activeElement !== title && title.value !== this.store.doc.title) {
@@ -5699,14 +5704,14 @@ export class Editor {
     metaHint.innerHTML = t('Type <b>{{author}}</b>, <b>{{company}}</b>, <b>{{subject}}</b> or <b>{{event}}</b> in any text box and it fills in from here — everywhere at once. Handy for title slides and footers.')
     metaWrap.appendChild(metaHint)
     const ensureMeta = () => (this.store.doc.meta ??= {})
-    const metaField = (label: string, get: () => string, set: (v: string) => void) => {
+    const metaField = (label: string, read: () => string, set: (v: string) => void) => {
       const row = div('ed-about-meta')
       const l = document.createElement('label')
       l.textContent = label
       const inp = document.createElement('input')
       inp.type = 'text'
-      inp.value = get()
-      inp.addEventListener('change', () => this.store.commit(() => set(inp.value.trim())))
+      inp.value = read()
+      holdField(inp, { store: this.store, k: 'title', part: label, read, write: (v) => this.store.commit(() => set(v.trim())) })
       row.append(l, inp)
       metaWrap.appendChild(row)
     }

@@ -25897,3 +25897,21 @@ Limits of the shared part, met in the random lives of spaces and named here so t
 
 Guarded by `scripts/test-slides-ownwords.ts` (people at random, `OLD_SLIDES` for a room with an earlier release), `scripts/test-slides-ownwords-file.ts`, `scripts/test-slides-typed-stands-browser.mjs` and
 `scripts/test-net-back.ts`.
+
+## 2027-01-01 — slides: what is typed in a place that is open goes into what stands there by then
+
+A text box, a cell, the notes, a name hold their text from the moment they are opened. On leaving them the whole of it was written over what the others had
+done meanwhile, as if its writer had seen that; a cell was found by its number, so after a row was put in above it the word landed in another one; in a box
+that somebody had deleted it was dropped. Nobody was told. That is with everybody there, no one away: the every-day case.
+
+- **Leaving a place says what was typed, not what the place says** (`slides/src/openplaces.ts` `mergeHeld`): the change from what it said when it was opened is made
+  in what it says now. In a text box, code and the notes nothing of either goes. One small thing (a cell, a title, a name, a number) that both replaced is not
+  mixed: theirs stands, and who typed is told and can put theirs back. Two numbers made of one ("12" and "13" of "1") never become a third.
+- **A cell is found by the names of its row and column** (`OpenTable`, the names that come with a table's value), a series or a row of a chart by what it is called.
+- **The speaker notes take in what comes, under the caret,** which stays where it was. Not while an input method is at work on a word: it goes in when that is done.
+- **Gone is told,** by the notice there is for it, and what comes back has what was typed in it. In a cell whose row is gone the words come back in a text box.
+- **Theirs stands, not the later one.** What the others see is not changed by somebody leaving a field, and who is told is who is there to read it.
+- **Undo takes back one's own step alone:** a change that comes in the middle of a burst of typing ends the step.
+- **Not taken in:** the answer to "who has this slide" (a choice out of a list, the later one stands), links, and the names of brand colours and modes.
+
+Guarded by `scripts/test-slides-open-places.ts` (the rules) and `scripts/test-slides-open-places-browser.mjs` (20 places with real keys; 19 of them lost something before).
