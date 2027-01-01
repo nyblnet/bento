@@ -31,7 +31,8 @@ h1 b{color:#FF9E8A}
 .problem p{margin:0 0 12px}
 .fine{margin-top:24px;font-size:14px}
 button{min-height:44px;padding:8px 18px;border:1px solid var(--edge);border-radius:10px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
-button:focus-visible,.drop:focus-within strong{outline:3px solid var(--accent);outline-offset:2px}
+a{color:inherit}
+a:focus-visible,summary:focus-visible,button:focus-visible,.drop:focus-within strong{outline:3px solid var(--accent);outline-offset:2px}
 .bar{display:none;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 14px;background:var(--night);color:var(--cream);--accent:#FF9E8A}
 h1::before{margin-right:11px}
 .bar button{min-height:38px;padding:4px 14px;font-size:15px}
@@ -70,13 +71,14 @@ h1::before{margin-right:11px}
 <div id="stage"></div>
 <main>
   <h1>bento<b>/</b>home</h1>
-  <p class="lede">Open a Bento document to view or present it. You can edit it here too. The file stays on your device: nothing is uploaded, and nothing is kept once you close this tab.</p>
+  <p class="lede">Open a Bento document to view, present or edit it. Your documents are files on your own disk: nothing is uploaded, and bento/home keeps no copy of them once you close this tab.</p>
   <label class="drop">
     <input id="file" type="file" accept=".html,.htm,text/html">
     <strong>Choose a file</strong>
     <span>or drop a .bento.html file anywhere on this page</span>
   </label>
   <p class="status" id="status" aria-live="polite"></p>
+  <p>No document yet? <a href="https://bento.page/">Make one at bento.page</a>, save it, and open it here.</p>
   <div class="problem" id="problem-box" hidden>
     <p id="problem"></p>
     <button id="readonly" type="button" hidden></button>

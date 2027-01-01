@@ -92,7 +92,7 @@ const save = (p) => written(p, () => p.keyboard.press('ControlOrMeta+s'))
 const text = (p) => p.evaluate(() => document.body.innerText)
 
 const APPS = {
-  slides: { copy: ['More ways to save', 'Save options', '▾'], on: [['Invite to edit…'], ['View-only copy…'], ['Audience copy…']], off: [['Present-only file…'], ['Template…'], ['Duplicate as new deck…', ['More ways to save', 'Save options', '▾']]] },
+  slides: { copy: ['More ways to save', 'Save options', '▾'], on: [['Invite to edit…'], ['View-only copy…'], ['Audience copy…']], off: [['Present-only file…'], ['Template…'], ['Save as new deck…', ['More ways to save', 'Save options', '▾']]] },
   spaces: { copy: ['▾', 'More ways to save', 'Save options'], on: [['Invite to edit…'], ['View-only copy…']], off: [['Save a reading copy…']] },
   type: { on: [['Invite to edit…'], ['View-only copy…']], off: [] },
 }
@@ -112,7 +112,7 @@ try {
       ok(plain && x.sockets.length === 0 && c.on === false && c.shared === false, `a new document, saved: ${x.sockets.length} sockets (on ${c?.on})`)
       const again = plain ? await opens(plain) : -1
       ok(again === 0, `opened again by someone else: ${again} sockets`)
-      const title = await x.p.evaluate(() => [...document.querySelectorAll('button')].some((b) => (b.title + (b.getAttribute('aria-label') ?? '')).includes('Not sharing yet')))
+      const title = await x.p.evaluate(() => [...document.querySelectorAll('button')].some((b) => (b.title + (b.getAttribute('aria-label') ?? '')).match(/Not sharing yet|Share — invite people/)))
       await press(x.p, 'Go live\u0000', SHARE).catch(() => {}) // opens the panel; there is no such button
       let said = await text(x.p); if (!said.includes(NOBODY)) { await click(x.p, SHARE); await x.p.waitForTimeout(400); said = await text(x.p) }
       ok(title && said.includes('Not live') && said.includes(NOBODY), `its Share button and panel say so (${title}, ${said.includes('Not live')}, ${said.includes(NOBODY)})`)

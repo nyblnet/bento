@@ -409,6 +409,46 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sync-apart.ts --lives
 
+    - name: bento/dash the age of a value
+      # One row of a dataset, two people, every short sequence of their acts, and
+      # every way to hear of it: the same value, and the same age of it.
+      shell: bento-step {0}
+      run: node scripts/test-dash-value-age.ts
+
+    - name: bento/dash short steps of two people on one column
+      # Types, kinds, undo and redo in every order that chance finds: the same for
+      # both, and no number left as a text.
+      shell: bento-step {0}
+      run: node scripts/test-dash-short-steps.ts
+
+    - name: dash, two write in one place unheard of each other, and who is told
+      shell: bento-step {0}
+      run: node scripts/test-dash-clash.ts
+
+    - name: dash, what was typed around the doors in the menus (stop sharing, save as new, a version put back)
+      shell: bento-step {0}
+      run: node scripts/test-dash-doors.ts
+
+    - name: dash, the first share starts from what the workbook shows
+      shell: bento-step {0}
+      run: node scripts/test-dash-put-away.ts
+
+    - name: dash, silence after the last act (three and four people, clocks apart)
+      shell: bento-step {0}
+      run: node scripts/test-dash-rest.ts
+
+    - name: bento/dash no way in empties a cell that holds something
+      # A code, a word or an error among numbers, from an .xlsx, a .csv, a range
+      # made a dataset, a split and a paste: it comes in as the text it is.
+      shell: bento-step {0}
+      run: node scripts/test-dash-nothing-blank.ts
+
+    - name: bento/dash numbers that a change of type made texts
+      # Read by the type of their column as it is now: when a workbook is opened,
+      # alone, by an edit, by a state, and whatever order two people's changes had.
+      shell: bento-step {0}
+      run: node scripts/test-dash-number-texts.ts
+
     - name: bento/dash what goes between two columns added at one spot
       # Two people add a column, or a tab, at one place and a third is put between
       # them: it is there for everybody, and a drag at the same moment still wins.
@@ -422,6 +462,12 @@ runs:
       # for everybody.
       shell: bento-step {0}
       run: node scripts/test-dash-sync-undo.ts
+
+    - name: bento/dash one step that takes away measures and views, undone
+      # Every order of a step like "Start empty", by itself and with the live
+      # session, which tries a step on a copy first.
+      shell: bento-step {0}
+      run: node scripts/test-dash-undo-lists.ts
 
     - name: bento/dash edits too large for one relay frame
       # Whole windows against the real relay code in memory. A large paste or
@@ -1278,6 +1324,18 @@ runs:
       # column its author saw: copies that agree on a wrong place fail too.
       shell: bento-step {0}
       run: node scripts/test-dash-lines.ts
+
+    - name: sync changes nothing for the person who works (types, kinds, links and choices, against a store without it)
+      shell: bento-step {0}
+      run: node scripts/test-dash-alone.ts
+
+    - name: what every choice of a type or a kind makes of a column (every pair, by hand)
+      shell: bento-step {0}
+      run: node scripts/test-dash-conversions.ts
+
+    - name: a value of a dataset is read, written and parked in one way, with its edit and its column's type
+      shell: bento-step {0}
+      run: node scripts/test-dash-one-value.ts
 
     - name: what is deleted keeps its text (every cell against a plain map of the last write to it)
       shell: bento-step {0}

@@ -379,8 +379,10 @@ export function inferColumn(values: string[]): Inference {
     const b = slash.map((m) => Number(m[2]))
     const aIsDay = a.some((n) => n > 12)
     const bIsDay = b.some((n) => n > 12)
-    if (aIsDay && !bIsDay) return { type: 'date', parsed: 'dmy', failed: present.length - slash.length }
-    if (bIsDay && !aIsDay) return { type: 'date', parsed: 'mdy', failed: present.length - slash.length }
+    // (31/2/2024 is no day in either order, and is counted with what is none)
+    const as = (parsed: 'dmy' | 'mdy'): Inference => { const inf: Inference = { type: 'date', parsed, failed: 0 }; return { ...inf, failed: present.filter((v) => coerce(v, inf) === null).length } }
+    if (aIsDay && !bIsDay) return as('dmy')
+    if (bIsDay && !aIsDay) return as('mdy')
     if (aIsDay && bIsDay) {
       // both positions exceed 12 somewhere — the column is not one convention
       return { type: 'text', failed: 0, ambiguous: { kind: 'date-order', fits: 'none', detail: 'both positions exceed 12, so no single day/month order fits the whole column' } }
@@ -399,6 +401,13 @@ export function inferColumn(values: string[]): Inference {
   }
 
   return { type: 'text', failed: 0 }
+}
+
+const CLOCK = /^\s*\d{4}-\d\d-\d\d[T ](?=.*[1-9])/
+/** What is said when days had times of day with them, which a column of dates does not keep; '' when there were none (midnight is none). */
+export const timesCut = (values: readonly unknown[], column: string): string => {
+  const n = values.filter((v) => typeof v === 'string' && CLOCK.test(v)).length
+  return n ? t('Times of day in “{column}” that were left out: {n}. A date column keeps only the day.', { column, n }) : ''
 }
 
 /** Why a column that looks like dates stayed text: one sentence for the import,
@@ -433,7 +442,7 @@ export function encodeColumn(values: unknown[], type: ColumnType): ColumnData {
 // --- Building a sheet ------------------------------------------------------
 
 export interface ImportFinding {
-  code: 'ragged-rows' | 'coerce-failed' | 'date-ambiguous' | 'duplicate-header' | 'empty-header'
+  code: 'ragged-rows' | 'coerce-failed' | 'codes' | 'time-cut' | 'date-ambiguous' | 'duplicate-header' | 'empty-header'
   column?: string
   message: string
 }
@@ -445,6 +454,9 @@ export interface ImportResult {
 }
 
 
+/** The year that two digits mean, as Excel has it: 00 to 29 are of this century, 30 to 99 of the last. Typed, pasted and imported alike. */
+export const fullYear = (y: string): number => (y.length === 2 ? Number(y) + (Number(y) < 30 ? 2000 : 1900) : Number(y))
+
 /** Coerce one raw string under the convention inference chose. */
 export function coerce(raw: string, inf: Inference): unknown {
   if (blank(raw)) return null
@@ -453,11 +465,11 @@ export function coerce(raw: string, inf: Inference): unknown {
     case 'number': case 'money': case 'percent': {
       const n = readNumber(s, inf.parsed === 'comma' ? ',' : '.')
       if (n === null) return null
-      return inf.type === 'percent' && s.includes('%') ? n / 100 : n
+      return s.includes('%') ? n / 100 : n // (12% is 0.12 in a column of numbers too, as VALUE has it)
     }
     case 'bool': {
       const t = s.toLowerCase()
-      return t === 'true' || t === 'yes' || t === 'y' || t === 't' || t === '1'
+      return t === 'true' || t === 'yes' || t === 'y' || t === 't' || t === '1' || t === '✓'
     }
     case 'date': {
       if (inf.parsed === 'iso') return s.slice(0, 10)
@@ -466,12 +478,91 @@ export function coerce(raw: string, inf: Inference): unknown {
       const [, p1, p2, p3] = m
       const day = inf.parsed === 'dmy' ? p1 : p2
       const mon = inf.parsed === 'dmy' ? p2 : p1
-      const yr = p3.length === 2 ? `20${p3}` : p3
-      return `${yr}-${mon.padStart(2, '0')}-${day.padStart(2, '0')}`
+      const yr = fullYear(p3), last = new Date(Date.UTC(2000, 0, 1))
+      last.setUTCFullYear(yr, Number(mon), 0) // (the last day of that month)
+      if (p3.length === 3 || Number(mon) < 1 || Number(mon) > 12 || Number(day) < 1 || Number(day) > last.getUTCDate()) return null // (no day at all)
+      return `${String(yr).padStart(4, '0')}-${mon.padStart(2, '0')}-${day.padStart(2, '0')}`
     }
     default:
       return raw
   }
+}
+
+const NUMERIC = new Set<ColumnType | undefined>(['number', 'money', 'percent'])
+/**
+ * NO WAY IN EMPTIES A CELL THAT HOLDS SOMETHING. A column that is nine parts in ten numbers is one of numbers, and what is no number in it (a code,
+ * `n/a`, `#N/A`) came in blank, with a count of them in the list after the import: the text was gone. It comes in as the text it is, and is marked at its
+ * cell as one that is typed there. A file, an .xlsx, a range made a dataset, a split and a paste all go through here or do the same.
+ */
+export function coerceKept(raw: string, inf: Inference): unknown {
+  if (blank(raw)) return null
+  if (inf.type === 'date' && inf.parsed === 'iso' && !DATE_ISO.test(raw.trim())) return raw // (`coerce` takes the first ten letters of anything)
+  if (inf.type === 'bool' && !BOOLS.has(raw.trim().toLowerCase()) && !/^\s*[✓✗]\s*$/.test(raw)) return raw
+  return coerce(raw, inf) ?? raw
+}
+/**
+ * Is it a code and no number, as it would come back from one as something else? Digits that begin with a nought (`02134`: not `0`, `0.5`, `-05`), more digits
+ * than a number holds (a card, an account: `123456789012345678` was `123456789012345680`), and a plus with seven digits or more (a telephone: `+5` is a number).
+ */
+export const isCode = (v: unknown): boolean => {
+  if (typeof v !== 'string') return false
+  const s = v.trim()
+  return /^0\d+$/.test(s) || /^\+\d{7,}$/.test(s) || (/^[+-]?\d{16,}$/.test(s) && String(Number(s)) !== s.replace('+', ''))
+}
+/** The type of a column that comes in as letters. One code in it, and it is a column of text: nothing in the file tells a code without a nought from a number. */
+export function guessColumn(raw: string[]): Inference & { codes?: string[] } {
+  const inf = inferColumn(raw), codes = NUMERIC.has(inf.type) ? raw.filter(isCode) : []
+  return codes.length ? { type: 'text', failed: 0, codes } : inf
+}
+export const codesSaid = (column: string, codes: readonly string[]): string =>
+  t('Values in “{column}” that are codes, such as {example}, and no numbers: {n}. The column came in as text, so that they stay as they are. If they are numbers, set its type.', { column, example: codes[0].trim().slice(0, 30), n: codes.length })
+/** what the list after an import says of them */
+export const keptAsText = (column: string, type: ColumnType, n: number): string =>
+  t('Cells in “{column}” that could not be read as {type}: {n}. They came in as the text they are.', { column, type: t(TYPE_LABEL[type]), n })
+/** `Column.failed` of such a column: texts among numbers are counted where they stand (grid.ts `mistypedCount`), others are not */
+export const failedIn = (type: ColumnType, n: number): { failed?: number } => (n && !NUMERIC.has(type) ? { failed: n } : {})
+/** One text as a value of that type, or null when it cannot be read as one: what a change of a column's type does to each of its values. */
+export function readValue(w: string, type: ColumnType, inf: Inference): unknown {
+  // (`coerce` calls every word that is no yes a no: Kim, Bo and Al were FALSE, FALSE, FALSE)
+  if (type === 'bool' && !/^(?:true|yes|y|t|1|false|no|n|f|0|✓|✗)$/i.test(w.trim())) return null
+  // (0.0000001 is `1e-7` as text, and no file's numbers are written so)
+  return coerce(w, { ...inf, type }) ?? (NUMERIC.has(type) && String(Number(w)) === w && Number.isFinite(Number(w)) ? Number(w) : null)
+}
+/** THE TEXT THAT A CHANGE OF TYPE MAKES OF A VALUE: `2`, `0.12`, `true`. One spelling for each, the same in every language (`asWritten` in sync/value.ts knows it again by that). */
+export const wordOf = (v: unknown): string => String(v)
+/** Could it be something else in some column at all? (Asked of every value that is typed, so of a text it only looks for a digit or a yes.) */
+export const mayRead = (v: unknown): v is string | number | boolean => typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' && /\d|^\s*(?:true|yes|y|t|false|no|n|f|✓|✗)\s*$/i.test(v)
+/**
+ * A value that was written into a column while it had another type, in a column of this one: read as the change of type reads
+ * the others, by way of its text, and what a column of this type keeps comes back from its own text as it was (`true`, 0.12,
+ * a day). It has to decide from the one value, the same for everybody: what cannot be read, and what could be two things
+ * (1/2/2024, `1,234`), stays what it is.
+ */
+export function readBack(v: unknown, type: ColumnType | undefined): unknown {
+  if (!mayRead(v) || !type || (typeof v === 'number' && NUMERIC.has(type)) || (typeof v === 'boolean' && type === 'bool')) return v
+  const w = wordOf(v)
+  if (type === 'text' || type === 'enum') return w
+  if (type === 'date' && /^\s*\d{4}-\d\d-\d\d/.test(w)) return v // (kept as this text, and with its time)
+  const inf = inferColumn([w]), dot = readNumber(w, '.'), comma = readNumber(w, ',')
+  return inf.ambiguous || (String(dot) !== w && dot !== null && comma !== null && dot !== comma) ? alien(v, type) : readValue(w, type, inf) ?? alien(v, type)
+}
+/** A multi-select cell as its options — tolerant of a lone string and of junk. */
+export function optionsIn(v: unknown): string[] {
+  const list = Array.isArray(v) ? v : typeof v === 'string' && v.trim() !== '' ? v.split(',') : []
+  const out: string[] = []
+  for (const x of list) {
+    if (typeof x !== 'string' && typeof x !== 'number') continue
+    const s = String(x).trim()
+    if (s && !out.includes(s)) out.push(s)
+  }
+  return out
+}
+
+/** What a column of this type has for a value that is none of its own: a 5 among days or checkboxes is the number, a yes among numbers is that, and a text in the very
+ *  spelling of one of them is it. So what is shown depends on what was typed, and not on what the column was in between. */
+export const alien = (v: unknown, type: ColumnType | undefined): unknown => {
+  if (typeof v !== 'string' || type === undefined || type === 'text' || type === 'enum') return v
+  return v === 'true' || v === 'false' ? v === 'true' : /^-?\d/.test(v) && wordOf(Number(v)) === v ? Number(v) : v
 }
 
 /**
@@ -522,7 +613,8 @@ export function importDelimited(
     }
 
     const raw = body.map((r) => r[i] ?? '')
-    const inf = inferColumn(raw)
+    const inf = guessColumn(raw)
+    if (inf.codes) findings.push({ code: 'codes', column: rawName || id, message: codesSaid(rawName || id, inf.codes) })
     if (inf.ambiguous) {
       findings.push({
         code: 'date-ambiguous',
@@ -534,19 +626,19 @@ export function importDelimited(
       findings.push({
         code: 'coerce-failed',
         column: rawName || id,
-        message: inf.failed === 1
-          ? t('1 value in “{column}” couldn’t be read as {type} and was left blank; the original is kept in the import step.', { column: rawName || id, type: t(TYPE_LABEL[inf.type]) })
-          : t('{n} values in “{column}” couldn’t be read as {type} and were left blank; the originals are kept in the import step.', { n: inf.failed, column: rawName || id, type: t(TYPE_LABEL[inf.type]) }),
+        message: keptAsText(rawName || id, inf.type, inf.failed),
       })
     }
 
-    const values = raw.map((v) => coerce(v, inf))
+    const cut = inf.type === 'date' ? timesCut(raw, rawName || id) : ''
+    if (cut) findings.push({ code: 'time-cut', column: rawName || id, message: cut })
+    const values = raw.map((v) => coerceKept(v, inf))
     columns.push({
       id,
       name: header && !blank(rawName) ? rawName.trim() : `Column ${i + 1}`,
       type: inf.type,
       ...(inf.parsed ? { parsed: inf.parsed } : {}),
-      ...(inf.failed ? { failed: inf.failed } : {}),
+      ...failedIn(inf.type, inf.failed),
     })
     data[id] = encodeColumn(values, inf.type)
   })

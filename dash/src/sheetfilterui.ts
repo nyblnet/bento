@@ -22,6 +22,8 @@ import { applyPatch, type Patch, type Store } from './store.ts'
 import { docChanged } from './edition.ts'
 
 export interface SheetFilterHost {
+  /** two have written in one place unheard, and that is told by itself (sync/clash.ts) */
+  clashing?: () => boolean
   store: Store
   grid: Grid
   /** the block of written cells around this one */
@@ -191,7 +193,7 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
     for (const [id, w] of wrote) {
       if (cell(w.sheet, w.key) === w.says) continue
       wrote.delete(id)
-      if (store.fromOthers && w.at > late && store.doc.sheets.some((x) => x.id === w.sheet)) { text ??= t('“{text}”, which you wrote in {cell}, was just replaced by somebody else.', { text: w.text.slice(0, 80), cell: w.key }) }
+      if (store.fromOthers && w.at > late && !h.clashing?.() && store.doc.sheets.some((x) => x.id === w.sheet)) { text ??= t('“{text}”, which you wrote in {cell}, was just replaced by somebody else.', { text: w.text.slice(0, 80), cell: w.key }) }
     }
     return text
   }

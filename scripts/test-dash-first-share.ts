@@ -109,6 +109,13 @@ for (storing of [true, false]) {
   B.s.sharedAt = 0; const w = keys(B.c); B.s.transports[0].send({ t: 'share', a: 'x', room: 'zzz', at: real() - 60_000, keys: { room: f.collab.room, i: 'a', d: 'b' }, pv: 4 }); await settle(); ok(keys(A.c) === w && A.c.on, 'word of a share long ago moves nobody'); await done()
 }
 
+console.log('\nWhat was typed before the first share')
+{
+  const f = await file({}), A = open(f); await settle(); type(A, 'B1', 'typed and removed'); type(A, 'B1', 'stays'); type(A, 'B2', 'not saved'); await start(A); type(A, 'B3', 'after')
+  const C = open(f); await settle(900); ok(C.c.on === true && ['B1', 'B2', 'B3'].every((k) => cell(C, k) === cell(A, k)), 'another window of the older file, opened after it was shared, has all that stands', ['B1', 'B2', 'B3'].map((k) => cell(C, k)))
+  type(C, 'B4', 'theirs'); await settle(300); ok(cell(A, 'B4') === 'theirs', '…and both go on together'); ok(!JSON.stringify([A.s.log, C.s.log, saved(A), saved(C)]).includes('typed and removed'), '…and what was typed and removed before is in no edit and no file')
+  await done()
+}
 console.log('\nA file from before, and access that was reset')
 {
   const f = await file(), A = open(f); await start(A); const was = keys(A.c), live = A.c; await done()

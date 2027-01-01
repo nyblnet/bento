@@ -82,7 +82,9 @@ async function openIn(ctx, url, more) {
 }
 const sockets = (p) => p.evaluate(() => window.__ws)
 const collab = (p) => p.evaluate(() => { const c = window.bento.doc.collab; return { room: c?.room, on: c?.on } })
-const word = (p) => p.evaluate(() => document.querySelector('.dx-share-lab')?.textContent)
+/** what the button's name says to a screen reader: 'Live', or 'Share' when it is not. (The word on it is Share either way.) */
+const WORD = `(() => { const b = document.querySelector('.dx-share'); return b.querySelector('.dx-share-lab').textContent === 'Share' && /^Share — (Live|Connecting|View-only)/.test(b.getAttribute('aria-label')) ? 'Live' : b.getAttribute('aria-label').split(' — ')[0] })()`
+const word = (p) => p.evaluate(WORD)
 const status = (p) => p.evaluate(async () => {
   const w = document.querySelector('.dx-share-dd')
   if (!w.classList.contains('open')) document.querySelector('[data-act="share"]').click()
@@ -91,7 +93,7 @@ const status = (p) => p.evaluate(async () => {
   return s
 })
 /** the menu's claim that nothing is sent */
-const NOTHING = 'Nothing leaves this file until you start a session.'
+const NOTHING = 'Nothing leaves this file until you share it.'
 const claims = (p) => p.evaluate((s) => {
   document.querySelector('[data-act="share"]').click()
   const w = document.querySelector('.dx-share-dd'), said = w.innerText.includes(s)
@@ -118,8 +120,10 @@ const saveMenu = async (p, name) => {
 // (a window behind another draws no frames in Chrome, and a click waits for them)
 const share = async (p, act) => { await p.bringToFront(); await p.locator('[data-act="share"]').click(); await p.locator(`[data-share="${act}"]`).click() }
 
+/** A workbook whose sharing was stopped has the state in its file, so that what is done meanwhile can reach the others later, and no edits (docs/dash-collab.md §6.5c). One that nobody shared has nothing. */
+const STATE = 'its file carries the state and no edits', stateOnly = (f) => docIn(f).collab.on === false && docIn(f).collab.sync?.v === 8 && docIn(f).collab.sync.log === undefined
 /** Made → edited → saved → reopened → edited → saved → reopened. */
-async function staysHome(name, p) {
+async function staysHome(name, p, stopped = false) {
   let n = (await sockets(p)).length
   await edit(p, 'one')
   const first = await save(p)
@@ -140,11 +144,11 @@ async function staysHome(name, p) {
   said.push(await word(r), await status(r))
   nothing.push(await claims(r))
   const on = [docIn(first).collab?.on, docIn(second).collab?.on]
-  ok([first, second].every((f) => docIn(f).collab?.sync === undefined), `${name}: its file carries no sync state`)
+  ok([first, second].every((f) => (stopped ? stateOnly(f) : docIn(f).collab?.sync === undefined)), `${name}: ${stopped ? STATE : 'its file carries no sync state'}`)
   await r.context().close()
   ok(n === 0 && on.every((x) => x !== true), `${name}: no socket through two saves and two reopens (${n} opened, saved with on: ${on.join(', ')})`)
   ok(said[0] === 'Share' && said[2] === 'Share' && /Not live/.test(said[1]) && /Not live/.test(said[3]), `  and it says so, after saving and after reopening (${said.join(' | ')})`)
-  ok(nothing.every(Boolean), `  “${NOTHING}” is shown, and is true (${nothing.join(', ')})`)
+  ok(nothing.every((x) => x === !stopped), stopped ? `  it was shared once, so the words for a file nobody shared are not shown (${nothing.join(', ')})` : `  “${NOTHING}” is shown, and is true (${nothing.join(', ')})`)
 }
 /** The copy joins `room`, in one socket, with nothing clicked — and never says it sends nothing. */
 async function joins(name, html, room) {
@@ -169,9 +173,9 @@ try {
     {
       const p = await open(SHELL)
       await p.locator('.dxs-caret').click()
-      await p.locator('.dxs-item', { hasText: 'Start from scratch…' }).click()
+      await p.locator('.dxs-item', { hasText: 'Start empty' }).click()
       await p.waitForTimeout(200)
-      await staysHome('started from scratch', p)
+      await staysHome('started empty', p)
     }
     {
       const p = await open(SHELL)
@@ -228,14 +232,14 @@ try {
       await joins('  and the copy joins it on opening', copy, room)
       ok(await p.evaluate(() => !document.querySelector('.dx-dirty').hidden), '  this file is marked unsaved: it has to learn it is shared')
       const stamped = docIn(copy).collab.sync
-      ok(act === 'invite' ? stamped?.v === 6 && stamped.log === undefined : stamped === undefined, act === 'invite' ? '  the copy carries the sync state, so it can be edited away and come back' : '  the copy carries no sync state')
+      ok(act === 'invite' ? stamped?.v === 8 && stamped.log === undefined : stamped === undefined, act === 'invite' ? '  the copy carries the sync state, so it can be edited away and come back' : '  the copy carries no sync state')
       {
         await edit(p, 'kept'); await p.waitForTimeout(200)
         const own = docIn(await save(p)), api = docIn(await p.evaluate(() => window.bento.serialize()))
-        ok(own.collab.sync?.v === 6 && JSON.stringify(own.collab.sync) === JSON.stringify(api.collab.sync), '  this file carries it once saved, the same however it is written')
+        ok(own.collab.sync?.v === 8 && JSON.stringify(own.collab.sync) === JSON.stringify(api.collab.sync), '  this file carries it once saved, the same however it is written')
         ok(!(await p.evaluate(() => 'sync' in window.bento.doc.collab)), '  and the open workbook does not')
         ok(docIn(await saveMenu(p, 'Save as template…')).collab === undefined, '  a template made from it carries nothing')
-        ok(docIn(await saveMenu(p, 'Save a copy…')).collab.sync?.v === 6, '  “Save a copy…” writes what a save does')
+        ok(docIn(await saveMenu(p, 'Save a copy…')).collab.sync?.v === 8, '  “Save a copy…” writes what a save does')
       }
       await joins('  and once saved it joins too', await save(p), room)
       await p.context().close()
@@ -276,7 +280,7 @@ try {
       const from = await p.evaluate(() => window.__sent.length)
       await edit(p, `private ${++said}`)
       await p.waitForTimeout(400)
-      return p.evaluate((n) => ({ sent: window.__sent.length - n, open: window.__open.length, word: document.querySelector('.dx-share-lab').textContent }), from)
+      return { ...await p.evaluate((n) => ({ sent: window.__sent.length - n, open: window.__open.length }), from), word: await word(p) }
     }
     {
       const p = await live()
@@ -490,9 +494,8 @@ try {
     }
     {
       const p = await open(SHELL)
-      await share(p, 'reset')
-      await p.waitForTimeout(300)
-      ok(/It is not shared/.test(await toast(p)), '“Reset access…” on an unshared workbook says it is not shared')
+      await p.locator('[data-act="share"]').click()
+      ok(await p.locator('[data-share="golive"]').count() === 1 && await p.locator('[data-share="reset"]').count() === 0, '“Reset access…” is not offered on a workbook nobody shared: there is no copy to cut off')
       await p.context().close()
       const q = await open(SHELL)
       await share(q, 'golive'); await q.waitForTimeout(200)
@@ -552,10 +555,15 @@ try {
     }
     {
       const p = await open(SHELL)
+      await share(p, 'golive'); await p.waitForTimeout(300)
+      await share(p, 'stop'); await p.waitForTimeout(150)
+      const { room } = await collab(p)
       await share(p, 'reset')
-      await p.waitForFunction((r) => window.bento.doc.collab.room !== r, c.room)
+      await p.waitForFunction((r) => window.bento.doc.collab.room !== r, room)
       await p.waitForTimeout(300)
-      await staysHome('new keys (“Reset access…”) on a workbook nobody shared', p)
+      ok(/It is not shared/.test(await p.evaluate(() => document.body.innerText)), '“Reset access…” after sharing was stopped says it is not shared')
+      const f = file(await save(p)); await p.context().close()
+      await staysHome('new keys (“Reset access…”) on a workbook whose sharing was stopped', await open(f), true)
     }
   })
 } finally {
@@ -568,9 +576,9 @@ async function staysHomeAfterStop(p) {
   await edit(p, 'after stopping')
   await p.waitForTimeout(200)
   ok((await sockets(p)).length === before && (await word(p)) === 'Share', 'after “Stop sharing”, saving and editing open nothing new')
-  ok(docIn(saved).collab.sync === undefined, 'and the file carries no sync state')
+  ok(stateOnly(saved), `and ${STATE}`)
   await p.context().close()
-  await staysHome('  the stopped file', await open(file(saved)))
+  await staysHome('  the stopped file', await open(file(saved)), true)
 }
 ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ') || 'none'})`)
 console.log(`\n${checks - failures}/${checks} checks passed`)

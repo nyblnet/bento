@@ -195,12 +195,17 @@ try {
   let note = 'id.bento.page/roster-log/v1\n7\nAAAA\n\n— id.bento.page/roster-log/v1 AAAA\n— w AAAA\n'
   const answer = (u: string) => u.endsWith('/v1/keys') ? JSON.stringify({ keys: JSON.parse(pubkeys) })
     : u.endsWith('/v1/backup/status') ? JSON.stringify(kept)
-    : u.endsWith('/v1/log/info') ? JSON.stringify({ origin: 'id.bento.page/roster-log/v1', minCountersignAt: Number(FLOOR), storedIn: place }) : u.endsWith('/checkpoint') ? note : 'x'
+    : u.endsWith('/v1/log/info') ? JSON.stringify({ origin: 'id.bento.page/roster-log/v1', minCountersignAt: Number(FLOOR), storedIn: place }) : u.endsWith('/checkpoint') ? note : u === 'https://home.bento.page/' ? page : 'x'
+  let page = readFileSync(new URL('../home/web/identity.html', import.meta.url), 'utf8') // what an --identity build puts on the page
   let place: string | null = 'eu', kept: Record<string, unknown> = { backup: 'on', owedSince: null, written: now - 60_000, all: true, failedAt: null }
   const up = { fetchImpl: async (u: string) => { asked.push(u); return new Response(answer(u), { status: 200, headers: { 'content-security-policy': 'x' } }) }, lookupImpl: async () => ({}) }
   const all = (await whereRows({ root: tree, frame: 'https://frame.example', now, ...up }) as Where[]).filter((r) => !(r.step === 'C2' && /filled in: /.test(r.text)))
   ok(all.every((r) => r.state !== 'not yet') && all.some((r) => /frame site answers/.test(r.text)), `P6 everything up: no step is open (${all.filter((r) => r.state === 'not yet').map((r) => r.text)})`)
   ok(asked.length > 8 && !asked.some((u) => u.includes('/v1/log')), 'P6 without --log the roster log is never asked')
+  page = '<main>bento/home</main>'
+  const plain = (await whereRows({ root: tree, now, ...up }) as Where[]).filter((r) => r.step === 'C10' && r.state === 'not yet')
+  ok(plain.length === 1 && /without --identity: lead nobody to the sign-in host yet/.test(plain[0].text), `P6 bento/home up without the identity: its step stays open, and says why (${plain.map((r) => r.text)})`)
+  page = 'id="id-box"'
   const logged = await whereRows({ root: tree, log: true, now, ...up }) as Where[]
   ok(logged.some((r) => r.state === 'done' && /7 entries/.test(r.text)) && logged.some((r) => r.step === 'C5c' && r.state === 'done' && /signed the checkpoint \(w\)/.test(r.text)) && asked.some((u) => u.endsWith('/v1/log/info')), 'P6 with --log: the entries and the witness signatures')
   const book4 = async (k: Record<string, unknown>, check: string | null = null) => { const was = kept; kept = { ...kept, ...k }; const r = (await whereRows({ root: tree, now, backupCheck: check, ...up }) as Where[]).filter((x) => x.step === 'C4b'); kept = was; return r.map((x) => `${x.state}: ${x.text}`).join(' | ') }

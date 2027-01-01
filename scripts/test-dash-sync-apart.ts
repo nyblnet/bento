@@ -6,6 +6,9 @@
 //   node scripts/test-dash-sync-apart.ts
 //   SEEDS=3000 STEPS=120 node scripts/test-dash-sync-apart.ts
 //   SEED_ONLY=17 node scripts/test-dash-sync-apart.ts
+//   SEED_FROM=4001 SEEDS=20000 node scripts/test-dash-sync-apart.ts --lives
+//   SEED_ONLY=17 STEPS=70 node scripts/test-dash-sync-apart.ts --lives --shrink   the few steps that a life which ends apart needs
+//   CONVERT=1 …   datasets are turned into spreadsheets too (known to leave copies that know different things)
 //
 // dash never put its sync state into the file it saved. Two people who edited
 // saved copies, closed them and went live each kept their own version for good.
@@ -15,7 +18,11 @@
 // Every save goes through saving.ts, as the app's do.
 
 import { DashSync, RoomSocket, SYNC_V, Store, SyncSession, Win, parseDoc, content, copy, online, relayOf, settle, sharedBook, until, words } from './lib/dash-live-room.ts'
+import { Ages } from './lib/dash-ages.ts'
+import { Typed } from './lib/dash-typed.ts'
+import { ordinary } from './lib/dash-ordinary.ts'
 const saving = await import('../dash/src/saving.ts') as any
+const ages = new Ages(), typed = new Typed()
 const { setEncryptionPassword, encodeDocBody, parseEnvelope, decryptEnvelope } = await import('../kernel/src/save.ts') as any
 /** `--lives`: the random part alone, which waits for nothing */
 const LIVES = process.argv.includes('--lives')
@@ -282,6 +289,192 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   for (const w of [B, C, D, E]) w.close()
 }
 {
+  // WHAT NOBODY HAS IS NOT ASKED FOR WITHOUT END: a value, a dataset and an edit that no copy holds. Three windows, their own timers, half an hour of the clock, and every kind of message is counted
+  const { mock } = await import('node:test'), F: any = await sharedBook(), D: any = new Win(F); D.commit({ op: 'setSheet', id: 't' }); const gone = copy(D.file()), said: Record<string, string> = {}, bad: string[] = []; D.close()
+  for (const [what, file, act] of [
+    ['a value', F, (w: any): void => { w.session.state.gaps['r\u001ft\u001f2'] = { 'v\u001fb': [1, 'x'] }; w.session.state.gapsDue = true; w.session.applyRemote([{ a: 'w', s: 1, l: 50, op: 'set', k: 'title', v: 'now' }]) }],
+    ['a dataset', gone, (w: any): void => w.session.applyRemote([{ a: 'w', s: 1, l: 50, op: 'und', n: 's\u001ft' }])],
+    ['an edit', F, (w: any): void => w.session.applyRemote([{ a: 'w', s: 3, l: 50, op: 'set', k: 'title', v: 'later' }])]] as Array<[string, any, (w: any) => void]>) {
+    const wins: any[] = [new Win(copy(file)), new Win(copy(file)), new Win(copy(file))], frames: Array<[number, string]> = [], box: Array<[any, any]> = []; mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() }); const from = Date.now()
+    try {
+      for (const w of wins) w.session.addTransport((_d: string, onFrame: any) => { w.on = onFrame; return { kind: 'local', send: (f: any) => { frames.push([Date.now() - from, f.t]); for (const o of wins) if (o !== w) box.push([o, copy(f)]) }, close() {} } })
+      const deliver = (): void => { for (let k = 0; box.length && k < 5000; k++) { const [w, f] = box.shift()!; w.on(f) } if (box.length) { bad.push(`${what}: they answer each other without end`); box.length = 0 } }
+      for (const w of wins) { w.session.hello(); deliver() } for (const w of wins) { act(w); deliver() }
+      for (let t = 0; t < 1800; t++) { mock.timers.tick(1000); deliver() }
+    } finally { mock.timers.reset() }
+    const n = (a: number, b: number): Record<string, number> => frames.reduce<Record<string, number>>((o, [t, k]) => (t >= a * 60_000 && t < b * 60_000 && /^(need|want|give|snap|ops)$/.test(k) ? { ...o, [k]: (o[k] ?? 0) + 1 } : o), {})
+    said[what] = `${JSON.stringify(n(0, 2))} in two minutes, ${JSON.stringify(n(2, 30))} after`; if (Object.values(n(0, 2)).some((x) => x > 40) || Object.keys(n(2, 30)).length) bad.push(what); for (const w of wins) w.close()
+  }
+  ok(!bad.length, `what nobody has is asked for a few times, and then no more (${Object.entries(said).map(([k, v]) => `${k}: ${v}`).join('; ')})${bad.length ? `: ${bad.join()}` : ''}`)
+}
+{
+  // a column that is deleted, then the room's state taken over with what a colleague has typed in it, and the delete undone: that goes back with it
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F); B.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); A.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [4], v: ['theirs'] }); const z = copy(A.session.snapshot()); A.session.delivered(copy(A.session.log)); B.session.applySnapshot(z.doc, z.state)
+  const n = B.session.log.length, gone = !table(B).columns.some((c: any) => c.id === 'b'); B.store.undo(); A.session.applyRemote(copy(B.session.log.filter((o: any) => o.a === B.session.actor))); void n; const has = [A, B].map((w) => { const d = table(w).data.b; return d.enc === 'dict' ? d.dict[d.idx[3]] : d.v[3] })
+  ok(gone && has.join() === 'theirs,theirs', `a column deleted, a state taken over, and the delete undone: what a colleague typed there meanwhile is in it (${has})`); A.close(); B.close()
+  // …and a cell that they have emptied there is empty
+  { const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F); B.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); A.set('C9', 1); A.set('C9', 2); A.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [4], v: [null] }); const z = copy(A.session.snapshot()); A.session.delivered(copy(A.session.log)); B.session.applySnapshot(z.doc, z.state); B.store.undo(); A.session.applyRemote(copy(B.session.log.filter((o: any) => o.a === B.session.actor))); const has = [A, B].map((w) => { const d = table(w).data.b; return (d.enc === 'dict' ? d.dict[d.idx[3]] : d.v[3]) ?? 'empty' }); ok(has.join() === 'empty,empty', `…and a cell that they emptied meanwhile is empty (${has})`); A.close(); B.close() }
+  // typed, taken back and the dataset deleted, all away from the room: the edits in the file say no text, and that it was taken back
+  { const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F); A.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [2], v: ['SECRET'] }); B.session.applyRemote(copy(A.session.log)); const w = copy(B.session.state.regs['r\u001ft\u001f2']['v\u001fa']); A.store.undo(); A.commit({ op: 'setSheet', id: 't' }); const l = copy(A.file().collab.sync.log); B.session.applyRemote(copy(l)); ok(B.session.state.withdrawn.has('t', 'a', 2, w) && !/SECRET|"col"/.test(JSON.stringify(l)), 'typed, taken back and the dataset deleted, away from the room: whoever hears it from the file knows that it was taken back, and reads no text'); A.close(); B.close() }
+  // …and each value is in its own row, also when a colleague has put in as many rows as they deleted
+  { const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), all = (w: any): any[] => { const d = table(w).data.b; return rids(w).map((_: number, i: number) => (d.enc === 'dict' ? d.dict[d.idx[i]] : d.v[i]) ?? null) }, had = new Map(rids(A).map((r, i) => [r, all(A)[i]])); B.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); A.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [77] }); A.commit({ op: 'deleteRows', sheet: 't', rids: [3] }); A.commit({ op: 'insertRows', sheet: 't', rids: [900], at: [0], values: { a: ['new'] } }); const z = copy(A.session.snapshot()); A.session.delivered(copy(A.session.log)); B.session.applySnapshot(z.doc, z.state); B.store.undo(); A.session.applyRemote(copy(B.session.log.filter((o: any) => o.a === B.session.actor)))
+    const want = rids(A).map((r) => (r === 2 ? 77 : r === 900 ? null : had.get(r))); ok(JSON.stringify([all(A), all(B)]) === JSON.stringify([want, want]), `…as many rows put in as were deleted meanwhile: each value is in its own row (${JSON.stringify(all(B))}, and it should be ${JSON.stringify(want)})`); A.close(); B.close() }
+  // a dataset that was deleted and shown again, of which the room's state has nothing: the copy that takes that state over may be the only one that has it
+  { const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F); A.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [2], v: ['only here'] }); A.session.delivered(copy(A.session.log)); B.commit({ op: 'setSheet', id: 't' }); const G = copy(B.file()); B.close(); const C: any = new Win(G); C.session.applyRemote(copy(A.session.log)); const z = copy(C.session.snapshot()); A.session.announce(); A.session.applySnapshot(z.doc, z.state, true); A.session.applyRemote([{ a: 'w', s: 1, l: 99, op: 'und', n: 's\u001ft' }]); A.session.onRelayReady(new Set(), true); const lacks = !z.doc.sheets.some((s: any) => s.id === 't')
+    const t = table(A), d = t?.data.a, is = d && (d.enc === 'dict' ? d.dict[d.idx[1]] : d.v[1]); ok(lacks && is === 'only here', `a dataset that was deleted and shown again, and that the room has nothing of: who has it keeps it (${lacks}; ${is})`); A.close(); C.close() }
+}
+{
+  // …and its formulas name their columns still, in every copy (they said `#REF!` in the one that had heard of the delete by a state)
+  const F: any = await sharedBook(); F.sheets.find((s: any) => s.id === 't').columns.push({ id: 'f', name: 'F', type: 'number', formula: 'B * 2' })
+  const said = (w: any): string => w.doc.sheets.find((s: any) => s.id === 't')?.columns.find((c: any) => c.id === 'f')?.formula ?? 'gone', kept = (w: any): string => (w.session.state.attic.t as any)?.columns.find((c: any) => c.id === 'f')?.formula ?? 'gone'
+  const A: any = new Win(F), B: any = new Win(F); A.commit({ op: 'setSheet', id: 't' }); const z = copy(A.session.snapshot()); for (const w of [A, B]) w.session.delivered(copy(w.session.log)); B.session.applySnapshot(z.doc, z.state); const away = [said(A), said(B), kept(A), kept(B)]
+  const m = A.session.log.length; A.store.undo(); B.session.applyRemote(copy(A.session.log.slice(m)))
+  ok(away.join() === 'gone,gone,B * 2,B * 2' && said(A) === 'B * 2' && said(B) === 'B * 2', `a dataset deleted, heard of by a state, and shown again: its formula is what it was, for both (${away}; ${said(A)}; ${said(B)})`); A.close(); B.close()
+}
+{
+  // a dataset that is deleted, heard of by the room's state alone, and shown again: a copy that had it has all it knew of it
+  const F: any = await sharedBook(), told = (...l: any[]): void => { for (const w of l) w.session.delivered(copy(w.session.log)) }, last = (w: any): any => { const m = w.session.log.length; w.store.undo(); return copy(w.session.log.slice(m)) }
+  const over = (from: any, to: any): void => { const z = copy(from.session.snapshot()); told(from, to); to.session.applySnapshot(z.doc, z.state) }
+  const A: any = new Win(F), B: any = new Win(F); A.commit({ op: 'reorderColumns', sheet: 't', order: ['c', 'b', 'a'] }); B.session.applyRemote(copy(A.session.log)); told(A, B)
+  A.commit({ op: 'setSheet', id: 't' }); over(A, B); const away = !table(B); B.session.applyRemote(last(A))
+  ok(away && cols(A) === 'c,b,a' && cols(B) === cols(A), `its columns stand where they stood (${cols(A)}; ${cols(B)})`)
+  const n = B.session.log.length; B.commit({ op: 'reorderColumns', sheet: 't', order: ['b', 'a', 'c'] }); A.session.applyRemote(copy(B.session.log.slice(n)))
+  ok(cols(B) === 'b,a,c' && cols(A) === cols(B), `and one that is moved then lands in one place (${cols(A)}; ${cols(B)})`)
+  A.close(); B.close()
+  // …what is deleted in it, and what a file left out
+  const C: any = new Win(F); C.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [1], v: ['typed'] }); C.commit({ op: 'deleteRows', sheet: 't', rids: [1] }); const D: any = new Win(copy(C.file())), row = 'r\u001ft\u001f1', knows = (): string => JSON.stringify([D.session.state.tombs[row], D.session.state.gaps[row]]), was = knows()
+  C.commit({ op: 'setSheet', id: 't' }); over(C, D); D.session.applyRemote(last(C))
+  ok(was.includes('typed') === false && /^\[\[.*\{/.test(was) && knows() === was, `which rows are deleted in it, and that one of them had a value that is still to be asked for, is known as before (${knows().replace(/\\u001f/g, '~')})`)
+  C.close(); D.close()
+  // …and an edit that waits for a column
+  const Q: any = new Win(F), P: any = new Win(F), G: any = new Win(F); Q.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: 'q', name: 'Q', type: 'text' }, data: { enc: 'raw', v: ['', '', '', ''] } }); P.session.applyRemote(copy(Q.session.log)); P.commit({ op: 'setCells', sheet: 't', col: 'q', rids: [2], v: ['early'] })
+  G.session.applyRemote(copy(P.session.log.filter((o: any) => o.a === P.session.actor))); G.commit({ op: 'setSheet', id: 't' }); const E: any = new Win(copy(G.file())); E.set('C3', 'x'); over(E, G); last(G); G.session.applyRemote(copy(Q.session.log)); const at = (w: any): any => { const s = table(w), d = s?.data.q, i = rids(w).indexOf(2); return d?.enc === 'dict' ? d.dict[d.idx[i]] : d?.v[i] }
+  ok(at(P) === 'early' && at(G) === 'early', `an edit that came before the column it is in is there when the column comes (${at(P)}; ${at(G)})`)
+  for (const w of [Q, P, G, E]) w.close()
+}
+{
+  // …and every kind of state there is of it, whatever is added later: the same before and after
+  const F: any = await sharedBook(), H: any = new Win(F), B: any = new Win(F), A: any = new Win(F), hear = (to: any, from: any): void => to.session.applyRemote(copy(from.session.log))
+  H.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: 'h', name: 'H', type: 'text' }, data: { enc: 'raw', v: ['', '', '', ''] } }); const P: any = new Win(F); hear(P, H); P.commit({ op: 'setCells', sheet: 't', col: 'h', rids: [2], v: ['waits'] })
+  B.commit({ op: 'addColumn', sheet: 't', at: 1, column: { id: 'mine', name: 'Mine', type: 'text' }, data: { enc: 'raw', v: ['worth', '', '', ''] } }); B.commit({ op: 'insertRows', sheet: 't', rids: [901], at: [1], values: { a: ['put in'] } }); B.commit({ op: 'deleteRows', sheet: 't', rids: [3] }); B.commit({ op: 'removeColumn', sheet: 't', col: 'c' }); B.commit({ op: 'setComment', sheet: 't', id: 'cm', comment: { id: 'cm', by: 'x', at: '2026-01-01T00:00:00.000Z', text: 'said' } })
+  B.session.applyRemote(copy(P.session.log.filter((o: any) => o.a === P.session.actor))); B.session.state.gaps['r\u001ft\u001f3'] = { 'v\u001fb': [1, 'w'] }
+  const of = (w: any): Record<string, string[]> => { const j = copy(w.session.state.toJSON(true)), out: Record<string, string[]> = {}; for (const k in j) if (j[k] && typeof j[k] === 'object' && !Array.isArray(j[k]) && !['vv', 'attic', 'want', 'backs'].includes(k)) { const l = Object.entries(j[k]).filter(([n]) => n === 't' || (n[0] !== 's' && n.split('\u001f')[1] === 't')).map((x) => JSON.stringify(x)).sort(); if (l.length) out[k] = l }; return out }
+  const was = of(B), text = JSON.stringify(table(B)); hear(A, B); A.commit({ op: 'setSheet', id: 't' }); A.set('B1', 'news'); const z = copy(A.session.snapshot()), st = B.session.state; B.session.applySnapshot(z.doc, z.state)
+  const now = of(B), other = Object.keys({ ...was, ...now }).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k]))
+  ok(B.session.state !== st && !table(B) && Object.keys(was).length >= 10 && !other.length, `all that is known of a deleted dataset is as it was, kind by kind (${Object.keys(was).join(', ')}${other.length ? `; NOT ${other.join()}: ${JSON.stringify(other.map((k) => [was[k], now[k]])).slice(0, 400)}` : ''})`)
+  B.session.applyRemote([{ a: 'w', s: 1, l: 99, op: 'und', n: 's\u001ft' }]); const C: any = new Win(F), y = copy(B.session.snapshot()); C.session.applySnapshot(y.doc, y.state)
+  ok(JSON.stringify(table(B)) === text && JSON.stringify(table(C)) === text && !Object.keys(y.state.gaps ?? {}).some((n: string) => n.includes('901') || n.endsWith('\u001f1')), 'and shown again it goes on with everything written in it, and nobody asks for what is there')
+  for (const w of [H, P, B, A, C]) w.close()
+}
+{
+  // …a formula follows a cut and paste that was made on it, also in an undo after that
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), cell = (w: any, id: string, k: string): any => w.doc.sheets.find((s: any) => s.id === id)?.cells[k], told = (...l: any[]): void => { for (const w of l) w.session.delivered(copy(w.session.log)) }
+  for (const w of [A]) w.commit({ op: 'setSheet', id: 'o', at: 1, sheet: { id: 'o', name: 'Other', kind: 'canvas', cells: {} } }); A.commit({ op: 'setCanvasCells', sheet: 'g', cells: { F1: { v: 4 } } }); B.session.applyRemote(copy(A.session.log))
+  B.commit({ op: 'setCanvasCells', sheet: 'o', cells: { A1: { f: '=Grid!F1*2' } } }); B.commit({ op: 'setCanvasCells', sheet: 'o', cells: { A1: { v: 5 } } }); A.session.applyRemote(copy(B.session.log)); const n = A.session.log.length
+  const { planMove, movedCells } = await import('../dash/src/cellmove.ts') as any
+  const m = { from: 'g', to: 'g', rows: [[0, 0, 4]], cols: [[5, 5, 5]] }, src = copy(cell(A, 'g', 'F1')); A.commit({ op: 'setCanvasCells', sheet: 'g', cells: { F1: null }, soft: true }); A.commit([{ op: 'setCanvasCells', sheet: 'g', cells: movedCells(A.doc, m, { F5: src }), moved: m }, ...planMove(A.doc, m)])
+  B.session.applyRemote(copy(A.session.log.slice(n))); told(A, B); A.commit({ op: 'setSheet', id: 'g' }); const z = copy(A.session.snapshot()), st = B.session.state; told(A); B.session.applySnapshot(z.doc, z.state); const k = A.session.log.length; A.store.undo(); B.session.applyRemote(copy(A.session.log.slice(k))); B.store.undo()
+  ok(st !== B.session.state && cell(B, 'g', 'F5')?.v === 4 && cell(B, 'o', 'A1')?.f === '=Grid!F5*2', `an undo after that writes the formula with the place of now (${cell(B, 'o', 'A1')?.f})`)
+  for (const w of [A, B]) w.close()
+}
+{
+  // an edit that waits for a row, on a spreadsheet that is deleted then: its text is in nothing that leaves the window
+  const F: any = await sharedBook(), Q: any = new Win(F), P: any = new Win(F), G: any = new Win(F), at = (w: any): any => w.doc.sheets.find((s: any) => s.id === 'g')?.cells.B2?.v
+  Q.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: 3 }); P.session.applyRemote(copy(Q.session.log)); P.commit({ op: 'setCanvasCells', sheet: 'g', cells: { B2: { v: 'SECRET' } } })
+  G.session.applyRemote(copy(P.session.log.filter((o: any) => o.a === P.session.actor))); const waits = JSON.stringify(G.file()).includes('SECRET'); G.commit({ op: 'setSheet', id: 'g' }); const out = JSON.stringify([G.file(), G.session.snapshot()])
+  ok(waits && !out.includes('SECRET'), 'an edit that waits for a row: gone from the file and the room’s state when its sheet is deleted')
+  const E: any = new Win(F); E.set('C3', 'x'); E.session.applyRemote(copy(G.session.log)); E.session.applyRemote(copy(P.session.log.filter((o: any) => o.a === P.session.actor))); const z = copy(E.session.snapshot()); G.session.delivered(copy(G.session.log)); G.session.applySnapshot(z.doc, z.state); G.store.undo(); G.session.applyRemote(copy(Q.session.log))
+  ok(at(G) === 'SECRET', `and there when the sheet is back and the row has come (${at(G)})`)
+  for (const w of [Q, P, G, E]) w.close()
+  // …at once, when the room's state knows the row
+  const K: any = new Win(F), M: any = new Win(F), mine = copy(P.session.log.filter((o: any) => o.a === P.session.actor)); K.session.applyRemote(mine); K.commit({ op: 'setSheet', id: 'g' }); M.set('C3', 'x'); for (const l of [Q.session.log, K.session.log, mine]) M.session.applyRemote(copy(l)); const y = copy(M.session.snapshot()); K.session.delivered(copy(K.session.log)); K.session.applySnapshot(y.doc, y.state)
+  K.session.applyRemote([{ a: 'w', s: 1, l: 99, op: 'und', n: 's\u001fg' }]); ok(at(K) === 'SECRET', `…at once, when the room’s state knows the row (${at(K)})`); K.close(); M.close()
+}
+{
+  // …each edit by itself, when those of two sheets wait for one row
+  for (const first of ['g', 'o']) {
+    const F: any = await sharedBook(); F.sheets.push({ id: 'o', name: 'Other', kind: 'canvas', cells: {} }); const Q: any = new Win(F), P: any = new Win(F), G: any = new Win(F), own = (w: any): any => copy(w.session.log.filter((o: any) => o.a === w.session.actor)), at = (w: any): any => w.doc.sheets.find((s: any) => s.id === 'o')?.cells.A1?.f
+    Q.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: 3 }); P.session.applyRemote(copy(Q.session.log)); const type: any = { g: () => P.commit({ op: 'setCanvasCells', sheet: 'g', cells: { B2: { v: 'SECRET' } } }), o: () => P.commit({ op: 'setCanvasCells', sheet: 'o', cells: { A1: { f: '=Grid!B2&"KEEP"' } } }) }
+    type[first](); type[first === 'g' ? 'o' : 'g'](); G.session.applyRemote(own(P)); G.commit({ op: 'setSheet', id: 'g' }); const f = copy(G.file()), z = copy(G.session.snapshot()), n = G.session.log.length, H: any = new Win(f); void n; H.session.applyRemote(own(Q))
+    const E: any = new Win(F); E.set('C3', 'x'); E.session.applyRemote(copy(G.session.log)); E.session.applyRemote(own(P)); const y = copy(E.session.snapshot()); G.session.delivered(copy(G.session.log)); G.session.applySnapshot(y.doc, y.state); G.session.applyRemote(own(Q))
+    ok(!JSON.stringify([f, z]).includes('SECRET') && [H, G].every((w) => at(w)?.includes('KEEP')), `an edit on a sheet that stays is kept, the deleted one’s goes (${first} typed first: ${at(H)}; ${at(G)})`)
+    for (const w of [Q, P, G, H, E]) w.close()
+  }
+}
+{
+  // …and how old a dataset's values are says which columns it had, whose ids may be made from their names
+  const A: any = new Win(await sharedBook()), c = 'SECRETcol', set = (v: string): void => A.commit({ op: 'setCells', sheet: 'n', col: c, rids: [1], v: [v] }), knows = (): boolean => JSON.stringify([A.session.state.toJSON().ages ?? 0]).includes(c)
+  A.commit({ op: 'setSheet', id: 'n', at: 1, sheet: { id: 'n', name: 'N', kind: 'table', columns: [{ id: c, name: c, type: 'text' }], data: { [c]: { enc: 'raw', v: ['1', '2'] } }, rids: [[1, 2]], nextRid: 3 } }); set('3'); set('4'); A.store.undo(); A.commit({ op: 'setColumn', sheet: 'n', col: c, patch: { type: 'number' } })
+  const had = knows(); A.commit({ op: 'setSheet', id: 'n' }); A.session.delivered(copy(A.session.log)); ok(had && !JSON.stringify([A.session.state.toJSON(), A.file(), A.session.snapshot()]).includes('SECRET'), 'what the columns of a deleted dataset were called is in no state, however old its values are')
+  A.close()
+}
+{
+  // …and its place among the tabs, when the state that takes over does not know it
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), ids = (w: any): string => w.doc.sheets.map((s: any) => s.id).join()
+  A.commit({ op: 'setSheet', id: 'zz9', at: 0, sheet: { id: 'zz9', name: 'Z', kind: 'canvas', cells: {} } }); A.commit({ op: 'setSheet', id: 'zz9' }); A.session.delivered(copy(A.session.log)); B.set('B1', 1); B.session.applyRemote(copy(A.session.log)); const z = copy(B.session.snapshot()), st = A.session.state; delete z.state.pos['s\u001fzz9']
+  A.session.applySnapshot(z.doc, z.state); A.store.undo(); const C: any = new Win(F), y = copy(A.session.snapshot()); C.session.applySnapshot(y.doc, y.state)
+  ok(st !== A.session.state && ids(A) === 'zz9,g,t' && ids(C) === ids(A) && !!A.session.state.pos['s\u001fzz9'], `a tab that is brought back stands where it stood (${ids(A)}; ${ids(C)})`)
+  for (const w of [A, B, C]) w.close()
+}
+{
+  // the last two sheets, each deleted by somebody else: the one that was deleted last stays, for who has only the other one too
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), ids = (w: any): string => w.doc.sheets.map((s: any) => s.id).join()
+  A.commit({ op: 'setSheet', id: 'g' }); B.set('B1', 1); B.commit({ op: 'setSheet', id: 't' }); const f = copy(B.file()); A.session.applyRemote(copy(B.session.log)); const C: any = new Win(f); C.session.applyRemote(copy(A.session.log)); const asks = C.session.state.lacking.join(), z = copy(A.session.snapshot()); C.session.applySnapshot(z.doc, z.state)
+  ok(ids(A) === 't' && asks === 't' && ids(C) === 't', `both show the same one (${ids(A)}; ${ids(C)}, which asked for ${asks || 'nothing'})`)
+  // …also when the very last one is a sheet that nobody has any more
+  const D: any = new Win(F), E: any = new Win(F); D.commit({ op: 'setSheet', id: 'g' }); D.commit({ op: 'setSheet', id: 'q', at: 1, sheet: { id: 'q', name: 'Q', kind: 'canvas', cells: {} } }); D.store.undo(); D.session.delivered(copy(D.session.log)); const y = copy(D.session.snapshot())
+  E.set('B2', 1); E.commit({ op: 'setSheet', id: 't' }); const G: any = new Win(copy(E.file())); y.state.tombs['s\u001ft'] = [2, 'w']; y.state.less = ['g', 'q', 't']; y.doc.sheets = []; G.session.applySnapshot(y.doc, y.state)
+  ok(ids(G) === 'g' && ['q', 't'].every((x) => G.session.state.lacking.includes(x)), `and who has none of the later ones asks for each (shows ${ids(G)}, asks for ${G.session.state.lacking.join()})`)
+  for (const w of [D, E, G]) w.close()
+  for (const w of [A, B, C]) w.close()
+}
+{
+  // …and when it was asked for in vain, and then somebody comes who has it
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), ids = (w: any): string => w.doc.sheets.map((s: any) => s.id).join(), on = (w: any): Promise<boolean> => until(() => w.tr.status === 'open' && !w.tr.inReplay, 4000)
+  A.commit({ op: 'setSheet', id: 'g' }); B.set('B1', 1); B.commit({ op: 'setSheet', id: 't' }); const f = copy(B.file()), gone = copy(A.session.log); A.close(); B.close()
+  const C: any = new Win(f), D: any = new Win(f); for (const w of [C, D]) { w.session.applyRemote(copy(gone)); w.join() } await on(C); await on(D); const before = [ids(C), ids(D)].join(' '), vain = await until(() => !C.session.askTimer && !D.session.askTimer && C.session.asks >= 2 && D.session.asks >= 2, 40_000)
+  await settle(3000); const N: any = new Win(F).join(); await on(N)
+  ok(before === 'g g' && vain && await until(() => [C, D, N].every((w) => ids(w) === 't'), 25_000), `it is asked for again, and all show the same (${before}; ${[C, D, N].map(ids).join(' ')})`)
+  for (const w of [C, D, N]) w.close()
+  // …and a peer that says to have one, and never gives it, is asked once
+  const V: any = new Win(f); let n = 0; V.session.applyRemote(copy(gone)); V.session.ask = () => { n++ }; for (let i = 0; i < 5; i++) V.session.onFrame({ t: 'need', a: 'liar', vv: V.session.state.vv, lack: ['t'], has: { t: 'x' }, pv: SYNC_V })
+  ok(V.session.state.lacking.includes('t') && n === 1, `who says to have it and does not give it is asked once (${n})`); V.close()
+}
+{
+  // a row put in where one was deleted, and that one brought back: no two have one place
+  for (const many of [1, 20]) {
+    const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), put = (from: number, at: number, k = many): void => A.commit({ op: 'insertRows', sheet: 't', rids: Array.from({ length: k }, (_, i) => from + i), at: Array.from({ length: k }, (_, i) => at + i), values: {} }), hear = (to: any, from: any): void => to.session.applyRemote(copy(from.session.log))
+    put(500, 2); hear(B, A); B.commit({ op: 'deleteRows', sheet: 't', rids: Array.from({ length: many }, (_, i) => 500 + i) }); A.commit({ op: 'deleteRows', sheet: 't', rids: Array.from({ length: many }, (_, i) => 500 + i) }); put(600, 2); B.store.undo(); hear(A, B); hear(B, A)
+    const first = rids(A).indexOf(500) >= 0 && rids(A).join() === rids(B).join(), l = rids(A); put(700, l.indexOf(500) + 1, 1); hear(B, A)
+    ok(first && rids(A).join() === rids(B).join() && new Set(Object.values(A.session.state.rpos)).size === Object.keys(A.session.state.rpos).length, `${many === 1 ? 'a row' : `${many} rows`} put in between them ${many === 1 ? 'is' : 'are'} there for both (${rids(A).slice(0, 6).join()}; ${rids(B).slice(0, 6).join()})`)
+    A.close(); B.close()
+  }
+}
+{
+  // a column is taken out, a row too, and both are put back before their authors have heard of it: who opened a file gets the value where they cross
+  const F: any = await sharedBook(), R: any = new Win(F), C: any = new Win(F), own = (w: any): any => copy(w.session.log.filter((o: any) => o.a === w.session.actor)), at = (w: any): any => { const d = table(w).data.b, i = rids(w).indexOf(3); return d.enc === 'dict' ? d.dict[d.idx[i]] : d.v[i] }
+  R.commit({ op: 'deleteRows', sheet: 't', rids: [3] }); C.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); R.session.applyRemote(own(C)); C.store.undo(); R.set('B1', 1); R.set('B2', 1); R.store.undo(); R.store.undo(); R.store.undo(); R.session.delivered(copy(R.session.log)); const O: any = new Win(copy(R.file())), H: any = new Win(F)
+  for (const w of [O, H]) w.session.applyRemote(own(C)); H.session.applyRemote(own(R)); const l = O.session.state.wants; O.session.receive(H.session.state.give(l))
+  ok(at(H) === 3 && l.length === 1 && at(O) === 3 && !O.session.state.wants.length, `what a row brought is given to who asks, also when something older is known of it (${at(H)}; ${at(O)})`)
+  for (const w of [R, C, O, H]) w.close()
+}
+{
+  // two delete a row, one of them has a column that the other has not heard of; the other undoes it. Who has the file only takes the value from a state
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), at = (w: any): any => { const d = table(w).data.k, i = rids(w).indexOf(2); return d.enc === 'dict' ? d.dict[d.idx[i]] : d.v[i] }, hear = (to: any, from: any): void => to.session.applyRemote(copy(from.session.log))
+  A.commit({ op: 'addColumn', sheet: 't', at: 0, column: { id: 'k', name: 'K', type: 'text' }, data: { enc: 'raw', v: ['k1', 'k2', 'k3', 'k4'] } }); A.commit({ op: 'deleteRows', sheet: 't', rids: [2] }); B.set('B1', 1); B.set('B2', 1); B.commit({ op: 'deleteRows', sheet: 't', rids: [2] }); const C: any = new Win(copy(A.file())); B.store.undo(); hear(A, B); hear(C, B)
+  const missing = at(C), z = copy(A.session.snapshot()); C.session.state.mergeSnapshot(C.doc, z.doc, z.state)
+  ok(at(A) === 'k2' && !missing && at(C) === 'k2' && !C.session.state.wants.length, `a value in a column that a row put back did not know of comes with a state too (${at(A)}; ${at(C)})`)
+  for (const w of [A, B, C]) w.close()
+}
+{
+  // an older edit that comes late to a deleted row, where the row's text was left out of the file: known are both, and the newer counts
+  const F: any = await sharedBook(), A: any = new Win(F), L: any = new Win(F), at = (w: any): any => table(w).data.a.v?.[rids(w).indexOf(3)] ?? table(w).data.a.dict?.[table(w).data.a.idx[rids(w).indexOf(3)]]
+  L.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [3], v: ['older'] }); for (const k of ['B1', 'B2']) A.set(k, 1); A.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [3], v: ['newer'] }); A.commit({ op: 'deleteRows', sheet: 't', rids: [3] })
+  const B: any = new Win(copy(A.file())), n = A.session.log.length; for (const w of [A, B]) w.session.applyRemote(copy(L.session.log)); const gone = !rids(B).includes(3); A.store.undo(); B.session.applyRemote(copy(A.session.log.slice(n)))
+  ok(gone && at(A) === 'newer' && at(B) === 'newer' && A.see() === B.see(), `the row is put back: both show what was written last (${at(A)}; ${at(B)})`)
+  for (const w of [A, B, L]) w.close()
+}
+{
   // many tabs deleted one after the other
   const F: any = await sharedBook(); for (let i = 0; i < 10; i++) F.sheets.push({ id: `s${i}`, name: `S${i}`, kind: 'canvas', cells: { A1: { v: 'x' } } })
   const A: any = new Win(F).join(); await until(() => A.tr.status === 'open', 4000); await settle(300); const n = relayOf(F).frames.length
@@ -418,7 +611,8 @@ console.log('\nwhat a file carries')
   const F = await sharedBook(); const A: any = new Win(F)
   A.set('B1', 'SECRET deleted cell'); A.set('B1', null)
   A.commit({ op: 'setCells', sheet: 't', col: 'c', rids: [2], v: ['SECRET deleted row'] }); A.commit({ op: 'deleteRows', sheet: 't', rids: [2] })
-  const own = A.file()
+  A.commit({ op: 'setCells', sheet: 't', col: 'c', rids: [1], v: ['typed here'] })
+  const own = A.file(), says = (d: any): boolean => /"mine"/.test(JSON.stringify(d))
   ok(own.collab.sync?.v === SYNC_V && typeof own.collab.sync.h === 'string', 'a shared workbook: its sync state')
   ok(A.doc.collab.sync === undefined, 'which is in the file only, not in the open workbook')
   // every write of the open file is one function
@@ -436,15 +630,19 @@ console.log('\nwhat a file carries')
     A.session.stampInto(d)
     ok(!JSON.stringify(d).includes('"sync"') && !JSON.stringify(d).includes('SECRET'), `${name} carries none, as in slides`)
   }
+  // which cells the person of a file has typed in is for that person's own file, and in no other copy, no state that is sent and no edit
+  { const l = own.collab.sync.mine; ok(JSON.stringify(l?.map((e: any) => [e[0], e[1], e[5]])) === '[["t","c",[[1,1]]]]' && !JSON.stringify(l).includes('typed'), 'a person’s own file says which cells they typed in, and not what', l) }
+  { const { duplicateWorkbook: dup } = await import('../dash/src/about.ts') as any, un = (d: any): any => { A.session.stampInto(d, { edits: false }); return d }, no: Array<[string, any]> = [['an invite', un(await inviteCopy(A.doc))], ['a view-only copy', (() => { const d = readerCopy(A.doc); A.session.stampInto(d); return d })()], ['a reading copy', (() => { const d = readingCopy(A.doc); A.session.stampInto(d); return d })()], ['a new workbook made of it', dup(A.doc)], ['the open workbook, which a template and every export are made of', A.doc], ['the state that is sent', A.session.snapshot()], ['the edits that are sent', A.session.log]]
+    for (const [name, d] of no) ok(!says(d), `${name} does not say it`) }
   const { duplicateWorkbook } = await import('../dash/src/about.ts') as any
   const { copyDocJson } = await import('../dash/src/about.ts') as any
   void copyDocJson
   ok(!JSON.stringify(duplicateWorkbook(A.doc)).includes('SECRET') && !duplicateWorkbook(A.doc).collab, '“Save as new workbook…” starts with none')
   A.doc.collab.on = false
-  ok(A.file().collab.sync === undefined && !JSON.stringify(A.file()).includes('SECRET'), 'a workbook whose sharing was stopped carries none')
+  { const l = A.file(); ok(l.collab.sync?.v && l.collab.sync.log === undefined && !JSON.stringify(l).includes('SECRET'), 'a workbook whose sharing was stopped carries the state, with nothing that was deleted, and no edits') }
   const stopped = copy(own); stopped.collab.on = false
   const S: any = new Win(stopped)
-  ok(S.file().collab.sync === undefined, 'also when the file still had one')
+  ok(S.file().collab.sync?.v && S.file().collab.sync.log === undefined, 'also when it is opened again')
   A.close(); I.close(); S.close()
 }
 {
@@ -456,8 +654,17 @@ console.log('\nwhat a file carries')
   // the budget
   const F = await sharedBook(); let A: any = new Win(F)
   A.commit({ op: 'setCanvasCells', sheet: 'g', cells: Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`B${i + 1}`, { v: words(60, i) }])) })
-  const f = copy(A.file())
-  ok(clockOnly(f), 'past the budget the state is left out: only the clock is in the file')
+  const told: string[] = []; A.session.onNotice((n: any) => told.push(n.code)); A.file(); await settle(20); const before = told.join(); A.noRoom = true; const f = copy(A.file()); A.file(); A.noRoom = false; await settle(20)
+  ok(before === '' && told.join() === 'file-full', `a file saved without the state: the person is told so, once, and not before (${told})`)
+  const { log: unsent, ...left } = f.collab.sync; ok(clockOnly({ collab: { sync: left } }) && unsent?.length > 0, 'past the budget the state is left out: only the clock is in the file, and the edits that nobody else has')
+  // …which reach the others when it is live again: this person saw what they had typed, and nobody else ever did
+  { const G = await sharedBook(), P: any = new Win(G).join(), Q: any = new Win(G).join(); await until(() => P.tr.status === 'open' && Q.tr.status === 'open' && !P.tr.inReplay && !Q.tr.inReplay, 4000); await settle(200); P.leave(); P.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [2], v: ['typed away'] }); P.noRoom = true; const g = copy(P.file()); P.close(); const O: any = new Win(g).join(), at = (w: any): any => { const d = table(w).data.a; return d.enc === 'dict' ? d.dict[d.idx[1]] : d.v[1] }; ok(await until(() => at(O) === 'typed away' && at(Q) === 'typed away', 5000), `typed away from the room, and saved without the state: the others get it (${at(O)}; ${at(Q)})`); O.close(); Q.close() }
+  // …also after an earlier version was put back here
+  { const G = await sharedBook(), P: any = new Win(G).join(), Q: any = new Win(G).join(); await until(() => P.tr.status === 'open' && Q.tr.status === 'open' && !P.tr.inReplay && !Q.tr.inReplay, 4000); await settle(200); P.leave(); const v = copy(P.doc); v.title = 'an earlier version'; P.set('C6', 'put away'); P.store.replaceDoc(v); P.set('C5', 'typed after'); const g = copy(P.file()); P.close(); const O: any = new Win(g).join(); ok(await until(() => Q.cell('C5') === 'typed after', 5000) && O.cell('C5') === 'typed after' && !JSON.stringify(g).includes('put away') && Q.cell('C6') === undefined, `typed away from the room after an earlier version was put back, and saved: the others get it, and what was put away is not in the file (${Q.cell('C5')}; ${Q.cell('C6')})`); O.close(); Q.close() }
+  // what thousands of rows have in common is said once: the state of 10,000 rows that were brought back is in the file, and comes out of it as it was
+  { const G = await sharedBook(), t = G.sheets.find((s: any) => s.id === 't'), N = 10_000; t.rids = [[1, N]]; t.nextRid = N + 1; for (const c of ['a', 'b', 'c']) t.data[c] = { enc: 'raw', v: Array.from({ length: N }, (_, i) => (c === 'b' ? i : `${c}${i % 50}`)) }; const P: any = new Win(G); P.commit({ op: 'deleteRows', sheet: 't', rids: Array.from({ length: N - 1 }, (_, i) => i + 1) }); P.store.undo(); P.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [5], v: ['one'] }); const f = copy(P.file()), size = JSON.stringify({ ...f.collab.sync, log: 0 }).length, O: any = new Win(copy(f)), all = (w: any): string => { const j = w.session.state.toJSON(); return JSON.stringify(['regs', 'births', 'tombs', 'ages'].map((k) => Object.entries(j[k] ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)))) }
+    ok(f.collab.sync.rows?.length > 0 && size < 700_000 && all(O) === all(P), `10,000 rows brought back: the state is ${Math.round(size / 1000)} kB of the file, and opened it is what it was`)
+    const slow: string[] = []; for (const [what, rows] of [['a run of a billion rows', [['t', 'v\u001fa', 5, 'x', [[1, 1e9]]]]], ['a thousand runs of a million', Array.from({ length: 1000 }, (_, i) => ['t', 'v\u001fa', i + 1, 'x', [[1, 1e6]]])], ['no runs', 'x'], ['a run that is none', [['t', '__proto__', 5, 'x', [[1, 2]]]]]] as any) { const g = copy(f); g.collab.sync.rows = rows; const from = performance.now(), W: any = new Win(g), ms = performance.now() - from; if (ms > 4000 || rids(W).length !== N) slow.push(`${what}: ${Math.round(ms)} ms`); W.close() } ok(!slow.length, `runs made up by somebody: the file opens, without the state (${slow.join() || 'at once'})`); { const z = copy(P.session.snapshot()), from = performance.now(), regs = Object.keys(O.session.state.regs).length; O.session.applySnapshot(z.doc, { ...z.state, vv: { ...z.state.vv, mal: 9 }, rows: [['t', 'v\u001fa', 5, 'mal', [[1, 1_000_000]]]] }); ok(performance.now() - from < 1500 && Object.keys(O.session.state.regs).length === regs, 'and in what somebody sends there are none: it is not taken'); } P.close(); O.close() }
   A.close(); A = new Win(f).join(); A.set('A1', 'fine')
   ok(await until(() => A.tr.status === 'open', 4000) && A.cell('B30000') !== undefined && A.file().collab.sync !== undefined, 'and the file opens, edits, joins and saves')
 }
@@ -479,9 +686,23 @@ console.log('\nwhat a file carries')
 
 console.log('\nrandom lives')
 {
-  const SEEDS = Number(process.env.SEEDS ?? 200), STEPS = Number(process.env.STEPS ?? 70), ONLY = Number(process.env.SEED_ONLY ?? 0)
+  const SEEDS = Number(process.env.SEEDS ?? 200), STEPS = Number(process.env.STEPS ?? 70), ONLY = Number(process.env.SEED_ONLY ?? 0), FROM = ONLY || Number(process.env.SEED_FROM ?? 1)
   const prng = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
-  const F0 = await sharedBook()
+  const F0 = await sharedBook(), CONVERT = !!process.env.CONVERT, planToRange = CONVERT ? (await import('../dash/src/tableize.ts') as any).convertToRange : null
+  /** Lives from this seed on also have columns of every type and kind, and values as people write them; the ones before it stay the lives they were. */
+  const RICH = 10_000_000, GUESSED = 180_000_000, ORDINARY = 300_000_000, { setColumnType } = await import('../dash/src/store.ts') as any, { readAs } = await import('../dash/src/cellprops.ts') as any, { readBack: reads } = await import('../dash/src/import.ts') as any, { kindPatches, gateKindWrites } = await import('../dash/src/kinds.ts') as any
+  const F1 = copy(F0); F1.sheets.push({ id: 'z', name: 'People', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'n', name: 'N', type: 'text' }, { id: 'l', name: 'L', type: 'text', kind: 'link', to: 't' }, { id: 'k', name: 'K', type: 'bool' }], data: { n: { enc: 'raw', v: ['Kim', 'Bo', 'Al', 'Bo'] }, l: { enc: 'raw', v: [[1], null, [2, 3], null] }, k: { enc: 'raw', v: [true, false, null, true] } } })
+  const TYPED = ['Kim', 'Al, Kim', 'Bo', 'Zed', 'x, y', '2', '001', '1,200.5', '1,234', '$7.50', '12.5%', 'yes', 'no', '2024-05-06', '1/2/2024', '2024-03-01 14:00', 5, 0.12, 1200.5, true, false]
+  /** NO WINDOW SENDS WHAT ITS OWN CHECK WOULD REFUSE: every edit, every state and every file is looked at as it leaves. */
+  const { validOp } = await import('../dash/src/sync/crdt.ts') as any, origin = await import('../dash/src/sync/origin.ts') as any
+  let unsound = ''
+  const sound = (who: any, ops: any[] | undefined, state?: any, file = false): void => {
+    if (unsound) return
+    const bad = (ops ?? []).find((o) => !validOp(o)); if (bad) unsound = `${who.session.actor} sends an edit that is not valid: ${JSON.stringify(bad).slice(0, 300)}`
+    if (!state) return
+    const n = origin.leftOut?.count ?? 0, read = origin.readState(copy(state), file)
+    if (!read || (origin.leftOut?.count ?? 0) > n) unsound = `${who.session.actor} sends a state ${read ? 'with something in it that is' : 'that is'} not valid`
+  }
   /** The relay's rules without its encryption and its pace: frames in order, one snapshot, replay. */
   class Room {
     seq = 0; snap: any = null; ops: Array<{ q: number; f: any }> = []; here = new Set<any>()
@@ -491,7 +712,7 @@ console.log('\nrandom lives')
         kind: 'online', open: false, first: true, onFrame: null,
         send(f: any) {
           if (!tr.open) return
-          const g = copy(f)
+          const g = copy(f); sound(w, f.ops, f.t === 'snap' ? f.state : undefined)
           if (f.t === 'ops') { room.seq++; room.ops.push({ q: room.seq, f: g }); w.session.delivered?.(f.ops) }
           else if (!['snap', 'need', 'hello', 'want', 'give'].includes(f.t)) return
           for (const o of room.here) if (o !== tr) o.box.push(copy(g))
@@ -506,26 +727,61 @@ console.log('\nrandom lives')
       if (w.session.onRelayReady(seen, true) || room.seq === 0) room.upload(w)
       w.tr = tr
     }
-    upload(w: any) { if (w.tr?.box.length) return; this.snap = { q: this.seq, ...copy(w.session.snapshot()) }; this.ops = this.ops.filter((o) => o.q > this.seq) }
+    upload(w: any) { if (w.tr?.box.length) return; this.snap = { q: this.seq, ...copy(w.session.snapshot()) }; sound(w, undefined, this.snap.state); this.ops = this.ops.filter((o) => o.q > this.seq) }
   }
+  const shown: string[] = []
+  let unput = 0
   let bad = 0, rebuilt = 0, merged = 0
   const realRandom = Math.random, realWarn = console.warn
   const was = (DashSync as any).replay
   if (was) (DashSync as any).replay = function (...a: any[]) { rebuilt++; return was.apply(DashSync, a) }
   const mergeWas = DashSync.prototype.mergeSnapshot
   DashSync.prototype.mergeSnapshot = function (...a: any[]) { merged++; return (mergeWas as any).apply(this, a) }
-  for (let seed = ONLY || 1; seed <= (ONLY || SEEDS); seed++) {
-    const rnd = prng(seed * 7919), pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]
-    Math.random = prng(seed * 104729) // the sessions' own names, so that a seed is one life
+  /** `tape`: what was drawn at each step, so that a life can be lived again without some of them. */
+  type Tape = Record<'a' | 'b', Record<number, number[]>>
+  const LAST = 1e6
+  const typedLost: string[] = []; let typedLater = 0
+  const unheld: string[] = [] // lives with a cell whose newest value nobody holds, which was not the same for all
+  const life = (seed: number, steps: number, opts: any = {}): string | null => {
+    const rnd = Math.random
+    try { return life_(seed, steps, opts) } catch (e) { // (an act that throws is a fault as any other, and the next life is lived all the same)
+      Math.random = rnd; const at = String((e as Error)?.stack ?? e).split('\n'); if (opts.tell || opts.say) console.log(`    seed ${seed} (STEPS=${steps}): ${at.slice(0, 4).join(' ').slice(0, 400)}`)
+      return `an error: ${at[0].replace(/[“‘].*?[”’]|\d+/g, '_').slice(0, 80)}`
+    }
+  }
+  const life_ = (seed: number, steps: number, opts: { tape?: Tape; replay?: boolean; skip?: Set<number>; say?: boolean; tell?: boolean } = {}): string | null => {
+    const { tape, skip } = opts, say = opts.say ? (what: string, x: unknown, w: any): void => console.log(`  ${String(step).padStart(4)} ${w.session.actor} ${what} ${x}`) : null
+    const drawn = (k: 'a' | 'b', r: () => number) => { const at: Record<number, number> = {}; return () => { const l = tape ? tape[k][step] ??= [] : null, i = at[step] = (at[step] ?? -1) + 1; return !l ? r() : i < l.length ? l[i] : opts.replay ? prng(step * 77 + i)() : (l.push(r()), l[i]) } }
+    let step = -1; const rnd = drawn('a', prng(seed * 7919)), pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]
+    Math.random = drawn('b', prng(seed * 104729)) // the sessions' own names, so that a seed is one life
     const merges = merged
     const room = new Room(); let block = 1
-    const start = copy(F0); start.docId = `r${seed}`
+    const start = copy(seed >= RICH ? F1 : F0); start.docId = `r${seed}`
+    // (from here on dash has guessed some of the types, and they are changed as the menu does it)
+    if (seed >= GUESSED) for (const t of start.sheets) if (t.kind === 'table') for (const c of t.columns) if (!c.kind && (seed + c.id.charCodeAt(0)) % 3) c.seen = c.type
+    // (and from here on every workbook has some of what an ordinary one has)
+    if (seed >= ORDINARY) { const has = ordinary(start, prng(seed * 31)); if (say || opts.tell) console.log(`    starts with ${has.join(', ')}`) }
     const files: any[] = [start], wins: any[] = []
-    const open = (f: any) => { const w: any = new Win(copy(f)); w.rid = 1000 * ++block; w.n = 0; wins.push(w); return w }
-    const pump = (w: any, n = 1e9) => { while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
+    // (whose file it is: everybody who has written in it, one after the other)
+    const whose = new WeakMap<object, Array<[string, number, Set<unknown>]>>(), CUT = Number(process.env.CUT ?? 0), keep = (w: any): any => { if (CUT) w.noRoom = rnd() < CUT; const f = w.file(); whose.set(f, [[w.session.actor, w.session.state.vv[w.session.actor] ?? 0, typed.deletedNow(w)], ...w.whose]); return f }
+    const open = (f: any) => { const w: any = new Win(copy(f)); w.whose = whose.get(f) ?? []; w.was = w.whose.map(([a]: any) => a); if (f.collab?.sync) sound(w, f.collab.sync.log, f.collab.sync, true); typed.watch(w); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
+    const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
+    // (VERS, or 0.05 in the seeds from 300,000,000 on: an earlier version is put back now and then, for everybody, and undone: about.ts, recovery.ts `versionForAll`)
+    const VERS = Number(process.env.VERS ?? ((seed >= 300e6 && seed < 400e6) || (seed >= 95e9 && seed < 99e9) ? 0.05 : 0)), version = (w: any): boolean => { const x = rnd(); w.kept ??= []; if (x < VERS) { w.kept.push(copy(w.doc)); return false } if (x < 1.4 * VERS && w.unput) { const f = w.unput; w.unput = null; typed.putBack(w, () => f(), true); return true }
+      if (x < 2.2 * VERS && w.kept.length) { const v = pick(w.kept as any[]), ops = w.session.planVersion({ ...copy(v), collab: copy(w.doc.collab), docId: w.doc.docId }); if (say) say('puts back a version', ops ? ops.map((o: any) => o.op).join() : 'none', w); if (ops?.length) typed.putBack(w, () => { w.unput = w.session.restore(copy(ops), { at: 1 }) }); else if (!ops) unput++; return true } return false }
     const edit = (w: any) => {
+      if (VERS && version(w)) return
       const d = w.doc, t = pick(d.sheets.filter((s: any) => s.kind === 'table') as any[]), g = pick(d.sheets.filter((s: any) => s.kind === 'canvas') as any[])
       const flat = t ? t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, i) => a + i)) : []
+      if (seed >= RICH && t && t.columns.length && rnd() < 0.35) {
+        const c = pick(t.columns as any[]), j = rnd(), others = d.sheets.filter((s: any) => s.kind === 'table' && s.id !== t.id)
+        // (what cannot be read as the new type is refused, as in the app)
+        const made = (l: any): void => { try { if (l.length) w.store.commit(l) } catch { /* refused */ } }
+        if (j < 0.25 && seed >= GUESSED) return c.kind || c.formula ? undefined : void setColumnType(w.store, t.id, c.id, pick(['text', 'number', 'money', 'percent', 'date', 'bool', 'enum']), () => {}, readAs)
+        if (j < 0.25) return c.kind || c.formula ? undefined : made([{ op: 'setColumn', sheet: t.id, col: c.id, patch: { type: pick(['text', 'number', 'money', 'percent', 'date', 'bool', 'enum']) } }])
+        if (j < 0.5) { const kind = c.kind ? null : pick(['link', 'link', 'multi']); return c.inverseOf || c.formula || (kind === 'link' && !others.length) ? undefined : made(kindPatches(d, t, c, kind, { to: kind === 'link' ? (pick(others) as any).id : undefined })) }
+        if (flat.length) return made(gateKindWrites(d, [{ op: 'setCells', sheet: t.id, col: c.id, rids: [pick(flat)], v: [pick(TYPED)] }]))
+      }
       const k = rnd(), v = `${w.session.actor.slice(0, 2)}${++w.n}`, live = t ? t.columns.filter((c: any) => t.data[c.id]) : []
       if (k < 0.1) return w.store.undo()
       if (k < 0.13) return w.store.redo()
@@ -535,6 +791,7 @@ console.log('\nrandom lives')
       if (k < 0.455) { const s = pick(d.sheets as any[]), c = pick(s.comments ?? []) as any, id = c && rnd() < 0.6 ? c.id : `n${v}`; return w.commit({ op: 'setComment', sheet: s.id, id, comment: rnd() < 0.2 ? undefined : { ...(c?.id === id ? copy(c) : { id, by: 'x', at: '2026-01-01T00:00:00.000Z' }), text: v } }) }
       if (k < 0.47) { const id = `s${v}`; return w.commit({ op: 'setSheet', id, at: Math.floor(rnd() * (d.sheets.length + 1)), sheet: { id, name: id, kind: 'canvas', cells: { A1: { v } } } }) }
       if (k < 0.49 && d.sheets.length > 1) return w.commit({ op: 'setSheet', id: pick(d.sheets as any[]).id })
+      if (CONVERT && t && k < 0.505) { const m = planToRange?.(d, t.id); return m?.ok && w.commit(m.patches) }
       if (k < 0.52) { const o = d.sheets.map((s: any) => s.id); o.unshift(o.pop()); return w.commit({ op: 'reorderSheets', order: o }) }
       if (!t) return
       if (k < 0.66 && live.length && flat.length) return w.commit({ op: 'setCells', sheet: t.id, col: pick(live as any[]).id, rids: [pick(flat)], v: [rnd() < 0.15 ? null : v] })
@@ -547,39 +804,120 @@ console.log('\nrandom lives')
       if (live.length && flat.length) return w.commit({ op: 'setOverrides', sheet: t.id, keys: [`${pick(live as any[]).id}:${pick(flat)}`], v: [rnd() < 0.5 ? { bold: true } : { v, why: 'w' }] })
     }
     open(start)
-    for (let i = 0; i < STEPS; i++) {
+    ages.forget(); typed.forget(); typed.begins(start); unsound = ''
+    let broke = ''
+    /** a number that stands as a text among numbers, in the spelling that a change of type writes: in no sum (test-dash-number-texts.ts) */
+    const asText = (w: any): string | null => { for (const t of w.doc.sheets) if (t.kind === 'table') for (const c of t.columns) if (['number', 'money', 'percent', 'bool'].includes(c.type) && c.kind !== 'link' && c.kind !== 'multi') { const d = t.data[c.id], v = (d?.enc === 'dict' ? d.dict : d?.v ?? []).find((v: any) => { if (typeof v !== 'string') return false; const x = reads(v, c.type); return typeof x === (c.type === 'bool' ? 'boolean' : 'number') && String(x) === v }); if (v !== undefined) return `${t.id} ${c.id}: ${JSON.stringify(v)} is a text in a column of the type ${c.type}` } return null }
+    const look = (when: unknown, l: any[]): void => { if (!broke) for (const w of l) { const x = ages.wrong(w) ?? asText(w); if (x) { broke = x; if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}): at step ${when}, ${w.session.actor}, ${x}`); return } } }
+    for (let i = 0; i < steps; i++) {
+      step = i; if (skip?.has(i)) continue
+      look(i, wins)
       const w = pick(wins), k = rnd()
       if (!w || k < 0.06) { if (wins.length < 4) open(pick(files)); continue }
       if (k < 0.62) edit(w)
       else if (k < 0.8) pump(w, 1 + Math.floor(rnd() * 3))
-      else if (k < 0.86) files.push(w.file())
-      else if (k < 0.92) { if (w.tr) { pump(w); w.leave() } else room.connect(w) }
-      else if (k < 0.96) { files.push(w.file()); w.close(); wins.splice(wins.indexOf(w), 1) } // saved, and closed
-      else if (w.tr && !w.tr.box.length) room.upload(w)
+      else if (k < 0.86) files.push(keep(w))
+      else if (k < 0.92) { if (w.tr) { pump(w); w.leave() } else { say?.('connect', '', w); room.connect(w) } }
+      else if (k < 0.96) { files.push(keep(w)); typed.closes(w); w.close(); wins.splice(wins.indexOf(w), 1) } // saved, and closed
+      else if (w.tr && !w.tr.box.length) { say?.('upload', '', w); room.upload(w) }
     }
+    step = steps
     // everybody saves; every file there ever was is opened, and is live
-    for (const w of wins) { files.push(w.file()); w.close() }
-    const all = files.slice(-6).map((f) => open(f))
+    for (const w of wins) { files.push(keep(w)); typed.closes(w); w.close() }
+    step++; const all = files.slice(-6).filter((_, i) => !skip?.has(LAST + i)).map((f) => open(f)); step++
     for (const w of all) room.connect(w)
     for (let i = 0; i < 6; i++) for (const w of all) pump(w)
     const late = open(start); room.connect(late); pump(late)
     for (const w of all) pump(w)
     // (a sheet that somebody has shown again and a file left out: who lacks it asks, and is sent it)
-    for (let i = 0; i < 6; i++) for (const w of [...all, late]) { if (w.session.state.lacking.length || w.session.state.gappedActors.length) { for (const x of [...all, late]) x.session.lentAt = 0; w.session.askedAt = 0; w.session.ask(true) } for (const x of [...all, late]) pump(x); for (const x of [...all, late]) (x.session as any).lendRest() }
-    const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON()); for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) (j.regs[n] ??= {})[k] ??= m[k]; /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort()]) }
-    const apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
-    if (apart >= 0) {
-      bad++
-      if (bad <= 3) {
-        const o = [...all, late][apart].see(); let d = 0
-        while (d < see.length && see[d] === o[d]) d++
-        console.log(`    seed ${seed} (${merged - merges} merges): window ${apart} of ${all.length + 1} differs @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
+    look('end', [...all, late])
+    const settleAll = (): void => { for (let i = 0; i < 6; i++) for (const w of [...all, late]) { /* (no time passes here: who misses a value asks again as it would after a while, and who gave it just now gives it again) */ if (w.session.state.wants.length) { for (const x of [...all, late]) x.session.gaveAt = 0; w.session.want(true) } if (w.session.state.lacking.length || w.session.state.gappedActors.length) { for (const x of [...all, late]) x.session.lentAt = 0; w.session.askedAt = 0; w.session.ask(true) } for (const x of [...all, late]) pump(x); for (const x of [...all, late]) (x.session as any).lendRest() } }
+    settleAll()
+    const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON());
+      /* (Of a sheet that a window may not have all of, and says so and asks (`lacking`), only what it shows is compared: files leave out what is known of a deleted sheet, and when nobody has the whole of it any more some know more than others) */
+      const part = new Set([...all, late].flatMap((x) => x.session.state.lacking)); for (const f of ['regs', 'births', 'tombs', 'gaps']) for (const n in j[f] ?? {}) if (part.has(n.split('\u001f')[1])) delete j[f][n]
+      for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) { const r = (j.regs[n] ??= {})[k]; /* (an older edit that came late: both are known, and the newer counts) */ if (!r || m[k][0] > r[0] || (m[k][0] === r[0] && m[k][1] > r[1])) j.regs[n][k] = m[k] } /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort(), w.doc.sheets.flatMap((s: any) => (s.kind === 'table' && !part.has(s.id) ? s.columns.map((c: any) => [s.id, c.id, w.session.state.pos[`c\u001f${s.id}\u001f${c.id}`]]) : []))]) }
+    look('end, settled', [...all, late])
+    let apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
+    // (What was typed is looked at before that: nobody but this rig shows a dataset again whose deleter has saved and closed, and a file leaves out what was in it)
+    // (each window looks after what its own person typed, and a file says who that was. Whose file nobody has opened again has left for good: counted apart)
+    for (const w of [...all, late]) w.session.clashNow?.()
+    typed.returned = (actor, n, x) => [...all, late].some((w) => w.session.actor === actor || w.whose.some(([a, upTo, not]: any) => a === actor && upTo >= n && !not.has(x)))
+    const lost_ = [...new Set([...all, late].flatMap((w) => typed.lost(w)))]
+    // …and then all that was deleted is shown again: whoever has it, has all of it, and the others ask
+    if (apart < 0) {
+      const gone = [...new Set([...all, late].flatMap((w) => Object.keys(w.session.state.tombs).filter((n) => n[0] === 's' && w.session.state.hidden(n.split('\u001f')[1]))))].sort()
+      if (gone.length) {
+        const l = Math.max(...[...all, late].map((w) => w.session.state.lamport)) + 1, ops = gone.map((n, i) => ({ a: 'zz', s: i + 1, l: l + i, op: 'und', n }))
+        for (const w of [...all, late]) w.session.applyRemote(copy(ops))
+        settleAll()
+        const again = all[0].see(); apart = [...all, late].findIndex((w) => w.see() !== again || st(w) !== st(all[0]))
       }
     }
+    ages.renamed.clear() // (by what is so in the end)
+    look('end, all shown', [...all, late]); for (const w of [...all, late]) ages.wrong(w)
+    // A cell whose newest value nobody holds any more (docs/dash-release.md): everybody knows of the same value that it is missing,
+    // and nobody can give it. What stands in its place is not the same for all. Such cells are set aside, and everything else has to be the same.
+    if (apart >= 0) {
+      const l = [...all, late], docs = l.map((w) => JSON.parse(w.see())), aside = new Set<string>(); let fault = false
+      const lost = (n: string, k: string): boolean => { const g = l.map((w) => w.session.state.gaps[n]?.[k]); return g.every((r) => r && r[0] > 0 && r[0] === g[0][0] && r[1] === g[0][1]) && l.every((w) => !w.session.state.give([[n, k, g[0]]]).length) }
+      for (const n of Object.keys(l[0].session.state.gaps)) for (const k of Object.keys(l[0].session.state.gaps[n])) if (n[0] === 'r' && k.startsWith('v\u001f') && lost(n, k)) {
+        const [, sh, rid] = n.split('\u001f'), c = k.slice(2), was = docs.map((d) => { const t = d.sheets.find((x: any) => x.id === sh), i = t?.rids?.indexOf(Number(rid)) ?? -1; if (i < 0 || !t.data?.[c]) return undefined; const v = JSON.stringify(t.data[c][i]); t.data[c][i] = null; return v })
+        // (one value that is a number for one and its text for another is not this: somebody has not read it by the column's type)
+        const kinds = new Set(was).size; if (kinds > 1 && new Set(was.map((v) => (v === undefined || v === 'null' ? '' : String(JSON.parse(v))))).size === kinds) aside.add(`${sh} ${c}:${rid}`); else if (kinds > 1) fault = true
+      }
+      for (const at of ages.renamed) { const [sh, k] = at.split(' '), [c, rid] = k.split(':'), was = docs.map((d) => { const t = d.sheets.find((x: any) => x.id === sh), i = t?.rids?.indexOf(Number(rid)) ?? -1; if (i < 0 || !t.data?.[c]) return undefined; const v = JSON.stringify(t.data[c][i]); t.data[c][i] = null; return v }); if (new Set(was).size > 1) aside.add(`${at} (a name)`) }
+      if (!fault && aside.size && docs.every((d) => JSON.stringify(d) === JSON.stringify(docs[0])) && l.every((w) => st(w) === st(l[0]))) { apart = -1; unheld.push(`${seed}: ${[...aside].join()}`) }
+    }
+    let how: string | null = unsound ? 'something that is not valid was sent' : broke ? 'an age without its value' : null
+    if (unsound && (opts.tell || say)) console.log(`    seed ${seed} (STEPS=${steps}): ${unsound}`)
+    if (apart >= 0) {
+      const l = [...all, late], see = l[0].see(), o = l[apart].see(); let d = 0
+      while (d < see.length && see[d] === o[d]) d++
+      // (what differs, so that a life that is cut down stays the same fault)
+      const parts = (w: any): any => { const { sheets, ...rest } = JSON.parse(w.see()); return { rest, tabs: sheets.map((s: any) => s.id), ...Object.fromEntries(sheets.flatMap((s: any) => Object.entries(s).map(([k, v]) => [`${s.kind}${s.kind === 'table' && s.id !== 't' ? ` ${s.id}` : ''}.${k}`, v]))) } }, [p, r] = [parts(l[0]), parts(l[apart])]
+      how = how ? how : see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join() || 'something'
+      if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
+      if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
+    }
+    { const shownAgain = [...all, late].some((w) => typed.lost(w).some((x) => !lost_.includes(x))); if (shownAgain) typedLater++; if (lost_.length) { typedLost.push(`${seed} (${steps}): ${lost_.join('; ')}`); if (process.env.TYPED && lost_.some((x) => !/^\[(?:who typed it has left|it stood in something deleted|a version was put back|its writer was told)/.test(x))) how ??= 'typed lost' } } // (TYPED=1: a life that loses something typed counts as one that ends apart, for `--shrink`)
     for (const w of [...all, late]) w.close()
+  
+    return how
   }
+  // Lives that ended apart once (2026-12-28), each for a reason of its own: the rows above have those by themselves.
+  const ONCE: Array<[number, number]> = [[96020784594, 140], [98000613904, 140], [97794711602, 140], [96028703967, 70], /* (…with versions put back) */ [1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140], [1016077, 70], [1115502, 70], [1203225, 140], [1320058, 140], [1324644, 140], [2006213, 70], [2104852, 70], [2208313, 140], [9104097, 140], [9104215, 140],
+    [10000068, 70], [10001009, 70], [10001094, 70], [10002025, 70], [10010129, 70], [10012046, 140], [10022091, 140], [10042189, 140], [10044087, 140], [10063143, 140],
+    [20130003, 140], [20230548, 140], [20040071, 140], [20490242, 140], [20050378, 140], [20050576, 140], [20521155, 140], [20580048, 140], [20581138, 140], [20150290, 70], [20511214, 140], [20141212, 140],
+    [30331724, 70], [30152451, 70], [30361321, 70],
+    [40371086, 140], [40410695, 140], [40460918, 140], [40510986, 70], [40581201, 140], [40090198, 70], [40400006, 140],
+    [60011027, 140], [60011295, 140], [60030009, 140], [60030462, 140], [60031099, 140], [60031339, 140], [64020636, 70], [64040259, 70], [64031777, 140], [80060182, 70], [90070735, 140], [110171157, 140], [140091471, 70]]
+  if (process.argv.includes('--shrink')) {
+    const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
+    const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }
+    if (!how || !still(new Set())) { console.log(how ? 'lived again it ends otherwise' : 'it does not end apart'); process.exit(1) }
+    let skip = new Set<number>()
+    const units = [...Array(STEPS).keys(), ...[0, 1, 2, 3, 4, 5].map((i) => LAST + i)]
+    for (let n = 32; n; n >>= 1) for (let go = true; go;) {
+      go = false
+      const left = units.filter((u) => !skip.has(u))
+      for (let i = left.length - n; i > -n; i -= n) { const t = new Set([...skip, ...left.slice(Math.max(0, i), i + n)]); if (t.size > skip.size && still(t)) { skip = t; go = n === 1 } }
+    }
+    console.log(`\n${units.length - skip.size} of ${units.length} steps are needed:`)
+    life(ONLY, STEPS, { tape, replay: true, skip, say: true })
+    process.exit(0)
+  }
+  if (!ONLY) { const again = ONCE.filter(([seed, steps]) => life(seed, steps, { tell: true })); ok(!again.length, `${ONCE.length} lives that ended apart once end the same${again.length ? ` (NOT ${again.join(' ')})` : ''}`); rebuilt = merged = 0; typedLost.length = typedLater = 0 }
+  // (…and a fifth as many with versions put back among the acts)
+  const seeds = Array.from({ length: ONLY ? 1 : SEEDS }, (_, i) => FROM + i); if (FROM === 1 && !ONLY) seeds.push(...Array.from({ length: Math.ceil(SEEDS / 5) }, (_, i) => 300_000_001 + i))
+  for (const seed of seeds) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
-  ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not; ${merged} state merges)`)
+  console.log(`TYPED LOST in ${typedLost.length} of ${seeds.length}; and in ${typedLater} once this rig had shown every deleted dataset again`); for (const x of typedLost) console.log('   ', x.slice(0, 900))
+  // (Two limits are left, docs/dash-release.md: nobody has opened its writer's file again; or it stood in something that was deleted when its writer closed. Nothing else may be lost without a word, not once.)
+  { const of = (what: string): string[] => typedLost.filter((x) => (x.match(/\[[^\]]*\] \S+ \S+: /g) ?? []).some((y) => y.startsWith(what))), other = typedLost.filter((x) => (x.match(/\[[^\]]*\] \S+ \S+: /g) ?? []).some((y) => !/^\[(?:who typed it has left for good|it stood in something deleted when its writer closed|a version was put back, and its writer heard of that by a state alone|its writer was told that somebody else wrote there too)\]/.test(y)))
+    const shut = of('[it stood in something deleted'); ok(ONLY > 0 || !other.length, `what was typed last stands: ${other.length} of ${seeds.length} lives lose something in another way than the two that are known${other.length ? ` (${other.slice(0, 5).map((x) => x.slice(0, 200)).join(' | ')})` : ''}`); console.log(`        (${of('[its writer was told').length} of which its writer was told that somebody else wrote there too)`); console.log(`        (${of('[a version was put back').length} because a version was put back, and its writer heard of that by a state alone: known, docs/dash-collab.md)`); console.log(`        (${shut.length} because it stood in something deleted when its writer closed: the limit that is known)`) }
+  ok(bad === 0, `${seeds.length} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
+  console.log(`        ${unheld.length} of them with a cell whose newest value nobody has any more, or with the old and the new name of a record that was deleted for a while${unheld.length ? ` (${unheld.join('; ')})` : ''}: known, and counted apart (docs/dash-release.md)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)
 }
 void RoomSocket; void online

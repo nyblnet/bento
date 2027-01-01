@@ -41,6 +41,8 @@ async function open(c, url) {
 const now = (p) => p.evaluate(() => JSON.parse(new DOMParser().parseFromString(window.bento.serialize(), 'text/html').querySelector('#bento-doc').textContent))
 const html = (p) => p.evaluate(() => window.bento.doc.pages.flatMap((x) => x.blocks.map((b) => (b.rows ? b.rows.flat().join(',') : b.html ?? '').replace(/&nbsp;/g, ' '))))
 const bar = (p) => p.evaluate(() => document.querySelector('.sp-lostwords')?.textContent ?? '')
+/** the notice, as soon as it is there */
+const barSoon = async (p) => { for (const t = Date.now(); Date.now() - t < 45_000 && !(await bar(p));) await wait(100); return bar(p) }
 const press = (p, t) => p.locator('.sp-lostwords button', { hasText: t }).click()
 const cut = (t) => { away.add(t); for (const s of world.log.sockets) if (s.open && s.tag === t) s.cut() }
 const body = (p) => p.evaluate(() => JSON.stringify(window.bento.doc.pages))
@@ -49,7 +51,8 @@ async function together(a, b) {
   for (const p of [a, b]) await p.evaluate(() => dispatchEvent(new Event('online')))
   const t = Date.now()
   await wait(1200)
-  while (Date.now() - t < 25_000 && await body(a) !== await body(b)) await wait(100)
+  // (a connection that was lost for long waits up to 30 s before it tries again)
+  while (Date.now() - t < 45_000 && await body(a) !== await body(b)) await wait(100)
   await wait(1200)
 }
 const write = async (p, id, w) => { await p.locator(`[data-edit="${id}"]`).click(); await p.keyboard.press('End'); await p.keyboard.type(w); await wait(750) }
@@ -57,6 +60,7 @@ const joinUp = async (p, id) => { await p.locator(`[data-edit="${id}"]`).click()
 const del = async (p, ...ids) => { await p.evaluate((ids) => window.bento.removeBlocks(ids), ids); await wait(750) }
 
 /** two people in one shared space of their own */
+const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : ''
 async function pair(more = []) {
   const doc = { format: 'bento/spaces', version: 1, docId: `words-${process.pid}-${++n}`, title: 'Two', home: 'pg', theme: {}, pages: [
     { id: 'pg', title: 'Page', blocks: [...[0, 1, 2, 3, 4].map((i) => ({ id: `b${i}`, type: 'p', html: `line ${i}` })), { id: 'tb', type: 'table', rows: [['x', 'y'], ['1', '2']], html: 'x y' }, ...more] }, { id: 'q', title: 'Other', blocks: [{ id: 'q1', type: 'p', html: 'other' }] }] }
@@ -70,6 +74,7 @@ async function pair(more = []) {
   return { A, B, cb, url, close: async () => { await ca.close(); await cb.close() } }
 }
 async function row(name, fn, more) {
+  if (ONLY && !name.includes(ONLY)) return
   console.log(`\n${name}\n`)
   let w
   try { w = await pair(more); await fn(w); const e = [...w.A.errors, ...w.B.errors]; if (e.length) ok(false, e[0]) } catch (e) { ok(false, `${name}: ${String(e?.message ?? e).split('\n')[0]}`) } finally { away.clear(); await w?.close() }
@@ -181,13 +186,111 @@ try {
     await A.evaluate(() => window.bento.undo()); await wait(1500)
     ok(!(await bar(B)) && (await html(B)).filter((h) => /MINE/.test(h)).length === 1, 'the line is back: the question goes, and the words are there once')
   })
+  // a line deleted and put back by somebody who had not seen the words: they go in again (kernel/src/ownletters.ts)
+  await row('written apart, the line deleted and that taken back', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    await del(A, 'b2'); await A.evaluate(() => window.bento.undo()); await wait(700); await together(A, B); await wait(800)
+    const [a, b] = [await html(A), await html(B)]
+    ok(b[2] === 'line 2 MINE' && a.join('|') === b.join('|') && !(await bar(B)), `the words are in the line, for both, and nobody is asked (${b.slice(0, 4).join(' | ')})`)
+    ok(await A.evaluate(() => [...document.querySelectorAll('.sp-page-inner [data-edit]')].some((e) => e.textContent.trim() === 'line 2 MINE')), 'and on the screen')
+  })
+  await row('the same with a file saved, closed and opened again', async (w) => {
+    const { A, B, cb } = w
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    const saved = file(await now(B)); await B.close({ runBeforeUnload: false }); const again = await open(cb, saved); w.B = again
+    await del(A, 'b2'); await A.evaluate(() => window.bento.undo()); await wait(700); await together(A, again); await wait(3000)
+    ok((await html(A))[2] === 'line 2 MINE' && (await html(again))[2] === 'line 2 MINE' && !(await bar(again)), `the words are in it again, and nobody is asked (${(await html(A)).slice(0, 4).join(" | ")}) ${await bar(again)}`)
+    ok(await again.evaluate(() => [...document.querySelectorAll('.sp-page-inner [data-edit]')].some((e) => e.textContent.trim() === 'line 2 MINE')), 'and on the screen')
+  })
+  await row('put back otherwise than it was', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    await del(A, 'b2'); await A.evaluate(() => window.bento.undo()); await wait(300); await write(A, 'b2', ' THEIRS'); await together(A, B); await wait(1200)
+    const b = await html(B), said = await bar(B)
+    ok((/MINE/.test(b[2]) && /THEIRS/.test(b[2])) || /MINE/.test(said), `the words are there, or their writer is told (${b.slice(0, 4).join(' | ')}; ${said.slice(0, 90)})`)
+  })
+  await row('both here: the line goes while words are typed in it, and comes back', async ({ A, B }) => {
+    await write(B, 'b2', ''); await B.keyboard.type(' MINE'); await wait(100); await del(A, 'b2'); await wait(1200)
+    ok((await html(B)).includes('MINE'), `the words are kept as a line of their own (${(await html(B)).slice(0, 4).join(' | ')})`)
+    await B.keyboard.type(' MORE'); await wait(500)
+    await A.evaluate(() => window.bento.undo()); await wait(1500)
+    const b = await html(B)
+    ok(b.filter((h) => /MINE/.test(h)).length === 1 && b[2] === 'line 2 MINE MORE' && (await html(A)).join('|') === b.join('|'), `that taken back, they are in it again, with what came after, and only there (${b.slice(0, 4).join(' | ')})`)
+    await B.keyboard.type('!'); await wait(700)
+    ok((await html(B))[2] === 'line 2 MINE MORE!', `and the caret is where it was (${(await html(B)).slice(0, 4).join(' | ')})`)
+  })
+  await row('put back by hand, and then the line comes back', async ({ A, B }) => {
+    cut('b'); await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await del(A, 'b2'); await together(A, B)
+    await press(B, 'Put my words back'); await wait(1000)
+    await A.evaluate(() => window.bento.undo()); await wait(1500)
+    const b = await html(B)
+    ok(b.filter((h) => /MINE/.test(h)).length === 1 && (await html(A)).join('|') === b.join('|'), `the words are there once (${b.slice(0, 5).join(' | ')})`)
+  })
+  // two write in one place, neither having seen the other: one stands, the other is told (spaces/src/clashui.ts)
+  const clash = (p) => p.evaluate(() => document.querySelector('.sp-clash')?.textContent ?? '')
+  const answer = (p, t) => p.locator('.sp-clash button', { hasText: t }).click()
+  const cellOf = async (p, i, w) => { await p.locator('[data-cell="tb"]').nth(i).click(); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type(w); await wait(750); await write(p, 'b0', '') }
+  await row('two people in one cell, apart', async ({ A, B }) => {
+    cut('b'); await cellOf(B, 3, 'HERS');
+    await cellOf(A, 3, 'his'); await write(A, 'b1', ' more'); await write(A, 'b1', ' and more'); await together(A, B); await wait(900)
+    const say = [await clash(A), await clash(B)], who = say[0] ? A : B, other = say[0] ? B : A, [mine, theirs] = say[0] ? ['his', 'HERS'] : ['HERS', 'his'], text = say[0] || say[1]
+    ok(!!say[0] !== !!say[1] && text.includes(`theirs stands: “${theirs}”. You had written: “${mine}”.`), `one of them is told, with both (${text})`)
+    ok(/Show.*Put mine back.*OK/.test(text), 'and may look, put theirs back, or leave it')
+    await write(who, 'b3', ' going on'); await wait(600)
+    ok((await clash(who)).includes(mine), 'it stays until it is answered')
+    await answer(who, 'Put mine back'); await wait(1200)
+    ok((await html(A)).some((h) => h.endsWith(`,${mine}`)) && (await html(A)).join('|') === (await html(B)).join('|') && !(await clash(who)) && !(await clash(other)), `put back, it stands for both, and nobody is told again (${(await html(A)).find((h) => h.includes(',') )})`)
+    await who.keyboard.press('Escape'); await who.evaluate(() => window.bento.undo()); await wait(1000)
+    ok((await html(A)).some((h) => h.endsWith(`,${theirs}`)) && (await html(A)).join('|') === (await html(B)).join('|'), 'one ⌘Z takes that back')
+  })
+  await row('the file is opened in another browser', async (w) => {
+    const { A, B } = w
+    cut('b'); await cellOf(B, 3, 'HERS'); await write(B, 'b2', ' MINE'); await write(B, 'b0', '')
+    const saved = file(await now(B)); await B.close({ runBeforeUnload: false })
+    cut('d'); const c = await context('d'), D = await open(c, saved); w.B = D
+    for (const x of ['q', 'r', 'his']) await cellOf(A, 3, x)
+    await del(A, 'b2'); await together(A, D); await wait(900)
+    ok((await clash(D)).startsWith('This copy had: “HERS”; now it says: “his”.') && /Show.*Put mine back.*OK/.test(await clash(D)), `whoever sits there is told what the copy had, not what they had written (${await clash(D)})`)
+    ok(/1 line\(s\) that had been written in here/.test(await bar(D)) && /MINE/.test(await bar(D)), `and so of a line that was deleted (${(await bar(D)).slice(0, 120)})`)
+    await answer(D, 'Put mine back'); await wait(1200)
+    ok((await html(A)).some((h) => h.endsWith(',HERS')) && !(await clash(D)), 'put back, it stands for both')
+    await c.close()
+  })
+  await row('many places, one notice', async ({ A, B }) => {
+    for (const [p, w] of [[A, 'his'], [B, 'HERS']]) { if (p === A) { cut('a'); cut('b') } for (const i of [0, 1, 2, 3]) await cellOf(p, i, `${w}${i}`) }
+    await write(A, 'b1', ' m'); await together(A, B); await wait(900)
+    const say = [await clash(A), await clash(B)], who = say[0] ? A : B, text = say[0] || say[1], n = await who.locator('.sp-clash').count()
+    ok(n === 1 && /Places: 4/.test(text) && / …\./.test(text), `one notice names them (${text})`)
+    await who.evaluate(() => scrollTo(0, 0)); await answer(who, 'Show'); await wait(300)
+    ok(await who.evaluate(() => !!document.querySelector('[data-block-id="tb"].sp-hit')), 'Show goes to the table')
+    await answer(who, 'OK'); await wait(300)
+    ok(!(await clash(who)) && (await html(A)).join('|') === (await html(B)).join('|'), 'OK: it goes, and nothing else changes')
+  })
+  await row('a row deleted that somebody had just written in', async ({ A, B }) => {
+    cut('b'); await cellOf(B, 2, 'HERS')
+    for (const w of 'many') await write(A, 'b1', w); await A.evaluate(() => window.bento.updateBlock('tb', { rows: [['x', 'y']] })); await wait(750)
+    await together(A, B); await wait(900)
+    const said = await clash(B)
+    ok(/stands: \(deleted\)/.test(said) && /HERS/.test(said) && !(await clash(A)), `its writer is told (${said})`)
+    await answer(B, 'Put mine back'); await wait(1200)
+    ok((await html(A)).some((h) => /^x,y,HERS/.test(h)) && (await html(A)).join('|') === (await html(B)).join('|') && !(await clash(B)), `it comes as a row again (${(await html(A)).find((h) => h.startsWith('x,y'))})`)
+  })
+  await row('a break of a few seconds, and then a line goes whose words had been seen', async ({ A, B }) => {
+    await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await wait(30_000)
+    const seen = (await html(A)).some((h) => /MINE/.test(h))
+    cut('b'); await wait(3000); away.delete('b'); await write(A, 'b1', ' x')
+    for (let i = 0; i < 100 && !(await html(B)).some((h) => /line 1 x/.test(h)); i++) await wait(100)
+    await del(A, 'b2'); for (let i = 0; i < 100 && (await html(B)).some((h) => /MINE/.test(h)); i++) await wait(100)
+    await wait(2500)
+    ok(seen && !(await html(B)).some((h) => /MINE/.test(h)) && !(await bar(B)), `it goes, and nobody is told that it was perhaps not seen (${await bar(B)})`)
+  })
   await row('written, saved and closed while the one who deleted was away', async (w) => {
     const { A, B, cb } = w
     cut('a'); await del(A, 'b2'); await wait(9000)
     await write(B, 'b2', ' MINE'); await write(B, 'b0', ''); await wait(21_000)
     const saved = file(await now(B)); await B.close({ runBeforeUnload: false }); await wait(500)
     const again = await open(cb, saved); w.B = again; await wait(1500); await together(A, again)
-    ok(/MINE/.test(await bar(again)), `the next window of the writer is told (${(await bar(again)).slice(0, 90)})`)
+    const said = await barSoon(again)
+    ok(/MINE/.test(said), `the next window of the writer is told (${said.slice(0, 90)})`)
   })
   await row('three people: a whole copy comes from one, after an edit of another', async ({ A, B, url }) => {
     const cc = await context('c'), first = await open(cc, url); await wait(1500)

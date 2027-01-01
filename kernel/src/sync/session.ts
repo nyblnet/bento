@@ -49,6 +49,8 @@ import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type Id
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
 import { lsGet, lsJson } from '../storage.ts'
 import { copy } from '../documentvalue.ts'
+import { OwnWords, thisBrowser, type LostWords, type PlaceNow, type WordsHost } from '../ownwords.ts'
+import { OwnLetters, type Missing } from '../ownletters.ts'
 
 /**
  * The store the session drives, reduced to what it actually touches.
@@ -154,6 +156,8 @@ export interface SyncHost {
   /** Items name pictures by key (pictures.ts), and files are saved without those nothing
    *  names: a picture that is named again travels again, and one that is missing is asked for. */
   readonly namesPictures?: boolean
+  /** Where people write words in values that travel whole (ownwords.ts); this copy looks after its own person's. */
+  readonly words?: WordsHost
   /** Structural probe: does this refused batch carry embedded media? */
   carriesMedia(ops: Op[]): boolean
   /**
@@ -857,6 +861,8 @@ export class SyncSession {
     const at = Math.max(Date.now(), (this.choice(room)?.at ?? 0) + 1)
     this.keepReset(room, at)
     this.toTabs(this.resetFrame(room, at))
+    // nobody has a copy for the new room yet: there is nothing to look after, and a file for others is made from this one
+    this.lookAfter()
   }
   private keepReset(room: string, at: number) {
     const its = this.resets.get(this.docId) ?? new Map<string, number>()
@@ -1029,6 +1035,32 @@ export class SyncSession {
     this.explicitShare = true
   }
 
+  /** Look after what this person writes from here on, and what `note` says they wrote before. */
+  private lookAfter(note?: { marks?: unknown; letters?: unknown; by?: unknown }) {
+    const here = note && thisBrowser(this.store.doc.docId), other = !!note && (!here || note.by !== here)
+    this.own = this.host.words && new OwnWords(this.host.words, {
+      item: (n) => this.state.nodeAt(this.store.doc as never, n),
+      held: (n, k) => this.state.heldAt(n, k),
+      names: () => this.ownLetters?.all() ?? [],
+      said: (n, k) => { const r = this.state.regs[`${n} ${k}`], h = this.state.heldAt(n, k); 
+        // a node put back: its value stands under the node's stamp, with the parts it had (gridwords.ts takes them if they fit)
+        return !r || (r[0] === h[0] && r[1] === h[1]) ? r : [h[0], h[1], undefined, r[3]] },
+    })
+    this.ownLetters = this.host.words && new OwnLetters({
+      toks: (id) => this.state.txt[id]?.toks,
+      text: (id) => this.state.textAt(this.store.doc as never, id)?.html,
+      born: (id) => ({ line: String(this.state.births[id]), letters: String(this.state.txt[id]?.sd ?? '') }),
+      put: (id, html) => this.state.putText(this.store.doc as never, id, html),
+      rebase: (b, a, m) => this.host.words!.rebase(b, a, m),
+    }, this.actor, note?.letters, other)
+    this.own?.load(note?.marks, other)
+    // (after Reset access the page still knows of the lines written before)
+    if (note) this.fromElsewhere = !!this.ownLetters?.other
+    this.wroteHere = false
+  }
+  /** this person wrote something, since `lookAfter` */
+  private wroteHere = false
+
   private attach() {
     this.docId = this.store.doc.docId
     const doc = this.store.doc
@@ -1064,6 +1096,10 @@ export class SyncSession {
       this.state = new this.host.engine(this.actor)
     }
     this.state.adopt(doc)
+    // the file's private note of them: read, and out of the document that others may be sent
+    const note = doc.collab?.own as { marks?: unknown; letters?: unknown; by?: unknown } | undefined
+    if (doc.collab && 'own' in doc.collab) delete doc.collab.own
+    this.lookAfter(note ?? {})
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.roomVV = {}
@@ -1351,12 +1387,14 @@ export class SyncSession {
     const was = this.shadow, before = JSON.parse(was) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true, places: true, lost: this.lost })
+      ops = this.state.diff(before, this.store.doc, { text: true, places: true, prev: true, parked: this.parked.splice(0), lost: this.lost, names: (n, k, was, v) => this.own?.nameParts(n, k, was, v), back: (n, item) => this.own?.putBack(n, item) ?? [], going: (id) => this.ownLetters?.going(id, this.state.textAt(before as never, id)?.html ?? '') })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       this.projectToAudience()
       return
     }
+    if (ops.length) this.wroteHere = true
+    if (ops.length) try { this.own?.wrote(ops, DOC_NODE, (n) => this.state.nodeAt(before as never, n), this.undoing) } catch (err) { console.error('[bento-sync] looking after words failed', err) }
     // the edit itself goes out whatever happens here
     if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
     this.shadow = JSON.stringify(this.store.doc)
@@ -1547,7 +1585,10 @@ export class SyncSession {
     // Before the document moves, not after: see captureView on the host shape.
     const view = this.host.captureView?.()
     try {
+      this.own?.hear(ops, DOC_NODE)
+      this.ownLetters?.before(this.state.comings([...ops, ...this.state.waiting()]))
       const res = this.state.apply(this.store.doc, ops)
+      if (res.changed) this.putBack()
       if (res.changed) this.afterRemoteChange(res.structure, view)
     } finally {
       this.applying = false
@@ -1562,6 +1603,57 @@ export class SyncSession {
     if (this.state.gapKey && this.isNew(this.state.gapKey)) {
       this.send({ t: 'need', a: this.actor, ...this.have })
     }
+  }
+
+  private own: OwnWords | undefined
+  /** what is being sent is an undo or a redo: the app says so */
+  protected undoing = false
+  private ownLetters: OwnLetters | undefined
+  /** Will letters of this person's go into that line again in a moment? */
+  willMend(node: string): boolean { return !!this.ownLetters?.waits(node) }
+  /** Was some of what is looked after written in another browser? Whoever sits here may not be who wrote it. */
+  fromElsewhere = false
+  /** Lines that somebody put back without the letters this person had typed in them, and otherwise than they were. */
+  onLettersLost: ((lines: Missing[]) => void) | null = null
+  /** Where words of this person's were replaced: what stands there now (ownwords.ts). */
+  lostNow(l: LostWords): PlaceNow | undefined { return l.node in this.state.limbo ? undefined : this.own?.place(l) }
+  /** …and theirs go in again there. Called inside an edit of the app's. */
+  mendWords(l: readonly LostWords[]): LostWords[] { return this.own?.mend(l.filter((x) => !(x.node in this.state.limbo))) ?? [] }
+  /** Words of this person's that somebody replaced with others, not having seen them. */
+  onWordsLost: ((lost: LostWords[]) => void) | null = null
+
+  /**
+   * Whatever goes in again goes in here, and out as an edit at once. What the engine keeps of a deleted page is in no document: what
+   * is put in there is said against what it was. Did any of it go in?
+   */
+  private putIn(put: ReadonlyArray<() => unknown>): boolean {
+    const was = Object.entries(this.state.limbo).map(([id, el]): [string, string] => [id, JSON.stringify(el)])
+    let some = false
+    try { for (const p of put) if (p() !== false) some = true } finally { this.parked = was; this.flush() }
+    return some
+  }
+  private parked: Array<[node: string, was: string]> = []
+
+  /**
+   * What came lacks something this person wrote, and nobody meant it to (ownwords.ts): it goes in again, as an edit of this
+   * copy's own, before anybody is told that the document changed. So the page is drawn once, and undo knows of nothing.
+   */
+  private putBack(): void {
+    if (!this.own || this.store.readOnly) return
+    try {
+      const { put, lost } = this.own.look(), lines = this.ownLetters?.after()
+      put.push(...lines?.now ?? [])
+      if (lines?.lost.length) this.onLettersLost?.(lines.lost)
+      // another window of this person's may put the same letters back: one after the other, and none twice
+      const turn = [this.actor, ...this.peersMap.keys()].sort().indexOf(this.actor) + 1
+      for (const p of lines?.later ?? []) setTimeout(() => { this.flush(); if (!this.store.readOnly && this.putIn([p])) { this.store.setDirty(true); for (const ev of this.host.changeEvents) this.quietly(() => this.store.emit(ev)) } }, turn * 1500)
+      if (put.length) {
+        this.shadow = JSON.stringify(this.store.doc)
+        this.applying = false
+        try { this.putIn(put) } finally { this.applying = true }
+      }
+      if (lost.length) queueMicrotask(() => this.onWordsLost?.(lost))
+    } catch (err) { console.error('[bento-sync] putting words back failed', err) }
   }
 
   private afterRemoteChange(structure: boolean, view?: unknown) {
@@ -2148,7 +2240,8 @@ export class SyncSession {
   private projectToAudience(ops: Op[] = [], all = !ops.length) {
     const cfg = this.showCfg, was = this.showSent
     if (!cfg || !was) return
-    const old = ops.flatMap((op) => cfg.projectOp(op) ?? [])
+    // what a writer had before them is for writers: an audience has no value of its own to look for
+    const old = ops.map((op) => (op.op === 'set' && op.pr ? { ...op, pr: undefined, nm: undefined } : op)).flatMap((op) => cfg.projectOp(op) ?? [])
     this.keepShowOps(old)
     if (this.showAway) return
     // the differ leaves such a picture to the room's blob store, which the audience has
@@ -2394,8 +2487,10 @@ export class SyncSession {
     const view = this.host.captureView?.()
     try {
       const had = JSON.stringify(this.have)
+      this.ownLetters?.before([...this.state.comings(rstate), ...this.state.comings(this.state.waiting())])
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
       if (res.changed) {
+        this.putBack()
         this.afterRemoteChange(true, view)
         // We absorbed register-only state a snapshot carried — it isn't in our
         // log, so a peer that joins later can't learn it from our catch-up. Carry
@@ -2460,7 +2555,13 @@ export class SyncSession {
     if (doc.collab.role === 'audience') { delete doc.collab.sync; return }
     if (doc.collab.on === false && !doc.collab.sync && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
+    const waits = doc === this.store.doc && !this.store.readOnly ? this.ownLetters?.hurry() ?? [] : []
+    if (waits.length) this.putIn(waits)
     doc.collab.sync = copy(this.state.toJSON())
+    // for this person's own file only: copies for others take over what they know of `collab`, and this is not in it
+    const marks = this.own?.save() ?? [], letters = this.ownLetters?.save(this.wroteHere) ?? {}, some = Object.keys(letters).length > 0
+    const by = marks.length || some ? thisBrowser(doc.docId, true) : undefined
+    if (marks.length || some) doc.collab.own = { ...(by && { by }), ...(marks.length && { marks }), ...(some && { letters }) }; else delete doc.collab.own
   }
 
   // --- plumbing -------------------------------------------------------------

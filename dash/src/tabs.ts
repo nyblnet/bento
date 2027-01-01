@@ -1525,7 +1525,7 @@ export function mountTabs(host: TabsHost): Tabs {
     // computed against the document as it still is, which is what makes the
     // neighbour the RIGHT neighbour — minus every OTHER sheet this same batch
     // removes: a commit deleting the showing sheet and its neighbour together
-    // (the redo of Start from scratch, a multi-sheet delete) otherwise fled
+    // (the redo of Start empty, a multi-sheet delete) otherwise fled
     // onto the neighbour and threw the same error one patch later.
     const gone = new Set(patches.flatMap((p) =>
       p.op === 'setSheet' && p.id !== cur && (p.sheet === undefined || !isOpenable(p.sheet)) ? [p.id] : []))

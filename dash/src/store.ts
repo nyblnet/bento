@@ -40,8 +40,9 @@ import { moveRecords } from './sheetfilter.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
-import { coerce, encodeColumn, inferColumn } from './import.ts'
+import { alien, encodeColumn, inferColumn, readValue, timesCut, wordOf } from './import.ts'
 import { PROVENANCE_OPS } from './steps.ts'
+import { asWritten, choices, columnAsWritten, isList } from './sync/value.ts'
 import type { CellOverride, Comment, View, Column, ColumnData, ColumnType, DashDoc, Measure, Sheet, Step, TableSheet, CanvasCell, CanvasSheet } from './model.ts'
 
 type Listener = () => void
@@ -80,7 +81,7 @@ export type Patch =
    *  restores the values and leaves the orphaned strings behind — the document
    *  is semantically right and no longer byte-identical, and the dictionary
    *  grows forever under editing. */
-  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number
+  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number; dictWas?: ColumnData
       /** (here and on the two like it) The cells belong together, as when Remove duplicates moved them: live editing
        *  undoes all of them or none. Without it each cell is a thing of its own. Never sent (docs/dash-collab.md §6.4). */
       whole?: true }
@@ -119,8 +120,8 @@ export type Patch =
     }
   | { op: 'deleteRows'; sheet: string; rids: number[] }
   | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true; along?: true; fits?: true;
-      /** the declaration alone: its values are what they should be (`setColumnType` has written those that change) */
-      bare?: true;
+      /** its values are the same ones, as this person's language reads them (`setColumnType`) */
+      reads?: true;
       /** the pre-conversion bytes, set only on the INVERSE of a type change */
       data?: ColumnData }
   /** `at` is the position; omitted appends. `data` is omitted for a FORMULA
@@ -404,6 +405,7 @@ const ridIndex = (sheet: TableSheet, rid: number): number => {
  * reason and returns false so the caller can put its control back. A third call
  * site that forgets is the failure mode this function exists to remove.
  */
+const dataHasLists = (d: ColumnData | undefined): boolean => d?.enc === 'raw' && d.v.some((v) => Array.isArray(v))
 export function setColumnType(
   store: Store,
   sheetId: string,
@@ -425,15 +427,15 @@ export function setColumnType(
   try {
     // A type that dash guessed from the first values (`seen`, growth.ts) can be put right although a word stands among them:
     // the word stays what it is, as one typed into a column of numbers does. (In any other column it is refused: applyPatch.)
-    const col = kinded?.columns.find((c) => c.id === colId)
+    const col = kinded?.columns.find((c) => c.id === colId), old = kinded?.data[colId]
+    const cut = next === 'date' && col && old && !col.formula && next !== col.type ? timesCut(expandRids(kinded!).map((_, i) => readCell(old, i)), col.name) : ''
     if (read && kinded && typeof col?.seen === 'string' && !col.formula && next !== col.type && next !== 'text' && kinded.data[colId] && kinded.data[colId].enc !== 'pack') {
-      const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was), on = rids.map((_, i) => i).filter((i) => (v[i] ?? null) !== (was[i] ?? null))
-      // Only what reads otherwise is written: what a colleague types meanwhile in the other cells stays.
-      // (a column of repeated texts is kept as a list of them, which holds no numbers: that one is written whole)
-      if (kinded.data[colId].enc === 'raw') store.commit([...(on.length ? [{ op: 'setCells', sheet: sheetId, col: colId, rids: on.map((i) => rids[i]), v: on.map((i) => v[i] ?? null) } as Patch] : []), { op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, bare: true }])
-      else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
+      const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was)
+      // (what goes out is the type, and the cells that nobody else would read so: sync/crdt.ts `readOnly_`)
+      store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, reads: true, data: { enc: 'raw', v: v.map((x) => (next === 'enum' && (typeof x === 'number' || typeof x === 'boolean') ? wordOf(x) : alien(x, next)) ?? null) as Array<string | number | boolean | null> } })
       if (said.length) report(said.join(' '))
     } else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
+    if (cut) report(cut)
     return true
   } catch (e) {
     report(e instanceof Error ? e.message : String(e))
@@ -451,6 +453,45 @@ export function readCell(data: ColumnData | undefined, row: number): unknown {
   return null // `pack` is opaque until inflated
 }
 
+/**
+ * A STEP LEAVES NO NUMBER AS A TEXT among numbers (sync/value.ts `asWritten`): what it writes there is the number, and where it gives a column another
+ * type or kind, the texts that stand in it by the end of the step are made numbers by an edit of their own, in the same step. So an undo gives back the very
+ * texts, and everybody hears of the numbers. It is asked of the end: in the middle a column can still be one of numbers that is one of links by the end.
+ * (It was done unseen by each patch for half a day, and two windows differed after an undo and a redo.)
+ */
+export function withNumbers(doc: DashDoc, list: Patch[]): Patch[] {
+  const at = (sheet: string, col: string): string => `${sheet} ${col}`, turned = new Map<string, { sheet: string; col: string }>()
+  for (const p of list) if (p.op === 'setColumn' && (p.data !== undefined || 'type' in p.patch || 'kind' in p.patch)) turned.set(at(p.sheet, p.col), { sheet: p.sheet, col: p.col })
+  const colOf = (sheet: string, col: string): Column | undefined => (doc.sheets.find((s) => s.id === sheet && s.kind === 'table') as TableSheet | undefined)?.columns.find((c) => c.id === col)
+  // (…and a text that is written among choices is those choices, as for everybody who hears of it)
+  const one = (v: unknown, c: Column): unknown => (c.kind === 'multi' && v !== null && v !== undefined && !Array.isArray(v) ? choices(v) : asWritten(v, c))
+  const read = (l: unknown[], c: Column | undefined): unknown[] => (c && l.some((v) => one(v, c) !== v) ? l.map((v) => one(v, c)) : l)
+  let out = list.map((p): Patch => {
+    if (p.op === 'setCells') { if (turned.has(at(p.sheet, p.col))) return p; const v = read(p.v, colOf(p.sheet, p.col)); return v === p.v ? p : { ...p, v } }
+    if (p.op === 'insertRows' && p.values) {
+      const l = Object.entries(p.values).map(([c, v]) => [c, turned.has(at(p.sheet, c)) ? v : read(v, colOf(p.sheet, c))] as const)
+      return l.every(([c, v]) => v === p.values![c]) ? p : { ...p, values: Object.fromEntries(l) }
+    }
+    if (p.op === 'addColumn' && p.data && !turned.has(at(p.sheet, p.column.id))) { const data = columnAsWritten(p.data, p.column); return data === p.data ? p : { ...p, data } }
+    if (p.op === 'setSheet' && p.sheet?.kind === 'table') {
+      const t = p.sheet as TableSheet, l = (t.columns ?? []).flatMap((c) => { const d = c && t.data?.[c.id], now = d && columnAsWritten(d, c); return now !== d ? [[c.id, now] as const] : [] })
+      return l.length ? { ...p, sheet: { ...t, data: { ...t.data, ...Object.fromEntries(l) } } as TableSheet } : p
+    }
+    return p
+  })
+  for (const { sheet: id, col } of turned.values()) {
+    const s = doc.sheets.find((x) => x.id === id && x.kind === 'table') as TableSheet | undefined, d = s?.data[col]
+    if (!s || !d) continue
+    // (the column by itself, through the step)
+    const mine = out.filter((p) => ((p.op === 'setCells' || p.op === 'setColumn') && p.sheet === id && p.col === col) || ((p.op === 'insertRows' || p.op === 'deleteRows') && p.sheet === id))
+    const one = { sheets: [{ ...s, cells: undefined, columns: s.columns.filter((c) => c.id === col).map((c) => ({ ...c })), data: { [col]: structuredClone(d) } }] } as unknown as DashDoc, t = one.sheets[0] as TableSheet
+    try { for (const p of mine) applyPatch(one, structuredClone(p)) } catch { continue } // (the step is refused as a whole, where it is made)
+    const c = t.columns[0], now = c && t.data[col]; if (!c || !now || now.enc === 'pack') continue
+    const rids = expandRids(t), l = rids.flatMap((rid, i) => { const v = readCell(now, i), x = asWritten(v, c); return x === v ? [] : [[rid, x] as const] })
+    if (l.length) out = [...out, { op: 'setCells', sheet: id, col, rids: l.map(([rid]) => rid), v: l.map(([, x]) => x) } as Patch]
+  }
+  return out
+}
 function writeCell(data: ColumnData, row: number, v: unknown): void {
   if (data.enc === 'raw') {
     data.v[row] = v as never
@@ -466,6 +507,11 @@ function writeCell(data: ColumnData, row: number, v: unknown): void {
   }
   throw new Error('cannot write into a packed column; promote it to raw first')
 }
+
+/** A dictionary holds nothing but text: a list of records stood in it as `1,2`, and a number as `5`, like a text that says so. A
+ *  column that is given something else keeps its values one by one from then on. */
+const roomFor = (d: ColumnData, v: readonly unknown[] | undefined): ColumnData =>
+  (d.enc === 'dict' && v?.some((x) => x !== null && x !== undefined && typeof x !== 'string') ? { enc: 'raw', v: d.idx.map((_, i) => readCell(d, i)) as never } : d)
 
 const totalRows = (sheet: TableSheet): number =>
   sheet.rids.reduce((n, [, c]) => n + c, 0)
@@ -516,7 +562,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         if (!col || col.formula) throw new Error(`no column data ${p.col}`)
         data = sheet.data[p.col] = { enc: 'raw', v: new Array(totalRows(sheet)).fill(null) }
       }
-      const dictLen = data.enc === 'dict' ? data.dict.length : undefined
+      const dict = data, dictLen = data.enc === 'dict' ? data.dict.length : undefined
+      data = sheet.data[p.col] = roomFor(data, p.v)
       const was: unknown[] = []
       p.rids.forEach((rid, i) => {
         const row = ridIndex(sheet, rid)
@@ -527,8 +574,10 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       if (p.dictLen !== undefined && data.enc === 'dict' && data.dict.length > p.dictLen) {
         data.dict.length = p.dictLen
       }
+      // (an undo of that alone: byte for byte as it was. In a shared workbook sync takes this off, as it does `dictLen`)
+      if (p.dictWas) sheet.data[p.col] = p.dictWas
       return {
-        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen, ...(p.whole ? { whole: true } : {}) },
+        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen, ...(data !== dict ? { dictWas: dict } : {}), ...(p.whole ? { whole: true } : {}) },
         touched: { sheet: p.sheet, cols: [p.col], rids: p.rids },
       }
     }
@@ -659,6 +708,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
     case 'insertRows': {
       const sheet = table(doc, p.sheet)
       const flat = expandRids(sheet)
+      for (const [c, l] of Object.entries(p.values ?? {})) if (sheet.data[c]) sheet.data[c] = roomFor(sheet.data[c], l)
       // ascending, so each splice index stays valid as earlier ones land.
       //
       // CLAMPED, and it has to be. `splice` past the end APPENDS, but the
@@ -865,9 +915,10 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         }
       }
 
-      if (p.bare) {
+      // (of links and choices a type says nothing)
+      if (p.patch.type !== undefined && isList(col) && dataHasLists(sheet.data[p.col])) {
         Object.assign(col, p.patch)
-        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, bare: true }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
+        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
       }
       const nextType = p.patch.type as ColumnType | undefined
       // (a computed column has no values to convert, and is given none)
@@ -877,7 +928,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         const rawText: string[] = []
         for (let i = 0; i < n; i++) {
           const v = readCell(src, i)
-          rawText.push(v == null ? '' : String(v))
+          rawText.push(v == null ? '' : wordOf(v))
         }
         const inf = { ...inferColumn(rawText), type: nextType }
         const out: unknown[] = []
@@ -886,8 +937,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         for (let i = 0; i < n; i++) {
           const w = rawText[i]
           if (w.trim() === '') { out.push(null); continue }
-          // (`coerce` calls every word that is no yes a no: Kim, Bo and Al were FALSE, FALSE, FALSE)
-          const c = nextType === 'bool' && !/^(?:true|yes|y|t|1|false|no|n|f|0|✓|✗)$/i.test(w.trim()) ? null : coerce(w, inf)
+          const c = readValue(w, nextType, inf)
           if (c === null) { lost++; if (!firstLost) firstLost = w }
           out.push(c)
         }
@@ -1243,7 +1293,7 @@ export class Store {
   lineKeeper: { mark(run?: unknown): unknown; now(patches: Patch[], mark: unknown): Patch[] } | null = null
 
   private runBefore(list: Patch[], substitute = true): Patch[] {
-    let out = list
+    let out = withNumbers(this.doc, list)
     for (const fn of this.patchHooks) {
       const next = fn(out)
       if ((substitute || this.undoHooks.has(fn)) && Array.isArray(next)) out = next
@@ -1499,7 +1549,8 @@ export class Store {
     }
   }
 
-  private invert(e: Entry): Entry {
+  /** null: it could not be done, and stays to be tried again */
+  private invert(e: Entry): Entry | null {
     const inverse: Patch[] = []
     const touched: Touched = {}
     let bytes = 0
@@ -1510,7 +1561,13 @@ export class Store {
     this.later = null
     const back = this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse.slice()
     for (const p of back.slice()) if (p.op === 'setCanvasCells' && p.moved) back.push(...goesBack(this.doc, p.moved, back))
-    const list = this.runBefore(back.some((p) => 'fits' in p) ? back.filter((p) => !('fits' in p) || !this.stillNeeds?.(p, back)) : back, false)
+    let list: Patch[]
+    try { list = this.runBefore(back.some((p) => 'fits' in p) ? back.filter((p) => !('fits' in p) || !this.stillNeeds?.(p, back)) : back, false) } catch (err) {
+      // (a colleague typed a word in the column since, say, and the type that it had cannot hold it. It threw, nothing happened, and the
+      // step was gone. Nothing has been written yet: it is said, and the step stays, for when that is out of the way)
+      this.say(t('Nothing was changed. {why}', { why: String((err as Error)?.message ?? err) }))
+      return null
+    }
     for (const p of list) {
       const r = applyPatch(this.doc, p)
       inverse.unshift(r.inverse)
@@ -1556,6 +1613,7 @@ export class Store {
     const e = this.undoStack.pop()
     if (!e) return false
     const back = this.invert(e)
+    if (!back) { this.undoStack.push(e); return false }
     if (back.inverse.length) this.redoStack.push(back) // (none: it was refused, which live editing says)
     return true
   }
@@ -1568,6 +1626,7 @@ export class Store {
     const e = this.redoStack.pop()
     if (!e) return false
     const back = this.invert(e)
+    if (!back) { this.redoStack.push(e); return false }
     if (back.inverse.length) this.undoStack.push(back)
     return true
   }

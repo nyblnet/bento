@@ -230,6 +230,11 @@ const RIGS = [
   { name: 'notice-browser', file: 'scripts/test-spaces-notice-browser.mjs' },
   // several people at random for long, over the real relay code: whose letter is gone
   { name: 'live-random', file: 'scripts/test-spaces-live-random.ts' },
+  { name: 'typed-stands', file: 'scripts/test-spaces-typed-stands.ts' },
+  // what a person wrote in a value that travels whole: at random, and where the note of it goes
+  { name: 'ownwords', file: 'scripts/test-ownwords.ts' },
+  { name: 'ownwords-file', file: 'scripts/test-ownwords-file.ts' },
+  { name: 'typed-stands-browser', file: 'scripts/test-spaces-typed-stands-browser.mjs' },
   // words in a line somebody deleted unseen: shown to their writer, back with one click
   { name: 'lostwords', file: 'scripts/test-spaces-lostwords.ts' },
   { name: 'lost-words-browser', file: 'scripts/test-spaces-lost-words-browser.mjs' },

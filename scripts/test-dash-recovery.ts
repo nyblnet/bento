@@ -464,6 +464,11 @@ console.log('\nrestoring a whole workbook is reversible, from both surfaces')
   ok(tmpl.docId !== 'doc-template-original',
     'and mints a fresh docId — every copy sharing one key is what makes recovery restore a stranger\'s work')
 
+  const shared = { ...workbook({}), template: true as const, docId: 'doc-t', collab: { on: true, room: 'r', key: 'k' } } as any
+  shared.sheets = [...shared.sheets, { id: 'c1', name: 'C', kind: 'canvas', cells: {}, lines: { row: [] } }]; const kept = JSON.parse(JSON.stringify({ ...shared, template: undefined }))
+  forkTemplate(shared); forkTemplate(kept)
+  ok(!shared.collab && !shared.sheets.some((s: any) => s.lines), 'a template that carries a room: what is made from it is in no room, and has no lines of another workbook')
+  ok(kept.collab?.room === 'r' && kept.sheets.some((s: any) => s.lines), 'and a shared workbook that is no template keeps both')
   const plain = { ...workbook({}), docId: 'doc-plain' }
   forkTemplate(plain)
   ok(plain.docId === 'doc-plain', 'a workbook that is not a template keeps its identity')

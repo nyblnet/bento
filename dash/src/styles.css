@@ -493,11 +493,12 @@ html, body {
      pushes them off the end. */
   flex: 0 1 240px;
   min-width: 60px;
+  text-overflow: ellipsis; /* cut with its dots, as slides' and spaces' */
   background: transparent;
   color: inherit;
 }
 .dx-title:hover { border-color: var(--line); }
-.dx-title:focus { outline: none; border-color: var(--blue); background: var(--surface); }
+.dx-title:focus { text-overflow: clip; outline: none; border-color: var(--blue); background: var(--surface); }
 /* From the keyboard the ghost title gets the ring every other control has;
    a 1px border change is too quiet to find by Tab. */
 .dx-title:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
@@ -698,17 +699,16 @@ html, body {
 .dx-phone-tools { display: contents; }
 
 .dx-bar.dx-bar-compact .dx-btn > span { display: none; }
-/* …except the two words that ARE the state: Save, and Share/Live. A bare dot
-   and a bare floppy are guesses; these keep their word at every width. */
-.dx-bar.dx-bar-compact .dx-btn > .dx-save-lab,
-.dx-bar.dx-bar-compact .dx-btn > .dx-share-lab,
+/* …except Save and Share/Live, while there is room for the words (topbar.ts) */
+.dx-bar.dx-bar-words .dx-btn > .dx-save-lab,
+.dx-bar.dx-bar-words .dx-btn > .dx-share-lab,
 .dx-bar.dx-bar-compact .dx-btn > .dx-share-n,
 .dx-bar.dx-bar-compact .dx-btn > .dxs-caret-g { display: inline; }
 /* the badges on Save are spans too, and have their own rules below */
 .dx-bar.dx-bar-compact .dx-btn-save > .dx-dirty:not([hidden]),
 .dx-bar.dx-bar-compact .dx-btn-save > .dx-wb:not([hidden]) { display: block; }
-/* never inside an open menu: those rows are text */
-.dx-bar.dx-bar-compact .dx-menu .dx-btn > span { display: inline; }
+/* never inside an open menu, Save's own (.dxs-menu) included: those rows are text */
+.dx-bar.dx-bar-compact :is(.dx-menu, .dxs-menu) .dx-btn > span { display: inline; }
 .dx-bar.dx-bar-compact .dx-menu .dx-btn > span.dx-sr-only { display: block; }
 .dx-bar.dx-bar-compact {
   gap: 6px;
@@ -776,7 +776,6 @@ html, body {
   }
   /* HIG touch targets */
   .dx-bar .dx-btn, .dx-bar .dx-mark { min-width: 44px; min-height: 44px; justify-content: center; }
-  .dx-bar .dx-btn-save { min-width: 0; }
   .dx-bar .dx-menu .dx-btn { min-width: 0; min-height: 36px; justify-content: flex-start; }
   .dx-title { flex: 0 1 160px; min-width: 0; }
   .dx-phone-tools { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-inline-size: max-content; }
@@ -823,8 +822,8 @@ html, body {
   font-size: 11px; font-weight: 700; min-width: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--hover); color: var(--ink); text-align: center; line-height: 16px;
 }
-/* THE STATE IS A WORD AND A DOT TOGETHER: grey dormant, amber connecting,
-   green live (slides' .ed-btn-share). Never the dot alone. */
+/* The state is the dot: grey dormant, amber connecting, green live (slides'
+   .ed-btn-share), and the button's tooltip and name say it (shareui.ts). */
 .dx-share::after {
   content: ''; position: absolute; top: 3px; inset-inline-end: 3px;
   width: 7px; height: 7px; border-radius: 50%; background: #9aa4b2;
@@ -1990,3 +1989,20 @@ button.dx-pitem:hover { background: var(--hover); }
 .dg-fz .dg-cell.dg-merge.dg-held { z-index: 3; }
 .dg-canvas .dg-pt-frame.dg-held { z-index: 5; }
 .dg-canvas .dg-outline, .dg-canvas .dg-ants { z-index: 6; }
+
+/* "This is an example to play with." (startline.ts): the last row of the
+   window's own column, so it covers nothing and nothing moves when it goes */
+.dx-startline {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px;
+  padding: 4px 12px max(4px, env(safe-area-inset-bottom), var(--tray-safe-bottom, 0px));
+  border-top: 1px solid var(--line); background: var(--chrome); color: var(--ink); font-size: 13px;
+}
+.dx-startline > span { margin-inline-end: 4px; }
+.dx-startline > .dx-btn { border: 1px solid var(--line); background: var(--field); }
+/* a phone: one row, the words beside the buttons on two lines if they must */
+@media (max-width: 700px) {
+  .dx-startline { flex-wrap: nowrap; }
+  .dx-startline > span { flex: 0 1 auto; min-width: 0; text-wrap: balance; }
+  .dx-startline > .dx-btn { min-height: 44px; flex: none; }
+}
+@media print { .dx-startline { display: none; } }

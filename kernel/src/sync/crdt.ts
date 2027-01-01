@@ -274,6 +274,8 @@ export interface CollabCreds {
    *  is off WITHOUT it was shared once and stopped, or is from before 2026-12. */
   shared?: false
   sync?: SyncStateJSON
+  /** where this file's own person wrote, stamps and hashes only (ownwords.ts): in no copy for anybody else */
+  own?: unknown
   writerPub?: string
   writerPriv?: string
   role?: 'writer' | 'reader' | 'audience'
@@ -384,7 +386,7 @@ export const elKey = (sl: string, el: string): string => sl + SEP + el
 export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
 /** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
 /** `places`: see diffText. */
-interface DiffOpts { text?: boolean; places?: boolean; lost?: Map<string, Lost> }
+interface DiffOpts { text?: boolean; places?: boolean; prev?: boolean; names?: (node: string, k: string, before: unknown, after: unknown) => string[] | undefined; /** a node I put back: its values that are said once more, with what they stand on (ownwords.ts `putBack`) */ back?: (node: string, item: Record<string, unknown>) => Array<{ k: string; on?: Reg; nm?: string[] }>; /** what is kept of a deleted page, as it was before I wrote in it */ parked?: ReadonlyArray<readonly [node: string, was: string]>; lost?: Map<string, Lost>; /** a node I delete, just before its letters go */ going?: (id: string) => void }
 
 /** The most characters the relay takes in one frame (its MAX_FRAME). */
 export const RELAY_FRAME = 1_900_000
@@ -409,6 +411,15 @@ export const isOp = (op: unknown): op is Op => isObj(op) && isStr(op.a) && Numbe
  *  before: an older copy whose clock was changed sends them for its real edits. */
 const isClock = (l: unknown): boolean => l === null || (Number.isFinite(l) && (l as number) >= 0 && (l as number) <= 2 ** 53)
 const isStamp = (r: unknown): r is Reg => Array.isArray(r) && isClock(r[0]) && isStr(r[1])
+/** A register as this engine keeps it. What it says it replaced must be older than itself, or that is left out. */
+function soundReg(r: Reg): Reg {
+  const p = r?.[2]
+  if (p === undefined) return clone(r)
+  if (!isStamp(p) || !newer(r[0], r[1], p)) return [r[0], r[1]]
+  const nm = r[3]
+  return Array.isArray(nm) && nm.length < 8 && nm.every(isStr) ? [r[0], r[1], [p[0], p[1]], [...nm]] : [r[0], r[1], [p[0], p[1]]]
+}
+const regOf = (o: SetOp): Reg => (o.pr === undefined ? [o.l, o.a] : soundReg([o.l, o.a, o.pr as [number, string], o.nm]))
 /** Peers move our clock freely to 2^52 (142,000 years at 1,000 edits a second). Past it
  *  we follow a value within REACH, and anything further moves us only by STEP, so it
  *  cannot jump to 2^53 (+ 1 stops counting). A joiner can follow one jump, not many steps. */
@@ -489,7 +500,12 @@ export function spreadKey(i: number, n: number): string {
 // ops
 // ---------------------------------------------------------------------------
 
-export type Reg = [number, string] // [lamport, actor]
+/** [lamport, actor], and on a value's register, where its writer said so, the stamp of what it stands on (SetOp.pr)
+ *  and what its parts are called (SetOp.nm). Order looks at the first two only, and so does every engine before this one,
+ *  which keeps and hands on the rest. */
+export type Reg = [number, string, Stamp?, string[]?]
+/** Lamport number and actor. */
+export type Stamp = [number, string]
 
 const newer = (l: number, a: string, r: Reg | undefined): boolean =>
   !r || l > r[0] || (l === r[0] && a > r[1])
@@ -509,6 +525,13 @@ export interface SetOp extends OpBase {
   k: string
   /** undefined/absent = delete the key */
   v?: unknown
+  /** What the writer had here: the stamp of the newest value of somebody else's that this one stands on ([0, ''] for one never
+   *  written). A run of one person's own writes says the same all along, so the last of them is enough. Whoever finds their
+   *  own value replaced can tell a writer who had seen it from one who had not (ownwords.ts knewOf). It decides nothing here. */
+  pr?: Reg
+  /** What the parts of this value are called that have no name in it: a table's rows and columns (gridwords.ts). Only with `pr`,
+   *  and kept beside it. */
+  nm?: string[]
 }
 export interface InsOp extends OpBase {
   op: 'ins'
@@ -590,8 +613,8 @@ export interface SyncStateJSON {
   vv: Record<string, number>
   regs: Record<string, Reg>
   pos: Record<string, PosEntry>
-  births: Record<string, Reg>
-  tombs: Record<string, Reg>
+  births: Record<string, Stamp>
+  tombs: Record<string, Stamp>
   /**
    * Per-character token history for every text node — the structure that lets
    * two people type into one paragraph without either clobbering the other.
@@ -674,8 +697,8 @@ export class SyncEngine {
   private seq = 0
   regs: Record<string, Reg> = {}
   pos: Record<string, PosEntry> = {}
-  births: Record<string, Reg> = {}
-  tombs: Record<string, Reg> = {}
+  births: Record<string, Stamp> = {}
+  tombs: Record<string, Stamp> = {}
   txt: Record<string, TxtState> = {}
   /** dead-window set values, replayed if the node resurrects */
   stash: Record<string, Record<string, { v?: unknown; r: Reg }>> = {}
@@ -886,7 +909,7 @@ export class SyncEngine {
     s.regs = {}
     for (const [rk, r] of Object.entries(j.regs ?? {})) {
       if (rk.startsWith(`${DOC_NODE} `) && s.ignoreInboundDocKey(s.docField(rk.slice(DOC_NODE.length + 1)))) continue
-      s.regs[rk] = r
+      s.regs[rk] = soundReg(r)
     }
     s.pos = j.pos ?? {}
     s.births = j.births ?? {}
@@ -899,6 +922,37 @@ export class SyncEngine {
   }
 
   // --- local op minting ----------------------------------------------------
+
+  /** The stamp of the value a node has under `k` now: its own, or that of the insert it came with. */
+  heldAt(node: string, k: string): Reg {
+    const r = this.regs[`${node} ${k}`], b = node === DOC_NODE ? undefined : this.births[node]
+    const [l, a] = !r || (b && regNewer(b, r)) ? b ?? [0, ''] : r
+    return [l, a]
+  }
+
+  /** What a value written here now stands on (SetOp.pr). */
+  private standsOn(node: string, k: string): Reg {
+    const r = this.regs[`${node} ${k}`], h = this.heldAt(node, k)
+    return r?.[2] && r[1] === this.actor && !cmpReg(r, h) ? r[2] : h
+  }
+
+  /** A node is put back: what its values stand on, and what their parts are called, goes with it, each such value once more as an edit of its own. */
+  private sayAgain(id: string, sl: string, node: Record<string, unknown>, opts: DiffOpts, push: (o: SetOp) => unknown): void {
+    if (opts.prev) for (const { k, on, nm } of opts.back?.(id, node) ?? []) {
+      const o = this.put(id === sl ? { sl } : { sl, el: id }, k, node[k], node[k], { prev: true, names: () => nm })
+      if (on) { o.pr = [on[0], on[1]]; this.regs[`${id} ${k}`] = regOf(o) }
+      push(o)
+    }
+  }
+
+  /** Write one value here and return the op that says so. `prev`: say what it stands on. */
+  private put(at: { sl?: string; el?: string }, k: string, v: unknown, was?: unknown, { prev, names }: DiffOpts = {}): SetOp {
+    const node = at.el ?? at.sl ?? DOC_NODE, pr = prev ? this.standsOn(node, k) : undefined
+    const nm = pr && names?.(node, k, was, v)
+    const o: SetOp = { ...this.stamp(), op: 'set', ...at, k, v: clone(v), ...(pr && { pr }), ...(nm && { nm }) }
+    this.regs[`${node} ${k}`] = regOf(o)
+    return o
+  }
 
   private stamp(): OpBase {
     this.lamport++
@@ -1040,14 +1094,12 @@ export class SyncEngine {
           // under `blobs.<key>`, which IS small enough. Deletions still sync
           // (v === undefined), so removing an asset is never stranded.
           if (k === 'assets' && typeof aa[ak] === 'string' && (aa[ak] as string).length > BLOB_INLINE_MAX) continue
-          const o = push<SetOp>({ ...this.stamp(), op: 'set', k: `${k}.${ak}`, v: clone(aa[ak]) })
-          this.regs[`${DOC_NODE} ${k}.${ak}`] = [o.l, o.a]
+          push(this.put({}, `${k}.${ak}`, aa[ak], ba[ak], opts))
         }
         continue
       }
       if (JSON.stringify(b[k]) === JSON.stringify(a[k])) continue
-      const o = push<SetOp>({ ...this.stamp(), op: 'set', k, v: clone(a[k]) })
-      this.regs[`${DOC_NODE} ${k}`] = [o.l, o.a]
+      push(this.put({}, k, a[k], b[k], opts))
     }
 
     // ---- slides by id; elements by COMPOSITE key (slide + bare id) — the
@@ -1087,6 +1139,7 @@ export class SyncEngine {
     for (const [id, sl] of bSlides) {
       if (aSlides.has(id)) continue
       const cas = C(this.S, sl).map((e) => elKey(id, e.id)).filter((k) => !aEls.has(k))
+      for (const k of [id, ...cas]) opts.going?.(k)
       const o = push<DelOp>({ ...this.stamp(), op: 'del', kind: 'slide', id, cas })
       this.tombs[id] = [o.l, o.a]
       this.stashNode(sl as unknown as Record<string, unknown>, id)
@@ -1145,9 +1198,16 @@ export class SyncEngine {
             continue
           }
         }
-        const o = push<SetOp>({ ...this.stamp(), op: 'set', sl: id, k, v: clone(ap[k]) })
-        this.regs[`${id} ${k}`] = [o.l, o.a]
+        push(this.put({ sl: id }, k, ap[k], bp[k], opts))
         if (k === this.S.text) delete this.txt[id] // LWW reset wins over RGA state
+      }
+    }
+    // what came back with its slide
+    for (const [id, sl] of aSlides) if (!bSlides.has(id) && this.tombs[id]) {
+      this.sayAgain(id, id, { ...(sl as unknown as Record<string, unknown>), [this.S.children ?? '']: undefined }, opts, push)
+      for (const el of C(this.S, sl)) {
+        const k = elKey(id, el.id)
+        if (this.tombs[k] && !apart.has(k)) this.sayAgain(k, id, el as unknown as Record<string, unknown>, opts, push)
       }
     }
     // slide order: minimal ord ops (keep the longest already-ordered run).
@@ -1159,11 +1219,29 @@ export class SyncEngine {
     for (const [id, rec] of bEls) {
       if (aEls.has(id)) continue
       if (this.tombs[id] && this.dead(id)) continue // died with its slide above
+      opts.going?.(id)
       const o = push<DelOp>({ ...this.stamp(), op: 'del', kind: 'element', id })
       this.tombs[id] = [o.l, o.a]
       this.stashNode(rec.el as unknown as Record<string, unknown>, id)
       delete this.limbo[id]
       delete this.txt[id]
+    }
+    /** what is another in one element */
+    const inside = (id: string, sl: string, bp: Record<string, unknown>, ap: Record<string, unknown>): void => {
+      if (JSON.stringify(bp) === JSON.stringify(ap)) return
+      for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
+        if (k === 'id') continue
+        if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
+        if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
+          const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string, opts.places)
+          if (t) {
+            t.forEach(push)
+            continue
+          }
+        }
+        push(this.put({ sl, el: id }, k, ap[k], bp[k], opts))
+        if (k === this.S.text) delete this.txt[id] // LWW reset wins over RGA state
+      }
     }
     for (const [id, { sl, el }] of aEls) {
       const prev = bEls.get(id)
@@ -1179,29 +1257,14 @@ export class SyncEngine {
         this.pos[id] = { p: sl, o: ord, r: [o.l, o.a] }
         delete this.txt[id] // rebirth voids stale text generations
         delete this.stash[id]
+        if (this.tombs[id]) this.sayAgain(id, sl, el as unknown as Record<string, unknown>, opts, push)
         continue
       }
-      if (prev.el !== el || JSON.stringify(prev.el) !== JSON.stringify(el)) {
-        const bp = prev.el as unknown as Record<string, unknown>
-        const ap = el as unknown as Record<string, unknown>
-        for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
-          if (k === 'id') continue
-          if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
-          if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
-            const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string, opts.places)
-            if (t) {
-              t.forEach(push)
-              continue
-            }
-          }
-          const o = push<SetOp>({ ...this.stamp(), op: 'set', sl, el: id, k, v: clone(ap[k]) })
-          this.regs[`${id} ${k}`] = [o.l, o.a]
-          if (k === this.S.text) delete this.txt[id] // LWW reset wins over RGA state
-        }
-      }
+      if (prev.el !== el) inside(id, sl, prev.el as unknown as Record<string, unknown>, el as unknown as Record<string, unknown>)
       // no cross-slide move branch: the composite key IS (slide, id), so a
       // moved element always lands in the delete/insert passes above
     }
+    for (const [id, was] of opts.parked ?? []) if (this.limbo[id]) inside(id, keySlide(id), JSON.parse(was), this.limbo[id] as unknown as Record<string, unknown>)
     // element order within each surviving slide (all ids — see slide pass)
     for (const [id, sl] of aSlides) {
       if (!bSlides.has(id)) continue
@@ -1635,6 +1698,26 @@ export class SyncEngine {
   }
 
   /** either level: composite keys carry SEP, parent ids never do */
+  /** A node by its key, or the document itself. */
+  nodeAt(doc: BentoDoc, id: string): Record<string, unknown> | undefined {
+    return id === DOC_NODE ? doc as unknown as Record<string, unknown> : this.findNode(doc, id)
+  }
+  /** A node's text, and its letters if it has any. */
+  textAt(doc: BentoDoc, id: string): { html: string; toks?: ReadonlyArray<TxtTok> } | undefined {
+    const html = this.nodeAt(doc, id)?.[this.S.text]
+    return typeof html === 'string' ? { html, toks: this.txt[id]?.toks } : undefined
+  }
+  putText(doc: BentoDoc, id: string, html: string): void { const n = this.nodeAt(doc, id); if (n) n[this.S.text] = html }
+  /** The nodes that go or come anew with these edits, or with a whole copy in that state. */
+  comings(from: readonly Op[] | SyncStateJSON): string[] {
+    if (Array.isArray(from)) return (from as readonly Op[]).flatMap((o) => (o.op === 'del' ? [o.id, ...(o.cas ?? [])]
+      : o.op === 'txt' ? (!this.txt[o.el] || cmpReg(this.txt[o.el].sd, o.sd) ? [o.el] : [])
+      : o.op === 'set' ? (o.k === this.S.text ? [o.el ?? o.sl ?? DOC_NODE] : [])
+      : o.op !== 'ins' ? [] : [o.id, ...(o.kind === 'slide' ? C(this.S, o.node as Slide).map((e) => elKey(o.id, e.id)) : [])]))
+    const { births = {}, tombs = {}, txt = {} } = from as SyncStateJSON
+    const newer = (x: Record<string, Stamp>, y: Record<string, Stamp>) => Object.keys(x ?? {}).filter((id) => isStamp(x[id]) && (!y[id] || regNewer(x[id], y[id])))
+    return [...new Set([...newer(births, this.births), ...newer(tombs, this.tombs), ...Object.keys(txt).filter((id) => isStamp(txt[id]?.sd) && (!this.txt[id] || cmpReg(txt[id].sd, this.txt[id].sd)))])]
+  }
   private findNode(doc: BentoDoc, id: string): Record<string, unknown> | undefined {
     return (id.includes(SEP) ? this.findEl(doc, id) : this.findSlide(doc, id)) as
       | Record<string, unknown>
@@ -1655,7 +1738,7 @@ export class SyncEngine {
     const birth = nodeId !== DOC_NODE ? this.births[nodeId] : undefined
     if (birth && !newer(op.l, op.a, birth)) {
       dbg(nodeId, `set ${op.k}@${op.l},${op.a} GATED by birth ${JSON.stringify(birth)}`)
-      this.regs[rk] = [op.l, op.a]
+      this.regs[rk] = regOf(op)
       return
     }
     if (nodeId !== DOC_NODE && this.dead(nodeId)) {
@@ -1663,13 +1746,13 @@ export class SyncEngine {
       // the stash — a resurrecting ins replays stashed values whose regs
       // outrank it, so every replica lands on the same post-resurrect state
       dbg(nodeId, `set ${op.k}@${op.l},${op.a} DEAD-STASH`)
-      this.regs[rk] = [op.l, op.a]
+      this.regs[rk] = regOf(op)
       ;(this.stash[nodeId] ??= {})[op.k] =
         op.v === undefined ? { r: [op.l, op.a] } : { v: clone(op.v), r: [op.l, op.a] }
       return
     }
     if (nodeId === DOC_NODE) {
-      this.regs[rk] = [op.l, op.a]
+      this.regs[rk] = regOf(op)
       const dot = this.mapKey(op.k)
       if (dot) {
         const [field, ak] = dot
@@ -1701,13 +1784,13 @@ export class SyncEngine {
       const gen = this.txt[nodeId]
       if (gen && !setBeatsSeed([op.l, op.a], gen.sd)) {
         // a live text generation outranks this set — value loses, reg advances
-        this.regs[rk] = [op.l, op.a]
+        this.regs[rk] = regOf(op)
         return
       }
       dbg(nodeId, `set-text@${op.l},${op.a} RESET kills gen`)
       delete this.txt[nodeId] // the set out-stamps the generation: reset
     }
-    this.regs[rk] = [op.l, op.a]
+    this.regs[rk] = regOf(op)
     if (op.v === undefined) delete target[op.k]
     else target[op.k] = clone(op.v)
     res.changed = true
@@ -1715,7 +1798,7 @@ export class SyncEngine {
   }
 
   private applyIns(doc: BentoDoc, op: InsOp, res: ApplyResult) {
-    const stamp: Reg = [op.l, op.a]
+    const stamp: Stamp = [op.l, op.a]
     if (op.kind === 'slide') {
       // a slide ins = one slide-level assignment + an independent element
       // ins per member. Member processing must NOT be skipped when the
@@ -1733,7 +1816,7 @@ export class SyncEngine {
     }
   }
 
-  private insertSlideLevel(doc: BentoDoc, id: string, ord: string, src: Slide, stamp: Reg, res: ApplyResult) {
+  private insertSlideLevel(doc: BentoDoc, id: string, ord: string, src: Slide, stamp: Stamp, res: ApplyResult) {
     const birth = this.births[id]
     if (birth && !newer(stamp[0], stamp[1], birth)) return // an older create
     this.births[id] = stamp
@@ -1769,7 +1852,7 @@ export class SyncEngine {
     return true
   }
 
-  private insertElement(doc: BentoDoc, id: string, parent: string, ord: string, node: SlideElement, stamp: Reg, res: ApplyResult) {
+  private insertElement(doc: BentoDoc, id: string, parent: string, ord: string, node: SlideElement, stamp: Stamp, res: ApplyResult) {
     const birth = this.births[id]
     dbg(id, `insertElement stamp=${JSON.stringify(stamp)} birth=${JSON.stringify(birth)} accepted=${!birth || newer(stamp[0], stamp[1], birth)}`)
     if (birth && !newer(stamp[0], stamp[1], birth)) return // an older create
@@ -2297,9 +2380,12 @@ export class SyncEngine {
         // a picture only the other still has: this file was saved while nothing named it
         const mk = nodeId === DOC_NODE ? this.mapKey(key) : undefined
         if (mk && (mk[0] === 'assets' || mk[0] === 'blobs')) lacked.push(mk)
+        // the same value, and only they know what it replaced: a copy on an older version left that out on its way here
+        const own = this.regs[rk], same = soundReg(rr)
+        if (own && !own[2] && same[2] && !cmpReg(own, same)) this.regs[rk] = same
         continue
       }
-      this.regs[rk] = clone(rr) // registers advance even for dead nodes
+      this.regs[rk] = soundReg(rr) // registers advance even for dead nodes
       if (nodeId !== DOC_NODE) {
         const b = this.births[nodeId]
         if (b && !regNewer(rr, b)) continue // superseded by a whole-node assignment
@@ -2308,12 +2394,14 @@ export class SyncEngine {
         // park the winning value for a potential resurrection
         const src = rNode(nodeId)
         const rstash = rstate.stash?.[nodeId]?.[key]
-        if (src && src[key] !== undefined)
-          (this.stash[nodeId] ??= {})[key] = { v: clone(src[key]), r: clone(rr) }
+        // (a value taken out there is parked as taken out: back again, the node must not have it)
+        if (src) (this.stash[nodeId] ??= {})[key] = src[key] === undefined ? { r: clone(rr) } : { v: clone(src[key]), r: clone(rr) }
         else if (isStamp(rstash?.r)) (this.stash[nodeId] ??= {})[key] = clone(rstash)
         continue
       }
-      const src = rNode(nodeId)
+      // deleted there and back here: what was written since it was put back is parked there
+      const parked = rstate.stash?.[nodeId]?.[key]
+      const src = rNode(nodeId) ?? (isStamp(parked?.r) && !cmpReg(parked.r, rr) ? { [key]: parked.v } as unknown as ReturnType<typeof rNode> : undefined)
       const dst = lNode(nodeId)
       if (!src || !dst) continue
       if (key === this.S.text) {
@@ -2391,11 +2479,8 @@ export class SyncEngine {
     // taken back): then they have another size. If they are the ones, they go: what a
     // reference points to may be gone from the relay.
     const [field, v] = small && (!ref || dataSize(bytes) === ref.size) ? ['assets', bytes] : ['blobs', ref]
-    if (v !== undefined) {
-      const o: SetOp = { ...this.stamp(), op: 'set', k: `${field}.${key}`, v: clone(v) }
-      this.regs[`${DOC_NODE} ${o.k}`] = [o.l, o.a]
-      out.push(o)
-    }
+    // (without what it stands on: the same picture once more, no words anybody could miss)
+    if (v !== undefined) out.push(this.put({}, `${field}.${key}`, v))
     return out
   }
 

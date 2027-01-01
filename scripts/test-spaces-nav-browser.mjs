@@ -434,7 +434,7 @@ try {
     await page.click(`${treeRow('pb')} .sp-rowstar`)
     ok(/"pb"/.test((await stored()) ?? ''), 'control: before the password, the star is stored')
     await page.locator('.sp-savemenu').click()
-    await page.getByText('Encrypt with password…', { exact: true }).click()
+    await page.getByText('Set a password…', { exact: true }).click()
     const pw = page.locator('input[type=password]')
     await pw.nth(0).fill('correct horse')
     await pw.nth(1).fill('correct horse')

@@ -218,7 +218,7 @@ export function stampSync(
 }
 
 /**
- * "Duplicate as a new space…": the same pages under a NEW identity.
+ * "Save as new space…": the same pages under a NEW identity.
  *
  * A fresh `docId` and no `collab` at all — not even the stamped `sync`. The
  * duplicate must never meet the space it came from: the docId keys the

@@ -331,7 +331,15 @@ async function openByHandle(page, key, html = files[key]) {
   await page.evaluate(() => document.getElementById('file').click())
   return { u: await settled(page), name }
 }
-const opfsText = (page, name) => page.evaluate(async (n) => (await (await (await navigator.storage.getDirectory()).getFileHandle(n)).getFile()).text(), name)
+/** The file's text. While a save replaces it, it is not there for a moment (NotFoundError): then, and only then, read again, for a second. */
+const opfsText = (page, name) => page.evaluate(async (n) => {
+  for (const end = performance.now() + 1000; ;) {
+    try { return await (await (await (await navigator.storage.getDirectory()).getFileHandle(n)).getFile()).text() } catch (e) {
+      if (e?.name !== 'NotFoundError' || performance.now() > end) throw e
+      await new Promise((r) => setTimeout(r, 25))
+    }
+  }
+}, name)
 /** A scripted edit through window.bento, carrying a fresh marker. */
 async function edit(fr) {
   const mark = 'EDIT-' + rnd()
@@ -985,7 +993,7 @@ if (CHROMIUM) {
     if (fr) {
       set = await (async () => {
         await fr.click('.ed-split-caret', { timeout: 10000 })
-        await fr.getByText('Save with password', { exact: false }).first().click({ timeout: 10000 })
+        await fr.getByText(/Set a password|Save with password/).first().click({ timeout: 10000 })
         await fr.fill('.ed-pwdialog .pw1', PASSWORD, { timeout: 10000 })
         await fr.fill('.ed-pwdialog .pw2', PASSWORD)
         await fr.click('.ed-pwdialog .ok')

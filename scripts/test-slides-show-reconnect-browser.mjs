@@ -72,7 +72,7 @@ async function show(present) {
     window.bento.loadDoc(JSON.stringify({ ...window.bento.doc, collab: undefined, present, slides: ['alpha', 'beta', ...(present ? ['gamma'] : [])].map((t, i) => ({ id: 's' + (i + 1), background: '#fff', transition: 'none', notes: 'SECRET', elements: [text(t)] })) }))
   }, present)
   const got = p.waitForEvent('download', { timeout: 15000 })
-  await click(p, 'Not sharing yet'); await p.waitForTimeout(300); await click(p, 'Audience copy…')
+  await click(p, 'Share'); await p.waitForTimeout(300); await click(p, 'Audience copy…')
   const file = join(dir, `${Math.random().toString(36).slice(2)}.bento.html`)
   await (await got).saveAs(file)
   const put = (i, t) => p.evaluate(([i, t]) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.slides[i].elements[0].html = t; window.bento.loadDoc(JSON.stringify(d)) }, [i, t])

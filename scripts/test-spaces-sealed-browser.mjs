@@ -276,7 +276,7 @@ try {
     const tBefore = await page.title()
     ok(tBefore.startsWith(MARK), `control: before the password is set, the tab title DOES show the document title (${tBefore})`)
     await page.locator('.sp-savemenu').click()
-    await page.getByText('Encrypt with password…', { exact: true }).click()
+    await page.getByText('Set a password…', { exact: true }).click()
     const pw = page.locator('input[type=password]')
     await pw.nth(0).fill(PASS)
     await pw.nth(1).fill(PASS)

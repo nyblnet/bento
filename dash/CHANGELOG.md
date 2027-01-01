@@ -45,7 +45,8 @@ The first release of bento/dash: spreadsheets, tables and dashboards, in one fil
   formula that cannot be read is not entered, and you are told why. A file that is
   damaged in places opens all the same where it can.
 - **Comments, notes and version history.** Threads on cells, short notes, and earlier
-  versions kept in your browser.
+  versions kept in your browser. In a shared workbook an earlier version is put back for
+  everybody, and one click undoes it for everybody.
 - **It prints.** With page setup, titles on every page and a print area.
 - **A password, if you want one.** The file is then encrypted, and no readable
   copy stays in the browser.
@@ -71,6 +72,16 @@ Good to know before you rely on it:
 - **Formulas are written in English in every language**: `SUM`, not `SUMME`, with commas
   between the parts and a point in numbers. In a cell by itself 12,5 is read as you
   write it.
+- **Codes stay as they are.** A CSV column with a value like `02134`, `+41446333830` or a
+  card number of 17 digits in it comes in as text, and the list after the import says so.
+  Digits that a number cannot hold also stay as they are when you type or paste them.
+  Whatever is no number in a column of numbers comes in as the text it is, marked at its
+  cell, and never as a blank.
+- **A number written as text, in a column of numbers, is that number.** `2` counts in the
+  sum there however it came in; `007` and whatever stands in a column of text stay text.
+- **Percents among other numbers, in a CSV file.** Where at most half of a column's
+  numbers have a % sign, the column comes in as numbers and 12% as 0.12, beside a 14
+  that stays 14. That is its value, but the list after the import does not say so.
 - **Dates show as 2026-03-14.** On a spreadsheet you can give them another format, in a
   dataset not yet.
 - **To work with somebody, send a copy from the Share button.** Keep your own file for
@@ -78,10 +89,21 @@ Good to know before you rely on it:
   share, so that it goes on belonging to the shared workbook.
 - **A copy made before you first share a workbook is a workbook of its own.** It does
   not join later; send its reader an invite.
-- **Two people in the same cell at once.** One version wins, and if a text you typed
-  was lost to somebody else's change, dash tells you in nearly every case. The
-  look of a cell and its note count as one thing: change both at the same moment
-  and one is lost.
+- **Two people in the same cell at once.** One version stands, the same for both, and it
+  is not always the later one. dash tells the other person what they had written, and
+  puts it back with one click. The notice is there while the window is open: answer it
+  before you close dash. The look of a cell and its note count as one thing: change
+  both at the same moment and one is lost.
+- **Typing in a row that somebody else is just deleting.** The delete stands, and dash
+  tells you what you had typed. If they take the delete back, your text comes back with
+  the row, unless you had closed your window by then.
+- **The file of a workbook that is or was shared can still hold some of what was
+  deleted**, such as the name of a measure or a named range. "Save as new workbook…"
+  makes one without it.
+  Two more that people do not see but that a shared workbook sends: what was in a
+  column before it became a lookup or a rollup, and what somebody typed and removed
+  while sharing was stopped, if they share again without closing the workbook. What was
+  deleted before a workbook was first shared is not sent.
 - **Everybody you invite to edit can edit everything.** Protecting a range guards
   against slips, not against people. For somebody who should only read there is a
   reading copy, or a view-only copy that follows live.

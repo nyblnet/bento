@@ -85,6 +85,29 @@ jobs:
       - name: Saving is not sharing, through every Save and Share button
         run: node scripts/test-share-opt-in-browser.mjs
 
+  start-share-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone documents
+        run: |
+          for app in slides spaces dash; do
+            npm ci --prefix $app
+            npm run build:single --prefix $app
+          done
+      - name: How a new user begins, and one top bar in slides, spaces and dash
+        run: node scripts/test-start-share-browser.mjs
+
   sharing-tabs-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -145,6 +168,12 @@ jobs:
         run: node scripts/test-format-orders-browser.mjs --few
       - name: Two small edits of one line, in every order (all)
         run: node scripts/test-format-orders-browser.mjs
+      - name: What somebody typed in a deck stands, or they are told (slides, Chromium)
+        # Two people apart, by hand in the built shell: one types a word, the other does
+        # something to the same place. The cases silent today are named in the rig.
+        run: node scripts/test-slides-typed-stands-browser.mjs
+      - name: What somebody typed in a text stands, or they are told (type, Chromium)
+        run: node scripts/test-type-typed-stands-browser.mjs
       - name: Offline mode switched on in one tab reaches every live tab of every app
         run: node --no-warnings scripts/test-offline-tabs-browser.mjs
       - name: A picture that is not in this copy says so, and appears when it comes

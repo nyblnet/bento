@@ -12,7 +12,8 @@ import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet, Sheet } from '../model.ts'
 import { readLines } from './lines.ts'
 import { rowCount } from './check.ts'
-import { LOCAL_ONLY_DOC_KEYS, MAX_L, READS_V, SYNC_V, hasUnsafeKeys, isBook, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { unfoldRows, type RowRun } from './runs.ts'
+import { LOCAL_ONLY_DOC_KEYS, MAX_L, READS_V, SYNC_V, hasUnsafeKeys, isBook, isNaming, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
  *  on opening (the row watermark, an empty overlay). */
@@ -82,6 +83,8 @@ export function sameContent(x: DashDoc, y: DashDoc): boolean {
 export interface SavedSync extends SyncStateJSON {
   /** `contentHash` of the document it was saved with */
   h?: string
+  /** which edit stands in which cells of a dataset, in runs of rows (runs.ts). `readState` writes them out */
+  rows?: RowRun[]
   /** edits the relay is not known to hold, for the next time this copy is live */
   log?: Op[]
 }
@@ -93,17 +96,43 @@ const reg = (v: unknown): boolean => Array.isArray(v) && v.length >= 2 && Number
 /** rows as runs; bounded, because they are written out one by one */
 const rle = (b: unknown): boolean => rowCount(b) >= 0
 const each = (v: unknown, ok: (x: unknown) => boolean): boolean => v === undefined || (obj(v) && Object.values(v).every(ok))
-const ops = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(validOp))
+
+/** How many edits and values of states were not valid and left out, since this window opened (`window.bento` shows it to who looks) */
+export const leftOut = { count: 0 }
+type Bag = Record<string, unknown>
+/** `m` without what is not valid in it, entry by entry */
+function good(m: unknown, ok: (x: unknown) => boolean): unknown {
+  if (!obj(m) || Object.entries(m).every(([k, x]) => k !== '__proto__' && ok(x))) return m
+  return Object.fromEntries(Object.entries(m).filter(([k, x]) => { const y = k !== '__proto__' && ok(x); if (!y) leftOut.count++; return y }))
+}
+const goodIn = (m: unknown, ok: (x: unknown) => boolean): unknown => (obj(m) ? good(Object.fromEntries(Object.entries(m).map(([k, x]) => [k, good(x, ok)])), obj) : m)
+const goodOps = (l: unknown): unknown => (Array.isArray(l) && !l.every((o) => validOp(o) && !hasUnsafeKeys(o)) ? l.filter((o) => { const y = validOp(o) && !hasUnsafeKeys(o); if (!y) leftOut.count++; return y }) : l)
+const typed = (e: unknown): boolean => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (Array.isArray(e.v) ? e.as === undefined || isNaming(e.as) : e.as === undefined && ['string', 'number', 'boolean'].includes(typeof e.v)) && (e.in === undefined || typeof e.in === 'string')
 
 /**
  * A state from a file or a peer, or null when it is not one this build can use.
  * A FILE IS UNTRUSTED: a state of the wrong shape threw while the workbook was
  * opening, and the workbook did not open.
+ *
+ * ONE BAD EDIT DOES NOT COST THE STATE. The edits that wait, the ones not delivered yet, parked values, and what was typed stand each by
+ * itself: one that is not valid is left out, counted (`leftOut`) and said in the console. One edit whose list of names was
+ * of another length kept two tabs from everybody. What says how the document hangs together (stamps, places,
+ * lines) is taken whole or not at all, as before.
  */
-export function readState(j: unknown): SavedSync | null {
-  if (!obj(j) || !READS_V.includes(j.v) || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
+export function readState(given: unknown, file = false): SavedSync | null {
+  if (!obj(given)) return null
+  const whole = file || given.rows === undefined ? unfoldRows(given) : null // (runs are in files only)
+  if (!whole) return null
+  const before = leftOut.count, j: Bag = { ...whole }
+  for (const [k, y] of Object.entries({
+    pending: obj(j.pending) ? Object.fromEntries(Object.entries(j.pending).map(([n, l]): [string, unknown] => [n, goodOps(l)]).filter(([, l]) => !Array.isArray(l) || l.length)) : j.pending, log: goodOps(j.log),
+    stash: goodIn(j.stash, (e) => obj(e) && reg(e.r) && !hasUnsafeKeys(e) && (e.in === undefined || typeof e.in === 'string') && (e.as === undefined || isNaming(e.as))), gaps: goodIn(j.gaps, reg), asTyped: goodIn(j.asTyped, typed),
+  })) if (y !== undefined) j[k] = y
+  if (leftOut.count > before) console.warn(`[bento-sync] ${leftOut.count - before} edits or values of a state were not valid, and were left out`)
+  if (!READS_V.includes(j.v) || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
   const s = j as unknown as SavedSync
   const fine = each(s.vv, int)
+    && (s.had === undefined || (obj(s.had) && each(s.had, int))) && (s.ver === undefined || (Array.isArray(s.ver) && typeof s.ver[0] === 'string' && s.ver[0].length <= 80))
     && each(s.regs, (n) => each(n, reg))
     && each(s.pos, (p) => obj(p) && typeof p.p === 'string' && typeof p.o === 'string' && reg(p.r))
     && each(s.births, reg) && each(s.tombs, reg) && each(s.backs, reg) && (s.cut === undefined || s.cut === 1)
@@ -112,11 +141,9 @@ export function readState(j: unknown): SavedSync | null {
     && each(s.rpos, (k) => typeof k === 'string')
     && each(s.rnamed, (l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))
     && each(s.base, rle)
-    && each(s.gaps, (n) => each(n, reg))
-    && each(s.stash, (n) => each(n, (e) => obj(e) && reg(e.r)))
+    && each(s.stash, obj) && each(s.gaps, obj) && each(s.asTyped, obj)
     && each(s.born, (b) => obj(b) && reg(b.r) && rle(b.rids) && Array.isArray(b.cols) && b.cols.every((c) => typeof c === 'string'))
-    && each(s.pending, (p) => p !== undefined && ops(p))
-    && ops(s.log)
+    && each(s.pending, Array.isArray) && (s.log === undefined || Array.isArray(s.log))
     && (s.lines === undefined || (obj(s.lines) && Object.values(s.lines).every((l) => readLines(l) !== null)))
     && (s.hid === undefined || (obj(s.hid) && Object.values(s.hid).every((l) => readLines(l, true) !== null)))
     && each(s.lost, (l) => Array.isArray(l) && l.length <= 200_000 && l.every((e) => Array.isArray(e) && typeof e[0] === 'string' && e[0].length < 400))

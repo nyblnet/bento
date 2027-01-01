@@ -25,6 +25,7 @@ import type { Store } from '../store.ts'
 import { keepFields } from '../fields.ts'
 import { presentingSel } from '../presentmark.ts'
 import { capture, compare, type Capture } from '../arrival.ts'
+import { placesOf } from '../ownplaces.ts'
 
 /** Where this tab was looking, recorded BEFORE a remote change lands. */
 interface ViewSnapshot {
@@ -202,6 +203,7 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void, touc
     stateBeforeSharing: true,
 
     namesPictures: true,
+    words: placesOf(() => store.doc),
     carriesMedia,
   }
 }
@@ -270,6 +272,14 @@ export class SyncSession extends KernelSession {
     this.space = store
     this.touches = touches
     store.on('typed', () => this.typed())
+    // sent by itself: what is typed next is not a part of what came back (kernel/src/ownletters.ts)
+    const send = (): void => { this.undoing = true; try { this.flush() } finally { this.undoing = false } }
+    let soon: ReturnType<typeof setTimeout> | undefined
+    store.on('stepped', () => {
+      clearTimeout(soon)
+      // in a large space once for ⌘Z held down, and still before anybody types on
+      if (this.sent.took > 12) soon = setTimeout(send, 25); else send()
+    })
   }
   private readonly space: Store
   private readonly touches: Touches

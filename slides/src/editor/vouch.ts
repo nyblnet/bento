@@ -29,7 +29,8 @@
 // through the session (`session.resolvePeer(actor, agent)`), which asks the
 // agent only about an identity that actor proved, in this session, it holds
 // (idproof.ts), and answers 'unproven' without asking otherwise. Never a field
-// of the peer: a peer's presence is whatever that peer sent.
+// of the peer: a peer's presence is whatever that peer sent. The one lookup beside
+// it is this person's own row (decorateSelf): the identity the session itself carries.
 //
 // IDENTITY IS NOT MEMBERSHIP. The identity key is the person's bento/id device
 // key, not the room member key. A ✓ says who the person is; it never says they
@@ -159,7 +160,7 @@ function cachedState(o: Open, actor: string): VouchState | undefined {
 
 /** Ask, through the session, who `actor` is. Never rejects; a rejection, a
  *  malformed answer and a timeout are all `failed`. */
-function resolveActor(o: Open, actor: string): Promise<VouchState> {
+function resolveActor(o: Open, actor: string, ask: () => Promise<unknown> = () => o.src.resolvePeer(actor, o.agent)): Promise<VouchState> {
   const hit = cachedState(o, actor)
   if (hit) return Promise.resolve(hit)
   const pending = o.inflight.get(actor)
@@ -168,7 +169,7 @@ function resolveActor(o: Open, actor: string): Promise<VouchState> {
   const p = new Promise<VouchState>((done) => {
     const timer = setTimeout(() => done({ kind: 'failed' }), RESOLVE_TIMEOUT_MS)
     let call: Promise<unknown>
-    try { call = Promise.resolve(o.src.resolvePeer(actor, o.agent)) } catch { call = Promise.reject(new Error('resolve threw')) }
+    try { call = Promise.resolve(ask()) } catch { call = Promise.reject(new Error('resolve threw')) }
     call.then((r) => done(stateFromResolve(r, Date.now())), () => done({ kind: 'failed' })).finally(() => clearTimeout(timer))
   }).then((state) => {
     // kept only for the set of identities it was given for; 'unproven' is
@@ -197,6 +198,8 @@ export interface PaintOpts {
   locale: string
   /** the row shows the ✏️ editing mark */
   editing?: boolean
+  /** this person's own row */
+  self?: boolean
   /** the row to flag for the room owner after an incident; null when the
    *  viewer is not the owner */
   ownerRow?: HTMLElement | null
@@ -228,14 +231,14 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
   const nameEl = document.createElement('span')
   nameEl.className = 'vouch-name'
   nameEl.dir = 'auto'
-  nameEl.textContent = o.editing ? `${shown} ✏️` : shown
+  nameEl.textContent = o.self ? `${shown} (${t('you')})` : o.editing ? `${shown} ✏️` : shown
   who.classList.add('vouched')
   who.replaceChildren(nameEl) // also clears any earlier mark
   switch (state.kind) {
     case 'checking': label(t('checking…')); break
     case 'verified':
       label(t('✓ via {via}', { via: state.via }))
-      tips.push(state.name === claimed ? t('Verified by {via}', { via: state.via })
+      tips.push(o.self || state.name === claimed ? t('Verified by {via}', { via: state.via })
         : t('Verified by {via} — they call themselves “{claimed}” in this session', { via: state.via, claimed }))
       // the address part of the ✓ is qualified, first: it may no longer reach them
       if (state.unconfirmedOn !== null) {
@@ -313,4 +316,51 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
   paintVouch(who, name, hit ?? { kind: 'checking' }, o)
   if (hit) return
   void resolveActor(op, actor).then((s) => { if (who.isConnected) paintVouch(who, name, s, o) })
+}
+
+/** No actor's name begins so: our own answers are kept under it and our key. */
+const SELF = 'self '
+
+/**
+ * The identity this copy carries now: its key and proof, and what its beats carry with it. `proven`: a possession proof
+ * the others still accept. `lapsed`: the host did not sign for the last one. `waiting`: none was asked for yet.
+ */
+export interface OwnIdentity { pub: string; proof: IdentityProof; beats: 'proven' | 'lapsed' | 'waiting' }
+
+/** How often an open panel looks whether its own row still says what is so. */
+const SELF_LOOK_MS = 500
+
+/**
+ * Decorate this person's OWN row with what the others see of them: the host is asked about the identity this copy
+ * carries exactly as a peer's host is (key and proof), and the answer is painted by the same rules. Without one (no
+ * agent, "Not here", sharing stopped) the row stays as it was; `lapsed` (the host wants them to confirm it's them, or
+ * they stopped using it here) reads "not verified", as it does to everybody else. Call vouchOpen for this render first,
+ * and this after the peers' rows: the host then knows what they brought when it answers about us.
+ *
+ * The row never asks whoami: to the host a whoami answered null is final for the open, so a question asked only to
+ * paint a row could end the identity. The session holds the current key and proof, new ones after "Confirm it's you".
+ *
+ * Nobody else's beat repaints the panel when this person is alone, so the row looks again by itself while it is shown.
+ */
+export function decorateSelf(who: HTMLElement, claimed: string, mine: () => OwnIdentity | null, o: PaintOpts): void {
+  const op = open
+  if (!op || !op.own) return
+  const name = claimedName(claimed), own = { ...o, self: true }, plain = who.textContent
+  let shown = ''
+  const paint = (id: string, state: VouchState) => { shown = id; paintVouch(who, name, state, own) }
+  const look = () => {
+    const me = mine()
+    if (!me) { if (shown) { shown = ''; who.classList.remove('vouched'); who.textContent = plain } return }
+    if (me.beats !== 'proven') {
+      if (shown !== me.beats) paint(me.beats, { kind: me.beats === 'lapsed' ? 'unproven' : 'checking' })
+      return
+    }
+    const key = SELF + me.pub, hit = cachedState(op, key)
+    if (hit) { if (shown !== key) paint(key, hit); return }
+    if (shown !== key) paint(key, { kind: 'checking' })
+    // what is shown stays while it is asked again; an answer counts only if it is still about what this copy carries
+    void resolveActor(op, key, () => op.agent.resolve({ pub: me.pub, proof: me.proof })).then((s) => { if (shown === key && mine()?.beats === 'proven') paint(key, s) })
+  }
+  look()
+  const timer = setInterval(() => { if (!who.isConnected || open !== op) clearInterval(timer); else look() }, SELF_LOOK_MS)
 }

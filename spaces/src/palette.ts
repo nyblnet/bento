@@ -116,6 +116,7 @@ function fullHost(e: EditorHost): CommandHost {
       fileHistory: () => openFileHistory(dh()),
       copyJson: () => copyJson(dh()),
       replaceJson: () => openReplaceJson(dh()),
+      startEmpty: () => dh().startEmpty(),
       importMarkdown: () => dh().importMarkdown(),
     },
   })

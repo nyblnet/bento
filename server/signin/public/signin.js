@@ -127,6 +127,7 @@ async function onMessage(e) {
   request = { ...r, rq: e.origin, account }
   $('who').textContent = e.origin
   $('account').textContent = account
+  $('failed-account').textContent = account
   $('label').textContent = r.label
   $('fp').textContent = fp
   show('consent')

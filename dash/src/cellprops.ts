@@ -105,7 +105,7 @@ import './cellprops.css'
 import { t } from './i18n.ts'
 import { monthNamed } from './datetime.ts'
 import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, isSystemDate, readHours, readSystemDate, showsHours, typedHours, SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL } from './format.ts'
-import { readEntryNumber, type EntryNumber } from './import.ts'
+import { fullYear, isCode, readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
 import { isFormula } from './cellformula.ts'
 import {
@@ -266,6 +266,17 @@ export const isCustomPattern = (fmt: string | undefined): boolean => {
  */
 export type TypedNumber = EntryNumber
 
+/** Plain digits that a number cannot hold: `41111111111111111` was 41111111111111110 as soon as it was typed. An account or a parcel, and it stays as it was written. (In a
+ *  formula it is a number: a calculation is meant there.) */
+export function tooLong(text: unknown): boolean {
+  if (!isCode(text)) return false
+  const digits = (text as string).replace(/\D/g, '')
+  if (digits.length < 16 || digits[0] === '0') return digits.length > 15
+  // (1e21 and more, as the editor writes them out: the digits of the number, and noughts. That is the number, or it would be a text once it was edited)
+  const [m, e] = Number(digits).toExponential().split('e')
+  return m.replace('.', '').padEnd(Number(e) + 1, '0') !== digits
+}
+
 /**
  * Read a typed field as a number, or answer null.
  *
@@ -278,6 +289,7 @@ export type TypedNumber = EntryNumber
  * reads 3.5 to everybody, as it does on import. See `readEntryNumber`.
  */
 export function readTypedNumber(text: string, opts: { strict?: boolean } = {}): TypedNumber | null {
+  if (tooLong(text)) return null
   const flat = spacedNumber(text), n = readEntryNumber(flat ?? text, { strict: opts.strict, prefer: viewerDecimal() })
   return n && flat !== null ? { ...n, group: true } : n
 }
@@ -614,7 +626,7 @@ export function datasetEntered(v: unknown, col: { type: ColumnType; format?: str
  *  the viewer's rules, dates in the order that the column settles, and what does not read as that type stays exactly what it is.
  *  `said`: what somebody has to know about it. */
 export function readAs(type: ColumnType, values: readonly unknown[]): { v: unknown[]; said: string[] } {
-  const slash = (v: unknown): [number, number, number] | null => { const m = typeof v === 'string' ? /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(v.trim()) : null; return m && [Number(m[1]), Number(m[3]), m[4].length === 2 ? Number(m[4]) + (Number(m[4]) < 30 ? 2000 : 1900) : Number(m[4])] }
+  const slash = (v: unknown): [number, number, number] | null => { const m = typeof v === 'string' ? /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(v.trim()) : null; return m && [Number(m[1]), Number(m[3]), fullYear(m[4])] }
   const all = type === 'date' ? values.map(slash).filter((x) => x !== null) : [], day = all.some(([a]) => a > 12), month = all.some(([, b]) => b > 12)
   // (settled by one of them; by none, or by two that contradict each other: as the viewer's language writes it)
   const first = day !== month ? day : dayFirst()
@@ -622,7 +634,8 @@ export function readAs(type: ColumnType, values: readonly unknown[]): { v: unkno
   const v = values.map((x) => {
     if (typeof x !== 'string' || !x.trim()) return x
     let is: unknown
-    if (type === 'bool') is = /^(?:y|yes|true|1|✓)$/i.test(x.trim()) ? true : /^(?:n|no|false|0|✗)$/i.test(x.trim()) ? false : undefined
+    if (type === 'enum' || type === 'text') is = x // (a choice is a text: `2` was a number there)
+    else if (type === 'bool') is = /^(?:y|yes|true|1|✓)$/i.test(x.trim()) ? true : /^(?:n|no|false|0|✗)$/i.test(x.trim()) ? false : undefined
     else if (type === 'date') {
       const p = slash(x), c = p ? null : coerceInput(undefined, x)
       if (p) { const [a, b, y] = p, own = a > 12 ? true : b > 12 ? false : first; is = iso(y, own ? b : a, own ? a : b) ?? undefined; if (is && a <= 12 && b <= 12 && a !== b && day === month) guessed = true } else if (typeof c?.v === 'string' && c.format) is = c.v

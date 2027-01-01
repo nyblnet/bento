@@ -38,6 +38,9 @@ const workbook = {
         { id: 'client', name: 'Client', type: 'text' },
         { id: 'stars', name: 'Stars', type: 'number' },
         { id: 'site', name: 'Site', type: 'text' },
+        // (choices and money, chosen by two people at one moment; and texts among money, from a file)
+        { id: 'price', name: 'Price', type: 'money', kind: 'multi', options: ['2', '3'] },
+        { id: 'paid', name: 'Paid', type: 'money' },
       ],
       data: {
         item: { enc: 'raw', v: ['Tea', 'Cake', 'Jam'] },
@@ -45,6 +48,8 @@ const workbook = {
         client: { enc: 'raw', v: [null, null, null] },
         stars: { enc: 'raw', v: [2, null, null] },
         site: { enc: 'raw', v: ['javascript:window.__pwned=2', 'https://example.com/a', 'mailto:x@y.z'] },
+        price: { enc: 'raw', v: [['2'], ['3'], null] },
+        paid: { enc: 'raw', v: ['002', 5, 'x'] },
       },
     },
   ],
@@ -268,6 +273,24 @@ try {
     await page.waitForTimeout(150)
     ok((await stored('orders', 'amount'))[1] === 5400 && await text(1, 'amount') === '1:30:00',
       `1:30 is stored as 5400 seconds and shows 1:30:00 (${JSON.stringify(await stored('orders', 'amount'))}, ${await text(1, 'amount')})`)
+
+    // ------------------------------------------------------------ texts among numbers
+    console.log('\na column of money that holds texts')
+    const marks = () => page.evaluate(() => [0, 1, 2].map((r) => { const e = document.querySelector(`.dg-row[data-row="${r}"] .dg-cell[data-col="paid"]`); return e?.classList.contains('dv-bad') ? e.title.split(',')[0] : '' }))
+    await cell(0, 'paid').scrollIntoViewIfNeeded()
+    ok(JSON.stringify(await marks()) === '["Text here","","Not a number — left out of totals"]', `a 2 that is text is marked like a word is (${JSON.stringify(await marks())})`)
+    await cell(0, 'paid').click({ position: { x: 4, y: 10 } }); await page.waitForTimeout(80); await page.keyboard.type('2'); await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+    ok((await stored('orders', 'paid'))[0] === 2 && (await marks())[0] === '', `typed again it is a number, and the mark is gone (${JSON.stringify(await stored('orders', 'paid'))})`)
+    await chooseKind('price', ''); await page.waitForTimeout(200)
+    const told = await page.evaluate(() => document.body.innerText.includes('“Price” is a text column now.'))
+    ok((await column('orders', 'price')).type === 'text' && told && JSON.stringify(await stored('orders', 'price')) === '["2","3",null]', 'choices taken off a column of money leave a column of text, and it says so')
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(150)
+    const again = await column('orders', 'price')
+    ok(again.type === 'money' && again.kind === 'multi' && JSON.stringify(await stored('orders', 'price')) === '[["2"],["3"],null]', `one undo brings the choices back (${JSON.stringify(again)})`)
+    await chooseKind('price', ''); await page.waitForTimeout(200)
+    await page.locator('.dg-h [data-retype="price"]').click(); await page.locator('.dx-pop button[data-t="money"]').click(); await page.waitForTimeout(150)
+    ok(JSON.stringify(await stored('orders', 'price')) === '[2,3,null]', 'and Money, chosen in the same menu, makes numbers of them')
 
   } catch (e) {
     ok(false, `the walk-through stopped: ${String(e?.message ?? e).split('\n')[0]}`)
