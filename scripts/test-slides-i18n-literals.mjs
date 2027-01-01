@@ -90,6 +90,7 @@ const ok = (cond, msg) => {
 ok(LOCALES.length === 8, `eight core locales read from build-i18n.mjs (${LOCALES.join(', ')})`)
 ok(calls.size > 500, `the scan finds the editor's t() calls (${calls.size} literal keys)`)
 ok(calls.has('Bring to front') && calls.has('Stacking order'), 'the scan reaches the inspector (two known keys)')
+ok(/^kernel\/src\/ui\/vouch\.ts:/.test(calls.get('checking…') ?? ''), `the scan reaches what slides shows from the kernel: the check mark in People (${calls.get('checking…')})`)
 ok(LOCALES.every((l) => catalogs[l].size > 500), 'every core catalog parses to its keys')
 
 const missing = []
