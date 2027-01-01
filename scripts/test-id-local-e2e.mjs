@@ -18,6 +18,7 @@
 //
 // Options: --keep (leave the scratch folder), --shell <Bento_Slides.bento.html>
 // (skip the slides build: a shell built from this tree, e.g. from --keep).
+//   node scripts/test-id-local-e2e.mjs --app spaces   (the same way with a bento/spaces file)
 // Environment: PLAYWRIGHT_MODULE (else the check's cached Playwright, else
 // `playwright`), WRANGLER (else wrangler WRANGLER_VERSION, installed once into
 // ~/.cache/bento-check/), CHROME_PATH.
@@ -65,6 +66,13 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TRY = process.argv.includes('--try')
 const KEEP = process.argv.includes('--keep')
 const argOf = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null)
+/** The app whose file is opened: slides, or spaces with `--app spaces`. Where its People panel and its rows are. */
+const APP = argOf('--app') ?? 'slides'
+const UI = {
+  slides: { title: 'Slides', ready: '.ed-title', share: '.ed-btn-share', live: '.ed-dropdown.open button', panel: '.ed-dropdown.open .ed-share-pop', peer: '.ed-share-peers .ed-share-peer', me: '.ed-share-me', who: '.who', name: '.ed-share-name input' },
+  spaces: { title: 'Spaces', ready: '.sp-live', share: '.sp-live', live: '.sp-people button', panel: '.sp-people', peer: '.sp-plist .sp-pitem', me: '.sp-pme', who: '.sp-pname', name: '.sp-share-name input' },
+}[APP]
+if (!UI) { console.error(`--app: slides or spaces, not ${APP}`); process.exit(2) }
 const WRANGLER_VERSION = '4.166.0'
 const HOME = 'https://home.bento.page', FRAME = 'https://frame.example', S = 'https://signin.id.bento.page'
 const DIR = 'https://id.bento.page', RELAY = 'wss://sync.bento.page', MAIL = 'https://mail.example'
@@ -203,16 +211,16 @@ const linkIn = (kind, to) => {
 }
 
 // ---- the slides shell, a saved live deck, and its signed history ----------------------------------
-async function slidesShell() {
+async function appShell() {
   const copy = join(work, 'tree')
   mkdirSync(copy)
   const skip = new Set(['node_modules', '.git', 'dist', 'dist-single', 'dist-sealtest', 'working', '.claude'])
-  for (const d of ['slides', 'kernel', 'scripts', 'schema']) cpSync(join(ROOT, d), join(copy, d), { recursive: true, filter: (p) => !skip.has(p.split('/').pop()) })
-  symlinkSync(join(ROOT, 'slides/node_modules'), join(copy, 'slides/node_modules'))
-  console.log('  building slides (scratch copy)…')
-  const r = spawnSync('npm', ['run', 'build:single'], { cwd: join(copy, 'slides'), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
-  if (r.status !== 0) throw new Error(`slides build failed:\n${(r.stdout + r.stderr).slice(-3000)}`)
-  return join(copy, 'slides/dist-single/Bento_Slides.bento.html')
+  for (const d of new Set([APP, 'slides', 'kernel', 'scripts', 'schema'])) cpSync(join(ROOT, d), join(copy, d), { recursive: true, filter: (p) => !skip.has(p.split('/').pop()) })
+  for (const a of new Set([APP, 'slides'])) symlinkSync(join(ROOT, a, 'node_modules'), join(copy, a, 'node_modules'))
+  console.log(`  building ${APP} (scratch copy)…`)
+  const r = spawnSync('npm', ['run', 'build:single'], { cwd: join(copy, APP), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
+  if (r.status !== 0) throw new Error(`${APP} build failed:\n${(r.stdout + r.stderr).slice(-3000)}`)
+  return join(copy, APP, `dist-single/Bento_${UI.title}.bento.html`)
 }
 
 // ---- the browser world ------------------------------------------------------------------------
@@ -241,11 +249,11 @@ async function savedLiveDeck(browser, shellPath) {
   const page = await ctx.newPage()
   try {
     await page.goto(pathToFileURL(shellPath).href)
-    await page.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-btn-share'), null, { timeout: 30000 })
+    await page.waitForFunction((sel) => window.bento?.doc && document.querySelector(sel), UI.share, { timeout: 30000 })
     await sleep(1500)
     ok(relay.log.sockets.length === 0, `a new deck contacts no relay by itself (${relay.log.sockets.length} sockets)`)
-    await page.click('.ed-btn-share')
-    await page.locator('.ed-dropdown.open button', { hasText: /^Go live/ }).click({ timeout: 8000 })
+    await page.click(UI.share)
+    await page.locator(UI.live, { hasText: /^Go live/ }).click({ timeout: 8000 })
     const live = await until(async () => relay.open().some((s) => s.tag === 'author'), 15000)
     ok(!!live, 'its author presses "Go live": it joins its room on the relay')
     const download = page.waitForEvent('download', { timeout: 15000 })
@@ -290,7 +298,7 @@ async function person(who, name, browser) {
   await relay.attach(ctx, name)
   await ctx.route('https://bento.page/**', (route) => route.fulfill({ status: 404, body: '' })) // the kill switch's status: unanswered
   // the release channel's signed history: the library makes an identity port only in a visit that reached it (#1116)
-  await ctx.route('https://bento.page/releases/slides/history.json', (route) => route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: signedHistory }))
+  await ctx.route(`https://bento.page/releases/${APP}/history.json`, (route) => route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: signedHistory }))
   // each site serves exactly the paths its _headers names, with those headers (as the host would)
   const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png' }
   const serveSite = (site) => (route) => {
@@ -426,7 +434,7 @@ async function openDeck(p) {
   await p.page.setInputFiles('#file', { name: deckName, mimeType: 'text/html', buffer: deckBytes })
   return until(async () => {
     const f = p.page.frames().find((x) => x.url().startsWith(FRAME) && !x.isDetached())
-    return f && (await f.evaluate(() => !!window.bento?.doc && !!document.querySelector('.ed-title'))) && f
+    return f && (await f.evaluate((sel) => !!window.bento?.doc && !!document.querySelector(sel), UI.ready)) && f
   }, 30000)
 }
 /** Answer the library's "use your bento/id here?" dialog with Use here. */
@@ -442,14 +450,14 @@ async function useHere(p) {
  * window.bento.sync.peers() is that list. Null when the two do not line up.
  */
 async function peopleRows(frame) {
-  return frame.evaluate(() => {
-    if (!document.querySelector('.ed-dropdown.open .ed-share-pop')) document.querySelector('.ed-btn-share')?.click()
-    const rows = [...document.querySelectorAll('.ed-share-peers .ed-share-peer')], peers = window.bento.sync.peers()
-    return rows.map((r, i) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector('.who')?.title || '', kind: r.querySelector('.vouch')?.dataset.vouch || 'none', actor: rows.length === peers.length ? peers[i].actor : null }))
-  })
+  return frame.evaluate((UI) => {
+    if (!document.querySelector(UI.panel)) document.querySelector(UI.share)?.click()
+    const rows = [...document.querySelectorAll(UI.peer)], peers = window.bento.sync.peers()
+    return rows.map((r, i) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector(UI.who)?.title || '', kind: r.querySelector('.vouch')?.dataset.vouch || 'none', actor: rows.length === peers.length ? peers[i].actor : null }))
+  }, UI)
 }
 /** What a row says of a person: the name, and the mark with its tags. */
-const vouchOf = (f, sel, email) => f.evaluate(({ sel, email }) => { const r = [...document.querySelectorAll(sel)].find((x) => x.textContent.includes(email)), w = r?.querySelector('.who'); return w && { name: w.querySelector('.vouch-name')?.textContent, said: [...w.querySelectorAll('.vouch, .vouch-tag')].map((x) => x.textContent).join(' ') } }, { sel, email })
+const vouchOf = (f, sel, email) => f.evaluate(({ sel, email, who }) => { const r = [...document.querySelectorAll(sel)].find((x) => x.textContent.includes(email)), w = r?.querySelector(who); return w && { name: w.querySelector('.vouch-name')?.textContent, said: [...w.querySelectorAll('.vouch, .vouch-tag')].map((x) => x.textContent).join(' ') } }, { sel, email, who: UI.who })
 const rowsFor = (rows, email) => rows.filter((r) => r.text.includes(email))
 const verified = (r) => /✓/.test(r.text) && r.text.includes('id.bento.page')
 /** The open copies whose row for `email` carries the ✓. */
@@ -548,7 +556,7 @@ try {
   const keys = await (await fetch(`http://127.0.0.1:${dir.port}/v1/keys`)).json().catch(() => null)
   ok(!!keys, `the directory answers on 127.0.0.1:${dir.port} (/v1/keys ${JSON.stringify(keys)})`)
 
-  const shellPath = argOf('--shell') ?? await slidesShell()
+  const shellPath = argOf('--shell') ?? await appShell()
   const shell = readFileSync(shellPath, 'utf8')
   const saved = await savedLiveDeck(browser, resolve(shellPath))
   const pins = derivePins(shell, saved)
@@ -559,7 +567,7 @@ try {
   const real = JSON.parse(JSON.parse(readFileSync(join(ROOT, 'home/fixtures/gate1/real/slides-1.2.10/history.json'), 'utf8')).payload)
   const entry = { version: '1.99.0', sha256: hex(shell), at: new Date().toISOString(), pins }
   const historyFile = join(work, 'history.json')
-  signedHistory = await signEnvelope(JSON.stringify({ ...real, releases: [entry, ...real.releases] }))
+  signedHistory = await signEnvelope(JSON.stringify(APP === 'slides' ? { ...real, releases: [entry, ...real.releases] } : { app: `bento-${APP}`, v: real.v, releases: [entry] }))
   writeFileSync(historyFile, signedHistory)
 
   const out = join(work, 'home-web')
@@ -617,17 +625,17 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
     ok(!!seenB, `[alice] sees bob verified: ${JSON.stringify(rowsA.map((r) => r.text))}`)
     // her own row says what bob reads of her: the real host's answer about its own certificate
     let ownA = null
-    await until(async () => { await peopleRows(fa); ownA = await vouchOf(fa, '.ed-share-me', PEOPLE.alice); return /✓/.test(ownA?.said ?? '') }, 15000)
-    const fromB = await vouchOf(fb, '.ed-share-peers .ed-share-peer', PEOPLE.alice)
+    await until(async () => { await peopleRows(fa); ownA = await vouchOf(fa, UI.me, PEOPLE.alice); return /✓/.test(ownA?.said ?? '') }, 15000)
+    const fromB = await vouchOf(fb, UI.peer, PEOPLE.alice)
     ok(ownA?.name === `${PEOPLE.alice} (you)` && ownA.said === fromB?.said && /✓/.test(ownA.said), `[alice] her own row says of her what bob reads: "${ownA?.name} ${ownA?.said}"`)
     // the name: in this frame nothing can be stored, so a typed name lives as long as the open
     const nameOf = (f, actorOf) => f.evaluate((m) => window.bento.sync.peers().filter((p) => p.name === m).map((p) => !!p.unnamed), actorOf)
     ok((await until(async () => (await nameOf(fa, PEOPLE.bob)).join() === 'true', 15000)) === true, '[alice] bob, who typed no name, is there by his address, marked as no typed name')
     await peopleRows(fb)
-    const typeName = (v) => fb.evaluate((v) => { const i = document.querySelector('.ed-share-name input'); const was = [i.value, i.placeholder]; i.value = v; i.dispatchEvent(new Event('change')); return was }, v)
+    const typeName = (v) => fb.evaluate(([v, sel]) => { const i = document.querySelector(sel); const was = [i.value, i.placeholder]; i.value = v; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); return was }, [v, UI.name])
     const was = await typeName('Bob B.')
     const typed = await until(async () => (await nameOf(fa, 'Bob B.')).join() === 'false', 15000)
-    await fb.evaluate(() => { const b = document.querySelector('.ed-btn-share'); b.click(); b.click() }); await peopleRows(fb)
+    await fb.evaluate((sel) => document.querySelector(sel).click(), UI.share); await peopleRows(fb) // closed, and opened afresh
     const again = await typeName('')
     ok(was.join() === `,${PEOPLE.bob}` && typed === true && again[0] === 'Bob B.', `[bob] the field was empty and named the address; the typed name reached alice and is still there when the panel is opened again (${JSON.stringify([was, again])})`)
     note(`[bob] alice's row tooltip: ${rowsFor(rowsB, PEOPLE.alice)[0]?.title ?? '(none)'}`)
@@ -668,7 +676,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 2, `[bob] after "Confirm it's you", both of alice's browsers are verified again in the same open: ${JSON.stringify(rowsB.map((r) => r.text))}`)
       rowsA = await proved(fa, PEOPLE.bob, 1) || await peopleRows(fa)
       ok(rowsFor(rowsA, PEOPLE.bob).some(verified), `[alice] and bob is verified again in hers: ${JSON.stringify(rowsA.map((r) => r.text))}`)
-      const ownAgain = await until(async () => { await peopleRows(fa); const o = await vouchOf(fa, '.ed-share-me', PEOPLE.alice); return /✓/.test(o?.said ?? '') && o }, 40000)
+      const ownAgain = await until(async () => { await peopleRows(fa); const o = await vouchOf(fa, UI.me, PEOPLE.alice); return /✓/.test(o?.said ?? '') && o }, 40000)
       ok(!!ownAgain, `[alice] and her own row has its ✓ again, by the new key (${ownAgain?.name} ${ownAgain?.said})`)
       const asked = await fb.evaluate(() => window.__idask)
       const log = (await bob.page.evaluate(() => window.__idlog)).filter((x) => x.at >= at - 60_000 && x.who && asked[x.id] === 'whoami')

@@ -25880,3 +25880,16 @@ missing; lives with pages deleted and put back, and with more than 60 windows; i
 
 Guarded by `scripts/test-sync-proofs.ts`, `scripts/test-identity.ts`, `scripts/test-slides-people-tiers-browser.mjs` and
 `scripts/test-id-local-e2e.mjs`.
+
+## 2027-01-01 — spaces: bento/id in the People list, live in bento/home, and a key is verified once it is proven
+
+- **"Key-verified identity" is said of a key once the session has seen its holder prove it** (`keyProven`), in the words of slides; before that
+  "Claimed key". A device can be removed by its key from then on; before that a "?" points at "Reset access…". The open panel follows.
+- **The check mark comes with 0.1.0,** by the kernel's shared module and its rules (2027-01-01, above). whoami is asked once per open, and only
+  while the space is live. A role nobody proved says "(unconfirmed)" beside a ✓, which never vouches for a role.
+- **A space joins its live session in a host that declares a relay** (`allowHostRelay`), as slides does, and makes no connection in an
+  embedded view without one. `bento.sync` gives the host and a script the state to read: `online()`, `peers()`, `actor`.
+- **No mark beside comments or "who wrote this".** Those are names in the file, and a mark there would claim more than is known.
+- **The names of people who typed none** are not offered in the @ list or for a person property.
+
+Guarded by `scripts/test-spaces-people-browser.mjs` and `scripts/test-id-local-e2e.mjs --app spaces`.
