@@ -90,12 +90,12 @@ console.log('\nwho gets the note\n')
 console.log('\nthe same browser, or another\n')
 {
   // a file with words of hers, opened again: in her browser, or in one that is not the one it was made in
-  const life = async (move: () => void, more?: (p: Person) => void): Promise<{ told: any[]; own: any; ann: Person; bob: Person }> => {
+  const life = async (move: () => void, more?: (p: Person) => void, his = ['q', 'r', 'his']): Promise<{ told: any[]; own: any; ann: Person; bob: Person }> => {
     keep.clear()
     const { net, ann, bob } = two()
     net.leave(ann); cell(ann, 1, 1, 'HERS'); cell(ann, 0, 0, 'NEW')
     const f = ann.file(); move(); ann.close(); ann.open(f); more?.(ann)
-    for (const w of ['q', 'r', 'his']) cell(bob, 1, 1, w)
+    for (const w of his) cell(bob, 1, 1, w)
     const own = ann.file().collab.own
     await meet(net)
     return { told: ann.told, own, ann, bob }
@@ -105,8 +105,11 @@ console.log('\nthe same browser, or another\n')
   ok(J(others(same.told)) === '[["HERS",false]]' && !same.ann.session.fromElsewhere, `opened in the browser it was written in: she is told as the one who wrote it (${J(others(same.told))})`)
   ok(J(others(moved.told)) === '[["HERS",true]]' && moved.ann.session.fromElsewhere, `opened in another: told, and as somebody who may not have written it (${J(others(moved.told))})`)
   ok(grid(moved.ann)[0][0] === 'NEW' && grid(moved.bob)[0][0] === 'NEW' && grid(moved.bob)[1][1] === 'his', 'what nobody meant to take out is put back there as well')
-  const wrote = await life(away, (p) => cell(p, 1, 1, 'HERS TOO'))
-  ok(J(others(wrote.told)) === '[["HERS TOO",false]]', `written in again there, it is theirs who wrote it there (${J(others(wrote.told))})`)
+  // (who wrote more often has the later one: as often as each other, and the names of the copies would decide)
+  const wrote = await life(away, (p) => cell(p, 1, 1, 'HERS TOO'), ['p', 'q', 'r', 'his'])
+  ok(J(others(wrote.told)) === '[["HERS TOO",false]]' && grid(wrote.ann)[1][1] === 'his' && grid(wrote.bob)[1][1] === 'his', `written in again there, and his stands: it is theirs who wrote it there (${J(others(wrote.told))})`)
+  const stands = await life(away, (p) => { for (const w of ['1', '2', '3', 'HERS TOO']) cell(p, 1, 1, w) })
+  ok(!stands.told.length && grid(stands.ann)[1][1] === 'HERS TOO' && grid(stands.bob)[1][1] === 'HERS TOO', `…and hers stands: she is told nothing (${J(others(stands.told))})`)
   const back = await life(() => { const was = [...keep]; away(); back1 = was }, (p) => { const f = p.file(); for (const [k, v] of back1) keep.set(k, v); p.close(); p.open(f) })
   ok(J(others(back.told)) === '[["HERS",true]]', 'saved by another in between, it stays so: the sentence is true for both')
   const none = await life(() => { const s = g.localStorage.setItem; g.localStorage.setItem = () => { throw new Error('none') }; away(); undo = () => { g.localStorage.setItem = s } })
