@@ -97,7 +97,7 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
-import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
+import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from '../../../kernel/src/ui/vouch.ts'
 import { SlideSorter, type SorterHost } from './sorter'
 import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
 import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'

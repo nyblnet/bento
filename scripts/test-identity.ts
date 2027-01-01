@@ -198,11 +198,11 @@ console.log('\nonce found, the agent cannot be reassigned')
 // turn it red.
 console.log('\ncontract only: nothing calls it yet, except the People panel (agent-gated, kill switch, marker)')
 {
-  const GATED = 'slides/src/editor/vouch.ts'
-  const GATED_IMPORT = "import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../../../kernel/src/identity.ts'"
+  const GATED = 'kernel/src/ui/vouch.ts'
+  const GATED_IMPORT = "import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../identity.ts'"
   // the panel's decision module takes the marker value and the voucher shape, two pure bindings, and nothing else
-  const CONST_ONLY = 'slides/src/editor/vouchstate.ts'
-  const CONST_IMPORT = "import { RESOLVED_FIELDS, isVoucher } from '../../../kernel/src/identity.ts'"
+  const CONST_ONLY = 'kernel/src/ui/vouchstate.ts'
+  const CONST_IMPORT = "import { RESOLVED_FIELDS, isVoucher } from '../identity.ts'"
   const MARKER_CHECK = "if (!ownMarker(a)) return { kind: 'failed', why: 'incomplete' }"
   // the marker counts only as the answer's own data property, never inherited or a getter
   const OWN_MARKER = "const ownMarker = (a: object) => { const d = Object.getOwnPropertyDescriptor(a, 'fields'); return d !== undefined && 'value' in d && d.value === RESOLVED_FIELDS }"
@@ -224,7 +224,7 @@ console.log('\ncontract only: nothing calls it yet, except the People panel (age
       else if (/\.(ts|tsx|js|mjs)$/.test(f) && p !== join(root, 'kernel/src/identity.ts')) files.set(p.slice(root.length + 1), readFileSync(p, 'utf8'))
     }
   }
-  for (const d of ['kernel/src', 'slides/src', 'spaces/src', 'type/src', 'dash/src']) walk(join(root, d))
+  for (const d of ['kernel/src', 'slides/src', 'spaces/src', 'type/src', 'dash/src', 'draw/src', 'form/src', 'talk/src']) walk(join(root, d))
 
   // comments out (block + line). KNOWN LIMIT: this is not string-aware, so code
   // placed between a '/*' string literal and a '*/' string literal is stripped as
@@ -258,7 +258,7 @@ console.log('\ncontract only: nothing calls it yet, except the People panel (age
     need(/export function vouchAgent\(\): IdentityAgent \| null \{\s*return vouchEnabled\(\) \? identityAgent\(\) : null\s*\}/.test(g), 'vouchAgent is exactly the gated call')
     need(/export function vouchEnabled\(\): boolean \{\s*try \{ return lsGet\('bento-people-vouch'\) !== 'off' \} catch \{ return false \}\s*\}/.test(g), 'vouchEnabled is exactly the kill-switch read')
     need((g.match(/\bvouchEnabled\b/g) || []).length === 2 && (g.match(/\blsGet\b/g) || []).length === 2, 'vouchEnabled and lsGet are not redefined or reused')
-    need(g.includes("import { lsGet } from '../../../kernel/src/storage.ts'"), 'lsGet is the kernel storage read')
+    need(g.includes("import { lsGet } from '../storage.ts'"), 'lsGet is the kernel storage read')
     // the marker gates every ✓: checked once, before the first verified result,
     // read as an own data property; a changed result comes only from changed: true
     const d = strip(fs.get(CONST_ONLY) ?? '')
@@ -276,11 +276,11 @@ console.log('\ncontract only: nothing calls it yet, except the People panel (age
   ok(base.length === 0, `no runtime module imports identity.ts except the gated ${GATED} and ${CONST_ONLY}'s two pure bindings (${base.join('; ') || 'none'})`)
 
   const V = GATED, E = 'slides/src/editor/editor.ts', C = CONST_ONLY
-  const EDIT_ANCHOR = "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'"
+  const EDIT_ANCHOR = "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen } from '../../../kernel/src/ui/vouch.ts'"
   const MUTANTS: [string, [string, string, string][]][] = [
     ['an ungated call', [[V, 'return vouchEnabled() ? identityAgent() : null', 'return identityAgent()']]],
-    ['a re-export used from editor.ts', [[V, "export type { VouchState } from './vouchstate'", "export type { VouchState } from './vouchstate'\nexport { identityAgent }"],
-      [E, EDIT_ANCHOR, "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, identityAgent as rawAgent } from './vouch'\nexport const __leak = () => rawAgent()"]]],
+    ['a re-export used from editor.ts', [[V, "export type { VouchState } from './vouchstate.ts'", "export type { VouchState } from './vouchstate.ts'\nexport { identityAgent }"],
+      [E, EDIT_ANCHOR, "import { decoratePeer, decorateSelf, vouchAgent as vouchPeopleAgent, vouchOpen, identityAgent as rawAgent } from '../../../kernel/src/ui/vouch.ts'\nexport const __leak = () => rawAgent()"]]],
     ['an aliased second call', [[V, 'const TTL_OK_MS = 30_000', 'const ia = identityAgent\nexport const anyAgent = () => ia()\nconst TTL_OK_MS = 30_000']]],
     ['the kill switch read moved into a comment', [[V, "try { return lsGet('bento-people-vouch') !== 'off' } catch { return false }", "return true // was: lsGet('bento-people-vouch') !== 'off'"]]],
     ['the kill switch ignored', [[V, "lsGet('bento-people-vouch') !== 'off' }", "lsGet('bento-people-vouch') !== 'off' || true }"]]],
@@ -298,17 +298,18 @@ console.log('\ncontract only: nothing calls it yet, except the People panel (age
     ['a multi-line import elsewhere', [[E, EDIT_ANCHOR, "import {\n  identityAgent as rawId,\n} from '../../../kernel/src/identity.ts'\nexport const __leak = () => rawId()\n" + EDIT_ANCHOR]]],
     ['a dynamic import elsewhere', [[E, EDIT_ANCHOR, "export const __leak = async () => (await import('../../../kernel/src/identity.ts')).identityAgent()\n" + EDIT_ANCHOR]]],
     ['a single-line import elsewhere', [[E, EDIT_ANCHOR, "import { identityAgent as rawId } from '../../../kernel/src/identity.ts'\nexport const __leak = () => rawId()\n" + EDIT_ANCHOR]]],
-    ['a shadowed lsGet', [[V, "import { lsGet } from '../../../kernel/src/storage.ts'", "const lsGet = (_k: string) => 'on'"]]],
+    ['a shadowed lsGet', [[V, "import { lsGet } from '../storage.ts'", "const lsGet = (_k: string) => 'on'"]]],
     ['an import of identity.js (resolved to identity.ts)', [[E, EDIT_ANCHOR, "import { identityAgent as rawId } from '../../../kernel/src/identity.js'\nexport const __leak = () => rawId()\n" + EDIT_ANCHOR]]],
     ['the global called directly', [[E, EDIT_ANCHOR, "export const __leak = () => (globalThis as any).__bentoIdentity?.resolve({ pub: 'x' })\n" + EDIT_ANCHOR]]],
-    ['the decision module importing the agent beside its bindings', [[C, CONST_IMPORT, "import { RESOLVED_FIELDS, isVoucher, identityAgent } from '../../../kernel/src/identity.ts'\nexport const __leak = () => identityAgent()"]]],
-    ['the decision module importing a second binding', [[C, CONST_IMPORT, CONST_IMPORT + "\nimport { detectIdentityAgentForTest } from '../../../kernel/src/identity.ts'"]]],
+    ['the decision module importing the agent beside its bindings', [[C, CONST_IMPORT, "import { RESOLVED_FIELDS, isVoucher, identityAgent } from '../identity.ts'\nexport const __leak = () => identityAgent()"]]],
+    ['the decision module importing a second binding', [[C, CONST_IMPORT, CONST_IMPORT + "\nimport { detectIdentityAgentForTest } from '../identity.ts'"]]],
     ['the host port asking for an agent', [[HOST, HOST_IMPORT, HOST_IMPORT.replace('checkResolved,', 'checkResolved, identityAgent,') + "\nexport const __leak = () => identityAgent()"]]],
     ['the host port importing a second binding', [[HOST, HOST_IMPORT, HOST_IMPORT + "\nimport { identityAgent } from './identity.ts'"]]],
     ['the sync identity proof asking for an agent', [[IDP, IDP_IMPORT, IDP_IMPORT.replace('PROOF_MAX_BYTES,', 'PROOF_MAX_BYTES, identityAgent,') + "\nexport const __leak = () => identityAgent()"]]],
     ['the sync identity proof importing a second binding', [[IDP, IDP_IMPORT, IDP_IMPORT + "\nimport { identityAgent } from '../identity.ts'"]]],
     ['an app importing the host port', [[E, EDIT_ANCHOR, "import { serveIdentity } from '../../../kernel/src/identityport.ts'\nexport const __leak = serveIdentity\n" + EDIT_ANCHOR]]],
-    ['an export * of identity', [[V, "export type { VouchState } from './vouchstate'", "export type { VouchState } from './vouchstate'\nexport * from '../../../kernel/src/identity.ts'"]]],
+    ['another app asking for the agent itself', [['talk/src/vouch.ts', "import type { IdentityAgent, IdentityProof, ResolvedIdentity } from '../../kernel/src/identity.ts'", "import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../../kernel/src/identity.ts'\nexport const __leak = () => identityAgent()"]]],
+    ['an export * of identity', [[V, "export type { VouchState } from './vouchstate.ts'", "export type { VouchState } from './vouchstate.ts'\nexport * from '../identity.ts'"]]],
   ]
   for (const [name, edits] of MUTANTS) {
     const fs = new Map(files)

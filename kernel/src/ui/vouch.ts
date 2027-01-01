@@ -5,6 +5,11 @@
 // option-G tiers). What may be said is decided in vouchstate.ts; this file asks
 // the identity agent and paints the answer.
 //
+// SHARED BY THE APPS (moved here from slides). It paints into elements the app's
+// own panel made, with the class names `vouched`, `vouch-name`, `vouch`, `vouch-tag`
+// and `vouch-flag`, which the app styles; the words come through the app's `t`. It
+// is the one file that may ask the host for an agent (scripts/test-identity.ts).
+//
 // The panel never verifies anything itself. It asks the agent the host provides
 // (kernel/src/identity.ts `resolve`) and shows the answer in one of these
 // states, all honest about what is and is not known:
@@ -67,12 +72,12 @@
 // kill switch. Where an agent IS present, a ✓ still needs an answer carrying
 // the completeness marker (vouchstate.ts), so a host whose relay drops fields
 // shows "couldn't check", never a ✓ it cannot back.
-import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../../../kernel/src/identity.ts'
-import { lsGet } from '../../../kernel/src/storage.ts'
-import type { OwnIdentity } from '../../../kernel/src/sync/session.ts'
-import { claimedName, stateFromResolve, type VouchState } from './vouchstate'
+import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../identity.ts'
+import { lsGet } from '../storage.ts'
+import type { OwnIdentity } from '../sync/session.ts'
+import { claimedName, stateFromResolve, type VouchState } from './vouchstate.ts'
 
-export type { VouchState } from './vouchstate'
+export type { VouchState } from './vouchstate.ts'
 
 /** How long the agent gets to answer before the row says it could not check. */
 export const RESOLVE_TIMEOUT_MS = 5000

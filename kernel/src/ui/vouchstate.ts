@@ -59,7 +59,7 @@
 // session, that it holds the key its identity names) is its own state, never
 // an answer read as one: stateFromResolve.
 
-import { RESOLVED_FIELDS, isVoucher } from '../../../kernel/src/identity.ts'
+import { RESOLVED_FIELDS, isVoucher } from '../identity.ts'
 
 export type Tier = 'passkey' | 'native'
 
