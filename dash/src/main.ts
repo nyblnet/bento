@@ -2228,7 +2228,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // Cell history + Show changes: read the version timeline and these registers.
   mountCellHistory({ store, grid, sync, app })
   // the @mention picker offers live collaborators' names alongside authors
-  comments.peerNames = () => sync.peers().map((p) => p.name)
+  comments.peerNames = () => sync.peers().filter((p) => !p.unnamed).map((p) => p.name) // an address gets into a workbook when its owner types it
 
   store.on('doc', markDirty)
   // sharing switched on/off or keys rotated: no data edit, but the file is behind

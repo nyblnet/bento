@@ -25968,3 +25968,21 @@ that somebody had deleted it was dropped. Nobody was told. That is with everybod
   background gives a sign of life a minute. The greeting says which edits its sender has; that would be the answer.
 
 Guarded by `scripts/test-slides-open-places.ts` (the rules) and `scripts/test-slides-open-places-browser.mjs` (with real keys; 18 of the first 19 cases lost something before).
+
+## 2027-01-01 — dash: a person's key is verified once it is proven; the check mark comes with the relay in bento/home
+
+- **A beat carries a proof of the key it names** (the kernel's `keyproof.ts`, the field slides and spaces send), signed when it goes out:
+  a hand that moves on meanwhile makes one frame, not a queue. The greeting goes at once and unsigned, as it asks for what is missing.
+- **"Key-verified identity", and removing a device by its key, only once the session has seen the key proven,** as in slides and spaces; before
+  that "Claimed key" and a "?". The question before a removal names the key. Older versions ignore the proof and are "claimed".
+- **dash takes the kernel's pieces and keeps its own session.**
+- **No check mark for a bento/id yet.** Only bento/home hands a document an identity, and dash is never live there: its socket does not ask for
+  the host's relay. Both come together.
+- **A name typed where nothing can be stored lives for that open** (`author.ts`). An edit that puts a version back says the typed name or "Guest",
+  never an address; a comment's @ list leaves out a name that only stands in for one (`unnamed`).
+- **An open People list is painted when something it shows has changed,** in its own part of the panel, and never under a press.
+- **A key counts as removed in dash once the relay says so,** not when the request is sent: one lost on the way can be made again. New keys begin with nothing proven and nothing removed.
+- **Dash's rows have the same buttons as spaces',** and a typed name goes through `shownName()` wherever dash shows it: at a cell, on an avatar, at a sheet's tab, joined, left, following, in a cell's history.
+- **After somebody reconnects their row can show "?" for a moment before ✕ is back.** A greeting goes at once and without a proof, the beat with the proof follows. Left so: it errs on the safe side, and keeping the two in order would hold up the greeting.
+
+Guarded by `scripts/test-dash-presence.ts`, `scripts/test-dash-keyproof-room.ts` and `scripts/test-dash-people-browser.mjs`.

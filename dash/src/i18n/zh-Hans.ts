@@ -1935,4 +1935,6 @@ export const zhHans: Catalog = {
   "These cells": "这些单元格",
   "This column": "此列",
   "Time": "时间",
+  "Claimed key": "声明的密钥",
+  "This key is only claimed, so it cannot be removed here. To cut off a device you cannot confirm, use “Reset access…”.": "此密钥仅为声明，无法在此移除。要切断无法确认的设备，请使用“重置访问权限…”。",
 }

@@ -348,6 +348,8 @@ export class OnlineTransport implements Transport {
     onRefused?: (code: RefusalCode, ops: Op[] | null) => void
     /** access to this room was reset in this browser: no connection was tried */
     onOldKeys?: () => void
+    /** the owner removed this key (an invite's, or one device's) */
+    onRevoked?: (pub: string) => void
   }
   /** was there ever a connection? */
   begun = false
@@ -774,6 +776,7 @@ export class OnlineTransport implements Transport {
     // the owner revoked a key; if it is OURS, stand down for good (the relay
     // refuses our reconnects anyway — don't retry into a wall of 403s)
     if (env.ctl === 'revoked') {
+      if (typeof env.p === 'string') this.hooks.onRevoked?.(env.p)
       if (env.p && env.p === this.myPub) {
         console.info('[bento-sync] this copy’s access was revoked by the owner')
         this.close()
@@ -1035,6 +1038,7 @@ function transportFor(session: SyncSession, collab: CollabBlock, docId: string, 
     onDelivered: (ops) => session.delivered(ops),
     onRefused: (code, ops) => session.refused(code, ops),
     onOldKeys: () => session.staysOff(),
+    onRevoked: (pub) => session.noteRevoked(pub),
   }, auth)
 }
 

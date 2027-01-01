@@ -14,6 +14,7 @@
 // CRDT registers the session already holds. A sealed workbook keeps no
 // timeline (PLATFORM §4), and this module does not ask for one.
 
+import { shownName } from '../../kernel/src/ui/vouchstate.ts'
 import { listVersions } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { openDialog } from './dialog.ts'
@@ -73,7 +74,7 @@ export function openCellHistory(): boolean {
   const w = writerOf(cellRegister(h.sync.state?.regs, sheet.id, addr), h.sync.actor, h.sync.peers())
   if (w) {
     const by = note(w.kind === 'you' ? t('Last changed by you, in this tab.')
-      : w.kind === 'peer' ? t('Last changed by {name}.', { name: w.name || t('a collaborator') })
+      : w.kind === 'peer' ? t('Last changed by {name}.', { name: shownName(w.name, t('a collaborator')) })
         : t('Last changed by someone who is not here now.'))
     by.classList.add('dx-hist-by')
     card.append(by)

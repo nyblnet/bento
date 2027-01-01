@@ -102,7 +102,7 @@
 
 import './comments.css'
 import { t } from './i18n.ts'
-import { lsGet, lsSet } from '../../kernel/src/storage.ts'
+import { setTypedName, typedName } from '../../kernel/src/author.ts'
 import { colToLetters } from './a1.ts'
 import { formatValue } from './format.ts'
 import { hiddenSet } from './rowcol.ts'
@@ -673,8 +673,6 @@ export function filterThreads(flat: FlatComment[], f: ThreadFilter, doc: DashDoc
 
 // --- who is commenting -------------------------------------------------------
 
-const LS_AUTHOR = 'bento-author'
-
 /**
  * The commenter's name, remembered per browser and never sent anywhere.
  *
@@ -684,11 +682,11 @@ const LS_AUTHOR = 'bento-author'
  * document data until it is attached to something somebody wrote) and it is not
  * synced.
  */
-export const commentAuthor = (): string => lsGet(LS_AUTHOR)?.trim() ?? ''
+export const commentAuthor = (): string => typedName().trim()
 
 export function setCommentAuthor(name: string): string {
   const n = name.trim()
-  if (n) lsSet(LS_AUTHOR, n)
+  if (n) setTypedName(n)
   return n
 }
 

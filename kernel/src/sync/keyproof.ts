@@ -107,7 +107,10 @@ export class KeyProofs {
   private revoked = new Set<string>()
   private queues = new Map<string, Promise<void>>()
 
-  constructor(private now: () => number = () => Date.now()) {}
+  private now: () => number
+
+  // (declared and assigned, not a parameter property: node's type stripping refuses those, and dash's rigs run on it)
+  constructor(now: () => number = () => Date.now()) { this.now = now }
 
   /**
    * Judge one beat. `after` runs once the verdict is recorded, in the order

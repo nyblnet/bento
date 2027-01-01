@@ -24,6 +24,7 @@
 // paint, scroll included). Geometry is recomputed only when something that can
 // move it changed: the peers, the document, the view, or the sheet.
 
+import { shownName } from '../../kernel/src/ui/vouchstate.ts'
 import { t } from './i18n.ts'
 import type { Grid } from './grid.ts'
 import type { Store } from './store.ts'
@@ -46,6 +47,8 @@ const el = (tag: string, cls: string, text = ''): HTMLElement => {
   if (text) n.textContent = text
   return n
 }
+/** a typed name as it is shown (kernel ui/vouchstate.ts) */
+const named = (p: { name: string }): string => shownName(p.name, t('Guest'))
 const initial = (name: string): string => [...(name || '?').trim()][0]?.toUpperCase() ?? '?'
 const MAX_TAB_DOTS = 3
 const MAX_AVATARS = 6
@@ -147,7 +150,7 @@ export class PresenceUi {
       place(cur, rects.cur)
       // the flag sits ABOVE the cursor cell, and inside it when that would
       // be clipped by the top of the sheet
-      const flag = el('span', 'dx-peer-flag', p.name)
+      const flag = el('span', 'dx-peer-flag', named(p))
       if (rects.cur.top < 16) flag.classList.add('below')
       cur.append(flag)
       this.layer.append(box, ...(rects.cur.width > 2 && rects.cur.height > 2 ? [cur] : []))
@@ -191,11 +194,11 @@ export class PresenceUi {
     const want: HTMLElement[] = []
     for (const p of shown) {
       const b = this.avatarFor(p.actor)
-      setText(b, initial(p.name))
+      setText(b, initial(named(p)))
       const color = presenceColor(p.color)
       if (color) b.style.setProperty('--peer', color)
       else b.style.removeProperty('--peer')
-      const label = t('Follow {name}', { name: p.name })
+      const label = t('Follow {name}', { name: named(p) })
       if (b.title !== label) b.title = label
       setAttr(b, 'aria-label', label)
       setAttr(b, 'aria-pressed', String(this.following === p.actor))
@@ -244,7 +247,7 @@ export class PresenceUi {
       const here = by.get(tab.dataset.sheet ?? '')
       if (!here?.length) continue
       const dots = el('span', 'dx-tab-peers')
-      dots.title = here.map((p) => p.name).join(', ')
+      dots.title = here.map(named).join(', ')
       for (const p of here.slice(0, MAX_TAB_DOTS)) {
         const d = el('span', 'dx-tab-peer')
         const color = presenceColor(p.color)
@@ -277,7 +280,7 @@ export class PresenceUi {
       if (color) sc.style.setProperty('--follow', color)
     }
     this.drawAvatars()
-    this.host.toast(t('Following {name} — click or type to stop', { name: p.name }))
+    this.host.toast(t('Following {name} — click or type to stop', { name: named(p) }))
     this.track(p)
   }
 
